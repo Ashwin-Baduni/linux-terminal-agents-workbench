@@ -563,7 +563,9 @@ def save_records():
     with (STATE / 'saved.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         alive = set()
-        for s in sessions():
+        live = sessions()
+        number_workspaces(live, now)
+        for s in live:
             key = s['@workspace_key']
             if not key:
                 # A session from before saving existed, or a pair window opened on its own. One still being
@@ -652,7 +654,9 @@ def restore_workspace(key):
                 tmux('kill-session', '-t', '=' + name, check=False)
             raise
         tmux('set-option', '-t', session, '@workspace_path', folder)
-        tmux('set-option', '-t', session, '@workspace_label', record.get('label') or free_label(folder))
+        old = record.get('label') or ''
+        tmux('set-option', '-t', session, '@workspace_label',
+             free_label(re.sub(r'\s*\d*$', '', old) or 'Workspace', label_number(old)))
         # Its own split comes back as it was: no evening out when the window opens.
         tmux('set-option', '-t', session, '@workspace_restored', '1')
         tmux('set-option', '-t', session, '@workspace_key', key)  # Complete: the monitor may save it again.
@@ -737,36 +741,54 @@ def revive_pair(directory, parts):
 
 
 def ago(moment):
+    """How long since a workspace was last open: '1 minute ago' … '23 hours ago',
+    '1 day ago' … '7 days ago', then the date."""
     seconds = max(0, time.time() - moment)
-    if seconds < 90:
-        return 'just now'
-    if seconds < 3600:
-        return f'{round(seconds / 60)} min ago'
-    if seconds < 86400:
-        return f'{round(seconds / 3600)} h ago'
-    days = round(seconds / 86400)
-    return 'yesterday' if days <= 1 else f'{days} days ago'
+    for size, unit, limit in ((60, 'minute', 60), (3600, 'hour', 24), (86400, 'day', 8)):
+        count = max(1, int(seconds // size))
+        if seconds < size * limit:
+            return f"{count} {unit}{'s' if count != 1 else ''} ago"
+    then = time.localtime(moment)
+    return time.strftime('%-d %B' if then.tm_year == time.localtime().tm_year else '%-d %B %Y', then)
 
 
-def agents_text(windows):
-    """What ran in a workspace, for its row: 'Pair · Codex → Claude · Claude', 'Claude · Codex' or 'Terminal'."""
-    items = [p for w in windows for p in w.get('panes', [])]
-    roles = {p['role']: p['kind'].title() for p in items if p.get('role') in ('orchestrator', 'coder')}
-    parts = ['Pair · ' + roles['orchestrator'] + ' → ' + roles['coder']] if len(roles) == 2 else []
-    parts += [p['kind'].title() for p in items if p['kind'] in AGENTS and not (len(roles) == 2 and p.get('role'))]
-    if parts:
-        return ' · '.join(parts)
-    return 'Terminal' if any(p['kind'] == 'shell' for p in items) else '—'
+def label_number(label):
+    match = re.search(r'(\d+)$', label or '')
+    return int(match[1]) if match else None
 
 
-def free_label(folder):
-    """Workspace 1, 2, … within one folder: the lowest number no open or saved workspace there uses."""
-    used = {workspace_label(s) for s in sessions() if s['session_path'] == folder}
-    used |= {r.get('label') for r in saved_workspaces() if r.get('folder') == folder}
-    number = 1
-    while f'Workspace {number}' in used:
+def free_label(prefix='Workspace', wanted=None):
+    """'Workspace N' with the lowest number no open workspace shows (Alt-Tab shows only
+    the start of a title, so two open windows must never share a number, even in different folders). Closed ones
+    hold no number; a reopened one gets its old number back when it is free."""
+    used = {label_number(s['@workspace_label']) for s in sessions()}
+    number = wanted if wanted and wanted not in used else 1
+    while number in used:
         number += 1
-    return f'Workspace {number}'
+    return f'{prefix} {number}'
+
+
+def number_workspaces(live, now):
+    """Open workspaces never share a number: the older one keeps it and the newer one takes the lowest free one."""
+    kept, renumber = set(), []
+    for s in sorted(live, key=lambda s: float(s['session_created'] or 0)):
+        if not s['@workspace_key'] and now - float(s['session_created'] or now) < 10:
+            continue  # Still being built; whatever builds it gives it its number.
+        number = label_number(s['@workspace_label'])
+        if number is None or number in kept:
+            renumber.append(s)
+        else:
+            kept.add(number)
+    for s in renumber:
+        number = 1
+        while number in kept:
+            number += 1
+        kept.add(number)
+        prefix = re.sub(r'\s*\d*$', '', s['@workspace_label']) or 'Workspace'
+        s['@workspace_label'] = f'{prefix} {number}'
+        tmux('set-option', '-t', s['session_id'], '@workspace_label', s['@workspace_label'], check=False)
+    if renumber:
+        refresh_titles()
 
 
 HINT = ('Open brings a workspace back as you left it: the same panes, agents and conversations. '
@@ -778,13 +800,13 @@ def workspace_entries():
     save_records()
     live = sessions()
     saved = saved_workspaces()
-    by_key = {r['key']: r for r in saved}
     rows, selections = [], {}
-    for s in live:
+    # Most recently used first: open ones are in use now (the latest opened on top), then closed ones by when they closed.
+    for s in sorted(live, key=lambda s: (-float(s['session_created'] or 0), -int(s['session_id'][1:]))):
         folder, identifier = s['session_path'], 'session:' + s['session_id']
         selections[identifier] = {'folder': folder, 'session': s['session_id']}
-        rows.append((identifier, Path(folder).name, workspace_label(s),
-                     agents_text(by_key.get(s['@workspace_key'], {}).get('windows', [])), 'Open', where(folder)))
+        # Last used: an open one is Active, with the number its window title shows (two in one folder stay apart).
+        rows.append((identifier, Path(folder).name, 'Active · ' + workspace_label(s), parent(folder)))
     open_keys = {s['@workspace_key'] for s in live}
     closed = sorted((r for r in saved if r['key'] not in open_keys and r.get('closed') and Path(r['folder']).is_dir()),
                     key=lambda r: -r['closed'])
@@ -796,13 +818,12 @@ def workspace_entries():
 
 
 def closed_row(record):
-    return ('saved:' + record['key'], Path(record['folder']).name, record.get('label') or '',
-            agents_text(record['windows']), 'Closed ' + ago(record['closed']), where(record['folder']))
+    return ('saved:' + record['key'], Path(record['folder']).name, ago(record['closed']), parent(record['folder']))
 
 
-def where(folder):
-    """The folder a project sits in, for its row: the project's own name is the first column."""
-    return 'in ' + home_path(str(Path(folder).parent))
+def parent(folder):
+    """The folder a project sits in, last in its row (it can be long): the project's own name comes first."""
+    return home_path(str(Path(folder).parent))
 
 
 def close_session(identifier):
@@ -827,7 +848,7 @@ def picker():
     """Cancel, Open or New: a window closes with its X, and New covers any folder."""
     while True:
         rows, selections = workspace_entries()
-        result = choose('Workspaces', rows, ('Project', 'Workspace', 'Agents', 'State', 'Folder'),
+        result = choose('Workspaces', rows, ('Project', 'Last used', 'Directory'),
                         ('--extra-button=New',), text=grey(HINT), width=980)
         if result == 'New':
             folder = new_folder()
@@ -849,7 +870,7 @@ def ensure_session(folder, new=False):
             identifier = existing['session_id']
             tmux('set-option', '-t', identifier, '@workspace_label', workspace_label(existing))
         else:
-            label = free_label(folder)
+            label = free_label()
             name = 'work-' + hashlib.sha256(folder.encode()).hexdigest()[:12]
             if any(s['session_name'] == name for s in sessions()):
                 name += '-' + uuid.uuid4().hex[:8]

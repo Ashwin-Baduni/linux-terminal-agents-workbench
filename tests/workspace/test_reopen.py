@@ -180,7 +180,7 @@ class Reopen(unittest.TestCase):
         record = w.read_record(w.saved_folder() / (key + '.json'))
         self.assertTrue(record['closed'])
         rows, selections = w.workspace_entries()
-        self.assertEqual([row[1:5] for row in rows], [(self.project.name, 'Workspace 1', 'Claude · Codex', 'Closed just now')])
+        self.assertEqual([row[1:] for row in rows], [(self.project.name, '1 minute ago', w.home_path(str(self.tmp)))])
 
         self.starts.write_text('')
         reopened = w.restore_workspace(key)
@@ -212,7 +212,7 @@ class Reopen(unittest.TestCase):
         self.assertEqual([(i['kind'], i.get('conversation')) for i in again['windows'][0]['panes']],
                          [(i['kind'], i.get('conversation')) for i in items])
         rows, _ = w.workspace_entries()
-        self.assertEqual([row[4] for row in rows], ['Open'])
+        self.assertEqual([row[2] for row in rows], ['Active · Workspace 1'])
         print('PASS: X saves; Open brings back the split, each agent on its conversation and model, Directory, '
               'Preview and the shell', flush=True)
 
@@ -252,10 +252,10 @@ class Reopen(unittest.TestCase):
             time.sleep(0.05)
         rows, selections = w.workspace_entries()
         # Open ones always, then the last five closed, newest first; the sixth closed one is forgotten.
-        self.assertEqual([row[4] for row in rows], ['Open'] + ['Closed just now'] * 5)
+        self.assertEqual([row[2] for row in rows], ['Active · Workspace 7'] + ['1 minute ago'] * 5)
         self.assertEqual([row[0] for row in rows[1:]], ['saved:' + key for key in reversed(keys[1:6])])
         self.assertFalse((w.saved_folder() / (keys[0] + '.json')).exists())
-        # A new workspace in that folder takes the lowest number nothing open or listed uses: the forgotten one's.
+        # A new workspace takes the lowest number no open one uses (closed ones hold none).
         session = w.ensure_session(self.project, new=True)
         self.assertEqual(w.tmux('show-option', '-v', '-t', session, '@workspace_label').stdout.strip(), 'Workspace 1')
         for _ in range(4):
@@ -268,8 +268,55 @@ class Reopen(unittest.TestCase):
             self.assertEqual(w.picker(), {'folder': str(self.project), 'new': True})
         with mock.patch.object(w, 'choose', return_value=rows[1][0]):
             self.assertEqual(w.picker()['restore'], keys[5])
-        print('PASS: the list shows open ones and the last five closed (older ones are forgotten); labels stay '
-              'distinct; Open and New answer', flush=True)
+        print('PASS: the list shows open ones and the last five closed (older ones are forgotten); Open and New answer',
+              flush=True)
+
+    def test_times_read_naturally(self):
+        w = self.w
+        now = time.time()
+        cases = [(5, '1 minute ago'), (60, '1 minute ago'), (125, '2 minutes ago'), (59 * 60, '59 minutes ago'),
+                 (3600, '1 hour ago'), (2 * 3600 + 5, '2 hours ago'), (23 * 3600 + 3599, '23 hours ago'),
+                 (86400, '1 day ago'), (2 * 86400, '2 days ago'), (7 * 86400 + 100, '7 days ago')]
+        with mock.patch.object(w.time, 'time', return_value=now):
+            for seconds, text in cases:
+                self.assertEqual(w.ago(now - seconds), text, seconds)
+            old = now - 8 * 86400
+            self.assertEqual(w.ago(old), time.strftime('%-d %B', time.localtime(old))
+                             if time.localtime(old).tm_year == time.localtime(now).tm_year else
+                             time.strftime('%-d %B %Y', time.localtime(old)))
+        print('PASS: times read 1 minute ago … 23 hours ago, 1 day ago … 7 days ago, then the date', flush=True)
+
+    def test_open_workspaces_never_share_a_number(self):
+        w = self.w
+        other = self.tmp / 'Other project'
+        other.mkdir()
+        first = w.ensure_session(self.project)
+        second = w.ensure_session(other)  # Another folder: still a different number.
+        third = w.ensure_session(self.project, new=True)
+        label = lambda s: w.tmux('show-option', '-v', '-t', s, '@workspace_label').stdout.strip()
+        self.assertEqual([label(first), label(second), label(third)], ['Workspace 1', 'Workspace 2', 'Workspace 3'])
+        # Two open ones sharing a number (an older version numbered per folder): the newer one moves.
+        w.tmux('set-option', '-t', third, '@workspace_label', 'Workspace 1')
+        w.save_records()
+        self.assertEqual([label(first), label(second), label(third)], ['Workspace 1', 'Workspace 2', 'Workspace 3'])
+        # A closed one comes back with its number when it is free, otherwise with the lowest free one.
+        key = w.tmux('show-option', '-v', '-t', second, '@workspace_key').stdout.strip()
+        w.tmux('kill-session', '-t', second)
+        w.save_records()
+        back = w.restore_workspace(key)
+        self.assertEqual(label(back), 'Workspace 2')
+        w.tmux('kill-session', '-t', back)
+        w.save_records()
+        taker = w.ensure_session(other, new=True)
+        self.assertEqual(label(taker), 'Workspace 2')
+        back = w.restore_workspace(key)
+        self.assertEqual(label(back), 'Workspace 4')
+        rows, _ = w.workspace_entries()
+        # The latest opened on top.
+        self.assertEqual([row[2] for row in rows], ['Active · Workspace 4', 'Active · Workspace 2',
+                                                    'Active · Workspace 3', 'Active · Workspace 1'])
+        print('PASS: open workspaces never share a number, across folders; a reopened one keeps its number when free',
+              flush=True)
 
     def test_nothing_is_saved_while_the_pc_shuts_down(self):
         w = self.w
@@ -338,7 +385,6 @@ class Reopen(unittest.TestCase):
         self.assertEqual(roles[None]['kind'], 'relay')
         sessions = status()['sessions']
         self.assertEqual(roles['coder']['conversation'], sessions['coder'])
-        self.assertEqual(w.agents_text(record['windows']), 'Pair · Codex → Claude')
 
         w.tmux('kill-session', '-t', session)  # X: the agents and the relay are stopped mid-pair.
         w.save_records()

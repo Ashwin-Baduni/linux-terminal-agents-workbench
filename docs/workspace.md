@@ -1,6 +1,8 @@
 # Using the workspace
 
-Open **Workspace** from the applications menu or dock. The Workspaces list shows the workspaces that are open now and the last five you closed, one row each, even when several share a folder. Choose one and click **Open**, or click **New** for a fresh workspace in a recent or any other folder. In Files, right-click a project folder and choose **Scripts → Open Workspace Here**. The command `work /path/to/project` opens the same workspace.
+Open **Workspace** from the applications menu or dock. The Workspaces list shows the workspaces that are open now and the last five you closed, one row each, even when several share a folder. An open one reads Active with its number. A closed one says when it was last used, from "1 minute ago" to "7 days ago", and then the date. Choose one and click **Open**, or click **New** for a fresh workspace in a recent or any other folder.
+
+Open windows never share a number, so Alt-Tab tells them apart: Workspace 1, Workspace 2 and so on, with Pair windows counted in the same sequence. A reopened workspace gets its old number back when that number is free. In Files, right-click a project folder and choose **Scripts → Open Workspace Here**. The command `work /path/to/project` opens the same workspace.
 
 Each new workspace starts with two terminal panes. Click a pane to focus it and drag a border to resize it. The pane you are in has a heavy white border. Right-click for **Agents…**, **Pair two agents…**, **Project / review…**, **Layout / output / resources…** and **Workspaces…**. **Show Directory** adds the file browser when you need it.
 

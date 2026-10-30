@@ -497,7 +497,7 @@ def create(folder, orchestrator, coder, task='', session=None, shutdown=False):
                                  '-c', folder, '-x', '200', '-y', '50', command('run-agent', '--role', 'orchestrator')).stdout.strip()
         session = tmux('display-message', '-p', '-t', orchestrator_pane, '#{session_id}').stdout.strip()
         tmux('set-option', '-t', session, '@workspace_path', folder)
-        tmux('set-option', '-t', session, '@workspace_label', 'Pair ' + str(int(session[1:]) + 1))
+        tmux('set-option', '-t', session, '@workspace_label', 'Pair ' + str(free_number()))
     coder_pane = tmux('split-window', '-h', '-P', '-F', '#{pane_id}', '-t', orchestrator_pane, '-c', folder,
                       command('run-agent', '--role', 'coder')).stdout.strip()
     config['panes'] = {'orchestrator': orchestrator_pane, 'coder': coder_pane}
@@ -530,6 +530,17 @@ def pane_info(pane_id):
 def window_panes(window):
     result = tmux('list-panes', '-t', window, '-F', SEP.join('#{' + f + '}' for f in PANE_FIELDS), check=False)
     return [dict(zip(PANE_FIELDS, line.split(SEP))) for line in result.stdout.splitlines()]
+
+
+def free_number():
+    """The lowest number no open workspace's label shows, as workspace-control numbers them: a Pair window and
+    the Workspaces never share one, so Alt-Tab tells them apart."""
+    labels = tmux('list-sessions', '-F', '#{@workspace_label}', check=False).stdout.splitlines()
+    used = {int(m[1]) for m in (re.search(r'(\d+)$', label) for label in labels) if m}
+    number = 1
+    while number in used:
+        number += 1
+    return number
 
 
 def place_relay(window, beside, folder, command, position):

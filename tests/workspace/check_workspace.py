@@ -72,7 +72,7 @@ with tempfile.TemporaryDirectory(prefix='workspace-check-') as temporary:
         second = w.ensure_session(project, new=True)
         c = attach(second)
         rows, _ = w.workspace_entries()
-        assert [(row[2], row[4]) for row in rows] == [('Workspace 1', 'Open'), ('Workspace 2', 'Open')], rows
+        assert [row[2] for row in rows] == ['Active · Workspace 2', 'Active · Workspace 1'], rows  # The latest opened first.
         protected = {p['pane_id']: p['pane_pid'] for p in w.panes(second)}
         first_key = w.tmux('show-option', '-v', '-t', first, '@workspace_key').stdout.strip()
         b.send_signal(signal.SIGHUP)  # The window's X.
@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix='workspace-check-') as temporary:
         wait_for(lambda: not any(s['session_id'] == first for s in w.sessions()))
         assert protected == {p['pane_id']: p['pane_pid'] for p in w.panes(second)}
         rows, selections = w.workspace_entries()
-        assert [(row[2], row[4]) for row in rows] == [('Workspace 2', 'Open'), ('Workspace 1', 'Closed just now')], rows
+        assert [row[2] for row in rows] == ['Active · Workspace 2', '1 minute ago'], rows
         print('PASS: two workspaces in one folder; closing one with X saves it and preserves the other', flush=True)
 
         reopened = w.restore_workspace(first_key)
@@ -149,7 +149,7 @@ with tempfile.TemporaryDirectory(prefix='workspace-check-') as temporary:
 
         directory = next(p for p in w.panes() if p['@name'] == 'Directory')
         wait_for(lambda: 'Actions' in w.tmux('capture-pane', '-p', '-t', directory['pane_id']).stdout)
-        print('PASS: Directory browser loads its custom buttons', flush=True)
+        print('PASS: migrated Directory browser loads its custom buttons', flush=True)
     finally:
         w.tmux('kill-server', check=False)
         for process in clients:
