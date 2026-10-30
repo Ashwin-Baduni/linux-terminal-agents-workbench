@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="470" viewBox="0 0 920 470" xml:space="preserve" role="img" aria-label="Clipboard list: recent copies on the left, the selected one in full on the right">
+<title>Clipboard list: recent copies on the left, the selected one in full on the right</title>
+<style>
+text{font-weight:700;white-space:pre}
+@keyframes walk{0%{transform:translateY(0px)}14.286%{transform:translateY(50px)}28.571%{transform:translateY(100px)}42.857%{transform:translateY(150px)}57.143%{transform:translateY(200px)}71.429%{transform:translateY(250px)}85.714%{transform:translateY(300px)}100%{transform:translateY(300px)}}
+.sel{animation:walk 15.400000000000002s steps(1,end) infinite}
+@keyframes pick0{0%{fill:#ff91c8}14.286%{fill:#e4e4e4}100%{fill:#e4e4e4}}
+.t0{fill:#ff91c8;animation:pick0 15.400000000000002s steps(1,end) infinite}
+@keyframes show0{0%{opacity:1}14.286%{opacity:0}100%{opacity:0}}
+.p0{opacity:1;animation:show0 15.400000000000002s steps(1,end) infinite}
+@keyframes pick1{0%{fill:#e4e4e4}14.286%{fill:#ff91c8}28.571%{fill:#e4e4e4}100%{fill:#e4e4e4}}
+.t1{animation:pick1 15.400000000000002s steps(1,end) infinite}
+@keyframes show1{0%{opacity:0}14.286%{opacity:1}28.571%{opacity:0}100%{opacity:0}}
+.p1{opacity:0;animation:show1 15.400000000000002s steps(1,end) infinite}
+@keyframes pick2{0%{fill:#e4e4e4}28.571%{fill:#ff91c8}42.857%{fill:#e4e4e4}100%{fill:#e4e4e4}}
+.t2{animation:pick2 15.400000000000002s steps(1,end) infinite}
+@keyframes show2{0%{opacity:0}28.571%{opacity:1}42.857%{opacity:0}100%{opacity:0}}
+.p2{opacity:0;animation:show2 15.400000000000002s steps(1,end) infinite}
+@keyframes pick3{0%{fill:#e4e4e4}42.857%{fill:#ff91c8}57.143%{fill:#e4e4e4}100%{fill:#e4e4e4}}
+.t3{animation:pick3 15.400000000000002s steps(1,end) infinite}
+@keyframes show3{0%{opacity:0}42.857%{opacity:1}57.143%{opacity:0}100%{opacity:0}}
+.p3{opacity:0;animation:show3 15.400000000000002s steps(1,end) infinite}
+@keyframes pick4{0%{fill:#e4e4e4}57.143%{fill:#ff91c8}71.429%{fill:#e4e4e4}100%{fill:#e4e4e4}}
+.t4{animation:pick4 15.400000000000002s steps(1,end) infinite}
+@keyframes show4{0%{opacity:0}57.143%{opacity:1}71.429%{opacity:0}100%{opacity:0}}
+.p4{opacity:0;animation:show4 15.400000000000002s steps(1,end) infinite}
+@keyframes pick5{0%{fill:#e4e4e4}71.429%{fill:#ff91c8}85.714%{fill:#e4e4e4}100%{fill:#e4e4e4}}
+.t5{animation:pick5 15.400000000000002s steps(1,end) infinite}
+@keyframes show5{0%{opacity:0}71.429%{opacity:1}85.714%{opacity:0}100%{opacity:0}}
+.p5{opacity:0;animation:show5 15.400000000000002s steps(1,end) infinite}
+@keyframes pick6{0%{fill:#e4e4e4}85.714%{fill:#ff91c8}100%{fill:#ff91c8}}
+.t6{animation:pick6 15.400000000000002s steps(1,end) infinite}
+@keyframes show6{0%{opacity:0}85.714%{opacity:1}100%{opacity:1}}
+.p6{opacity:0;animation:show6 15.400000000000002s steps(1,end) infinite}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+<rect x="0.5" y="0.5" width="919" height="469" rx="16" fill="#000000" stroke="#2f2f2f"/>
+<rect x="14" y="12" width="844" height="34" rx="10" fill="#0e0e0e" stroke="#4a4a4a"/>
+<text x="28" y="34" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#6c7086">⌕  Type to search…</text>
+<text x="880" y="35" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="18" fill="#ff5555" text-anchor="middle">✕</text>
+<line x1="0" y1="58" x2="920" y2="58" stroke="#2f2f2f"/>
+<line x1="360" y1="58" x2="360" y2="430" stroke="#2f2f2f"/>
+<line x1="0" y1="430" x2="920" y2="430" stroke="#2f2f2f"/>
+<g class="sel"><rect x="1" y="64" width="359" height="50" fill="#1c1c1c"/><rect x="1" y="64" width="3" height="50" fill="#ff91c8"/></g>
+<text class="t0" x="16" y="85" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#e4e4e4">npm run build</text>
+<text x="16" y="104" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="12"><tspan fill="#cba6f7">text</tspan><tspan fill="#6c7086"> · </tspan><tspan fill="#a6e3a1">just now</tspan></text>
+<text class="p0" x="378" y="86" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4"><tspan x="378" dy="0">npm run build</tspan></text>
+<text class="t1" x="16" y="135" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#e4e4e4">https://example.com/docs/getting-…</text>
+<text x="16" y="154" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="12"><tspan fill="#cba6f7">link</tspan><tspan fill="#6c7086"> · </tspan><tspan fill="#a6e3a1">3 min ago</tspan></text>
+<text class="p1" x="378" y="86" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4"><tspan x="378" dy="0">https://example.com/docs/getting-started</tspan></text>
+<text class="t2" x="16" y="185" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#e4e4e4">~/projects/demo-site/src/componen…</text>
+<text x="16" y="204" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="12"><tspan fill="#cba6f7">path</tspan><tspan fill="#6c7086"> · </tspan><tspan fill="#a6e3a1">12 min ago</tspan></text>
+<text class="p2" x="378" y="86" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4"><tspan x="378" dy="0">~/projects/demo-site/src/components</tspan></text>
+<text class="t3" x="16" y="235" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#e4e4e4">Meeting notes: ship the beta on F…</text>
+<text x="16" y="254" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="12"><tspan fill="#cba6f7">text</tspan><tspan fill="#6c7086"> · </tspan><tspan fill="#9698a8">4 lines</tspan><tspan fill="#6c7086"> · </tspan><tspan fill="#89b4fa">26 min ago</tspan></text>
+<text class="p3" x="378" y="86" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4"><tspan x="378" dy="0">Meeting notes: ship the beta on Friday</tspan><tspan x="378" dy="21"> </tspan><tspan x="378" dy="21">- Docs freeze on Wednesday</tspan><tspan x="378" dy="21">- Last round of fixes Thursday</tspan><tspan x="378" dy="21">- Release notes by Friday noon</tspan></text>
+<text class="t4" x="16" y="285" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#e4e4e4">git commit -m "Fix the header spa…</text>
+<text x="16" y="304" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="12"><tspan fill="#cba6f7">text</tspan><tspan fill="#6c7086"> · </tspan><tspan fill="#89b4fa">48 min ago</tspan></text>
+<text class="p4" x="378" y="86" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4"><tspan x="378" dy="0">git commit -m "Fix the header spacing"</tspan></text>
+<text class="t5" x="16" y="335" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#e4e4e4">SELECT name, city FROM members</text>
+<text x="16" y="354" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="12"><tspan fill="#cba6f7">text</tspan><tspan fill="#6c7086"> · </tspan><tspan fill="#9698a8">3 lines</tspan><tspan fill="#6c7086"> · </tspan><tspan fill="#ffa891">2 h ago</tspan></text>
+<text class="p5" x="378" y="86" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4"><tspan x="378" dy="0">SELECT name, city FROM members</tspan><tspan x="378" dy="21">WHERE joined &gt; '2026-01-01'</tspan><tspan x="378" dy="21">ORDER BY name;</tspan></text>
+<text class="t6" x="16" y="385" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#e4e4e4">www.example.org/reference</text>
+<text x="16" y="404" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="12"><tspan fill="#cba6f7">link</tspan><tspan fill="#6c7086"> · </tspan><tspan fill="#ffa891">5 h ago</tspan></text>
+<text class="p6" x="378" y="86" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4"><tspan x="378" dy="0">www.example.org/reference</tspan></text>
+<text x="16" y="455" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="12" fill="#6c7086">Click or Enter copies · ↑ ↓ move · Esc closes</text>
+<text x="904" y="455" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="12" text-anchor="end"><tspan fill="#6c7086">1,284 copies     </tspan><tspan fill="#e4e4e4">Clipboard</tspan></text>
+</svg>

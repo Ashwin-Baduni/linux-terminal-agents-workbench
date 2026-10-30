@@ -1,6 +1,52 @@
 # Linux Terminal Agents Workbench
 
-A pure black Ghostty terminal, a mouse-driven workspace for Claude Code and Codex, agent pairs that hand work to each other, a shared memory both agents read, and a few quiet GNOME touches. It targets Ubuntu 26.04 with GNOME 50 on Wayland and an amd64 processor.
+A pure black desktop terminal for coding. It works well with multiple agents too. Every colour has one meaning, so the state of everything reads at a glance.
+
+## Clipboard history
+
+![Clipboard list: recent copies on the left, the selected one in full on the right](docs/media/clipboard.svg)
+
+Super+V opens your clipboard history. It lives in RAM, so it starts fresh each time you boot.
+
+## The workspace
+
+![The workspace: the Directory sidebar, two panes and the right-click menu](docs/media/workspace.svg)
+
+Everything is a right-click away.
+
+## Multiple agents via relay
+
+![An agent pair working overnight: two agents, their labels and the relay strip](docs/media/pair.svg)
+
+The relay system automates and controls the back and forth between two agents, seamlessly.
+
+## Workspaces that come back
+
+![The Workspaces list: open workspaces and the last five closed ones](docs/media/workspaces.svg)
+
+Close a workspace and it is saved. Open it again and everything is where you left it.
+
+## One meaning per colour
+
+![The colour key: one meaning for each colour](docs/media/colours.svg)
+
+## What's inside
+
+**Terminal.** Ghostty in pure black, with the same colours in every tool.
+
+**Workspace.** Panes, a file browser and a right-click menu, all driven by the mouse.
+
+**Agent pairs.** Two agents that hand work to each other.
+
+**Shared memory.** One memory your agents share.
+
+**Clipboard history.** Super+V, kept in RAM.
+
+**GNOME look.** Dark Yaru blue and a dock that hides itself.
+
+## Install everything
+
+Made for Ubuntu 26.04 with GNOME 50 on Wayland.
 
 ```bash
 git clone https://github.com/Ashwin-Baduni/linux-terminal-agents-workbench.git
@@ -9,19 +55,34 @@ cd linux-terminal-agents-workbench
 ./install.sh --install    # install it
 ```
 
-Running without arguments shows the plan. `--install` installs what is missing, merges into your existing settings and keeps a backup of the configuration files it changes. `./install.sh --rollback last` restores those files and desktop settings after checking for later edits. Packages, installed agent CLIs and personal memory written afterwards stay. Open a new terminal, log out and back in once, and sign in to `claude` and `codex` yourself.
+The first line shows what would change. The second installs it and keeps a backup, so `./install.sh --rollback last` can undo it. Log out and back in once, then sign in to your agents.
 
-[docs/install.md](docs/install.md) explains the options, what happens to your existing files, the agent permission preset and what a rollback covers.
+## Just the clipboard
 
-- [Using the workspace](docs/workspace.md): menus, agent pairs, and saved workspaces that reopen with their agents.
-- [Shared memory](docs/memory.md): one place for both agents, stable project names and reinstall recovery.
-- [Fonts and colours](docs/appearance.md): the shipped appearance and its source files.
-- [Maintaining the setup](docs/maintenance.md): reviewed imports, tests and publication checks.
-- [Verification record](docs/verification.md): automated results, the real Ubuntu desktop rehearsal and its limits.
+Works with GNOME 50 and above on Wayland, on any distribution.
 
-The memory starts empty. This repository contains the setup machinery, with no personal notes, credentials or conversations.
+```bash
+git clone https://github.com/Ashwin-Baduni/linux-terminal-agents-workbench.git
+cd linux-terminal-agents-workbench
+uuid=clipboard-list@linux-terminal-agents-workbench
+mkdir -p ~/.local/share/gnome-shell/extensions
+cp -r payload/clipboard/$uuid ~/.local/share/gnome-shell/extensions/
+glib-compile-schemas ~/.local/share/gnome-shell/extensions/$uuid/schemas
+gsettings set org.gnome.shell.keybindings toggle-message-tray "['<Super>m']"
+```
 
-## Tests
+The last line moves GNOME's notification list to Super+M. Log out and back in, then switch the clipboard on in the Extensions app.
+
+## More
+
+- [Installing](docs/install.md): every option, what happens to your existing files and what a rollback covers.
+- [Using the workspace](docs/workspace.md): menus, agent pairs and saved workspaces.
+- [Shared memory](docs/memory.md): one place for both agents.
+- [Fonts and colours](docs/appearance.md): the exact values and where they live.
+- [Maintaining the setup](docs/maintenance.md): imports, tests and publication checks.
+- [Verification record](docs/verification.md): what was tested and how.
+
+The memory starts empty. This repository holds the setup and none of anyone's notes, accounts or conversations.
 
 ```bash
 tests/run.py --quick     # install into a scratch home and test it

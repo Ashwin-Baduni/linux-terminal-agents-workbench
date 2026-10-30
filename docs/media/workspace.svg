@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="460" viewBox="0 0 1000 460" xml:space="preserve" role="img" aria-label="The workspace: the Directory sidebar, two panes and the right-click menu">
+<title>The workspace: the Directory sidebar, two panes and the right-click menu</title>
+<style>
+text{font-weight:700;white-space:pre}
+@keyframes walk{0%{transform:translateY(0px)}7.692%{transform:translateY(26px)}15.385%{transform:translateY(52px)}23.077%{transform:translateY(78px)}30.769%{transform:translateY(104px)}38.462%{transform:translateY(130px)}46.154%{transform:translateY(156px)}53.846%{transform:translateY(156px)}100%{transform:translateY(156px)}}
+.dsel{animation:walk 18.2s steps(1,end) infinite}
+@keyframes menu{0%{opacity:0}53.846%{opacity:1}100%{opacity:1}}
+.menu{opacity:0;animation:menu 18.2s steps(1,end) infinite}
+@keyframes hover{0%{transform:translateY(0)}61.538%{transform:translateY(74px)}69.231%{transform:translateY(96px)}76.923%{transform:translateY(118px)}84.615%{transform:translateY(162px)}92.308%{transform:translateY(184px)}100%{transform:translateY(184px)}}
+.hover{animation:hover 18.2s steps(1,end) infinite}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+<rect x="0.5" y="0.5" width="999" height="459" rx="12" fill="#000000" stroke="#2f2f2f"/>
+<text x="500" y="24" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#e4e4e4" text-anchor="middle">Workspace 1 — ~/projects/demo-site — 🔵 Working · ⚪ Ready</text>
+<line x1="0" y1="36" x2="1000" y2="36" stroke="#2f2f2f"/>
+<line x1="250" y1="62" x2="250" y2="459" stroke="#2f2f2f"/>
+<line x1="625" y1="62" x2="625" y2="459" stroke="#2f2f2f"/>
+<line x1="0" y1="62" x2="250" y2="62" stroke="#2f2f2f"/>
+<line x1="250" y1="62" x2="625" y2="62" stroke="#ffffff" stroke-width="3"/>
+<line x1="625" y1="62" x2="1000" y2="62" stroke="#2f2f2f"/>
+<rect x="10" y="48" width="85" height="20" fill="#000000"/><text x="16" y="67" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13"><tspan fill="#e4e4e4">Directory</tspan></text>
+<rect x="260" y="48" width="148" height="20" fill="#000000"/><text x="266" y="67" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13"><tspan fill="#e4e4e4">Agent 1</tspan><tspan fill="#e4e4e4"> — </tspan><tspan fill="#89b4fa">Working</tspan></text>
+<rect x="635" y="48" width="132" height="20" fill="#000000"/><text x="641" y="67" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13"><tspan fill="#e4e4e4">Agent 2</tspan><tspan fill="#e4e4e4"> — </tspan><tspan fill="#9698a8">Ready</tspan></text>
+<rect x="16" y="78" width="44" height="20" fill="#262626"/><text x="22" y="93" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="12" fill="#d0d0d0">↑ Up</text>
+<rect x="80" y="78" width="84" height="20" fill="#262626"/><text x="86" y="93" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="12" fill="#d0d0d0">⋯ Actions</text>
+<rect x="172" y="78" width="68" height="20" fill="#262626"/><text x="178" y="93" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="12" fill="#d0d0d0">✕ Close</text>
+<rect class="dsel" x="8" y="112" width="234" height="26" rx="4" fill="#262626"/>
+<text x="18" y="130" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#89b4fa">src/</text>
+<text x="18" y="156" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#89b4fa">docs/</text>
+<text x="18" y="182" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#89b4fa">tests/</text>
+<text x="18" y="208" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">index.html</text>
+<text x="18" y="234" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">package.json</text>
+<text x="18" y="260" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">README.md</text>
+<text x="18" y="286" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">styles.css</text>
+<text x="266" y="102" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13"><tspan fill="#e4e4e4">✻ Updating the header…</tspan><tspan fill="#9698a8"> (esc to interrupt)</tspan></text>
+<text x="266" y="126" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#9698a8">  ⎿ edited src/app.js</text>
+<text x="641" y="102" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#9698a8">›</text>
+<g class="menu"><rect x="320" y="84" width="400" height="372" rx="10" fill="#000000" stroke="#9698a8"/><text x="520" y="104" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4" text-anchor="middle">Agent 1</text><rect class="hover" x="324" y="115" width="392" height="20" rx="4" fill="#3f3f3f"/><text x="336" y="130" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">Open src/app.js</text><text x="336" y="152" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">Paste</text><text x="336" y="174" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">Copy everything</text><line x1="330" y1="184" x2="710" y2="184" stroke="#2f2f2f"/><text x="336" y="204" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">Agents…</text><text x="336" y="226" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">Pair two agents…</text><text x="336" y="248" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">Project / review…</text><text x="336" y="270" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">Layout / output / resources…</text><text x="336" y="292" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">Workspaces…</text><text x="336" y="314" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">Close workspace (saved; reopen from Workspaces)</text><line x1="330" y1="324" x2="710" y2="324" stroke="#2f2f2f"/><text x="336" y="344" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">Split right</text><text x="336" y="366" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">Split down</text><text x="336" y="388" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">Show Directory</text><text x="336" y="410" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">Enlarge to full window</text><line x1="330" y1="420" x2="710" y2="420" stroke="#2f2f2f"/><text x="336" y="440" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="13" fill="#e4e4e4">Close this pane</text></g>
+</svg>
