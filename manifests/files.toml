@@ -256,6 +256,11 @@ target = ".config/yazi-sidebar/package.toml"
 
 [[file]]
 component = "workspace"
+source = "payload/workspace/yazi-sidebar/keymap.toml"
+target = ".config/yazi-sidebar/keymap.toml"
+
+[[file]]
+component = "workspace"
 kind = "link"
 target = ".config/yazi-sidebar/theme.toml"
 link = "../yazi/theme.toml"

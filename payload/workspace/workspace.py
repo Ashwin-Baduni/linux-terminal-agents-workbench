@@ -1973,6 +1973,8 @@ def action(target, name):
             spawn(workspace_args(selected), env=env)
     elif name == 'close':
         close_session(source['session'])
+    elif name == 'close-pane':
+        tmux('kill-pane', '-t', target)  # The Directory's Close: at once, where yazi's own quit takes seconds.
     elif name == 'review':
         review(target)
     elif name in ('find', 'search'):

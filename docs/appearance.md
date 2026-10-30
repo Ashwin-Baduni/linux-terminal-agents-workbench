@@ -16,6 +16,8 @@ The repository contains the actual configuration files. They remain readable so 
 | Active pane border | Heavy, pure white `#ffffff`; Ghostty draws line art twice as thick (`adjust-box-thickness = 100%`) | Workspace tmux config, Ghostty config |
 | Orchestrator / coder | `#cba6f7` / `#ffa891` | Workspace tmux config |
 | PC shutdown after a pair | Amber `#f9e2af` | The relay strip and its label |
+| Right-click menus | The item under the pointer rose `#ff91c8` and bold on a dark row `#1c1c1c` | Both tmux configs |
+| Directory buttons | Up green, Actions rose, Close red, bold, along the bottom row | `payload/workspace/yazi-sidebar/init.lua` |
 | Dialogs | Pure black, bold, rose for the chosen row and main button | `payload/workspace/dialog-theme/gtk-4.0/gtk.css` |
 | GNOME style | Dark Yaru blue, blue accent | `payload/gnome-look/gsettings.json` |
 | Dock | Bottom, 64 px icons, hides when appropriate | GNOME look settings |

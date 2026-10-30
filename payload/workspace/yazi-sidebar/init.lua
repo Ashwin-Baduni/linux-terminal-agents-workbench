@@ -1,5 +1,5 @@
--- Mouse-friendly yazi: double-click to open, plus "Up" and "Close" buttons in
--- the top bar. Single click still just selects.
+-- Mouse-friendly yazi: double-click to open, and Up / Actions / Close buttons in the bottom row.
+-- Single click still just selects.
 
 -- Double-click: folders open inside yazi, files open with their app
 -- (Markdown in glow, HTML in the browser, images in the image viewer, ...).
@@ -21,40 +21,40 @@ function Entity:click(event, up)
 	end
 end
 
--- Top-bar buttons, drawn at the right edge in this order.
+-- The buttons take the bottom row in place of yazi's file details, so the top row has the whole width for
+-- the folder's path. In the Workspace colours: Up green, Actions rose, Close red.
 local BUTTONS = {
-	{ label = " ↑ Up ", action = "leave" },
-	{ label = " ⋯ Actions ", action = "workspace-actions" },
-	{ label = " ✕ Close ", action = "quit" },
+	{ label = " ↑ Up ", action = "leave", colour = "#a6e3a1" },
+	{ label = " ⋯ Actions ", action = "actions", colour = "#ff91c8" },
+	{ label = " ✕ Close ", action = "close", colour = "#ff5555" },
 }
-local BUTTON_STYLE = ui.Style():fg("#d0d0d0"):bg("#262626")
 
-Header:children_add(function()
+function Status:redraw()
 	local spans = {}
 	for _, button in ipairs(BUTTONS) do
 		spans[#spans + 1] = ui.Span(" ")
-		spans[#spans + 1] = ui.Span(button.label):style(BUTTON_STYLE)
+		spans[#spans + 1] = ui.Span(button.label):style(ui.Style():fg(button.colour):bg("#1c1c1c"):bold())
 	end
-	return ui.Line(spans)
-end, 9000, Header.RIGHT)
+	return { ui.Line(spans):area(self._area) }
+end
 
-function Header:click(event, up)
+function Status:click(event, up)
 	if up or not event.is_left then
 		return
 	end
-	-- Walk the buttons from the right edge leftwards.
-	local right = self._area.x + self._area.w
-	for i = #BUTTONS, 1, -1 do
-		local width = ui.Line(BUTTONS[i].label):width()
-		if event.x >= right - width and event.x < right then
-			if BUTTONS[i].action == "workspace-actions" then
-                ya.emit("plugin", { "workspace" })
-            else
-                ya.emit(BUTTONS[i].action, {})
-            end
+	local x = self._area.x
+	for _, button in ipairs(BUTTONS) do
+		x = x + 1
+		local width = ui.Line(button.label):width()
+		if event.x >= x and event.x < x + width then
+			if button.action == "leave" then
+				ya.emit("leave", {})
+			else
+				ya.emit("plugin", { "workspace", button.action })
+			end
 			return
 		end
-		right = right - width - 1
+		x = x + width
 	end
 end
 

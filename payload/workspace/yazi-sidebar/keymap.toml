@@ -1,0 +1,5 @@
+# q closes the Directory at once, like its Close button (yazi's own quit takes seconds).
+[mgr]
+prepend_keymap = [
+	{ on = "q", run = "plugin workspace close", desc = "Close the Directory" },
+]
