@@ -13,7 +13,7 @@ Running without arguments shows the plan. `--install` installs what is missing, 
 
 [docs/install.md](docs/install.md) explains the options, what happens to your existing files, the agent permission preset and what a rollback covers.
 
-- [Using the workspace](docs/workspace.md): menus, agent pairs, Park and layout recovery.
+- [Using the workspace](docs/workspace.md): menus, agent pairs, and saved workspaces that reopen with their agents.
 - [Shared memory](docs/memory.md): one place for both agents, stable project names and reinstall recovery.
 - [Fonts and colours](docs/appearance.md): the shipped appearance and its source files.
 - [Maintaining the setup](docs/maintenance.md): reviewed imports, tests and publication checks.

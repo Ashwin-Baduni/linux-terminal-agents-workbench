@@ -7,6 +7,7 @@ import base64
 import contextlib
 import fcntl
 import hashlib
+import html
 import json
 import os
 from pathlib import Path
@@ -26,10 +27,17 @@ SELF = HOME / '.local/bin/workspace-control'
 CONFIG = HOME / '.config/tmux/workspace.conf'
 STATE = Path(os.environ.get('WORKSPACE_STATE_DIR', HOME / '.local/state/workspace'))
 SOCKET = os.environ.get('WORKSPACE_TMUX_SOCKET', 'workspace')
-RESURRECT = HOME / '.local/share/workspace/tmux-resurrect/scripts'
+SEP = '\x1f'
 # Yazi's snap puts ya in /snap/bin, which a desktop session's PATH may lack.
 YA = '/snap/bin/ya' if os.path.exists('/snap/bin/ya') else shutil.which('ya') or 'ya'
-SEP = '\x1f'
+# The agents' own folders, when moved for the whole session with CODEX_HOME / CLAUDE_CONFIG_DIR.
+CLAUDE_HOME = Path(os.environ.get('CLAUDE_CONFIG_DIR') or HOME / '.claude').expanduser()
+CODEX_HOME = Path(os.environ.get('CODEX_HOME') or HOME / '.codex').expanduser()
+# The Workspace's own dialog look (pure black, bold, the terminal's colours); file choosers keep GNOME's.
+THEME = HOME / '.local/share/workspace/dialog-theme'
+# Workspaces closed with X (or by the PC going off) come back as they were: the Workspaces list shows the
+# open ones and the last five closed; older ones are forgotten.
+RECENT = 5
 
 
 def run(args, *, check=True, **kwargs):
@@ -78,19 +86,46 @@ def clean(text):
     return re.sub(r'[\x00-\x1f\x7f]', ' ', str(text))
 
 
+def themed():
+    """The environment for a zenity dialog in the Workspace look. GTK reads a user stylesheet from its config
+    folder, so the dialogs get a folder of their own that borrows the real settings, fonts and dconf."""
+    if not (THEME / 'gtk-4.0/gtk.css').is_file():
+        return None
+    config = Path(os.environ.get('XDG_CONFIG_HOME') or HOME / '.config')
+    for name in ('dconf', 'glib-2.0', 'fontconfig'):
+        link = THEME / name
+        if not link.is_symlink() and (config / name).exists() and config != THEME:
+            with contextlib.suppress(OSError):
+                link.symlink_to(config / name)
+    return dict(os.environ, XDG_CONFIG_HOME=str(THEME))
+
+
+def markup(text):
+    """Plain words for zenity's --text, which reads Pango markup."""
+    return html.escape(clean(text), quote=False)
+
+
+def grey(text):
+    return '<span foreground="#9698a8">' + markup(text) + '</span>'
+
+
 def dialog(kind, title, text='', *extra):
-    result = run(['zenity', '--' + kind, '--title=' + title,
-                  '--text=' + clean(text), *extra], check=False)
+    # Message dialogs read markup; an entry's prompt is shown as it is.
+    shown = clean(text) if kind == 'entry' else markup(text)
+    result = run(['zenity', '--' + kind, '--title=' + title, '--text=' + shown, *extra], check=False, env=themed())
     return result.stdout.rstrip('\n') if result.returncode == 0 else None
 
 
-def choose(title, rows, columns=('Action',), extra=(), ok_label='Open'):
-    args = ['zenity', '--list', '--title=' + title, '--width=850', '--height=470',
-            '--column=ID', *['--column=' + c for c in columns],
-            '--hide-column=1', '--print-column=1', '--ok-label=' + ok_label, *extra]
+def choose(title, rows, columns=('Action',), extra=(), ok_label='Open', text='', width=850):
+    """A list to pick from; text (markup) goes above it. Short lists get a short dialog."""
+    height = min(470, 150 + 33 * max(len(rows), 3) + (35 if text else 0))
+    # Without words of its own, zenity says "Select items from the list below."; a one-pixel line says nothing.
+    args = ['zenity', '--list', '--title=' + title, f'--width={width}', f'--height={height}',
+            '--text=' + (text or '<span size="1">\u200c</span>'), '--column=ID', *['--column=' + c for c in columns],
+            '--hide-column=1', '--print-column=1', '--hide-header', '--ok-label=' + ok_label, *extra]
     for row in rows:
         args.extend(clean(value) for value in row)
-    result = run(args, check=False)
+    result = run(args, check=False, env=themed())
     # Zenity also prints the label of a clicked extra button.
     return result.stdout.rstrip('\n') or None
 
@@ -127,18 +162,16 @@ def catalog(update=None):
         return data
 
 
-def remember(folder, favourite=None):
+def remember(folder):
+    """Recent folders, newest first, for New's list."""
     folder = str(Path(folder).resolve())
     def update(data):
         existing = next((p for p in data['projects'] if p['path'] == folder), None)
         if existing is None:
-            existing = {'path': folder, 'favourite': False}
+            existing = {'path': folder}
             data['projects'].append(existing)
         existing['last_opened'] = time.time()
-        if favourite is not None:
-            existing['favourite'] = favourite
-        data['projects'] = sorted(data['projects'],
-                                  key=lambda p: (not p['favourite'], -p.get('last_opened', 0)))[:60]
+        data['projects'] = sorted(data['projects'], key=lambda p: -p.get('last_opened', 0))[:60]
     catalog(update)
 
 
@@ -151,7 +184,7 @@ def records(command, fields, *args):
 
 def sessions():
     return records('list-sessions', ['session_id', 'session_name', 'session_path', 'session_attached',
-                                    '@workspace_label'])
+                                    'session_created', '@workspace_label', '@workspace_key'])
 
 
 def workspace_label(session):
@@ -165,7 +198,7 @@ def panes(target=None, *, all_windows=False):
     return records('list-panes', ['pane_id', 'pane_pid', 'pane_current_path', 'pane_current_command',
                                 'pane_active', 'pane_dead', 'pane_width', 'pane_height', 'pane_title',
                                 '@name', '@workspace_status', '@workspace_agent', '@workspace_thread',
-                                '@workspace_transcript', '@workspace_started'], *args)
+                                '@workspace_transcript', '@workspace_started', '@pair_dir', '@workspace_command'], *args)
 
 
 def pane(identifier):
@@ -191,6 +224,9 @@ def new_pane(target, name, command=None, folder=None, *, vertical=False, percent
         args += [shlex.join([str(a) for a in command])]
     identifier = tmux(*args).stdout.strip()
     option(identifier, '@name', name)
+    if command:
+        # A viewer (Preview, Logs, Changes) runs it again when its workspace is reopened.
+        option(identifier, '@workspace_command', json.dumps([str(a) for a in command]))
     if name != 'Directory':
         option(identifier, 'allow-passthrough', 'on')
     return identifier
@@ -201,88 +237,602 @@ def pick_folder(title='Choose a workspace folder'):
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def workspace_rows(live, projects):
-    favourites = {p['path']: p.get('favourite', False) for p in projects}
-    selections, rows = {}, []
-    for session in live:
-        folder = session['session_path']
-        identifier = 'session:' + session['session_id']
-        selections[identifier] = {'folder': folder, 'session': session['session_id']}
-        rows.append((identifier, '★' if favourites.get(folder) else '', Path(folder).name,
-                     workspace_label(session), 'Open' if int(session['session_attached']) else 'Parked', folder))
-    opened = {s['session_path'] for s in live}
-    for project in projects:
-        folder = project['path']
-        if folder not in opened and Path(folder).is_dir():
-            identifier = 'project:' + folder
-            selections[identifier] = {'folder': folder}
-            rows.append((identifier, '★' if project.get('favourite') else '', Path(folder).name,
-                         '—', 'Closed', folder))
-    rows.sort(key=lambda row: (row[1] != '★', row[4] == 'Closed', row[2], row[3]))
+# --- Saved workspaces ----------------------------------------------------------
+# Each workspace (one tmux session) has a key that stays with it when it closes and opens again. Its record
+# says what to bring back: each window's split and, pane by pane, what ran there: which agent on which
+# conversation (and the pair it belonged to), Directory, a viewer, or a shell in its folder. The monitor keeps
+# the records current every few seconds, so closing the window with X, or the PC going off, loses nothing.
+
+AGENTS = ('claude', 'codex')
+VIEWERS = {'Preview', 'Logs', 'Changes'}  # Read-only panes whose command runs again; History is not reopened.
+# A pane being built for a reopened workspace waits on this until it gets its own command.
+PLACEHOLDER = 'sleep infinity'
+MODEL = re.compile(r'[\w.:\[\]-]{1,80}')
+EFFORT_LEVELS = {'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'}
+SESSION_ID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+LAYOUT_CELL = re.compile(r'(\d+)x(\d+),(\d+),(\d+)')
+LAYOUT_ID = re.compile(r',(\d+)(?![\dx])')
+_written = {}  # key -> the record this process last wrote, so the monitor rewrites only what changed.
+
+
+def saved_folder():
+    return STATE / 'workspaces'
+
+
+def read_record(path):
+    with contextlib.suppress(OSError, ValueError):
+        data = json.loads(Path(path).read_text())
+        if isinstance(data, dict) and data.get('key') == Path(path).stem and isinstance(data.get('windows'), list):
+            return data
+    return None
+
+
+def saved_workspaces():
+    """Every saved workspace, most recently used first."""
+    folder = saved_folder()
+    found = [r for r in (read_record(p) for p in folder.glob('*.json')) if r] if folder.is_dir() else []
+    return sorted(found, key=lambda r: -(r.get('closed') or r.get('last_seen') or 0))
+
+
+def parse_layout(text):
+    """A tmux layout string as a tree: a pane is {w, h, x, y, id}; a split has kind ('{' side by side,
+    '[' stacked) and cells instead of an id."""
+    body = text.split(',', 1)[1] if ',' in text else ''
+    position = 0
+
+    def cell():
+        nonlocal position
+        match = LAYOUT_CELL.match(body, position)
+        if not match:
+            raise ValueError('Unreadable layout: ' + text)
+        node = dict(zip('whxy', map(int, match.groups())))
+        position = match.end()
+        if body[position:position + 1] in ('{', '['):
+            node['kind'], node['cells'] = body[position], []
+            while True:
+                position += 1  # Past the opening bracket, then past each comma.
+                node['cells'].append(cell())
+                if body[position:position + 1] != ',':
+                    break
+            if body[position:position + 1] != ('}' if node['kind'] == '{' else ']'):
+                raise ValueError('Unreadable layout: ' + text)
+            position += 1
+        else:
+            match = LAYOUT_ID.match(body, position)
+            if not match:
+                raise ValueError('Unreadable layout: ' + text)
+            node['id'] = int(match[1])
+            position = match.end()
+        return node
+
+    root = cell()
+    if position != len(body):
+        raise ValueError('Unreadable layout: ' + text)
+    return root
+
+
+def leaves(node):
+    return [node] if 'cells' not in node else [leaf for cell in node['cells'] for leaf in leaves(cell)]
+
+
+def grow(node, axis, amount):
+    """Lengthen a cell along w or h; inside it, the last column (or row) along that way takes the change."""
+    node[axis] += amount
+    if 'cells' in node:
+        along = (node['kind'] == '{') == (axis == 'w')
+        for cell in node['cells'][-1:] if along else node['cells']:
+            grow(cell, axis, amount)
+
+
+def prune(node, drop):
+    """The layout without the panes whose ids are in drop, each one's room going to its neighbour."""
+    if 'cells' not in node:
+        return None if node['id'] in drop else node
+    axis = 'w' if node['kind'] == '{' else 'h'
+    kept, spare = [], 0
+    for original in node['cells']:
+        cell = prune(original, drop)
+        if cell is None:
+            if kept:
+                grow(kept[-1], axis, original[axis] + 1)
+            else:
+                spare += original[axis] + 1
+        else:
+            if spare:
+                grow(cell, axis, spare)
+                spare = 0
+            kept.append(cell)
+    if not kept:
+        return None
+    if len(kept) == 1:
+        only = kept[0]
+        grow(only, 'w', node['w'] - only['w'])
+        grow(only, 'h', node['h'] - only['h'])
+        return only
+    cells = []
+    for cell in kept:  # Splits the same way nested in each other read as one.
+        cells += cell['cells'] if cell.get('kind') == node['kind'] else [cell]
+    return {'w': node['w'], 'h': node['h'], 'x': node['x'], 'y': node['y'], 'kind': node['kind'], 'cells': cells}
+
+
+def layout_text(node):
+    """The tree as a tmux layout string, positions worked out again, with tmux's checksum."""
+    def place(n, x, y):
+        n['x'], n['y'] = x, y
+        for cell in n.get('cells', []):
+            place(cell, x, y)
+            if n['kind'] == '{':
+                x += cell['w'] + 1
+            else:
+                y += cell['h'] + 1
+
+    def text(n):
+        head = f"{n['w']}x{n['h']},{n['x']},{n['y']}"
+        if 'cells' not in n:
+            return head + ',' + str(n['id'])
+        return head + n['kind'] + ','.join(text(c) for c in n['cells']) + ('}' if n['kind'] == '{' else ']')
+
+    place(node, 0, 0)
+    body = text(node)
+    checksum = 0
+    for byte in body.encode():
+        checksum = ((checksum >> 1) + ((checksum & 1) << 15) + byte) & 0xFFFF
+    return f'{checksum:04x},{body}'
+
+
+def agent_process(pid):
+    """The Claude or Codex running in a pane, under a wrapper or a shell: (its name, its arguments)."""
+    todo, seen = [str(pid)], 0
+    while todo and seen < 80:
+        current, seen = todo.pop(0), seen + 1
+        with contextlib.suppress(OSError):
+            argv = [os.fsdecode(a) for a in Path('/proc', current, 'cmdline').read_bytes().split(b'\0')[:-1]]
+            if argv and Path(argv[0]).name in AGENTS:
+                return Path(argv[0]).name, argv
+            for task in Path('/proc', current, 'task').iterdir():
+                todo += (task / 'children').read_text().split()
+    return '', []
+
+
+def launch_options(argv):
+    """The model and effort an agent was started with, from its command line ('' when it used the defaults)."""
+    model = effort = ''
+    for index, arg in enumerate(argv[1:], 1):
+        following = argv[index + 1] if index + 1 < len(argv) else ''
+        if arg in ('--model', '-m'):
+            model = following
+        elif arg.startswith('--model='):
+            model = arg.split('=', 1)[1]
+        elif arg == '--effort':
+            effort = following
+        elif arg.startswith('--effort='):
+            effort = arg.split('=', 1)[1]
+        elif arg in ('-c', '--config'):
+            key, _, value = following.partition('=')
+            value = value.strip().strip('"\'')
+            if key.strip() == 'model_reasoning_effort':
+                effort = value
+            elif key.strip() == 'model':
+                model = value
+    return model if MODEL.fullmatch(model) else '', effort if effort in EFFORT_LEVELS else ''
+
+
+def claude_transcript(conversation):
+    """Where Claude keeps a conversation, if it still exists."""
+    if not SESSION_ID.fullmatch(conversation or ''):
+        return None
+    return next(iter(sorted((CLAUDE_HOME / 'projects').glob(f'*/{conversation}.jsonl'))), None)
+
+
+def codex_session(conversation):
+    if not SESSION_ID.fullmatch(conversation or ''):
+        return None
+    return next(iter(sorted(CODEX_SESSIONS.glob(f'*/*/*/rollout-*-{conversation}.jsonl'))), None)
+
+
+def conversation_of(p, agent, argv):
+    """The conversation an agent pane is on: from Claude's hook, or the session file Codex writes, or the
+    conversation it was started on."""
+    if agent == 'claude':
+        transcript = p['@workspace_transcript']
+        if transcript and Path(transcript).is_file():
+            return Path(transcript).stem
+    else:
+        session = open_session_file(p['pane_pid'])
+        found = SESSION_ID.search(session.name) if session else None
+        if found:
+            return found[0]
+        if SESSION_ID.fullmatch(p['@workspace_thread'] or ''):
+            return p['@workspace_thread']
+    started = ''
+    if '--resume' in argv[:-1]:
+        started = argv[argv.index('--resume') + 1]
+    elif argv[1:2] == ['resume'] and len(argv) > 2:  # codex resume [options] ID
+        started = argv[-1]
+    return started if SESSION_ID.fullmatch(started) else ''
+
+
+def pair_part(directory, pane_id, cache):
+    """A pane's part in an agent pair that is still going: {'dir', 'role', 'session'}, or None."""
+    if directory not in cache:
+        folder = Path(directory)
+        with contextlib.suppress(OSError, ValueError):
+            cache[directory] = (json.loads((folder / 'config.json').read_text()),
+                                json.loads((folder / 'status.json').read_text()) if (folder / 'status.json').is_file() else {})
+    config, status = cache.get(directory) or ({}, {})
+    if not config or status.get('mode') == 'stopped':
+        return None
+    role = 'relay' if config.get('relay_pane') == pane_id else \
+        next((r for r, p in (config.get('panes') or {}).items() if p == pane_id), '')
+    return {'dir': directory, 'role': role, 'session': (status.get('sessions') or {}).get(role, '')} if role else None
+
+
+def starting_agent(pid, part, cache):
+    """An agent pane in its first moment, before Claude or Codex itself is running: read from the wrapper that
+    starts it (run-agent here, or agent-pair's), so a workspace closed right after opening keeps it."""
+    with contextlib.suppress(OSError):
+        argv = [os.fsdecode(a) for a in Path('/proc', str(pid), 'cmdline').read_bytes().split(b'\0')[:-1]]
+        if 'run-agent' not in argv:
+            return {}
+        rest = argv[argv.index('run-agent') + 1:]
+
+        def value(flag):
+            return rest[rest.index(flag) + 1] if flag in rest[:-1] else ''
+
+        if rest[:1] and rest[0] in AGENTS:
+            kind, conversation = rest[0], value('--id')
+        elif part and part['role'] in ('orchestrator', 'coder'):
+            config = (cache.get(part['dir']) or ({}, {}))[0]
+            kind, conversation = config.get('roles', {}).get(part['role'], {}).get('agent', ''), value('--resume')
+        else:
+            return {}
+        if kind in AGENTS:
+            return {'kind': kind, 'conversation': conversation if SESSION_ID.fullmatch(conversation) else '',
+                    'model': value('--model') if MODEL.fullmatch(value('--model')) else '',
+                    'effort': value('--effort') if value('--effort') in EFFORT_LEVELS else ''}
+    return {}
+
+
+def describe_pane(p, cache):
+    """What to bring back in this pane, or None for a pane that is not reopened (History, a finished pair's Relay)."""
+    item = {'id': int(p['pane_id'][1:]), 'name': p['@name'], 'cwd': p['pane_current_path'], 'active': p['pane_active'] == '1'}
+    part = pair_part(p['@pair_dir'], p['pane_id'], cache) if p['@pair_dir'] else None
+    if p['@name'] == 'Directory':
+        return {**item, 'kind': 'directory'}
+    if part and part['role'] == 'relay':
+        return {**item, 'kind': 'relay', 'pair': part['dir']}
+    agent, argv = agent_process(p['pane_pid'])
+    if agent:
+        model, effort = launch_options(argv)
+        item.update(kind=agent, conversation=conversation_of(p, agent, argv), model=model, effort=effort)
+    else:
+        item.update(starting_agent(p['pane_pid'], part, cache))
+    if item.get('kind'):
+        if part:
+            item.update(pair=part['dir'], role=part['role'], conversation=part['session'] or item['conversation'])
+        return item
+    if p['@name'] in ('Relay', 'History'):
+        return None
+    if p['@name'] in VIEWERS and p['@workspace_command']:
+        with contextlib.suppress(ValueError):
+            command = json.loads(p['@workspace_command'])
+            if isinstance(command, list) and command and all(isinstance(a, str) for a in command):
+                return {**item, 'kind': 'viewer', 'command': command}
+    return {**item, 'kind': 'shell'}
+
+
+def capture(session):
+    """A workspace as it is now, window by window (Resources is left out)."""
+    windows, cache = [], {}
+    for window in records('list-windows', ['window_id', 'window_name', 'window_layout', 'window_active'],
+                          '-t', session['session_id']):
+        if window['window_name'] == 'Resources':
+            continue
+        try:
+            tree = parse_layout(window['window_layout'])
+        except ValueError:
+            continue
+        found = {int(p['pane_id'][1:]): p for p in panes(window['window_id'])}
+        items, drop = [], set()
+        for leaf in leaves(tree):
+            item = describe_pane(found[leaf['id']], cache) if leaf['id'] in found else None
+            if item is None:
+                drop.add(leaf['id'])
+            else:
+                items.append(item)
+        tree = prune(tree, drop)
+        if tree and items:
+            windows.append({'name': window['window_name'], 'active': window['window_active'] == '1',
+                            'layout': layout_text(tree), 'panes': items})
+    return windows
+
+
+def system_stopping():
+    """While the PC shuts down or the user logs out, panes close one by one: that is never saved."""
+    for scope in ([], ['--user']):
+        if run(['systemctl', *scope, 'is-system-running'], check=False).stdout.strip() == 'stopping':
+            return True
+    return False
+
+
+def save_records():
+    """Bring each open workspace's record up to date, and mark the ones that have closed."""
+    folder = saved_folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    now, stopping = time.time(), None
+    with (STATE / 'saved.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        alive = set()
+        for s in sessions():
+            key = s['@workspace_key']
+            if not key:
+                # A session from before saving existed, or a pair window opened on its own. One still being
+                # built has no key yet (it gets one once complete), and one younger than this may be one.
+                if now - float(s['session_created'] or now) < 10:
+                    continue
+                key = uuid.uuid4().hex
+                tmux('set-option', '-t', s['session_id'], '@workspace_key', key, check=False)
+            alive.add(key)
+            windows = capture(s)
+            if not windows:
+                continue
+            path = folder / (key + '.json')
+            old = _written.get(key) or read_record(path) or {}
+            record = {'key': key, 'folder': s['session_path'], 'label': workspace_label(s), 'windows': windows,
+                      'opened': old.get('opened') or now, 'closed': None, 'last_seen': now}
+            same = all(old.get(field) == record[field] for field in ('folder', 'label', 'windows', 'closed'))
+            if same and now - old.get('last_seen', 0) < 60:
+                continue
+            if not same:
+                stopping = system_stopping() if stopping is None else stopping
+                if stopping:
+                    return
+            atomic_json(path, record)
+            _written[key] = record
+        records_now = saved_workspaces()
+        for record in records_now:
+            if record['key'] in alive or record.get('closed'):
+                continue
+            stopping = system_stopping() if stopping is None else stopping
+            if stopping:
+                return
+            # Closed while this process watched (X, right-click → Close workspace): now. Otherwise (the PC went off) when last seen.
+            seen = record.get('last_seen') or now
+            record['closed'] = now if record['key'] in _written and now - seen < 90 else seen
+            atomic_json(folder / (record['key'] + '.json'), record)
+            _written[record['key']] = record
+        closed = sorted((r for r in records_now if r['key'] not in alive and r.get('closed')), key=lambda r: -r['closed'])
+        for record in closed[RECENT:]:
+            (folder / (record['key'] + '.json')).unlink(missing_ok=True)
+            _written.pop(record['key'], None)
+
+
+def run_command(item):
+    """The command that brings a pane back ([] for a shell)."""
+    kind = item['kind']
+    if kind in AGENTS:
+        exists = claude_transcript(item.get('conversation')) if kind == 'claude' else codex_session(item.get('conversation'))
+        command = [SELF, 'run-agent', kind, 'resume' if exists else 'new', '--keep-name', '--quiet']
+        if exists:
+            command += ['--id', item['conversation']]
+        for flag in ('model', 'effort'):
+            if item.get(flag):
+                command += ['--' + flag, item[flag]]
+        return command
+    if kind == 'directory':
+        return [HOME / '.local/bin/work-files']
+    if kind == 'viewer':
+        return item['command']
+    return []
+
+
+def restore_workspace(key):
+    """Open a closed workspace as it was: its windows and splits, each agent back in its pane on its own
+    conversation, Directory, viewers and shells in their folders. A pair comes back paused."""
+    record = read_record(saved_folder() / (key + '.json'))
+    if not record:
+        raise ValueError('That workspace is no longer saved. Choose New to start one in its folder.')
+    folder = record['folder']
+    if not Path(folder).is_dir():
+        raise ValueError('Its folder is gone: ' + folder)
+    STATE.mkdir(parents=True, exist_ok=True)
+    with (STATE / 'open.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        running = next((s for s in sessions() if s['@workspace_key'] == key), None)
+        if running:
+            return running['session_id']
+        name = 'work-' + hashlib.sha256(folder.encode()).hexdigest()[:12]
+        if any(s['session_name'] == name for s in sessions()):
+            name += '-' + uuid.uuid4().hex[:8]
+        session = None
+        try:
+            session = build(record, name, folder)
+        except BaseException:
+            if session is None:
+                tmux('kill-session', '-t', '=' + name, check=False)
+            raise
+        tmux('set-option', '-t', session, '@workspace_path', folder)
+        tmux('set-option', '-t', session, '@workspace_label', record.get('label') or free_label(folder))
+        # Its own split comes back as it was: no evening out when the window opens.
+        tmux('set-option', '-t', session, '@workspace_restored', '1')
+        tmux('set-option', '-t', session, '@workspace_key', key)  # Complete: the monitor may save it again.
+        atomic_json(saved_folder() / (key + '.json'), {**record, 'closed': None, 'opened': time.time(), 'last_seen': time.time()})
+        _written.pop(key, None)
+        remember(folder)
+    return session
+
+
+def build(record, name, folder):
+    """The panes of a saved workspace, with their layouts, then each one's command."""
+    session, starts, pairs, active_window = None, [], {}, None
+    for window in record['windows']:
+        items = window.get('panes') or []
+        if not items:
+            continue
+        cwds = [item['cwd'] if Path(item.get('cwd') or '').is_dir() else folder for item in items]
+        holder = [[] if item['kind'] == 'shell' else [PLACEHOLDER] for item in items]
+        fields = '-P', '-F', '#{session_id}' + SEP + '#{window_id}' + SEP + '#{pane_id}'
+        if session is None:
+            out = tmux('-f', CONFIG, 'new-session', '-d', *fields, '-s', name, '-c', cwds[0], '-x', '300', '-y', '80',
+                       *holder[0]).stdout.strip()
+        else:
+            out = tmux('new-window', '-d', *fields, '-t', session + ':', '-c', cwds[0], *holder[0]).stdout.strip()
+        session, window_id, first = out.split(SEP)
+        if window.get('name') == 'Pair':
+            tmux('rename-window', '-t', window_id, 'Pair')
+        ids = [first]
+        for cwd, command in zip(cwds[1:], holder[1:]):
+            ids.append(tmux('split-window', '-d', '-h', '-f', '-t', ids[-1], '-P', '-F', '#{pane_id}', '-c', cwd,
+                            *command).stdout.strip())
+        tree = parse_layout(window['layout'])
+        tmux('select-layout', '-t', window_id, layout_text(tree))
+        for pane_id, item, cwd in zip(ids, items, cwds):
+            if item.get('name'):
+                option(pane_id, '@name', item['name'])
+            if item['kind'] != 'directory':
+                option(pane_id, 'allow-passthrough', 'on')
+            if item.get('pair') and item['kind'] in ('relay', *AGENTS):
+                pairs.setdefault(item['pair'], {})[item.get('role') or 'relay'] = (pane_id, item, cwd)
+            else:
+                starts.append((pane_id, item, cwd))
+            if item.get('active'):
+                tmux('select-pane', '-t', pane_id)
+        if window.get('active'):
+            active_window = window_id
+    if session is None:
+        raise ValueError('That workspace has nothing saved to bring back.')
+    for directory, parts in pairs.items():
+        if {'orchestrator', 'coder', 'relay'} <= parts.keys() and revive_pair(directory, parts):
+            continue
+        for role, (pane_id, item, cwd) in parts.items():
+            if role == 'relay':
+                tmux('kill-pane', '-t', pane_id, check=False)  # The pair cannot come back: just its agents do.
+            else:
+                starts.append((pane_id, item, cwd))
+    for pane_id, item, cwd in starts:
+        command = run_command(item)
+        if command or item['kind'] == 'shell':
+            # A shell pane started as one; the others replace their placeholder.
+            if command:
+                tmux('respawn-pane', '-k', '-t', pane_id, '-c', cwd, shlex.join(map(str, command)))
+            if item['kind'] == 'viewer':
+                option(pane_id, '@workspace_command', json.dumps(command))
+            option(pane_id, '@workspace_status', 'Starting' if item['kind'] in AGENTS else 'Ready')
+    if active_window:
+        tmux('select-window', '-t', active_window)
+    return session
+
+
+def revive_pair(directory, parts):
+    """A pair that was still going: agent-pair restarts both agents on their conversations and its relay, paused."""
+    args = [os.environ.get('WORKSPACE_AGENT_PAIR', HOME / '.local/bin/agent-pair'), 'revive', directory,
+            '--relay', parts['relay'][0]]
+    for role in ('orchestrator', 'coder'):
+        pane_id, item, _ = parts[role]
+        args += ['--' + role, pane_id]
+        if item.get('conversation'):
+            args += ['--' + role + '-session', item['conversation']]
+    result = run(args, check=False, timeout=60)
+    return result.returncode == 0
+
+
+def ago(moment):
+    seconds = max(0, time.time() - moment)
+    if seconds < 90:
+        return 'just now'
+    if seconds < 3600:
+        return f'{round(seconds / 60)} min ago'
+    if seconds < 86400:
+        return f'{round(seconds / 3600)} h ago'
+    days = round(seconds / 86400)
+    return 'yesterday' if days <= 1 else f'{days} days ago'
+
+
+def agents_text(windows):
+    """What ran in a workspace, for its row: 'Pair · Codex → Claude · Claude', 'Claude · Codex' or 'Terminal'."""
+    items = [p for w in windows for p in w.get('panes', [])]
+    roles = {p['role']: p['kind'].title() for p in items if p.get('role') in ('orchestrator', 'coder')}
+    parts = ['Pair · ' + roles['orchestrator'] + ' → ' + roles['coder']] if len(roles) == 2 else []
+    parts += [p['kind'].title() for p in items if p['kind'] in AGENTS and not (len(roles) == 2 and p.get('role'))]
+    if parts:
+        return ' · '.join(parts)
+    return 'Terminal' if any(p['kind'] == 'shell' for p in items) else '—'
+
+
+def free_label(folder):
+    """Workspace 1, 2, … within one folder: the lowest number no open or saved workspace there uses."""
+    used = {workspace_label(s) for s in sessions() if s['session_path'] == folder}
+    used |= {r.get('label') for r in saved_workspaces() if r.get('folder') == folder}
+    number = 1
+    while f'Workspace {number}' in used:
+        number += 1
+    return f'Workspace {number}'
+
+
+HINT = ('Open brings a workspace back as you left it: the same panes, agents and conversations. '
+        'Closing its window saves it.')
+
+
+def workspace_entries():
+    """Open workspaces first, then the last five closed ones, and what each row opens."""
+    save_records()
+    live = sessions()
+    saved = saved_workspaces()
+    by_key = {r['key']: r for r in saved}
+    rows, selections = [], {}
+    for s in live:
+        folder, identifier = s['session_path'], 'session:' + s['session_id']
+        selections[identifier] = {'folder': folder, 'session': s['session_id']}
+        rows.append((identifier, Path(folder).name, workspace_label(s),
+                     agents_text(by_key.get(s['@workspace_key'], {}).get('windows', [])), 'Open', where(folder)))
+    open_keys = {s['@workspace_key'] for s in live}
+    closed = sorted((r for r in saved if r['key'] not in open_keys and r.get('closed') and Path(r['folder']).is_dir()),
+                    key=lambda r: -r['closed'])
+    for record in closed[:RECENT]:
+        identifier = 'saved:' + record['key']
+        selections[identifier] = {'folder': record['folder'], 'restore': record['key']}
+        rows.append(closed_row(record))
     return rows, selections
 
 
-def close_workspace_picker():
-    live = sessions()
-    if not live:
-        info('No running or parked workspaces to close.')
-        return
-    rows = [(s['session_id'], workspace_label(s), Path(s['session_path']).name,
-             'Open' if int(s['session_attached']) else 'Parked', s['session_path']) for s in live]
-    selected = choose('Close a workspace — stop its agents', rows,
-                      ('Workspace', 'Project', 'State', 'Folder'), ok_label='Close workspace')
-    session = next((s for s in live if s['session_id'] == selected), None)
-    if session and dialog('question', 'Close workspace',
-                          'Stop all terminals and agents in ' + workspace_label(session) +
-                          '? Folder: ' + session['session_path']) is not None:
-        tmux('kill-session', '-t', session['session_id'], check=False)
+def closed_row(record):
+    return ('saved:' + record['key'], Path(record['folder']).name, record.get('label') or '',
+            agents_text(record['windows']), 'Closed ' + ago(record['closed']), where(record['folder']))
+
+
+def where(folder):
+    """The folder a project sits in, for its row: the project's own name is the first column."""
+    return 'in ' + home_path(str(Path(folder).parent))
+
+
+def close_session(identifier):
+    """Stop a workspace and its agents; it is saved first, so Open brings it back as it was."""
+    save_records()
+    tmux('kill-session', '-t', identifier, check=False)
+    save_records()
+
+
+def new_folder():
+    """New: a recent folder, or any other."""
+    projects = [p for p in catalog()['projects'] if Path(p['path']).is_dir()]
+    if not projects:
+        return pick_folder()
+    selected = choose('New workspace', [(p['path'], Path(p['path']).name, home_path(p['path'])) for p in projects],
+                      ('Project', 'Folder'), ('--extra-button=Other folder',), ok_label='Create',
+                      text=grey('A fresh workspace with two empty panes, in the folder you choose.'))
+    return pick_folder() if selected == 'Other folder' else selected
 
 
 def picker():
+    """Cancel, Open or New: a window closes with its X, and New covers any folder."""
     while True:
-        live = sessions()
-        projects = catalog()['projects']
-        for path in {s['session_path'] for s in live}:
-            if not any(p['path'] == path for p in projects):
-                projects.append({'path': path, 'favourite': False, 'last_opened': 0})
-        projects.sort(key=lambda p: (not p['favourite'], -p.get('last_opened', 0)))
-        rows, selections = workspace_rows(live, projects)
-        result = choose('Workspaces — X/Quit stops agents; Park keeps them running', rows,
-                        ('Favourite', 'Project', 'Workspace', 'State', 'Folder'),
-                        ('--extra-button=New workspace…', '--extra-button=Close workspace…',
-                         '--extra-button=More…'))
-        if result == 'Close workspace…':
-            close_workspace_picker()
-            continue
-        if result == 'New workspace…':
-            folder = choose('New independent workspace',
-                            [(p['path'], Path(p['path']).name, p['path']) for p in projects if Path(p['path']).is_dir()],
-                            ('Project', 'Folder'), ('--extra-button=Choose folder…',), ok_label='Create workspace')
-            if folder == 'Choose folder…':
-                folder = pick_folder()
+        rows, selections = workspace_entries()
+        result = choose('Workspaces', rows, ('Project', 'Workspace', 'Agents', 'State', 'Folder'),
+                        ('--extra-button=New',), text=grey(HINT), width=980)
+        if result == 'New':
+            folder = new_folder()
             if folder:
                 return {'folder': folder, 'new': True}
-            continue
-        if result == 'More…':
-            result = choose('Workspace options', [('folder', 'Choose a project folder'),
-                                                  ('favourites', 'Manage favourites'),
-                                                  ('restore', 'Restore saved layouts')])
-            if result == 'folder':
-                folder = pick_folder()
-                if folder:
-                    return {'folder': folder}
-                continue
-            if not result:
-                continue
-        if result == 'favourites':
-            chosen = choose('Toggle a favourite', [(p['path'], '★ ' + p['path'] if p['favourite'] else p['path'])
-                                                   for p in projects], ok_label='Toggle favourite')
-            if chosen:
-                old = next(p for p in projects if p['path'] == chosen)
-                remember(chosen, not old['favourite'])
-            continue
-        if result == 'restore':
-            restore()
             continue
         return selections.get(result)
 
@@ -297,7 +847,9 @@ def ensure_session(folder, new=False):
         existing = None if new else next((s for s in sessions() if s['session_path'] == folder), None)
         if existing:
             identifier = existing['session_id']
+            tmux('set-option', '-t', identifier, '@workspace_label', workspace_label(existing))
         else:
+            label = free_label(folder)
             name = 'work-' + hashlib.sha256(folder.encode()).hexdigest()[:12]
             if any(s['session_name'] == name for s in sessions()):
                 name += '-' + uuid.uuid4().hex[:8]
@@ -310,9 +862,9 @@ def ensure_session(folder, new=False):
             # Directory opens on demand from the right-click menu (Show Directory), not at start.
             tmux('select-pane', '-t', first)
             tmux('set-option', '-t', identifier, 'destroy-unattached', 'off')
+            tmux('set-option', '-t', identifier, '@workspace_label', label)
+            tmux('set-option', '-t', identifier, '@workspace_key', uuid.uuid4().hex)
         tmux('set-option', '-t', identifier, '@workspace_path', folder)
-        current = next(s for s in sessions() if s['session_id'] == identifier)
-        tmux('set-option', '-t', identifier, '@workspace_label', workspace_label(current))
         remember(folder)
     return identifier
 
@@ -324,15 +876,17 @@ def workspace_args(selection):
         args.append('--new')
     elif selection.get('session'):
         args += ['--session', selection['session']]
+    elif selection.get('restore'):
+        args += ['--restore', selection['restore']]
     return args
 
 
-def open_workspace(folder=None, pick=False, new=False, session=None):
+def open_workspace(folder=None, pick=False, new=False, session=None, restore=None):
     if pick:
         selected = picker()
         if not selected:
             return
-        folder, session = selected['folder'], selected.get('session')
+        folder, session, restore = selected['folder'], selected.get('session'), selected.get('restore')
         new = new or selected.get('new', False)
     folder = str(Path(folder or os.getcwd()).resolve())
     if not Path(folder).is_dir():
@@ -341,15 +895,17 @@ def open_workspace(folder=None, pick=False, new=False, session=None):
     expected_socket = tmux('display-message', '-p', '#{socket_path}', check=False).stdout.strip() if inside else ''
     foreign_tmux = inside and inside.split(',')[0] != expected_socket
     if not sys.stdout.isatty() or (new and inside) or foreign_tmux:
-        args = workspace_args({'folder': folder, 'new': new, 'session': session})
+        args = workspace_args({'folder': folder, 'new': new, 'session': session, 'restore': restore})
         os.environ.pop('TMUX', None)
         os.environ.pop('TMUX_PANE', None)
         os.execvp(args[0], args)
     if session:
         selected = next((s for s in sessions() if s['session_id'] == session), None)
         if not selected or selected['session_path'] != folder:
-            raise ValueError('That workspace has closed. Choose the project again from Workspace.')
+            raise ValueError('That workspace has closed. Choose it again from Workspace.')
         target = session
+    elif restore:
+        target = restore_workspace(restore)
     else:
         target = ensure_session(folder, new=new)
     if os.environ.get('TMUX'):
@@ -450,15 +1006,22 @@ class AppServer:
         raise OSError('Codex request timed out.')
 
 
+# An agent waiting on the human says what for: a permission prompt, or a question.
+# 'Needs input' is the older word, still set by pairs started before the change.
+ASKING = ('Permission required', 'Clarification requested', 'Needs input')
+
+
 def status_for_thread(thread, previous=''):
     status = thread.get('status', {})
     kind = status.get('type')
     if kind == 'active':
-        return 'Needs input' if set(status.get('activeFlags', [])) & {'waitingOnApproval', 'waitingOnUserInput'} else 'Working'
+        flags = set(status.get('activeFlags', []))
+        return ('Permission required' if 'waitingOnApproval' in flags else
+                'Clarification requested' if 'waitingOnUserInput' in flags else 'Working')
     if kind == 'systemError':
         return 'Error'
     if kind == 'idle':
-        return 'Finished' if previous in ('Working', 'Needs input', 'Finished') else 'Ready'
+        return 'Finished' if previous in ('Working', 'Finished', *ASKING) else 'Ready'
     return 'Ready'
 
 
@@ -484,7 +1047,7 @@ def set_status(target, status, *, attention=False):
         return
     option(target, '@workspace_status', status)
     refresh_titles()
-    if attention and status in ('Finished', 'Needs input', 'Error') and previous in ('Working', 'Needs input'):
+    if attention and status in ('Finished', 'Error', *ASKING) and previous in ('Working', *ASKING):
         notify(target, status)
 
 
@@ -492,6 +1055,7 @@ def set_status(target, status, *, attention=False):
 TOOL_PANES = {'Directory', 'Preview', 'Logs', 'Changes', 'History', 'GPU', 'Relay'}
 # Window titles cannot be coloured, so each state gets a coloured dot in the pane labels' colours.
 TITLE_STATES = {'Working': '🔵 Working', 'Starting': '🔵 Starting', 'Finished': '🟢 Finished',
+                'Permission required': '🔴 Permission required', 'Clarification requested': '🔴 Clarification requested',
                 'Needs input': '🔴 Needs you', 'Error': '🔴 Error', 'Ready': '⚪ Ready', 'Running': '⚪ Running',
                 'Stopped': '⚪ Stopped'}
 
@@ -604,6 +1168,10 @@ def monitor():
                 monitor_once()
             except (OSError, ValueError, KeyError, subprocess.SubprocessError):
                 pass  # A pane may disappear while the monitor is polling it.
+        try:
+            save_records()
+        except Exception as exc:  # Saving must never stop the activity indicators.
+            print('Saving workspaces failed:', type(exc).__name__, exc, file=sys.stderr, flush=True)
         time.sleep(3)
 
 
@@ -621,14 +1189,25 @@ def hook():
             return
         with server(socket_name if private else SOCKET):
             option(target, '@workspace_agent', 'claude')
-            if event.get('transcript_path'):
+            # A background helper (subagent) reports its tool calls through these same hooks, marked
+            # with agent_id. They keep the pane's label honest (work is going on) but say nothing about
+            # the conversation itself: whether it is mid-turn, which transcript it writes, or what a pair sees.
+            helper = bool(event.get('agent_id'))
+            if event.get('transcript_path') and not helper:
                 option(target, '@workspace_transcript', event['transcript_path'])
             name = event.get('hook_event_name')
+            turn = None if helper or (name == 'SessionStart' and event.get('source') == 'compact') else TURN.get(name)
+            if turn:
+                # The conversation's own turn, for an agent pair deciding whether it may type in this pane.
+                option(target, '@workspace_turn', turn)
+                option(target, '@workspace_turn_at', f'{time.time():.1f}')
             mapping = {'SessionStart': 'Ready', 'UserPromptSubmit': 'Working', 'PreToolUse': 'Working',
-                       'PermissionRequest': 'Needs input', 'Stop': 'Finished', 'StopFailure': 'Error', 'SessionEnd': 'Ready'}
+                       'PermissionRequest': 'Permission required', 'Stop': 'Finished', 'StopFailure': 'Error', 'SessionEnd': 'Ready'}
             state = mapping.get(name)
-            if name == 'Notification' and event.get('notification_type') in ('permission_prompt', 'elicitation_dialog'):
-                state = 'Needs input'
+            if name == 'Notification' and event.get('notification_type') == 'permission_prompt':
+                state = 'Permission required'
+            elif name == 'Notification' and event.get('notification_type') == 'elicitation_dialog':
+                state = 'Clarification requested'
             if state:
                 # Ordinary tabs keep their previous behavior: no desktop notifications.
                 set_status(target, state, attention=not private)
@@ -638,6 +1217,10 @@ def hook():
 
 
 PAIR_EVENTS = ('UserPromptSubmit', 'Stop', 'StopFailure', 'SessionStart', 'SessionEnd')
+# Whether Claude's conversation itself is in a turn. An interrupted turn (Esc) sends no Stop, so readers
+# also look at @workspace_turn_at: a turn they cannot see on screen counts only while it is fresh.
+TURN = {'UserPromptSubmit': 'working', 'PreToolUse': 'working', 'PermissionRequest': 'working',
+        'Stop': 'idle', 'StopFailure': 'idle', 'SessionStart': 'idle', 'SessionEnd': 'idle'}
 
 
 def forward_to_pair(target, event):
@@ -647,15 +1230,23 @@ def forward_to_pair(target, event):
     name = event.get('hook_event_name')
     if os.environ.get('AGENT_PAIR_DIR') or name not in PAIR_EVENTS + ('PreToolUse',):
         return  # Agents launched by agent-pair report through their own hook.
+    if event.get('agent_id') and name != 'PreToolUse':
+        return  # A background helper's turn is not the agent's own; its tool calls still count as signs of life.
     values = tmux('display-message', '-p', '-t', target, '#{@pair_dir}' + SEP + '#{@pair_role}',
                   check=False).stdout.rstrip('\n').split(SEP)
     if len(values) != 2 or values[1] not in ('orchestrator', 'coder') or not Path(values[0], 'events').is_dir():
         return
     if name == 'PreToolUse':
         Path(values[0], 'heartbeat-' + values[1]).touch()
+        # A message the orchestrator marked PAIR-NOW reaches Claude next to this tool call; never a helper's.
+        urgent = None if event.get('agent_id') else take_urgent(values[0], values[1])
+        if urgent:
+            print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'additionalContext': urgent}}))
         return
+    # Its background work and own check-ins tell the relay that it will wake by itself, and which plain-text
+    # prompts are its scheduled check-ins rather than the human typing.
     fields = ('hook_event_name', 'session_id', 'prompt', 'last_assistant_message', 'model', 'transcript_path',
-              'source', 'reason', 'error', 'error_details')
+              'source', 'reason', 'error', 'error_details', 'background_tasks', 'session_crons', 'prompt_id', 'effort')
     data = {key: event[key] for key in fields if event.get(key) is not None}
     data.update(role=values[1], time=time.time())
     events = Path(values[0], 'events')
@@ -665,19 +1256,52 @@ def forward_to_pair(target, event):
     temp.replace(events / f'{time.time_ns()}-{values[1]}.json')
 
 
-def run_agent(agent, mode):
+def take_urgent(directory, role):
+    """The pair's oldest unread urgent message for this agent, claimed so the relay never sends it as well
+    (agent-pair claims one the same way)."""
+    folder = Path(directory, 'urgent', role)
+    for path in sorted(folder.glob('*.md')) if folder.is_dir() else []:
+        taken = path.with_suffix('.read')
+        try:
+            path.rename(taken)
+        except OSError:
+            continue
+        events = Path(directory, 'events')
+        with tempfile.NamedTemporaryFile(mode='w', dir=events, prefix='.', delete=False) as file:
+            json.dump({'hook_event_name': 'UrgentRead', 'file': taken.name, 'role': role, 'time': time.time()}, file)
+            temp = Path(file.name)
+        temp.replace(events / f'{time.time_ns()}-{role}.json')
+        return taken.read_text()
+    return None
+
+
+def run_agent(agent, mode, conversation='', model='', effort='', keep_name=False, quiet=False):
+    """An agent in this pane: new, a conversation to choose, the latest one, or (reopening a workspace) the
+    conversation it was on, with the model and effort it was started with. quiet: no Codex update prompt
+    in the way of a reopened conversation (Update now is its default answer)."""
     target = os.environ.get('TMUX_PANE')
     if target:
         option(target, '@workspace_agent', agent)
-        option(target, '@workspace_thread', '')
-        option(target, '@workspace_transcript', '')
-        option(target, '@name', 'Claude' if agent == 'claude' else 'Codex')
+        # A conversation it resumes is known from the start, so the workspace saves it even before the agent reports.
+        transcript = claude_transcript(conversation) if agent == 'claude' and conversation else None
+        option(target, '@workspace_thread', conversation if agent == 'codex' else '')
+        option(target, '@workspace_transcript', transcript or '')
+        if not keep_name:
+            option(target, '@name', 'Claude' if agent == 'claude' else 'Codex')
         set_status(target, 'Starting')
-    args = [agent]
-    if mode == 'resume':
-        args += ['--resume'] if agent == 'claude' else ['resume']
-    elif mode == 'continue':
-        args += ['--continue'] if agent == 'claude' else ['resume', '--last']
+    options = []
+    if model:
+        options += ['--model', model] if agent == 'claude' else ['-m', model]
+    if effort:
+        options += ['--effort', effort] if agent == 'claude' else ['-c', 'model_reasoning_effort=' + json.dumps(effort)]
+    if quiet and agent == 'codex':
+        options += ['-c', 'check_for_update_on_startup=false']
+    if agent == 'claude':
+        args = ['claude', *options, *({'resume': ['--resume', *([conversation] if conversation else [])],
+                                        'continue': ['--continue']}.get(mode, []))]
+    else:
+        args = ['codex', *({'resume': ['resume'], 'continue': ['resume', '--last']}.get(mode, [])), *options,
+                *([conversation] if mode == 'resume' and conversation else [])]
     try:
         subprocess.run(args, check=False)
     finally:
@@ -810,6 +1434,7 @@ def preview(target, path):
     command = shlex.join([str(SELF), 'render-preview', str(path)])
     if existing:
         tmux('respawn-pane', '-k', '-t', existing['pane_id'], command)
+        option(existing['pane_id'], '@workspace_command', json.dumps([str(SELF), 'render-preview', str(path)]))
     else:
         new_pane(target, 'Preview', [SELF, 'render-preview', path], percent=40)
 
@@ -912,7 +1537,7 @@ def pane_output(target, action):
         open_file(path)
 
 
-CODEX_SESSIONS = Path(os.environ.get('CODEX_HOME') or HOME / '.codex').expanduser() / 'sessions'
+CODEX_SESSIONS = CODEX_HOME / 'sessions'
 CLAUDE_TOOLS = {'Bash': ('ran', 'command'), 'Read': ('read', 'file_path'), 'Edit': ('edited', 'file_path'),
                 'MultiEdit': ('edited', 'file_path'), 'Write': ('wrote', 'file_path'),
                 'NotebookEdit': ('edited', 'notebook_path'), 'Grep': ('searched for', 'pattern'),
@@ -1241,7 +1866,7 @@ def sidebar(folder, selected, target, instance):
                ('mkdir', 'New folder'), ('hidden', 'Show / hide hidden files'),
                ('send', 'Paste selected path into an agent'), ('preview', 'Preview selected file'),
                ('find', 'Find a file'), ('search', 'Search inside project files'),
-               ('review', 'Review Git changes'), ('fav', 'Add / remove project favourite')]
+               ('review', 'Review Git changes')]
     action = choose('Directory actions', choices)
     if not action:
         return
@@ -1278,75 +1903,11 @@ def sidebar(folder, selected, target, instance):
         find_file(target, action == 'search')
     elif action == 'review':
         review(target)
-    elif action == 'fav':
-        toggle_favourite(target)
-
-
-def toggle_favourite(target):
-    folder = pane(target)['root']
-    old = next((p for p in catalog()['projects'] if p['path'] == folder), {})
-    remember(folder, not old.get('favourite', False))
-    tmux('display-message', '-t', target, 'Favourite removed' if old.get('favourite') else 'Added to favourites')
 
 
 def snapshot():
-    live = sessions()
-    if not live:
-        return
-    STATE.mkdir(parents=True, exist_ok=True)
-    with (STATE / 'snapshot.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        metadata = {'sessions': live, 'panes': []}
-        for s in live:
-            for p in panes(s['session_id'], all_windows=True):
-                index = tmux('display-message', '-p', '-t', p['pane_id'], '#{window_index}' + SEP + '#{pane_index}').stdout.strip()
-                metadata['panes'].append({'session_name': s['session_name'], 'index': index,
-                                          'name': p['@name'], 'agent': p['@workspace_agent']})
-        socket_path = tmux('display-message', '-p', '#{socket_path}').stdout.strip()
-        pid = tmux('display-message', '-p', '#{pid}').stdout.strip()
-        env = dict(os.environ, TMUX=socket_path + ',' + pid + ',0')
-        # tmux-resurrect names snapshots to the second. Saving twice in that
-        # second compares the file to itself and deletes the active snapshot.
-        saved = STATE / 'resurrect/last'
-        if saved.is_symlink() and saved.resolve().name == time.strftime('tmux_resurrect_%Y%m%dT%H%M%S.txt'):
-            time.sleep(1.05 - time.time() % 1)
-        run([RESURRECT / 'save.sh', 'quiet'], env=env, umask=0o077)
-        if not saved.is_file():
-            raise OSError('Workspace layout was not saved; the previous snapshot may need checking.')
-        atomic_json(STATE / 'layout-metadata.json', metadata)
-
-
-def restore():
-    saved = STATE / 'resurrect/last'
-    if not saved.exists():
-        info('No saved workspace layouts yet.')
-        return
-    if sessions():
-        info('Your workspaces are already running. Open or reopen them from the project list.')
-        return
-    seed = tmux('-f', CONFIG, 'new-session', '-d', '-P', '-F', '#{session_id}', '-s', 'restore-seed').stdout.strip()
-    socket_path = tmux('display-message', '-p', '#{socket_path}').stdout.strip()
-    pid = tmux('display-message', '-p', '#{pid}').stdout.strip()
-    env = dict(os.environ, TMUX=socket_path + ',' + pid + ',0')
-    run([RESURRECT / 'restore.sh'], env=env)
-    tmux('kill-session', '-t', seed, check=False)
-    try:
-        metadata = json.loads((STATE / 'layout-metadata.json').read_text())
-    except (OSError, ValueError):
-        metadata = {'panes': []}
-    for entry in metadata['panes']:
-        window, number = entry['index'].split(SEP)
-        target = entry['session_name'] + ':' + window + '.' + number
-        option(target, '@name', entry['name'])
-        if entry['name'] == 'Directory':
-            tmux('respawn-pane', '-k', '-t', target, str(HOME / '.local/bin/work-files'), check=False)
-        else:
-            option(target, 'allow-passthrough', 'on')
-            option(target, '@workspace_status', 'Ready')
-    for s in sessions():
-        old = next((entry for entry in metadata.get('sessions', []) if entry['session_name'] == s['session_name']), None)
-        tmux('set-option', '-t', s['session_id'], '@workspace_label', workspace_label(old or s))
-        remember(s['session_path'])
+    """The save timer and a pair about to turn the PC off: every open workspace's record, now."""
+    save_records()
 
 
 def action(target, name):
@@ -1369,8 +1930,7 @@ def action(target, name):
                             ('claude-resume', 'Choose a Claude conversation'), ('codex-resume', 'Choose a Codex conversation'),
                             ('claude-continue', 'Continue latest Claude conversation'), ('codex-continue', 'Continue latest Codex conversation')],
             'project-menu': [('find', 'Find a file'), ('search', 'Search inside project files'),
-                             ('review', 'Review Git changes'), ('favourite', 'Add / remove favourite'),
-                             ('worktree', 'Create a separate working folder')],
+                             ('review', 'Review Git changes'), ('worktree', 'Create a separate working folder')],
             'view-menu': [('layouts', 'Choose layout / reset pane sizes'), ('directory', 'Show Directory'),
                           ('preview-close', 'Close preview panel'), ('output', 'Read agent output in Text Editor'),
                           ('search-output', 'Search agent output'), ('export-output', 'Save agent output'),
@@ -1390,12 +1950,8 @@ def action(target, name):
         if selected:
             env = {key: value for key, value in os.environ.items() if key not in ('TMUX', 'TMUX_PANE')}
             spawn(workspace_args(selected), env=env)
-    elif name == 'favourite':
-        toggle_favourite(target)
-    elif name == 'park':
-        snapshot()
-        tmux('set-option', '-t', source['session'], 'destroy-unattached', 'off')
-        tmux('detach-client', '-s', source['session'])
+    elif name == 'close':
+        close_session(source['session'])
     elif name == 'review':
         review(target)
     elif name in ('find', 'search'):
@@ -1421,9 +1977,6 @@ def action(target, name):
             tmux('kill-pane', '-t', existing['pane_id'])
     elif name == 'worktree':
         worktree(target)
-    elif name == 'save':
-        snapshot()
-        tmux('display-message', '-t', target, 'Workspace layouts saved')
     elif name == 'history':
         new_pane(target, 'History', [SELF, 'show-history', target])
     elif name == 'directory':
@@ -1475,9 +2028,9 @@ def main():
     opening_mode = opening.add_mutually_exclusive_group()
     opening_mode.add_argument('--new', action='store_true')
     opening_mode.add_argument('--session')
+    opening_mode.add_argument('--restore', metavar='KEY', help='Reopen a closed workspace')
     sub.add_parser('monitor')
     sub.add_parser('snapshot')
-    sub.add_parser('restore')
     sub.add_parser('hook')
     status = sub.add_parser('status-once')
     status.add_argument('--offline', action='store_true')
@@ -1487,6 +2040,11 @@ def main():
     runner = sub.add_parser('run-agent')
     runner.add_argument('agent', choices=('claude', 'codex'))
     runner.add_argument('mode', choices=('new', 'resume', 'continue'))
+    runner.add_argument('--id', default='', help='The conversation to resume')
+    runner.add_argument('--model', default='')
+    runner.add_argument('--effort', default='')
+    runner.add_argument('--keep-name', action='store_true')
+    runner.add_argument('--quiet', action='store_true', help='No Codex update prompt (a reopened workspace)')
     bar = sub.add_parser('sidebar')
     for field in ('folder', 'selected', 'pane', 'instance'):
         bar.add_argument(field)
@@ -1502,11 +2060,11 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == 'open':
-            open_workspace(args.folder, args.pick, args.new, args.session)
+            open_workspace(args.folder, args.pick, args.new, args.session, args.restore)
         elif args.command == 'action':
             action(args.pane, args.name)
         elif args.command == 'run-agent':
-            run_agent(args.agent, args.mode)
+            run_agent(args.agent, args.mode, args.id, args.model, args.effort, args.keep_name, args.quiet)
         elif args.command == 'sidebar':
             sidebar(args.folder, args.selected, args.pane, args.instance)
         elif args.command == 'render-preview':

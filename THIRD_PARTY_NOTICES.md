@@ -4,7 +4,6 @@ The project's own code and configuration are under the MIT licence in `LICENSE`.
 
 | Material | Where it is here | Upstream | Licence | Changes |
 |---|---|---|---|---|
-| tmux-resurrect, commit `cff343cf9e81` | `vendor/tmux-resurrect/` | [tmux-plugins/tmux-resurrect](https://github.com/tmux-plugins/tmux-resurrect) | MIT, `vendor/tmux-resurrect/LICENSE.md` | None. Only the runtime scripts are included. |
 | bash-preexec 0.7.0 | `vendor/bash-preexec/` | [rcaloras/bash-preexec](https://github.com/rcaloras/bash-preexec) | MIT, `licenses/bash-preexec.LICENSE` | None. The author's header is kept. |
 | Yazi git plugin, revision `33dde28` | `vendor/yazi-plugins/git.yazi/` | [yazi-rs/plugins](https://github.com/yazi-rs/plugins) | MIT, `LICENSE` beside it and `licenses/yazi-plugins.LICENSE` | None. |
 | Catppuccin Mocha TextMate theme (bat and Yazi previews) and glamour style (glow) | `payload/terminal/themes/`, `payload/terminal/glow/catppuccin-amoled.json` | [Catppuccin](https://github.com/catppuccin) | MIT, `licenses/catppuccin.LICENSE` | Backgrounds changed to pure black and near-black greys. |

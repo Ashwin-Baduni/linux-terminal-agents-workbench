@@ -9,15 +9,6 @@
 format = 1
 
 [[material]]
-name = "tmux-resurrect"
-upstream = "https://github.com/tmux-plugins/tmux-resurrect"
-revision = "cff343cf9e81983d3da0c8562b01616f12e8d548"
-spdx = "MIT"
-files = ["vendor/tmux-resurrect/*"]
-licence = "vendor/tmux-resurrect/LICENSE.md"
-modified = "no; only the runtime scripts and the licence are included (docs, tests and media left out)"
-
-[[material]]
 name = "bash-preexec"
 upstream = "https://github.com/rcaloras/bash-preexec"
 revision = "0.7.0"

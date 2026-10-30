@@ -94,10 +94,10 @@ export default class Test extends Extension {
         await wait(1200);
         for (const text of copies) { copy(text); await wait(900); }
         check(ext.history.length === 7, 'single characters skipped, a drag is one copy', `${ext.history.length} copies`);
-        // Drop the drag test entry and age the rest like the preview: 0, 2, 9, 25, 70, 190 minutes.
+        // Drop the drag test entry and age the rest: 0, 2, 14 (still green), 25, 70, 190 minutes.
         const entries = ext.history.filter(e => !e.text.startsWith('Partial'));
         const real = GLib.get_real_time();
-        [0, 2, 9, 25, 70, 190].forEach((minutes, i) => (entries[i].time = real - minutes * 60e6 - 5e6));
+        [0, 2, 14, 25, 70, 190].forEach((minutes, i) => (entries[i].time = real - minutes * 60e6 - 5e6));
         const list = ext.history;
         list.forEach(e => { if (e.text.startsWith('Partial')) e.time = real - 400 * 60e6; });
 
@@ -108,7 +108,7 @@ export default class Test extends Extension {
         const details = row => row.details.get_children().map(l => l.text).join('');
         check(details(rows[0]) === 'text · 4,297 lines · just now', 'conversation details', details(rows[0]));
         check(details(rows[1]) === 'text · 2 min ago', 'npm details', details(rows[1]));
-        check(details(rows[2]) === 'link · 9 min ago', 'link details', details(rows[2]));
+        check(details(rows[2]) === 'link · 14 min ago', 'link details', details(rows[2]));
         check(details(rows[3]) === 'path · 25 min ago', 'path details', details(rows[3]));
         check(details(rows[4]) === 'text · 1 h ago', 'older details', details(rows[4]));
         const ageClass = row => row.details.get_children().at(-1).get_style_class_name();

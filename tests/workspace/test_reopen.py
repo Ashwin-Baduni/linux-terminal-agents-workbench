@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""Closing a workspace saves it; Open brings it back as it was. Real tmux on a private socket, stand-in agents,
+a throwaway home folder: no tokens, and open Workspaces are not touched.
+
+Run:  tests/run.py workspace        (about a minute; or run this file directly)
+      WORKSPACE_PY=… AGENT_PAIR=… to test other copies.
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import support  # noqa: E402
+
+STAGE = support.home()   # the staged home, never the real one
+WORKSPACE_PY = Path(os.environ.get('WORKSPACE_PY', STAGE / '.local/share/workspace/workspace.py'))
+AGENT_PAIR = Path(os.environ.get('AGENT_PAIR', STAGE / '.local/bin/agent-pair'))
+CONF = Path(os.environ.get('WORKSPACE_CONF', STAGE / '.config/tmux/workspace.conf'))
+PAIR_FAKE = support.REPO / 'tests/agents/fake_agent.py'
+
+# A plain agent: records how it was started, then waits like an agent at its prompt.
+PLAIN_FAKE = '''import json, os, sys, time
+with open(os.environ["FAKE_STARTS"], "a") as file:
+    file.write(json.dumps({"pane": os.environ.get("TMUX_PANE"), "argv": sys.argv}) + "\\n")
+print("fake agent", " ".join(sys.argv[1:]), flush=True)
+time.sleep(100000)
+'''
+
+
+def load(name, path):
+    loader = importlib.machinery.SourceFileLoader(name, str(path))
+    spec = importlib.util.spec_from_loader(name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def wait_for(check, timeout=15, what='condition'):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = check()
+        if value:
+            return value
+        time.sleep(0.2)
+    raise AssertionError('Timed out waiting for ' + what)
+
+
+class Reopen(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='workspace-reopen-'))
+        self.home = self.tmp / 'home'
+        bin_dir = self.home / '.local/bin'
+        bin_dir.mkdir(parents=True)
+        self.project = self.tmp / "Project with spaces and ' quotes"
+        self.project.mkdir()
+        (self.project / 'notes.md').write_text('# Notes\n')
+        self.starts = self.tmp / 'starts.jsonl'
+        self.starts.touch()
+        (self.tmp / 'plain_fake.py').write_text(PLAIN_FAKE)
+        for name in ('claude', 'codex'):
+            (bin_dir / name).write_text(f'#!/bin/bash\nexec -a {name} {sys.executable} {self.tmp / "plain_fake.py"} "$@"\n')
+        (bin_dir / 'work-files').write_text('#!/bin/bash\necho Directory; exec sleep 100000\n')
+        (bin_dir / 'notify-send').write_text('#!/bin/sh\nexit 0\n')
+        (bin_dir / 'workspace-control').write_text(f'#!/bin/sh\nexec {sys.executable} {shlex.quote(str(WORKSPACE_PY))} "$@"\n')
+        for path in bin_dir.iterdir():
+            path.chmod(0o755)
+        self.socket = str(self.tmp / 'socket')
+        self.env = {key: value for key, value in os.environ.items() if key not in ('TMUX', 'TMUX_PANE')}
+        self.env.update(HOME=str(self.home), PATH=str(bin_dir) + ':' + os.environ['PATH'],
+                        WORKSPACE_TMUX_SOCKET=self.socket, WORKSPACE_STATE_DIR=str(self.tmp / 'state'),
+                        FAKE_STARTS=str(self.starts), AGENT_PAIR_STATE=str(self.tmp / 'pair-state'),
+                        AGENT_PAIR_BIN=str(AGENT_PAIR), WORKSPACE_AGENT_PAIR=str(AGENT_PAIR),
+                        AGENT_PAIR_CLAUDE_BIN=str(bin_dir / 'pair-claude'), AGENT_PAIR_CODEX_BIN=str(bin_dir / 'pair-codex'))
+        for name in ('claude', 'codex'):  # Pair agents are the relay tests' fake, which speaks the hooks.
+            (bin_dir / ('pair-' + name)).write_text(f'#!/bin/bash\nexec -a {name} {sys.executable} {PAIR_FAKE} "$@"\n')
+            (bin_dir / ('pair-' + name)).chmod(0o755)
+        self.patch = mock.patch.dict(os.environ, self.env, clear=True)
+        self.patch.start()
+        self.w = load('workspace_under_test', WORKSPACE_PY)
+        w = self.w
+        w.HOME = self.home
+        w.SELF = bin_dir / 'workspace-control'
+        w.STATE = self.tmp / 'state'
+        w.SOCKET = self.socket
+        w.CODEX_SESSIONS = self.home / '.codex/sessions'
+        w.CONFIG = self.tmp / 'workspace.conf'
+        w.CONFIG.write_text(CONF.read_text().replace('$HOME/.local/bin/', str(bin_dir) + '/'))
+        w.THEME = self.tmp / 'no-theme'
+
+    def tearDown(self):
+        subprocess.run(['tmux', '-S', self.socket, 'kill-server'], capture_output=True)
+        self.patch.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    # helpers
+    def started(self):
+        return [json.loads(line) for line in self.starts.read_text().splitlines()]
+
+    def conversation(self, agent):
+        """A saved conversation in the throwaway home, as Claude or Codex keeps one."""
+        identifier = str(uuid.uuid4())
+        if agent == 'claude':
+            path = self.home / '.claude/projects/-project' / (identifier + '.jsonl')
+        else:
+            path = self.home / '.codex/sessions/2026/10/30' / f'rollout-2026-10-30T18-00-00-{identifier}.jsonl'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{}\n')
+        return identifier, path
+
+    def run_in(self, pane, *command):
+        self.w.tmux('respawn-pane', '-k', '-t', pane, '-c', str(self.project), shlex.join(map(str, command)))
+
+    def by_name(self, session):
+        return {p['@name']: p for p in self.w.panes(session, all_windows=True)}
+
+    def agent_argv(self, pane_id):
+        found = [s['argv'] for s in self.started() if s['pane'] == pane_id]
+        return found[-1] if found else None
+
+    def geometry(self, layout):
+        return [(leaf['w'], leaf['h']) for leaf in self.w.leaves(self.w.parse_layout(layout))]
+
+    def build_workspace(self):
+        """Claude on a conversation, Codex on one with its own model and effort, Directory, a Preview, a shell."""
+        w = self.w
+        session = w.ensure_session(self.project)
+        names = self.by_name(session)
+        first, second = names['Agent 1']['pane_id'], names['Agent 2']['pane_id']
+        claude_id, claude_path = self.conversation('claude')
+        codex_id, _ = self.conversation('codex')
+        self.run_in(first, w.SELF, 'run-agent', 'claude', 'new')
+        self.run_in(second, w.SELF, 'run-agent', 'codex', 'new', '--model', 'gpt-6-astra', '--effort', 'high')
+        wait_for(lambda: self.agent_argv(first) and self.agent_argv(second), what='both agents to start')
+        pids = {p['pane_id']: p['pane_pid'] for p in w.panes(session)}
+        wait_for(lambda: w.agent_process(pids[first])[0] == 'claude' and w.agent_process(pids[second])[0] == 'codex',
+                 what='the agent processes')
+        # What the agents' own reports set: Claude's hook gives its transcript, the monitor Codex's thread.
+        w.option(first, '@workspace_transcript', str(claude_path))
+        w.option(second, '@workspace_thread', codex_id)
+        w.action(first, 'directory')
+        w.preview(first, self.project / 'notes.md')
+        w.new_pane(second, 'Terminal', vertical=True)
+        w.tmux('resize-pane', '-t', first, '-x', '50')
+        w.tmux('select-pane', '-t', second)
+        return session, claude_id, codex_id
+
+    # tests
+    def test_close_and_open_brings_back_panes_agents_and_conversations(self):
+        w = self.w
+        session, claude_id, codex_id = self.build_workspace()
+        key = w.tmux('show-option', '-v', '-t', session, '@workspace_key').stdout.strip()
+        self.assertEqual(len(key), 32)
+        w.save_records()
+        record = w.read_record(w.saved_folder() / (key + '.json'))
+        items = record['windows'][0]['panes']
+        kinds = {item['name']: item['kind'] for item in items}
+        self.assertEqual(kinds, {'Directory': 'directory', 'Claude': 'claude', 'Preview': 'viewer',
+                                 'Codex': 'codex', 'Terminal': 'shell'})
+        agents = {item['kind']: item for item in items if item['kind'] in ('claude', 'codex')}
+        self.assertEqual(agents['claude']['conversation'], claude_id)
+        self.assertEqual((agents['codex']['conversation'], agents['codex']['model'], agents['codex']['effort']),
+                         (codex_id, 'gpt-6-astra', 'high'))
+        self.assertEqual(record['label'], 'Workspace 1')
+        saved_layout = record['windows'][0]['layout']
+        self.assertEqual(saved_layout, w.tmux('display-message', '-p', '-t', session, '#{window_layout}').stdout.strip())
+
+        w.tmux('kill-session', '-t', session)  # The window's X.
+        w.save_records()
+        record = w.read_record(w.saved_folder() / (key + '.json'))
+        self.assertTrue(record['closed'])
+        rows, selections = w.workspace_entries()
+        self.assertEqual([row[1:5] for row in rows], [(self.project.name, 'Workspace 1', 'Claude · Codex', 'Closed just now')])
+
+        self.starts.write_text('')
+        reopened = w.restore_workspace(key)
+        self.assertEqual(w.restore_workspace(key), reopened)  # A second click finds it open.
+        names = self.by_name(reopened)
+        self.assertEqual(set(names), {'Directory', 'Claude', 'Preview', 'Codex', 'Terminal'})
+        claude, codex = names['Claude']['pane_id'], names['Codex']['pane_id']
+        wait_for(lambda: self.agent_argv(claude) and self.agent_argv(codex), what='agents to start again')
+        self.assertEqual(self.agent_argv(claude)[1:][-2:], ['--resume', claude_id])
+        self.assertEqual(self.agent_argv(codex)[1:], ['resume', '-m', 'gpt-6-astra', '-c', 'model_reasoning_effort="high"',
+                                                      '-c', 'check_for_update_on_startup=false', codex_id])
+        wait_for(lambda: 'Directory' in w.tmux('capture-pane', '-p', '-t', names['Directory']['pane_id']).stdout, what='Directory')
+        wait_for(lambda: 'render-preview' in w.tmux('display-message', '-p', '-t', names['Preview']['pane_id'],
+                                                     '#{pane_start_command}').stdout, what='Preview')
+        wait_for(lambda: self.by_name(reopened)['Terminal']['pane_current_command'] == 'bash', what='shell')
+        # Same split; same active pane; same name; same key; known conversations from the first moment.
+        self.assertEqual(self.geometry(w.tmux('display-message', '-p', '-t', reopened, '#{window_layout}').stdout.strip()),
+                         self.geometry(saved_layout))
+        self.assertEqual(w.tmux('display-message', '-p', '-t', reopened, '#{@name}').stdout.strip(), 'Codex')
+        self.assertEqual(w.tmux('show-option', '-v', '-t', reopened, '@workspace_label').stdout.strip(), 'Workspace 1')
+        self.assertEqual(w.tmux('show-option', '-v', '-t', reopened, '@workspace_key').stdout.strip(), key)
+        self.assertEqual(w.tmux('show-option', '-v', '-t', reopened, '@workspace_restored').stdout.strip(), '1')
+        names = self.by_name(reopened)
+        self.assertEqual(Path(names['Claude']['@workspace_transcript']).stem, claude_id)
+        self.assertEqual(names['Codex']['@workspace_thread'], codex_id)
+        w.save_records()
+        again = w.read_record(w.saved_folder() / (key + '.json'))
+        self.assertIsNone(again['closed'])
+        self.assertEqual([(i['kind'], i.get('conversation')) for i in again['windows'][0]['panes']],
+                         [(i['kind'], i.get('conversation')) for i in items])
+        rows, _ = w.workspace_entries()
+        self.assertEqual([row[4] for row in rows], ['Open'])
+        print('PASS: X saves; Open brings back the split, each agent on its conversation and model, Directory, '
+              'Preview and the shell', flush=True)
+
+    def test_a_conversation_that_is_gone_starts_fresh_and_a_missing_pane_is_dropped(self):
+        w = self.w
+        session, claude_id, codex_id = self.build_workspace()
+        key = w.tmux('show-option', '-v', '-t', session, '@workspace_key').stdout.strip()
+        history = w.new_pane(self.by_name(session)['Codex']['pane_id'], 'History', ['sleep', '100000'])
+        w.save_records()
+        record = w.read_record(w.saved_folder() / (key + '.json'))
+        self.assertNotIn('History', [i['name'] for i in record['windows'][0]['panes']])
+        self.assertEqual(len(w.leaves(w.parse_layout(record['windows'][0]['layout']))), 5)
+        w.tmux('kill-session', '-t', session)
+        w.save_records()
+        next(self.home.glob(f'.claude/projects/*/{claude_id}.jsonl')).unlink()
+        self.starts.write_text('')
+        reopened = w.restore_workspace(key)
+        claude = self.by_name(reopened)['Claude']['pane_id']
+        wait_for(lambda: self.agent_argv(claude), what='claude')
+        self.assertNotIn('--resume', self.agent_argv(claude))
+        self.assertEqual(len(w.panes(reopened)), 5)
+        print('PASS: a conversation that is gone starts fresh; History is not reopened and its room goes to a neighbour', flush=True)
+
+    def test_last_five_and_labels(self):
+        w = self.w
+        keys = []
+        for _ in range(7):
+            session = w.ensure_session(self.project, new=True)
+            keys.append(w.tmux('show-option', '-v', '-t', session, '@workspace_key').stdout.strip())
+            w.save_records()
+        labels = sorted(r['label'] for r in w.saved_workspaces())
+        self.assertEqual(labels, sorted(f'Workspace {n}' for n in range(1, 8)))
+        by_key = {s['@workspace_key']: s['session_id'] for s in w.sessions()}
+        for key in keys[:6]:
+            w.tmux('kill-session', '-t', by_key[key])
+            w.save_records()
+            time.sleep(0.05)
+        rows, selections = w.workspace_entries()
+        # Open ones always, then the last five closed, newest first; the sixth closed one is forgotten.
+        self.assertEqual([row[4] for row in rows], ['Open'] + ['Closed just now'] * 5)
+        self.assertEqual([row[0] for row in rows[1:]], ['saved:' + key for key in reversed(keys[1:6])])
+        self.assertFalse((w.saved_folder() / (keys[0] + '.json')).exists())
+        # A new workspace in that folder takes the lowest number nothing open or listed uses: the forgotten one's.
+        session = w.ensure_session(self.project, new=True)
+        self.assertEqual(w.tmux('show-option', '-v', '-t', session, '@workspace_label').stdout.strip(), 'Workspace 1')
+        for _ in range(4):
+            s = w.ensure_session(self.project, new=True)
+            w.save_records()
+            w.tmux('kill-session', '-t', s)
+        w.save_records()
+        self.assertEqual(sum(1 for r in w.saved_workspaces() if r.get('closed')), w.RECENT)
+        with mock.patch.object(w, 'choose', return_value='New'), mock.patch.object(w, 'new_folder', return_value=str(self.project)):
+            self.assertEqual(w.picker(), {'folder': str(self.project), 'new': True})
+        with mock.patch.object(w, 'choose', return_value=rows[1][0]):
+            self.assertEqual(w.picker()['restore'], keys[5])
+        print('PASS: the list shows open ones and the last five closed (older ones are forgotten); labels stay '
+              'distinct; Open and New answer', flush=True)
+
+    def test_nothing_is_saved_while_the_pc_shuts_down(self):
+        w = self.w
+        session, _, _ = self.build_workspace()
+        key = w.tmux('show-option', '-v', '-t', session, '@workspace_key').stdout.strip()
+        w.save_records()
+        before = (w.saved_folder() / (key + '.json')).read_text()
+        with mock.patch.object(w, 'system_stopping', return_value=True):
+            w.tmux('kill-pane', '-t', self.by_name(session)['Terminal']['pane_id'])  # Panes closing one by one.
+            w.save_records()
+            self.assertEqual((w.saved_folder() / (key + '.json')).read_text(), before)
+            w.tmux('kill-session', '-t', session)
+            w.save_records()
+            self.assertEqual((w.saved_folder() / (key + '.json')).read_text(), before)
+        w._written.clear()  # The next start of the PC.
+        time.sleep(1.1)
+        w.save_records()
+        record = w.read_record(w.saved_folder() / (key + '.json'))
+        self.assertEqual(record['closed'], json.loads(before)['last_seen'])
+        self.assertEqual(len(record['windows'][0]['panes']), 5)
+        print('PASS: panes closing during shutdown are never saved; after it, the workspace is Closed as it was', flush=True)
+
+    def test_an_agent_still_starting_is_saved_as_that_agent(self):
+        w = self.w
+        session = w.ensure_session(self.project)
+        conversation = str(uuid.uuid4())
+        pane = self.by_name(session)['Agent 2']['pane_id']
+        # The wrapper's own command line, before Claude itself runs.
+        self.run_in(pane, sys.executable, '-c', 'import time; time.sleep(100000)', 'run-agent', 'claude', 'resume',
+                    '--keep-name', '--id', conversation, '--model', 'claude-opus-5-5')
+        time.sleep(0.5)
+        w.save_records()
+        key = w.tmux('show-option', '-v', '-t', session, '@workspace_key').stdout.strip()
+        item = w.read_record(w.saved_folder() / (key + '.json'))['windows'][0]['panes'][1]
+        self.assertEqual((item['kind'], item['conversation'], item['model']), ('claude', conversation, 'claude-opus-5-5'))
+        print('PASS: an agent pane still starting is saved as that agent on its conversation', flush=True)
+
+    def test_a_session_being_built_is_left_alone(self):
+        w = self.w
+        w.tmux('-f', w.CONFIG, 'new-session', '-d', '-s', 'young', '-c', str(self.project), 'sleep 100000')
+        w.save_records()
+        self.assertEqual(w.saved_workspaces(), [])
+        self.assertEqual(w.tmux('show-option', '-v', '-t', 'young', '@workspace_key', check=False).stdout.strip(), '')
+        print('PASS: a session younger than ten seconds without a key is not saved (it may still be built)', flush=True)
+
+    def test_a_pair_comes_back_paused_on_its_conversations(self):
+        w = self.w
+        result = subprocess.run([str(AGENT_PAIR), 'start', '--detached', '--folder', str(self.project),
+                                 '--orchestrator', 'codex:gpt-6-astra', '--coder', 'claude:claude-opus-5-5',
+                                 '--task', 'Build the thing.'],
+                                env=dict(os.environ, FAKE_PLAN=json.dumps({'orchestrator': ['Do step one.'],
+                                                                           'coder': 'Done: {first_line}'})),
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pair = Path(result.stdout.strip())
+        status = lambda: json.loads((pair / 'status.json').read_text()) if (pair / 'status.json').exists() else {}
+        wait_for(lambda: status().get('reports', 0) >= 1 and len(status().get('sessions', {})) == 2,
+                 timeout=40, what='a round trip')
+        config = json.loads((pair / 'config.json').read_text())
+        session = config['session']
+        w.tmux('set-option', '-t', session, '@workspace_key', 'a' * 32)  # As the monitor gives a pair window one.
+        w.save_records()
+        record = w.read_record(w.saved_folder() / ('a' * 32 + '.json'))
+        roles = {i.get('role'): i for i in record['windows'][0]['panes']}
+        self.assertEqual(set(roles), {'orchestrator', 'coder', None})
+        self.assertEqual(roles[None]['kind'], 'relay')
+        sessions = status()['sessions']
+        self.assertEqual(roles['coder']['conversation'], sessions['coder'])
+        self.assertEqual(w.agents_text(record['windows']), 'Pair · Codex → Claude')
+
+        w.tmux('kill-session', '-t', session)  # X: the agents and the relay are stopped mid-pair.
+        w.save_records()
+        time.sleep(0.5)
+        reopened = w.restore_workspace('a' * 32)
+        config = json.loads((pair / 'config.json').read_text())
+        self.assertEqual(w.tmux('display-message', '-p', '-t', config['relay_pane'], '#{session_id}').stdout.strip(), reopened)
+        wait_for(lambda: status().get('mode') == 'paused' and status().get('reason') == 'by you', what='a paused relay')
+        self.assertFalse(status().get('shutdown'))
+        for role in ('orchestrator', 'coder'):
+            log = pair / f'fake-{role}.jsonl'
+            wait_for(lambda: any(json.loads(line) == {'kind': 'resumed', 'text': sessions[role]}
+                                 for line in log.read_text().splitlines()), what=role + ' resumed')
+        log = (pair / 'relay.log').read_text()
+        wait_for(lambda: 'Back after the workspace closed' in (pair / 'relay.log').read_text(), what='the relay note')
+        wait_for(lambda: (pair / 'relay.log').read_text().count('is back.') >= 1, what='an agent back')
+        reports = status()['reports']
+        time.sleep(2)
+        self.assertEqual(status()['reports'], reports)  # Paused: nothing goes out.
+        subprocess.run([str(AGENT_PAIR), 'resume', str(pair)], check=True, timeout=10)
+        wait_for(lambda: status().get('reports', 0) > reports, timeout=40, what='the pair carrying on after Resume')
+        print('PASS: a pair comes back paused, both agents on their conversations; Resume carries on', flush=True)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=1)

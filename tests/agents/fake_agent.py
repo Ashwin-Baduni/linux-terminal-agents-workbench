@@ -22,15 +22,29 @@ These count prompts received (1-based), failed ones included:
   work:         {role: {n: {"seconds": s, "spinner": bool}}} that turn calls tools for s seconds
                 before replying, with a spinner that never changes, or with no spinner at all
   compact:      {role: [n, ...]} the conversation is compacted during that turn, as auto-compact does
+  helpers:      {role: {n: seconds}} after that turn, background helpers (Claude subagents) keep calling
+                tools for that long while the conversation waits at its prompt; their hook events carry
+                agent_id, a transcript of their own, and end with a helper's API error
+  background:   {role: {n: [task, ...]}} that turn's Stop lists these running background tasks (Claude)
+  wake:         {role: {n: seconds}} that long after that turn, a <task-notification> starts a turn by itself,
+                as a Claude does when its background work finishes
+  cron:         {role: {n: {"seconds": s, "prompt": p}}} that turn's Stop lists a check-in it scheduled itself,
+                which starts a turn with the plain prompt p after s seconds
+  crash_after:  {role: n} the agent is killed after its nth reply, with no session end (a crash, the OOM killer)
+  crash_in:     {role: n} the agent is killed in the middle of the turn of its nth prompt
+Tool calls print the hook's output: a message slipped in next to a tool result is recorded as "context".
+Started with --resume ID (Claude) or resume ... ID (Codex), it carries on that session and records "resumed".
 Typed commands: /clear, /compact and /quit report the session events the real agents do.
 """
 import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import termios
+import threading
 import time
 import tty
 import uuid
@@ -39,7 +53,10 @@ import uuid
 ROLE = os.environ.get('AGENT_PAIR_ROLE') or os.environ.get('FAKE_ROLE', 'coder')
 PLAN = json.loads(os.environ.get('FAKE_PLAN', '{}'))
 CLAUDE = '--settings' in sys.argv
-SESSION = str(uuid.uuid4())
+RESUMED = (sys.argv[sys.argv.index('--resume') + 1] if '--resume' in sys.argv else
+           sys.argv[-1] if len(sys.argv) > 1 and sys.argv[1] == 'resume' else None)
+SESSION = RESUMED or str(uuid.uuid4())
+LOCK = threading.RLock()  # Turns the agent starts by itself must not run inside another turn.
 RELAYED = re.compile(r'\[(orchestrator|coder|relay) → (orchestrator|coder)')
 # What the real Codex shows for a failed turn, by Claude Code's error name.
 CODEX_ERRORS = {'rate_limit': "You've hit your usage limit. Upgrade to Pro or try again at 3:05 AM.",
@@ -63,12 +80,32 @@ LOG = Path(os.environ.get('FAKE_LOG') or os.environ.get('AGENT_PAIR_DIR', '.')) 
 
 def call_hook(event, **fields):
     payload = {'hook_event_name': event, 'session_id': SESSION, 'model': 'fake-' + ROLE, **fields}
-    subprocess.run(HOOK, shell=True, input=json.dumps(payload), text=True, check=False)
+    result = subprocess.run(HOOK, shell=True, input=json.dumps(payload), text=True, check=False, capture_output=True)
+    try:
+        context = json.loads(result.stdout)['hookSpecificOutput']['additionalContext']
+    except (ValueError, KeyError, TypeError):
+        return
+    if not fields.get('agent_id'):
+        record('context', context)
 
 
 def record(kind, text):
     with LOG.open('a') as file:
         file.write(json.dumps({'kind': kind, 'text': text}) + '\n')
+
+
+def run_helpers(seconds):
+    """Background helpers at work, as a real Claude's subagents report themselves to its hooks."""
+    record('helpers', 'start')
+    helper = {'agent_id': 'helper-1', 'agent_type': 'general-purpose', 'transcript_path': '/tmp/fake-helper-transcript.jsonl'}
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        call_hook('PreToolUse', tool_name='Bash', **helper)
+        time.sleep(0.25)
+        call_hook('PostToolUse', tool_name='Bash', **helper)
+        time.sleep(0.25)
+    call_hook('StopFailure', error='rate_limit', last_assistant_message='API Error: rate_limit', **helper)
+    record('helpers', 'end')
 
 
 def show(text):
@@ -83,6 +120,20 @@ def planned(name):
 
 
 def reply_to(prompt):
+    with LOCK:
+        turn(prompt)
+
+
+def later(seconds, prompt):
+    """A turn the agent starts by itself: a finished background task, or a check-in it scheduled."""
+    def start():
+        time.sleep(seconds)
+        print('\r\n' + prompt.splitlines()[0][:60] + '\r\n', end='', flush=True)
+        reply_to(prompt)
+    threading.Thread(target=start, daemon=True).start()
+
+
+def turn(prompt):
     global replies, work, received
     received += 1
     record('prompt', prompt)
@@ -99,6 +150,8 @@ def reply_to(prompt):
         if not CLAUDE:
             call_hook('Interrupt')
         return
+    if PLAN.get('crash_in', {}).get(ROLE) == received and not RESUMED:
+        os.kill(os.getpid(), signal.SIGKILL)
     if received in PLAN.get('compact', {}).get(ROLE, []):
         call_hook('SessionStart', source='compact')
     busy = planned('work')
@@ -138,8 +191,26 @@ def reply_to(prompt):
     replies += 1
     show('● ' + answer)
     record('reply', answer)
+    extra = {}
+    if CLAUDE and planned('background'):
+        extra['background_tasks'] = [{'id': f'task-{i}', 'type': 'subagent', 'status': 'running', 'description': task}
+                                     for i, task in enumerate(planned('background'))]
+    cron = planned('cron')
+    if CLAUDE and cron:
+        extra['session_crons'] = [{'id': 'cron-1', 'schedule': '* * * * *', 'recurring': False, 'prompt': cron['prompt']}]
     if PLAN.get('no_stop', {}).get(ROLE) != replies:
-        call_hook('Stop', last_assistant_message=answer)
+        call_hook('Stop', last_assistant_message=answer, **extra)
+    if planned('wake'):
+        later(planned('wake'), '<task-notification>\n<task-id>fake-task</task-id>\n<status>completed</status>\n'
+                               '<summary>Background work finished</summary>\n</task-notification>')
+    if cron:
+        later(cron['seconds'], cron['prompt'])
+    if PLAN.get('crash_after', {}).get(ROLE) == replies and not RESUMED:
+        os.kill(os.getpid(), signal.SIGKILL)  # No session end: as a crash or the out-of-memory killer leaves it.
+    helpers = planned('helpers')
+    if helpers:
+        print('\r\n✻ Waiting for 1 background agent to finish\r\n› ', end='', flush=True)
+        threading.Thread(target=run_helpers, args=(helpers,), daemon=True).start()
     if PLAN.get('exit_after', {}).get(ROLE) == replies:
         raise SystemExit(0)
 
@@ -164,7 +235,9 @@ def command(name):
 def main():
     initial = sys.argv[-1] if RELAYED.match(sys.argv[-1]) else ''
     print(f'fake {ROLE} agent ready\r\n› ', end='', flush=True)
-    call_hook('SessionStart', source='startup')
+    if RESUMED:
+        record('resumed', RESUMED)
+    call_hook('SessionStart', source='resume' if RESUMED else 'startup')
     if initial:
         reply_to(initial)
     old = termios.tcgetattr(0)

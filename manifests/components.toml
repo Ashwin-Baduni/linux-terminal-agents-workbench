@@ -32,7 +32,7 @@ snap = [{ name = "yazi", classic = true }]  # also provides ya
 gsettings = "payload/terminal/gsettings.json"
 
 [component.workspace]
-summary = "Mouse-driven tmux workspace for two agents, with Directory, menus and layout recovery"
+summary = "Mouse-driven tmux workspace for two agents, with Directory, menus and saved workspaces that reopen as they were"
 requires = ["terminal"]
 apt = ["tmux", "zenity", "htop", "meld", "libnotify-bin"]
 units = ["workspace-monitor.service", "workspace-save.timer"]

@@ -38,7 +38,10 @@ toggle-message-tray=['<Super>m']
 [org/gnome/desktop/interface]
 color-scheme='prefer-dark'
 KEYS
-    (cd $T && exec dbus-run-session -- env XDG_DATA_HOME=$T/data XDG_CONFIG_HOME=$T/config \
+    # The private bus starts services of its own (the accessibility bus among them): they get the test's runtime
+    # folder too, and accessibility is off, so nothing lands in the desktop's /run/user (a test accessibility
+    # launcher once left a socket there and crashed at teardown, which raised a crash dialog).
+    (cd $T && exec env XDG_RUNTIME_DIR=$T/runtime NO_AT_BRIDGE=1 GTK_A11Y=none dbus-run-session -- env XDG_DATA_HOME=$T/data XDG_CONFIG_HOME=$T/config \
         XDG_RUNTIME_DIR=$T/runtime GSETTINGS_BACKEND=keyfile CLIPBOARD_LIST_TEST=1 CLIPBOARD_LIST_OUT=$T/out CLIPBOARD_LIST_MAX_CHARS=600000 \
         gnome-shell --headless --wayland --no-x11 --virtual-monitor $size --wayland-display=wayland-cliptest-$size \
         > $T/shell.log 2>&1) &
@@ -50,6 +53,12 @@ KEYS
     done
     kill $pid 2>/dev/null; sleep 2
     pkill -f "wayland-display=wayland-cliptest-$size\$" 2>/dev/null
+    # Anything the test's private bus started and left running (it holds the test's runtime folder).
+    for leftover in $(pgrep -f 'at-spi|xdg-|gvfs|dconf-service|pipewire|wireplumber'); do
+        tr '\0' '\n' < /proc/$leftover/environ 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$T/runtime" && kill $leftover 2>/dev/null
+    done
+    sleep 1
+    fusermount3 -u $T/runtime/doc 2>/dev/null || fusermount -u $T/runtime/doc 2>/dev/null  # The document portal's mount.
 }
 
 for size in "${SIZES[@]}"; do one $size & done; wait

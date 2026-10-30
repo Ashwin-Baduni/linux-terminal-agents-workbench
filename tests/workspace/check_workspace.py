@@ -14,14 +14,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import support  # noqa: E402
 
 root = support.home()
-spec = importlib.util.spec_from_file_location('workspace', root / '.local/share/workspace/workspace.py')
+spec = importlib.util.spec_from_file_location('workspace', os.environ.get('WORKSPACE_PY', root / '.local/share/workspace/workspace.py'))
 w = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(w)
 
 assert w.codex_title_name('⠇ Example task | Project') == 'Example task'
 assert w.codex_title_name('[ ! ] Action Required | Example task | Project') == 'Example task'
 assert w.codex_title_name('✓ Task | with separator | Project') == 'Task | with separator'
-assert w.status_for_thread({'status': {'type': 'active', 'activeFlags': ['waitingOnUserInput']}}) == 'Needs input'
+assert w.status_for_thread({'status': {'type': 'active', 'activeFlags': ['waitingOnUserInput']}}) == 'Clarification requested'
 assert w.home_path(str(root / 'Desktop/Project')) == '~/Desktop/Project' and w.home_path('/srv/x') == '/srv/x'
 assert w.home_path(str(root) + '-other/x') == str(root) + '-other/x'
 
@@ -39,8 +39,7 @@ with tempfile.TemporaryDirectory(prefix='workspace-check-') as temporary:
     w.STATE = scratch / 'state'
     w.SOCKET = str(scratch / 'socket')
     w.CONFIG = scratch / 'tmux.conf'
-    w.CONFIG.write_text((root / '.config/tmux/workspace.conf').read_text().replace(
-        str(root / '.local/state/workspace/resurrect'), str(w.STATE / 'resurrect')))
+    w.CONFIG.write_text(Path(os.environ.get('WORKSPACE_CONF', root / '.config/tmux/workspace.conf')).read_text())
     os.environ['WORKSPACE_TMUX_SOCKET'] = w.SOCKET
     os.environ['WORKSPACE_STATE_DIR'] = str(w.STATE)
     project = scratch / "Project with spaces and ' quotes"
@@ -72,22 +71,26 @@ with tempfile.TemporaryDirectory(prefix='workspace-check-') as temporary:
 
         second = w.ensure_session(project, new=True)
         c = attach(second)
-        rows, _ = w.workspace_rows(w.sessions(), w.catalog()['projects'])
-        assert len(rows) == 2 and len({row[3] for row in rows}) == 2
+        rows, _ = w.workspace_entries()
+        assert [(row[2], row[4]) for row in rows] == [('Workspace 1', 'Open'), ('Workspace 2', 'Open')], rows
         protected = {p['pane_id']: p['pane_pid'] for p in w.panes(second)}
-        b.send_signal(signal.SIGHUP)
+        first_key = w.tmux('show-option', '-v', '-t', first, '@workspace_key').stdout.strip()
+        b.send_signal(signal.SIGHUP)  # The window's X.
         b.wait(timeout=5)
         wait_for(lambda: not any(s['session_id'] == first for s in w.sessions()))
         assert protected == {p['pane_id']: p['pane_pid'] for p in w.panes(second)}
-        print('PASS: two workspaces in one folder; closing one preserves the other', flush=True)
+        rows, selections = w.workspace_entries()
+        assert [(row[2], row[4]) for row in rows] == [('Workspace 2', 'Open'), ('Workspace 1', 'Closed just now')], rows
+        print('PASS: two workspaces in one folder; closing one with X saves it and preserves the other', flush=True)
 
+        reopened = w.restore_workspace(first_key)
+        assert {p['@name'] for p in w.panes(reopened)} == {'Agent 1', 'Agent 2'}
+        assert w.tmux('show-option', '-v', '-t', reopened, '@workspace_label').stdout.strip() == 'Workspace 1'
+        w.close_session(reopened)
+        assert not any(s['session_id'] == reopened for s in w.sessions())
+        print('PASS: Open brings a closed workspace back; right-click → Close workspace saves and stops it', flush=True)
         target = next(p['pane_id'] for p in w.panes(second) if p['@name'] == 'Agent 1')
-        w.action(target, 'park')
-        c.wait(timeout=5)
-        assert w.sessions()[0]['session_attached'] == '0'
-        d = attach(second)
-        assert w.tmux('show-option', '-v', '-t', second, 'destroy-unattached').stdout.strip() == 'on'
-        print('PASS: explicit Park survives; reopen restores close-on-X', flush=True)
+        d = c
 
         with patch.object(w, 'dialog', return_value='needle'), patch.object(w, 'choose', return_value='0'), patch.object(w, 'open_file') as opened:
             w.find_file(target, content=True)
@@ -117,10 +120,10 @@ with tempfile.TemporaryDirectory(prefix='workspace-check-') as temporary:
         # Window title: label, folder, then every agent/terminal state left to right.
         names = {p['@name']: p['pane_id'] for p in w.panes(second)}
         label = w.tmux('show-option', '-v', '-t', second, '@workspace_label').stdout.strip()
-        w.set_status(names['Agent 1'], 'Needs input')
+        w.set_status(names['Agent 1'], 'Permission required')
         w.set_status(names['Agent 2'], 'Finished')
         title = w.tmux('display-message', '-p', '-t', second, '#{T:set-titles-string}').stdout.strip()
-        assert title == label + ' — ' + w.home_path(str(project)) + ' — 🔴 Needs you · 🟢 Finished', title
+        assert title == label + ' — ' + w.home_path(str(project)) + ' — 🔴 Permission required · 🟢 Finished', title
         print('PASS: window title lists each agent state', flush=True)
 
         w.action(names['Agent 1'], 'directory')  # Right-click → Show Directory.
@@ -132,16 +135,17 @@ with tempfile.TemporaryDirectory(prefix='workspace-check-') as temporary:
 
         w.snapshot()
         w.snapshot()
-        assert (w.STATE / 'resurrect/last').exists()
+        key = w.tmux('show-option', '-v', '-t', second, '@workspace_key').stdout.strip()
         expected = {p['@name'] for p in w.panes(second)}
-        w.tmux('kill-server')
+        w.tmux('kill-server')  # The PC going off.
         d.wait(timeout=5)
         time.sleep(.2)
-        w.restore()
+        w._written.clear()
+        w.restore_workspace(key)
         assert len(w.sessions()) == 1
         assert {p['@name'] for p in w.panes()} == expected
         wait_for(lambda: all(p['pane_current_path'] == str(project) for p in w.panes()))
-        print('PASS: snapshot and restore recover folders, labels and panes', flush=True)
+        print('PASS: saved workspaces come back after the server is gone: folders, labels and panes', flush=True)
 
         directory = next(p for p in w.panes() if p['@name'] == 'Directory')
         wait_for(lambda: 'Actions' in w.tmux('capture-pane', '-p', '-t', directory['pane_id']).stdout)

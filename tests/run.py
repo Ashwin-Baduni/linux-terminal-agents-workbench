@@ -28,7 +28,7 @@ SUITES = {
     'installer': ['installer/test_installer.py'],
     'memory': ['memory/test_ai_memory.py'],
     'copy': ['workspace/test_copy_everything.py'],
-    'workspace': ['workspace/check_workspace.py'],
+    'workspace': ['workspace/check_workspace.py', 'workspace/test_reopen.py'],
     'relay': ['agents/test_offline.py'],
 }
 SLOW = {'relay'}

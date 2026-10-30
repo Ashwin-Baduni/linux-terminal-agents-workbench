@@ -6,6 +6,9 @@ font-family = JetBrains Mono
 font-size = 10
 # Extra line spacing makes long replies easier to read.
 adjust-cell-height = 15%
+# Line drawing twice as thick, so the Workspace's white border round the pane you are in stands out
+# (8px instead of 4px on a high-resolution screen). Claude's input-box rules and tables get thicker with it.
+adjust-box-thickness = 100%
 
 # --- Colours: AMOLED black (themes/amoled-black) ---------------------------
 theme = amoled-black

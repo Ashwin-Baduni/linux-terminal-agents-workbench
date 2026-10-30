@@ -233,7 +233,6 @@ target = ".local/share/workspace/workspace.py"
 component = "workspace"
 source = "payload/workspace/tmux/workspace.conf"
 target = ".config/tmux/workspace.conf"
-render = true
 
 [[file]]
 component = "workspace"
@@ -304,14 +303,14 @@ mode = "755"
 
 [[file]]
 component = "workspace"
-source = "payload/workspace/icons/work-layout.svg"
-target = ".local/share/icons/hicolor/scalable/apps/work-layout.svg"
+source = "payload/workspace/icons/workspace-agents.svg"
+target = ".local/share/icons/hicolor/scalable/apps/workspace-agents.svg"
 
-[[tree]]
+# The Workspace's own dialog look; dialogs load it through a folder of their own.
+[[file]]
 component = "workspace"
-source = "vendor/tmux-resurrect"
-target = ".local/share/workspace/tmux-resurrect"
-include = ["LICENSE.md", "resurrect.tmux", "scripts/*", "save_command_strategies/*", "strategies/*"]
+source = "payload/workspace/dialog-theme/gtk-4.0/gtk.css"
+target = ".local/share/workspace/dialog-theme/gtk-4.0/gtk.css"
 
 [[file]]
 component = "workspace"

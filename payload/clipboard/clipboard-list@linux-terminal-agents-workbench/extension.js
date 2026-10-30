@@ -68,14 +68,14 @@ function kind(text) {
     return 'text';
 }
 
-// How long ago, and its colour: green for the last 10 minutes, blue for the last hour, coral
+// How long ago, and its colour: green for the last 15 minutes, blue for the last hour, coral
 // for anything older.
 function age(time, now) {
     const minutes = Math.max(0, Math.floor((now - time) / 60e6));
     if (minutes < 1)
         return ['just now', 'fresh'];
     if (minutes < 60)
-        return [`${minutes} min ago`, minutes < 10 ? 'fresh' : 'recent'];
+        return [`${minutes} min ago`, minutes < 15 ? 'fresh' : 'recent'];
     return [`${Math.floor(minutes / 60)} h ago`, 'older'];
 }
 

@@ -43,9 +43,10 @@ class PairTest(unittest.TestCase):
         self.project = self.tmp / 'project'
         self.project.mkdir()
         self.socket = 'agent-pair-offline-' + uuid.uuid4().hex[:8]
-        quiet = self.tmp / 'bin'  # A silent notify-send keeps test runs off the desktop.
+        quiet = self.tmp / 'bin'  # A silent notify-send keeps test runs off the desktop; it logs what it was asked.
         quiet.mkdir()
-        (quiet / 'notify-send').write_text('#!/bin/sh\nexit 0\n')
+        (quiet / 'notify-send').write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> ' + shlex.quote(str(self.tmp / 'notify.log'))
+                                           + '\nexit 0\n')
         for name in ('claude', 'codex'):  # Launched fakes show up as the real agent names do.
             (quiet / name).write_text(f'#!/bin/bash\nexec -a {name} {sys.executable} {FAKE} "$@"\n')
         for path in quiet.iterdir():
@@ -328,6 +329,14 @@ class Joined(PairTest):
         self.assertEqual(self.status()['relayed'], {'orchestrator': 0, 'coder': 0})  # READY is never forwarded.
         self.say(pane, text)
 
+    def wait_until(self, condition, timeout=15, what='the condition'):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if condition():
+                return
+            time.sleep(0.2)
+        self.fail(f'timed out waiting for {what}')
+
     def option(self, pane, name):
         return self.tmux('display-message', '-p', '-t', pane, '#{' + name + '}')
 
@@ -373,6 +382,47 @@ class Join(Joined):
         self.assertTrue(self.log('orchestrator', 'prompt')[1].startswith('[relay → orchestrator · setup · '))
         self.assertIn('from before the pair', (self.pair / 'relay.log').read_text())
 
+    def test_a_claude_waiting_on_background_helpers_is_briefed_at_once(self):
+        """Its helpers' tool calls make the pane read Working, but the conversation waits at its prompt."""
+        plan = {'orchestrator': ['Started a helper.', '(brief)', 'Step 1: create a.txt', 'All verified.\nPAIR-DONE'],
+                'helpers': {'orchestrator': {'1': 9}}}
+        orchestrator, coder = self.window(plan, self.running('orchestrator'), self.running('coder'))
+        self.say(orchestrator, 'Start your helper.')
+        self.wait_until(lambda: 'start' in self.log('orchestrator', 'helpers'), what='the helper starting')
+        time.sleep(1)
+        self.assertEqual(self.option(orchestrator, '@workspace_status'), 'Working')  # What used to hold the brief.
+        self.assertEqual(self.option(orchestrator, '@workspace_turn'), 'idle')
+        joined = time.monotonic()
+        self.join('--orchestrator-pane', orchestrator, '--coder-pane', coder)
+        self.wait_for(lambda s: s['orchestrator_ready'], timeout=10, what='the orchestrator briefed while its helper works')
+        self.assertNotIn('end', self.log('orchestrator', 'helpers'), 'briefed only after the helper finished')
+        self.assertLess(time.monotonic() - joined, 8)
+        # The helper's own API error at the end is not the orchestrator's turn failing.
+        self.wait_until(lambda: 'end' in self.log('orchestrator', 'helpers'), timeout=20, what='the helper finishing')
+        time.sleep(2)
+        self.assertEqual(self.status()['failures'], {})
+        self.assertNotIn('stopped on an error', (self.pair / 'relay.log').read_text())
+        self.assertNotEqual(self.option(orchestrator, '@workspace_transcript'), '/tmp/fake-helper-transcript.jsonl')
+        self.give_task(orchestrator)
+        self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE')
+
+    def test_an_interrupted_claude_turn_does_not_hold_the_brief_for_good(self):
+        """Esc ends a Claude turn without its Stop hook, so the pane would read Working for good."""
+        plan = {'orchestrator': ['(interrupted)', '(brief)', 'Step 1: create a.txt', 'All verified.\nPAIR-DONE'],
+                'hang': {'orchestrator': [1]}}
+        orchestrator, coder = self.window(plan, self.running('orchestrator'), self.running('coder'))
+        self.say(orchestrator, 'Do something long.')
+        time.sleep(1.5)
+        self.tmux('send-keys', '-t', orchestrator, 'Escape')
+        time.sleep(1)
+        self.assertEqual(self.option(orchestrator, '@workspace_status'), 'Working')
+        self.assertEqual(self.option(orchestrator, '@workspace_turn'), 'working')
+        self.env['AGENT_PAIR_TURN_FRESH'] = '4'
+        self.join('--orchestrator-pane', orchestrator, '--coder-pane', coder)
+        self.wait_for(lambda s: s['orchestrator_ready'], timeout=20, what='the orchestrator briefed after an interrupted turn')
+        self.give_task(orchestrator)
+        self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE')
+
     def test_one_running_agent_gets_a_new_coder_in_the_idle_shell(self):
         plan = {'orchestrator': ['(brief)', 'Step 1: create a.txt', 'All verified.\nPAIR-DONE']}
         orchestrator, shell = self.window(plan, self.running('orchestrator'), 'bash --norc --noprofile')
@@ -385,13 +435,15 @@ class Join(Joined):
         self.assertIn('Step 1: create a.txt', coder[1])
 
     def test_relay_never_types_into_a_shell(self):
+        # The coder vanishes without its session ending, as in a crash; with restarts off the relay stops.
+        self.env['AGENT_PAIR_RESTARTS'] = '0'
         plan = {'orchestrator': ['(brief)', 'Create alpha.txt please.', 'Now write the beta notes.'], 'exit_after': {'coder': 2}}
         orchestrator, coder = self.window(plan, self.running('orchestrator'), self.running('coder', wrapped=True))
         self.assertEqual(self.option(coder, 'pane_current_command'), 'python3')  # Pairing looks underneath the wrapper.
         self.join('--orchestrator-pane', orchestrator, '--coder-pane', coder)
         self.give_task(orchestrator)
         status = self.wait_for(lambda s: s.get('mode') == 'stopped', timeout=40, what='relay stop')
-        self.assertEqual(status['reason'], 'coder is not running')
+        self.assertIn(status['reason'], ('coder is not running', 'coder crashed'))
         self.assertNotIn('→ coder]', self.tmux('capture-pane', '-p', '-t', coder))
         time.sleep(1)
         self.assertEqual(self.option(orchestrator, '@pair_role'), '')  # Released on stop.
@@ -650,6 +702,38 @@ class Hook(unittest.TestCase):
             self.run_hook(env, json.dumps({'hook_event_name': 'Stop', 'last_assistant_message': 'later'}))
             self.assertEqual(len(list(Path(directory, 'events').glob('*.json'))), 1)  # A finished pair hears nothing.
 
+    def test_an_urgent_message_goes_to_the_agent_never_to_its_helpers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE')}
+            env.update(AGENT_PAIR_DIR=directory, AGENT_PAIR_ROLE='coder')
+            Path(directory, 'urgent', 'coder').mkdir(parents=True)
+            Path(directory, 'urgent', 'coder', '1.md').write_text('[orchestrator → coder · round 1 · urgent]\n\nUse v2.')
+            helper = self.run_hook(env, json.dumps({'hook_event_name': 'PostToolUse', 'tool_name': 'Bash', 'agent_id': 'h1'}))
+            self.assertEqual(helper.stdout, '')
+            self.assertTrue(Path(directory, 'urgent', 'coder', '1.md').exists())
+            result = self.run_hook(env, json.dumps({'hook_event_name': 'PostToolUse', 'tool_name': 'Bash'}))
+            output = json.loads(result.stdout)['hookSpecificOutput']
+            self.assertEqual(output, {'hookEventName': 'PostToolUse',
+                                      'additionalContext': '[orchestrator → coder · round 1 · urgent]\n\nUse v2.'})
+            self.assertEqual(self.run_hook(env, json.dumps({'hook_event_name': 'PostToolUse'})).stdout, '')  # Read once.
+            events = [json.loads(p.read_text()) for p in Path(directory, 'events').glob('*.json')]
+            self.assertEqual([e['hook_event_name'] for e in events], ['UrgentRead'])
+
+    def test_a_helpers_own_turn_and_error_are_not_the_agents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE')}
+            env.update(AGENT_PAIR_DIR=directory, AGENT_PAIR_ROLE='orchestrator')
+            self.run_hook(env, json.dumps({'hook_event_name': 'StopFailure', 'error': 'rate_limit', 'agent_id': 'h1'}))
+            self.assertEqual(list(Path(directory).glob('events/*.json')), [])
+            self.run_hook(env, json.dumps({'hook_event_name': 'PostToolUse', 'agent_id': 'h1'}))
+            self.assertTrue(Path(directory, 'heartbeat-orchestrator').exists())  # Its tool calls are still signs of life.
+            self.run_hook(env, json.dumps({'hook_event_name': 'Stop', 'last_assistant_message': 'PAIR-WAIT',
+                                           'background_tasks': [{'type': 'subagent', 'status': 'running'}],
+                                           'session_crons': [{'prompt': 'check'}], 'prompt_id': 'p1'}))
+            event = json.loads(next(Path(directory, 'events').glob('*.json')).read_text())
+            self.assertEqual((event['background_tasks'][0]['type'], event['session_crons'][0]['prompt'], event['prompt_id']),
+                             ('subagent', 'check', 'p1'))
+
     def test_tool_calls_only_touch_the_heartbeat(self):
         with tempfile.TemporaryDirectory() as directory:
             env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE')}
@@ -690,6 +774,16 @@ class Commands(unittest.TestCase):
         self.assertEqual(parsed['model_reasoning_effort'], 'high')
         self.assertEqual(args[args.index('-m') + 1], 'gpt-6-luna')
         self.assertEqual(args[-1], 'go')
+        self.assertIs(parsed['check_for_update_on_startup'], False)  # The relay's Enter must never meet an update prompt.
+
+    def test_a_restart_resumes_the_same_conversation(self):
+        codex = self.pair.agent_command(self.pair.parse_spec('codex:gpt-6-luna'), 'coder', '/tmp/x', 'Claude', '', resume='s-1')
+        self.assertEqual((codex[1], codex[-1]), ('resume', 's-1'))
+        claude = self.pair.agent_command({'agent': 'claude', 'model': '', 'effort': ''}, 'coder', '/tmp/x', 'Codex', '',
+                                         resume='s-2')
+        self.assertEqual(claude[-2:], ['--resume', 's-2'])
+        self.assertNotIn('--model', claude)  # A joined agent's model is unknown: its default.
+        self.assertIn('--settings', claude)
 
     def test_claude_command(self):
         spec = self.pair.parse_spec('claude:claude-opus-5-5:max')
@@ -701,9 +795,12 @@ class Commands(unittest.TestCase):
         self.assertEqual(args[args.index('--effort') + 1], 'max')
         brief = args[args.index('--append-system-prompt') + 1]
         self.assertIn('You are the orchestrator', brief)
-        self.assertIn('PAIR-DONE on its own line', brief)
+        self.assertIn('alone on its last line:\n  PAIR-DONE when the work is complete', brief)
         self.assertNotIn('PAIR-HUMAN', brief)
-        self.assertLess(len(brief.split()), 120)  # Short: the human's own instructions decide how to work.
+        # Short: the human's own instructions decide how to work. The control words (2026-10-28) need a few lines.
+        self.assertLess(len(brief.split()), 260)
+        coder = self.pair.agent_command(spec, 'coder', '/p', 'Codex · GPT-6-Luna', '')
+        self.assertLess(len(coder[coder.index("--append-system-prompt") + 1].split()), 200)
 
     def test_similarity_and_folder_state(self):
         self.assertTrue(self.pair.similar('Please run the tests again.', 'Please run the tests again!'))
@@ -893,8 +990,8 @@ class JoinedSessions(Joined):
         self.assertFalse(any(p.startswith('[relay → coder]') for p in self.log('coder', 'prompt')))
 
 
-class Units(unittest.TestCase):
-    """The relay's bookkeeping driven directly, with tmux and the clock under the test's control."""
+class RelayUnit(unittest.TestCase):
+    """A relay driven directly, with tmux, notifications and the clock under the test's control."""
 
     def make(self, attached=(), agents=('codex', 'claude'), **env):
         for key, value in dict(env, AGENT_PAIR_CODEX_BIN='/fake/codex').items():
@@ -911,10 +1008,11 @@ class Units(unittest.TestCase):
         self.calls, self.busy, self.command, self.screen = [], False, 'claude', ''
         pair.tmux = self.tmux
         pair.screen_busy = lambda pane: self.busy
-        pair.notify = lambda *args: None
+        self.notified = []
+        pair.notify = lambda *args: self.notified.append(args)
         pair.print = lambda *args, **kwargs: None  # The relay strip's lines; relay.log keeps them.
         pair.time = type('Clock', (), {name: staticmethod(getattr(time, name))
-                                       for name in ('monotonic', 'time', 'strftime', 'time_ns')})
+                                       for name in ('monotonic', 'time', 'strftime', 'time_ns', 'localtime')})
         pair.time.sleep = staticmethod(lambda seconds: None)
         relay = pair.Relay(directory)
         relay.status.update(coder_ready=True, orchestrator_ready=True)
@@ -941,6 +1039,37 @@ class Units(unittest.TestCase):
         return relay.pending['coder']['text']
 
     # delivery is confirmed by the turn that carries it
+
+
+class Units(RelayUnit):
+    """The relay's bookkeeping driven directly, with tmux and the clock under the test's control."""
+
+    def test_busy_judges_a_claude_by_its_conversation_not_its_helpers(self):
+        pair = load_pair_module()
+        now = time.time()
+        claude = lambda **fields: dict({'pane_title': '✳ task', '@workspace_agent': 'claude'}, **fields)
+        cases = [
+            ('helpers working, conversation at its prompt',
+             claude(**{'@workspace_status': 'Working', '@workspace_turn': 'idle', '@workspace_turn_at': str(now - 5)}), False),
+            ('a session from before the fix: status only', claude(**{'@workspace_status': 'Working'}), False),
+            ('a turn just started', claude(**{'@workspace_status': 'Working', '@workspace_turn': 'working',
+                                               '@workspace_turn_at': str(now - 3)}), True),
+            ('a turn reported long ago (Esc)', claude(**{'@workspace_status': 'Working', '@workspace_turn': 'working',
+                                                          '@workspace_turn_at': str(now - 120)}), False),
+            ('a dialog waiting for an answer', claude(**{'@workspace_status': 'Needs input'}), True),
+            ('a permission prompt', claude(**{'@workspace_status': 'Permission required'}), True),
+            ('a question box', claude(**{'@workspace_status': 'Clarification requested'}), True),
+            ('starting up', claude(**{'@workspace_status': 'Starting'}), True),
+            ('a broken timestamp', claude(**{'@workspace_turn': 'working', '@workspace_turn_at': 'x'}), False),
+            ('known only by its command', {'pane_title': '✳ x', 'pane_current_command': 'claude',
+                                           '@workspace_status': 'Working'}, False),
+            ('Codex spinning its title', {'pane_title': '⠹ Refine', '@workspace_status': 'Finished'}, True),
+            ('Codex working', {'pane_title': 'Refine', 'pane_current_command': 'codex', '@workspace_status': 'Working'}, True),
+            ('Codex finished', {'pane_title': 'Refine', 'pane_current_command': 'codex', '@workspace_status': 'Finished'}, False),
+        ]
+        for name, info, expected in cases:
+            self.assertEqual(pair.busy(info), expected, name)
+
     def test_only_the_turn_carrying_the_message_confirms_it(self):
         pair, relay, directory = self.make()
         sent = self.instruct(pair, relay)
@@ -1199,6 +1328,678 @@ class Units(unittest.TestCase):
         relay.checked = 0
         self.assertFalse(relay.panes_alive())
         self.assertEqual((relay.status['mode'], relay.status['reason']), ('stopped', 'coder exited'))
+
+
+class AgentControls(RelayUnit):
+    """What the agents can tell the relay beyond passing messages on: wait, ask, note, redirect; and what it does
+    for them: check-ins, restarts, and a status summary."""
+
+    def stop(self, relay, role, text, **event):
+        relay.handle({'role': role, 'hook_event_name': 'Stop', 'last_assistant_message': text, **event})
+
+    def test_control_words(self):
+        pair = load_pair_module()
+        cases = {'All done.\nPAIR-DONE': ('done', None), 'Waiting.\nPAIR-WAIT': ('wait', None),
+                 'PAIR-WAIT 50m': ('wait', 3000), '**PAIR-WAIT 1h 30m**': ('wait', 5400),
+                 'PAIR-WAIT until the build ends (~20 min)': ('wait', 1200), 'Q?\n**PAIR-ASK**': ('ask', None),
+                 'Stop that.\nPAIR-NOW': ('now', None), 'Need the key.\nPAIR-STUCK': ('stuck', None),
+                 'PAIR-STUCK: waiting for the password': ('stuck', None), 'PAIR-DONE - all tests pass': ('done', None),
+                 'PAIR-DONE is what I send at the very end': None,
+                 'PAIR-WAITING for you': None, 'pair-wait': None,
+                 'Use PAIR-WAIT when idle.\nThanks': None}
+        for text, expected in cases.items():
+            self.assertEqual(pair.marker(text), expected, text)
+        self.assertEqual([pair.trivial(t) for t in ('.', '…', ' — ', '', 'ok', '1')], [True, True, True, True, False, False])
+        self.assertEqual(pair.split_notes('Do X.\nPAIR-NOTE: key expires\n- **PAIR-NOTE: disk full**\nThen Y.'),
+                         ('Do X.\nThen Y.', ['key expires', 'disk full']))
+        self.assertEqual(pair.split_notes('No notes here.'), ('No notes here.', []))
+        self.assertEqual(pair.body_of('Docs are done.\nPAIR-STUCK: the deploy needs the password'),
+                         'Docs are done.\nthe deploy needs the password')  # A reason after the word is kept.
+
+    def test_what_the_relay_adds_to_a_message_has_its_own_header(self):
+        pair, relay, directory = self.make()
+        relay.status.update(footnotes=['(Relay note: the human is away.)'], held_notes=['Also check the logs.'])
+        text = relay.compose('orchestrator', {'kind': 'report', 'round': 2, 'text': 'Built it.'})
+        report, added = text.split('\n\n[relay → orchestrator]\n\n')
+        self.assertEqual(report, '[coder → orchestrator]\n\nBuilt it.')
+        self.assertTrue(added.startswith('While the coder was working, you also wrote this.'))
+        self.assertIn('(Relay note: the human is away.)', added)
+        note = relay.compose('orchestrator', {'kind': 'note', 'text': '(Relay note: x)'})
+        self.assertEqual(note.count('[relay → orchestrator]'), 1)  # Already the relay's: no second header.
+
+    def test_a_question_put_in_a_note_is_still_a_question(self):
+        pair, relay, directory = self.make()
+        relay.status.update(ball='orchestrator', round=1)
+        self.stop(relay, 'orchestrator', 'Step 2: write notes.md with a placeholder title.\nPAIR-NOTE: What title should notes.md use?')
+        self.assertEqual(relay.status['question']['text'], 'What title should notes.md use?')
+        self.assertEqual(relay.queue['coder'][0]['text'], 'Step 2: write notes.md with a placeholder title.')
+        # Seen live: the question in a note, the coder's instructions above a closing PAIR-ASK. They still go on.
+        relay = self.make()[1]
+        relay.status.update(ball='orchestrator', round=1)
+        self.stop(relay, 'orchestrator', 'PAIR-NOTE: What title should notes.md use?\nCoder: write notes.md with a placeholder '
+                                         'title.\nPAIR-ASK')
+        self.assertEqual(relay.status['question']['text'], 'What title should notes.md use?')
+        self.assertEqual(relay.queue['coder'][0]['text'], 'Coder: write notes.md with a placeholder title.')
+
+    def test_a_wait_sends_nothing_and_the_check_in_names_the_running_work(self):
+        pair, relay, directory = self.make(agents=('claude', 'codex'))
+        relay.status.update(ball='orchestrator', round=1)
+        relay.prompt('orchestrator', '[coder → orchestrator]\n\nDone.')
+        helper = {'id': 'a1', 'type': 'subagent', 'status': 'running', 'description': 'Interview Deepesh'}
+        self.stop(relay, 'orchestrator', 'My helpers are on it.\nPAIR-WAIT 50m', background_tasks=[helper])
+        wait = relay.status['waits']['orchestrator']
+        self.assertAlmostEqual(wait['due'] - wait['at'], 3000, delta=2)
+        self.assertEqual((relay.queue, relay.status['round']), ({'orchestrator': [], 'coder': []}, 1))
+        relay.checkins()
+        self.assertEqual(relay.queue['orchestrator'], [])  # Not yet due.
+        wait['due'] = 0
+        relay.heard_human['orchestrator'] = time.monotonic()
+        relay.checkins()
+        self.assertEqual(relay.queue['orchestrator'], [])  # Never while the human is talking to it.
+        relay.heard_human.clear()
+        relay.checkins()
+        text = relay.queue['orchestrator'][0]['text']
+        self.assertIn('PAIR-WAIT', text)
+        self.assertIn('helper "Interview Deepesh"', text)
+        self.assertIsNone(wait['due'])
+        # Without a time: an hour when its own background work will wake it, a quarter of an hour otherwise.
+        for tasks, span in (([helper], 3600), ([], 900)):
+            relay.queue['orchestrator'] = []
+            self.stop(relay, 'orchestrator', 'PAIR-WAIT', background_tasks=tasks)
+            wait = relay.status['waits']['orchestrator']
+            self.assertAlmostEqual(wait['due'] - wait['at'], span, delta=2)
+
+    def test_a_lone_dot_is_not_passed_on_by_either_agent(self):
+        pair, relay, directory = self.make()
+        relay.status.update(ball='orchestrator', round=1)
+        relay.prompt('orchestrator', '[coder → orchestrator]\n\nDone.')
+        self.stop(relay, 'orchestrator', '.')
+        self.assertEqual(relay.queue['coder'], [])
+        self.assertIn('orchestrator', relay.status['waits'])
+        relay.status.update(ball='coder', open_round=2, round=2)
+        relay.prompt('coder', '[orchestrator → coder]\n\nThanks.')
+        self.stop(relay, 'coder', '.')
+        self.assertEqual((relay.queue['orchestrator'], relay.status['ball'], relay.status['open_round']), ([], 'orchestrator', 0))
+        # The orchestrator hears of it with its next message: here the check-in when nothing else happens.
+        relay.status['waits'].clear()
+        relay.checkins()
+        relay.status['waits']['orchestrator']['due'] = 0
+        relay.checkins()
+        text = relay.queue['orchestrator'][0]['text']
+        self.assertIn('Relay check-in', text)
+        self.assertIn('answered round 2 with only "."', text)
+        self.assertEqual(relay.status['footnotes'], [])
+
+    def test_a_dot_with_held_messages_sends_them_back(self):
+        pair, relay, directory = self.make()
+        relay.status.update(ball='coder', open_round=3, round=3, held_notes=['Also check the logs.'])
+        relay.prompt('coder', '[orchestrator → coder]\n\nThanks.')
+        self.stop(relay, 'coder', '.')
+        self.assertEqual(relay.queue['orchestrator'][0]['kind'], 'note')
+        self.assertIn('Also check the logs.', relay.compose('orchestrator', relay.queue['orchestrator'][0]))
+
+    def test_an_idle_agent_the_pair_waits_on_is_checked_in_on_then_paused(self):
+        pair, relay, directory = self.make()
+        relay.status.update(ball='orchestrator', round=2)
+        for count in range(4):
+            relay.checkins()  # Starts the quiet clock.
+            relay.status['waits']['orchestrator']['due'] = 0
+            relay.checkins()
+            if count < 3:
+                self.assertIn('nothing has happened since', relay.queue['orchestrator'].pop()['text'])
+                relay.prompt('orchestrator', '[relay → orchestrator]\n\n(Relay check-in…)')
+                self.stop(relay, 'orchestrator', '')
+        self.assertEqual((relay.status['mode'], relay.status['reason']), ('waiting', 'stalled'))
+        # A coder owing a report is looked in on the same way; one owing nothing is left alone.
+        pair, relay, directory = self.make()
+        relay.status.update(ball='coder', open_round=4, round=4)
+        relay.checkins()
+        relay.status['waits']['coder']['due'] = 0
+        relay.checkins()
+        self.assertIn('report on round 4', relay.queue['coder'][0]['text'])
+        relay = self.make()[1]
+        relay.status.update(ball='coder', open_round=0, round=4)
+        relay.checkins()
+        self.assertEqual(relay.status['waits'], {})
+
+    def test_a_message_reaches_a_waiting_coder_at_once(self):
+        pair, relay, directory = self.make()
+        relay.status.update(ball='coder', open_round=2, round=2)
+        relay.prompt('coder', '[orchestrator → coder]\n\nBuild it.')
+        self.stop(relay, 'coder', 'The build runs in the background.\nPAIR-WAIT 20m')
+        self.assertEqual(relay.queue['orchestrator'], [])
+        self.assertEqual(relay.status['open_round'], 2)
+        relay.prompt('orchestrator', '<task-notification>\n<task-id>x</task-id>\n</task-notification>')
+        self.stop(relay, 'orchestrator', 'Also add a README while it builds.')
+        item = relay.queue['coder'][0]
+        self.assertEqual((item['kind'], item['round'], item['extra']), ('instruction', 2, 'while you wait'))
+        self.assertTrue(relay.compose('coder', item).startswith('[orchestrator → coder · while you wait]\n\n'))
+        self.assertEqual(relay.status['held_notes'], [])
+
+    def test_pair_now_goes_to_a_busy_coder_and_back_if_it_finished_first(self):
+        pair, relay, directory = self.make()
+        relay.status.update(ball='coder', open_round=5, round=5)
+        relay.prompt('coder', '[orchestrator → coder]\n\nRefactor the parser.')
+        relay.prompt('orchestrator', '<task-notification>\n<task-id>x</task-id>\n</task-notification>')
+        self.stop(relay, 'orchestrator', 'Stop: the parser moved to v2.\nPAIR-NOW')
+        files = list((directory / 'urgent' / 'coder').glob('*.md'))
+        self.assertEqual(len(files), 1)
+        self.assertTrue(files[0].read_text().startswith('[orchestrator → coder · round 5 · urgent]\n\nStop: the parser moved to v2.'))
+        relay.urgent_unread()
+        self.assertEqual(len(list((directory / 'urgent' / 'coder').glob('*.md'))), 1)  # Still working: it waits.
+        self.assertEqual(pair.take_urgent(directory, 'coder')[:40], files[0].with_suffix('.read').read_text()[:40])
+        relay.handle({'role': 'coder', 'hook_event_name': 'UrgentRead'})
+        self.assertIsNone(relay.status['urgent'])
+        self.assertEqual(relay.status['relayed']['orchestrator'], 1)
+        # The second one arrives too late: the coder reports first, so it goes back with the report.
+        relay.prompt('orchestrator', '<task-notification>\n<task-id>y</task-id>\n</task-notification>')
+        self.stop(relay, 'orchestrator', 'Also rename it.\nPAIR-NOW')
+        self.stop(relay, 'coder', 'Refactored; tests pass.')
+        relay.urgent_unread()
+        self.assertIn('You ended this with PAIR-NOW, but the coder finished round 5', relay.status['held_notes'][0])
+        self.assertIn('Also rename it.', relay.compose('orchestrator', relay.queue['orchestrator'][0]))
+
+    def test_a_question_is_noted_once_reminded_and_answered(self):
+        pair, relay, directory = self.make()
+        relay.status.update(ball='orchestrator', round=1)
+        relay.prompt('orchestrator', '[coder → orchestrator]\n\nDone.')
+        self.stop(relay, 'orchestrator', 'English or Hindi for the report?\nPAIR-ASK')
+        self.assertEqual(relay.queue['coder'], [])
+        self.assertEqual(relay.status['question']['text'], 'English or Hindi for the report?')
+        self.assertIn('has a question', self.notified[-1][0])
+        relay.checkins()
+        self.assertEqual(relay.status['waits'], {})  # An open question is not a stall.
+        relay.status['question']['asked'] -= 1801
+        relay.questions()
+        relay.questions()
+        notes = [item['text'] for item in relay.queue['orchestrator']]
+        self.assertEqual(len(notes), 1)
+        self.assertIn('most likely cannot answer', notes[0])
+        self.assertIn('Answer it yourself', notes[0])
+        self.assertIn('pushing code', notes[0])
+        relay.status['question']['asked'] -= 1800
+        relay.questions()
+        self.assertIn('still waiting for your answer', self.notified[-1][0])
+        relay.queue['orchestrator'] = []
+        pair.send_control(directory, 'answer', text='English, please.')
+        relay.control()
+        self.assertIsNone(relay.status['question'])
+        item = relay.queue['orchestrator'][0]
+        self.assertEqual(relay.compose('orchestrator', item),
+                         "[relay → orchestrator · the human's answer]\n\nThe human answered your question:\n\nEnglish, please.")
+        # Typing in its pane answers too.
+        self.stop(relay, 'orchestrator', 'Another one?\nPAIR-ASK')
+        relay.prompt('orchestrator', 'Hindi.')
+        self.assertIsNone(relay.status['question'])
+
+    def test_a_copied_header_after_a_note_is_dropped(self):
+        pair, relay, directory = self.make()
+        relay.status.update(ball='orchestrator', round=1)
+        relay.prompt('orchestrator', 'Where were we?')
+        self.stop(relay, 'orchestrator', 'PAIR-NOTE: Thanks for telling me.\n[orchestrator → coder] Resend: build v31.')
+        self.assertEqual(relay.queue['coder'][0]['text'], 'Resend: build v31.')
+
+    def test_notes_go_to_the_human_only(self):
+        pair, relay, directory = self.make()
+        relay.status.update(ball='coder', open_round=1, round=1)
+        relay.prompt('coder', '[orchestrator → coder]\n\nBuild it.')
+        self.stop(relay, 'coder', 'Built it.\nPAIR-NOTE: the disk is 90% full')
+        self.assertEqual(relay.queue['orchestrator'][0]['text'], 'Built it.')
+        self.assertIn('Coder: the disk is 90% full', (directory / 'notes.md').read_text())
+        self.assertEqual(relay.status['notes'], 1)
+
+    def test_the_agents_own_check_ins_are_not_the_human(self):
+        pair, relay, directory = self.make(agents=('codex', 'claude'))
+        relay.status.update(ball='coder', open_round=1, round=1)
+        relay.prompt('coder', '[orchestrator → coder]\n\nBuild it.')
+        cron = {'id': 'c1', 'schedule': '7 * * * *', 'recurring': False, 'prompt': 'Check the build log.'}
+        self.stop(relay, 'coder', 'PAIR-WAIT', session_crons=[cron])
+        relay.prompt('coder', 'Check the build log.')
+        self.stop(relay, 'coder', 'The build passed.')
+        self.assertEqual(relay.queue['orchestrator'][0]['text'], 'The build passed.')
+        self.assertNotIn('You messaged', (directory / 'relay.log').read_text())
+        # One the relay could not match is decided by Claude's transcript at the turn's end.
+        transcript = directory / 'transcript.jsonl'
+        for origin, forwarded in (('scheduled', True), ('human', False)):
+            relay.queue['orchestrator'] = []
+            relay.status.update(ball='coder', open_round=2)
+            transcript.write_text(json.dumps({'type': 'user', 'promptId': 'p-' + origin, 'turnOrigin': origin,
+                                              'message': {'role': 'user', 'content': 'look at it'}}) + '\n')
+            relay.handle({'role': 'coder', 'hook_event_name': 'UserPromptSubmit', 'prompt': 'look at it',
+                          'prompt_id': 'p-' + origin, 'transcript_path': str(transcript)})
+            self.stop(relay, 'coder', 'Looked: fine.')
+            self.assertEqual(bool(relay.queue['orchestrator']), forwarded, origin)
+
+    def test_a_fresh_brief_reminds_a_waiting_agent(self):
+        pair, relay, directory = self.make(attached=('coder',))
+        relay.status.update(ball='coder', open_round=4, round=4)
+        relay.prompt('coder', '[orchestrator → coder]\n\nBuild it.')
+        self.stop(relay, 'coder', 'PAIR-WAIT 30m')
+        relay.session_start('coder', 'compact')
+        setup = relay.queue['coder'][0]['text']
+        self.assertIn('you ended a turn with PAIR-WAIT', setup)
+        self.assertIn('report on round 4', setup)
+        relay.queue['coder'].pop(0)
+        relay.status['coder_ready'] = False
+        relay.prompt('coder', '[relay → coder · setup]\n\nbrief')
+        self.stop(relay, 'coder', 'READY')
+        self.assertEqual(relay.queue['coder'], [])  # Still waiting on its build: no nudge.
+        relay.status['waits'].clear()
+        relay.session_start('coder', 'compact')
+        relay.queue['coder'].pop(0)
+        relay.status['coder_ready'] = False
+        relay.prompt('coder', '[relay → coder · setup]\n\nbrief')
+        self.stop(relay, 'coder', 'READY')
+        self.assertEqual(relay.queue['coder'], [{'kind': 'nudge', 'text': pair.BRIEFED_NOTE['coder']}])
+
+    def test_a_guard_pause_says_what_is_held_and_reminds_you(self):
+        pair, relay, directory = self.make()
+        relay.status.update(mode='waiting', reason='no progress', ball='coder', open_round=0, round=20)
+        relay.queue['orchestrator'] = [{'kind': 'report', 'round': 20, 'text': '.'}]
+        relay.prompt('orchestrator', '<task-notification>\n<task-id>x</task-id>\n</task-notification>')
+        self.stop(relay, 'orchestrator', 'The art lead finished the Deepesh interview.')
+        log = (directory / 'relay.log').read_text()
+        self.assertIn('the coder finished round 20, but the relay is waiting (no progress)', log)
+        self.assertNotIn('still on round', log)
+        relay.status['alerted'] = {'at': time.time() - 1801, 'count': 1}
+        relay.pause_reminder()
+        self.assertIn('2 messages waiting', self.notified[-1][0])
+        count = len(self.notified)
+        relay.pause_reminder()
+        self.assertEqual(len(self.notified), count)  # Not again until more pile up and half an hour passes.
+
+    def test_a_crash_restarts_the_agent_on_its_conversation(self):
+        pair, relay, directory = self.make()
+        relay.status.update(ball='coder', open_round=3, round=3)
+        relay.handle({'role': 'coder', 'hook_event_name': 'SessionStart', 'session_id': 'sess-1', 'source': 'startup'})
+        relay.side['coder'] = 'working'
+        pair.memory_available = lambda: 8 * 1024 ** 3
+        relay.handle({'role': 'coder', 'hook_event_name': 'Exited', 'returncode': -9})
+        respawn = [args for args, _ in self.calls if args[0] == 'respawn-pane']
+        self.assertEqual(len(respawn), 1)
+        self.assertIn('--resume sess-1', respawn[0][-1])
+        self.assertEqual(relay.side['coder'], 'starting')
+        self.assertEqual(relay.queue['coder'], [{'kind': 'nudge', 'text': pair.RESTARTED_NOTE['coder']}])
+        relay.session_start('coder', 'resume')  # Its own restart, not a switch to another conversation.
+        self.assertEqual((relay.side['coder'], relay.status['open_round']), ('idle', 3))
+        for _ in range(2):
+            relay.handle({'role': 'coder', 'hook_event_name': 'Exited', 'returncode': 1})
+        self.assertEqual(relay.status['mode'], 'running')
+        relay.handle({'role': 'coder', 'hook_event_name': 'Exited', 'returncode': 1})
+        self.assertEqual((relay.status['mode'], relay.status['reason']), ('stopped', 'coder crashed'))
+        # Quitting is not a crash; low memory delays the restart.
+        relay = self.make()[1]
+        relay.leaving['coder'] = time.monotonic()
+        relay.handle({'role': 'coder', 'hook_event_name': 'Exited', 'returncode': 130})
+        self.assertEqual(relay.status['reason'], 'coder exited')
+        pair, relay, directory = self.make()
+        relay.status['sessions']['coder'] = 'sess-2'
+        pair.memory_available = lambda: 100 * 1024 ** 2
+        self.calls.clear()
+        relay.handle({'role': 'coder', 'hook_event_name': 'Exited', 'returncode': -9})
+        self.assertIn('coder', relay.restart_due)
+        self.assertEqual([a for a, _ in self.calls if a[0] == 'respawn-pane'], [])
+        pair.memory_available = lambda: 8 * 1024 ** 3
+        relay.restart_due['coder'] = (0,) + relay.restart_due['coder'][1:]
+        relay.restarts()
+        self.assertEqual(len([a for a, _ in self.calls if a[0] == 'respawn-pane']), 1)
+
+    def test_a_restarted_codex_that_reports_its_start_late_keeps_its_step(self):
+        pair, relay, directory = self.make(agents=('claude', 'codex'))
+        relay.status.update(ball='coder', open_round=1, round=1)
+        relay.status['sessions']['coder'] = 'thread-1'
+        relay.side['coder'] = 'working'
+        pair.memory_available = lambda: 8 * 1024 ** 3
+        relay.handle({'role': 'coder', 'hook_event_name': 'Exited', 'returncode': -9})
+        relay.restarting['coder'] -= 31  # Codex says nothing until its first message arrives.
+        relay.restarts()
+        self.assertEqual(relay.side['coder'], 'idle')
+        relay.deliver()
+        self.assertEqual(relay.side['coder'], 'delivering')
+        relay.session_start('coder', 'resume')  # Only now, with the restart note.
+        self.assertEqual((relay.status['open_round'], relay.side['coder']), (1, 'delivering'))
+        self.assertNotIn('switched to another conversation', (directory / 'relay.log').read_text())
+        self.assertEqual(relay.queue['orchestrator'], [])
+
+    def test_the_question_line_is_the_one_that_asks(self):
+        pair = load_pair_module()
+        self.assertEqual(pair.question_line('Round 1 is done: files ok.\n\nShould I add a second file?\nOr finish?'),
+                         'Should I add a second file? Or finish?')
+        self.assertEqual(pair.question_line('Round 1 is done.\nTell me which colour to use.'),
+                         'Round 1 is done. Tell me which colour to use.')
+
+    def test_stuck_is_questioned_once_then_pauses_for_you(self):
+        pair, relay, directory = self.make()
+        relay.status.update(ball='orchestrator', round=3)
+        relay.prompt('orchestrator', '[coder → orchestrator]\n\nDone.')
+        self.stop(relay, 'orchestrator', 'I need the API key to go on.\nPAIR-STUCK')
+        note = relay.queue['orchestrator'].pop(0)['text']
+        self.assertIn('make sure nothing is left', note)
+        self.assertIn('the relay then pauses', note)
+        self.assertEqual(relay.status['mode'], 'running')
+        relay.prompt('orchestrator', '[relay → orchestrator]\n\n' + note)
+        self.stop(relay, 'orchestrator', 'Still blocked: the key.\nPAIR-STUCK')
+        self.assertEqual((relay.status['mode'], relay.status['reason']), ('waiting', 'needs you'))
+        self.assertIn('Pending: Still blocked: the key.', (directory / 'notes.md').read_text())
+        self.assertEqual(relay.queue['coder'], [])
+
+    def test_with_the_shutdown_chosen_a_stuck_pair_stops_so_the_pc_can_go_off(self):
+        pair, relay, directory = self.make()
+        relay.status.update(ball='orchestrator', round=3, shutdown=True)
+        relay.prompt('orchestrator', '[coder → orchestrator]\n\nDone.')
+        self.stop(relay, 'orchestrator', 'I need the API key.\nPAIR-STUCK')
+        self.assertIn('the PC shuts down', relay.queue['orchestrator'].pop(0)['text'])
+        self.stop(relay, 'orchestrator', 'Carried on with the docs; the deploy still needs the key.\nPAIR-STUCK')
+        self.assertEqual((relay.status['mode'], relay.status['reason']), ('stopped', 'parked'))
+        # Carrying on in between earns a fresh "make sure" next time.
+        relay = self.make()[1]
+        relay.status.update(ball='orchestrator', round=3)
+        self.stop(relay, 'orchestrator', 'Blocked.\nPAIR-STUCK')
+        self.stop(relay, 'orchestrator', 'Found a way round it: step 4.')
+        relay.status['ball'] = 'orchestrator'
+        relay.queue = {'orchestrator': [], 'coder': []}
+        self.stop(relay, 'orchestrator', 'Blocked again.\nPAIR-STUCK')
+        self.assertIn('make sure', relay.queue['orchestrator'][0]['text'])
+
+    def test_with_the_shutdown_chosen_a_pair_left_waiting_parks(self):
+        pair, relay, directory = self.make()
+        relay.status.update(shutdown=True, mode='waiting', reason='no progress')
+        relay.away()
+        self.assertEqual(relay.status['mode'], 'waiting')  # Not yet: fifteen minutes first.
+        relay.status['paused_at'] -= 901
+        relay.away()
+        self.assertEqual((relay.status['mode'], relay.status['reason']), ('stopped', 'parked'))
+        relay = self.make()[1]
+        relay.status.update(shutdown=True, mode='paused', reason='by you', paused_at=0)
+        relay.away()
+        self.assertEqual(relay.status['mode'], 'paused')  # Your own pause is left alone.
+        relay = self.make()[1]
+        relay.status.update(shutdown=True)
+        relay.status['failures']['coder'] = {'count': 6, 'error': 'rate_limit', 'since': time.time() - 5 * 3600 - 1}
+        relay.away()
+        self.assertEqual(relay.status['reason'], 'parked')
+        relay = self.make()[1]
+        relay.status['failures']['coder'] = {'count': 6, 'error': 'rate_limit', 'since': 0}
+        relay.away()
+        self.assertEqual(relay.status['mode'], 'running')  # Without the shutdown it keeps trying.
+
+    def test_choosing_the_shutdown_tells_the_orchestrator_the_human_is_away(self):
+        pair, relay, directory = self.make()
+        pair.send_control(directory, 'shutdown-on')
+        relay.control()
+        self.assertIn(pair.AWAY_NOTE, relay.status['footnotes'])
+        self.assertIn('rather than stopping to ask', pair.AWAY_NOTE)
+        pair.send_control(directory, 'shutdown-off')
+        relay.control()
+        self.assertNotIn(pair.AWAY_NOTE, relay.status['footnotes'])
+        # Chosen at the start: it rides with the first report.
+        config = json.loads((directory / 'config.json').read_text())
+        config['shutdown'] = True
+        (directory / 'config.json').write_text(json.dumps(config))
+        (directory / 'status.json').unlink(missing_ok=True)
+        self.assertIn(pair.AWAY_NOTE, pair.Relay(directory).status['footnotes'])
+        # A wait with nothing running, when the human is away, is pointed at PAIR-STUCK.
+        relay.status.update(shutdown=True, ball='orchestrator', round=2)
+        relay.waiting('orchestrator', None, 'PAIR-WAIT')
+        relay.status['waits']['orchestrator']['due'] = 0
+        relay.checkins()
+        self.assertIn('end with PAIR-STUCK instead', relay.queue['orchestrator'][0]['text'])
+
+    def test_the_relay_label_shows_the_shutdown_choice_and_countdown(self):
+        pair, relay, directory = self.make()
+        os.environ['TMUX_PANE'] = '%9'
+        self.addCleanup(os.environ.pop, 'TMUX_PANE', None)
+        flags = lambda: [args[-1] for args, _ in self.calls if '@pair_flag' in args]
+        relay.border()
+        self.assertEqual(flags(), [])
+        relay.status['shutdown'] = True
+        relay.border()
+        relay.border()
+        self.assertEqual(flags(), ['⏻ PC off when done'])  # Set once, not on every step.
+        relay.status['shutdown_due'] = time.time() + 900
+        relay.border()
+        self.assertTrue(flags()[-1].startswith('⏻ PC off at '))
+        relay.status.update(shutdown=False, shutdown_due=None)
+        relay.border()
+        self.assertEqual(self.calls[-1][0][:5], ('set-option', '-p', '-u', '-t', '%9'))  # Cancelled: the flag goes.
+        conf = CONF.read_text()
+        self.assertIn('#{@pair_flag}', conf)  # The pane label shows it.
+        # The countdown flashes by itself (Ghostty draws no blinking text): dark, then amber again.
+        self.calls.clear()
+        relay.flash()
+        relay.flash()
+        dims = [args[-1] for args, _ in self.calls if '@pair_flag_dim' in args]
+        self.assertEqual(dims, ['1', ''])
+        self.assertIn('#{@pair_flag_dim}', conf)
+
+    def test_times_are_blue_and_a_wait_says_how_long(self):
+        pair = load_pair_module()
+        self.assertEqual([pair.span_words(n) for n in (45, 1200, 3600, 5400, 9000)],
+                         ['45 seconds', '20 minutes', '1 hour', '1 hour 30 minutes', '2 hours 30 minutes'])
+        blue = '38;2;137;180;250m'
+        line = pair.colour('The coder is waiting for 20 minutes', pair.WHITE)
+        self.assertIn(blue + '20 minutes', line)
+        self.assertIn('38;2;255;168;145mcoder', line)  # Names keep their colours.
+        detail = pair.colour('the relay checks in at 01:45; v3.1 render', pair.GREY, names=False)
+        self.assertIn(blue + '01:45', detail)
+        self.assertNotIn(blue + '3.1', detail)
+        pair, relay, directory = self.make()
+        relay.status.update(ball='coder', open_round=2, round=2)
+        relay.waiting('coder', 1200, 'PAIR-WAIT 20m')
+        self.assertIn('The coder is waiting for 20 minutes · the relay checks in at', (directory / 'relay.log').read_text())
+
+    def test_red_labels_say_what_they_wait_on_you_for(self):
+        pair, relay, directory = self.make()
+        os.environ['TMUX_PANE'] = '%9'
+        self.addCleanup(os.environ.pop, 'TMUX_PANE', None)
+        def shown(**status):
+            relay.status.update({'mode': 'running', 'reason': '', 'question': None, 'round': 3, **status})
+            relay.shown = None
+            relay.border()
+            return [args[-1] for args, _ in self.calls if '@workspace_status' in args][-1]
+        cases = [({'question': {'text': 'Which title?'}}, 'Clarification requested'),
+                 ({'mode': 'waiting', 'reason': 'needs you'}, 'Stuck'), ({'mode': 'stopped', 'reason': 'parked'}, 'Stuck'),
+                 ({'mode': 'waiting', 'reason': 'loop'}, 'Stalled'), ({'mode': 'waiting', 'reason': 'no progress'}, 'Stalled'),
+                 ({'mode': 'waiting', 'reason': 'stalled'}, 'Stalled'), ({'mode': 'waiting', 'reason': 'stuck'}, 'Stalled'),
+                 ({'mode': 'waiting', 'reason': 'error'}, 'Error'), ({'mode': 'paused', 'reason': 'delivery failed'}, 'Unreachable'),
+                 ({'mode': 'paused', 'reason': 'by you'}, 'Paused'), ({}, 'Active')]
+        for status, word in cases:
+            self.assertEqual(shown(**status), word, status)
+        conf = CONF.read_text()
+        for word in ('Permission required', 'Clarification requested', 'Stuck', 'Stalled', 'Unreachable'):
+            self.assertIn(word, conf)  # Red on the pane label.
+
+    def test_status_summary(self):
+        pair, relay, directory = self.make()
+        relay.status.update(ball='coder', open_round=7, round=7, held_notes=['x'], shutdown=True,
+                            question={'text': 'Ship it?', 'asked': time.time(), 'noted': False, 'reminded': 0})
+        relay.side['coder'] = 'working'
+        relay.waiting('orchestrator', 600, 'PAIR-WAIT 10m')
+        relay.save()
+        text = pair.status_text(directory, 'coder')
+        for words in ('you are the coder', 'Orchestrator: waiting on its own work', 'Coder (you): working on round 7',
+                      'Open question for the human', '1 message from the orchestrator held', 'The PC shuts down'):
+            self.assertIn(words, text)
+
+
+class RelayControls(PairTest):
+    """The same, end to end with the real relay, hooks and tmux; the clock runs 200 times faster."""
+
+    FAST = {'AGENT_PAIR_TIME_SCALE': '0.005'}
+
+    def test_a_waiting_orchestrator_sends_nothing_and_hears_from_the_relay(self):
+        self.start({'orchestrator': ['Step 1: create a.txt', 'Waiting for my helpers.\nPAIR-WAIT 10m',
+                                     'Helpers done. Step 2: create b.txt', 'All verified.\nPAIR-DONE']}, **self.FAST)
+        status = self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE')
+        self.assertEqual(status['relayed']['orchestrator'], 2)
+        self.assertFalse(any('Waiting for my helpers' in p for p in self.prompts('coder')))
+        self.assertEqual(sum('Relay check-in' in p and 'PAIR-WAIT' in p for p in self.prompts('orchestrator')), 1)
+
+    def test_dots_no_longer_bounce_between_the_agents(self):
+        self.start({'orchestrator': ['Step 1: create a.txt', '.', 'Step 2: create b.txt', '.', 'All verified.\nPAIR-DONE'],
+                    'coder_script': ['Done step 1.', '.', 'Done step 2.']}, **self.FAST)
+        self.wait_for(lambda s: s.get('reason') == 'done', timeout=90, what='PAIR-DONE')
+        bodies = [p.split('\n\n', 1)[-1].strip() for p in self.prompts('coder')[1:]]
+        self.assertNotIn('.', bodies)
+        self.assertFalse(any(p.split('\n\n', 1)[-1].startswith('.') for p in self.prompts('orchestrator')[1:]))
+
+    def test_a_claude_orchestrator_waiting_on_helpers_wakes_itself(self):
+        self.start({'orchestrator': ['Step 1: create a.txt', 'Helpers are on it.\nPAIR-WAIT',
+                                     'Helper done. Step 2: create b.txt', 'All verified.\nPAIR-DONE'],
+                    'background': {'orchestrator': {'2': ['Interview Deepesh']}}, 'wake': {'orchestrator': {'2': 2}}},
+                   orchestrator='claude:claude-opus-5-5', coder='codex:gpt-6-astra', **self.FAST)
+        self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE')
+        self.assertFalse(any('Relay check-in' in p for p in self.prompts('orchestrator')))
+        self.assertIn('helper "Interview Deepesh"', (self.pair / 'relay.log').read_text())
+        self.assertEqual(self.status()['relayed']['orchestrator'], 2)
+
+    def test_a_coder_waiting_on_its_build_reports_when_it_finishes(self):
+        self.start({'orchestrator': ['Step 1: build it', 'All verified.\nPAIR-DONE'],
+                    'coder_script': ['The build runs in the background.\nPAIR-WAIT 20m', 'The build passed.'],
+                    'wake': {'coder': {'2': 2}}}, **self.FAST)
+        status = self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE')
+        reports = self.prompts('orchestrator')[1:]
+        self.assertEqual(len(reports), 1)
+        self.assertIn('The build passed.', reports[0])
+        self.assertNotIn('PAIR-WAIT', reports[0])
+        self.assertEqual(status['relayed'], {'orchestrator': 1, 'coder': 1})
+
+    def test_a_question_waits_for_your_answer_from_pair_controls(self):
+        self.start({'orchestrator': ['Step 1: create a.txt', 'English or Hindi for the report?\nPAIR-ASK',
+                                     'English it is. Step 2: write the report', 'All verified.\nPAIR-DONE']}, **self.FAST)
+        self.wait_for(lambda s: s.get('question'), timeout=30, what='the question')
+        coder = len(self.prompts('coder'))
+        self.assertIn('has a question', (self.tmp / 'notify.log').read_text())
+        time.sleep(1)
+        self.assertEqual(len(self.prompts('coder')), coder)
+        load_pair_module().send_control(self.pair, 'answer', text='English, please.')
+        self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE')
+        self.assertTrue(any(p.startswith("[relay → orchestrator · the human's answer]") and 'English, please.' in p
+                            for p in self.prompts('orchestrator')))
+
+    def test_an_unanswered_question_is_noted_once(self):
+        self.start({'orchestrator': ['Step 1: create a.txt', 'English or Hindi?\nPAIR-ASK',
+                                     'No answer, so English. Step 2: write it', 'All verified.\nPAIR-DONE']}, **self.FAST)
+        self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE')
+        self.assertEqual(sum('most likely cannot answer' in p for p in self.prompts('orchestrator')), 1)
+
+    def test_pair_now_reaches_a_busy_coder_after_its_current_tool_call(self):
+        self.start({'orchestrator': ['Step 1: refactor the parser', 'Stop: the parser moved to v2.\nPAIR-NOW',
+                                     'All verified.\nPAIR-DONE'],
+                    'wake': {'orchestrator': {'1': 2}}, 'work': {'coder': {'2': {'seconds': 6}}}}, **self.FAST)
+        self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE')
+        context = self.prompts('coder', 'context')
+        self.assertEqual(len(context), 1)
+        self.assertTrue(context[0].startswith('[orchestrator → coder · round 1 · urgent]\n\nStop: the parser moved to v2.'))
+        self.assertIn('read mid-turn', (self.pair / 'relay.log').read_text())
+        self.assertFalse(any('PAIR-NOW' in p for p in self.prompts('orchestrator')))
+
+    def test_a_coder_that_crashed_between_steps_is_restarted_for_the_next(self):
+        self.start({'orchestrator': ['Step 1: create a.txt', 'Step 2: create b.txt', 'All verified.\nPAIR-DONE'],
+                    'crash_after': {'coder': 2}}, **self.FAST)
+        status = self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE after a restart')
+        self.assertEqual(len(status['restarts']['coder']), 1)
+        resumed = self.prompts('coder', 'resumed')
+        self.assertEqual(resumed, [status['sessions']['coder']])
+        self.assertFalse(any('ended unexpectedly' in p for p in self.prompts('coder')))  # It owed nothing then.
+        self.assertTrue((self.project / 'coder-step-2.txt').exists())
+
+    def test_a_coder_that_crashed_mid_step_is_restarted_and_finishes_it(self):
+        self.start({'orchestrator': ['Step 1: create a.txt', 'All verified.\nPAIR-DONE'], 'crash_in': {'coder': 2}},
+                   **self.FAST)
+        status = self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE after a restart')
+        self.assertEqual(len(status['restarts']['coder']), 1)
+        self.assertTrue(any('ended unexpectedly' in p for p in self.prompts('coder')))
+        self.assertEqual(status['relayed'], {'orchestrator': 1, 'coder': 1})
+
+    def shutdown_env(self):
+        marker = self.tmp / 'powered-off'
+        script = self.tmp / 'bin' / 'fake-poweroff'
+        script.write_text(f'#!/bin/sh\ntouch {shlex.quote(str(marker))}\n')
+        script.chmod(0o755)
+        return marker, dict(self.FAST, AGENT_PAIR_POWEROFF=str(script), AGENT_PAIR_SAVE_COMMAND='true')
+
+    def start_with_shutdown(self, plan=None, **env):
+        env = dict(self.env, FAKE_PLAN=json.dumps(plan or {}), **env)
+        result = subprocess.run([PAIR, 'start', '--detached', '--shutdown-when-done', '--folder', self.project,
+                                 '--orchestrator', 'codex:gpt-6-astra', '--coder', 'claude:claude-opus-5-5',
+                                 '--task', 'Build the thing.'], env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.pair = Path(result.stdout.strip())
+
+    def test_the_pc_shuts_down_after_pair_done_when_chosen(self):
+        marker, env = self.shutdown_env()
+        self.start_with_shutdown(**env)
+        self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE')
+        deadline = time.monotonic() + 30
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(0.3)
+        self.assertTrue(marker.exists())
+        self.assertIn('shutting down at', (self.tmp / 'notify.log').read_text())
+        # Without the choice, nothing happens.
+        marker.unlink()
+        self.start(**env)
+        self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE')
+        time.sleep(4)
+        self.assertFalse(marker.exists())
+
+    def test_a_pair_stuck_on_you_overnight_still_shuts_the_pc_down(self):
+        marker, env = self.shutdown_env()
+        self.start_with_shutdown({'orchestrator': ['Step 1: create a.txt', 'The deploy needs the API key.\nPAIR-STUCK',
+                                                   'Still blocked on the API key; docs are done.\nPAIR-STUCK']}, **env)
+        status = self.wait_for(lambda s: s.get('reason') == 'parked', timeout=60, what='the pair parking')
+        prompts = self.prompts('orchestrator')
+        self.assertTrue(any('human is away until morning' in p for p in prompts))  # With the first report.
+        self.assertEqual(sum('make sure nothing is left' in p for p in prompts), 1)
+        deadline = time.monotonic() + 30
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(0.3)
+        self.assertTrue(marker.exists())
+        self.assertIn('it needs you', (self.tmp / 'notify.log').read_text())
+        self.assertIn('Still blocked on the API key', (self.pair / 'notes.md').read_text())
+
+    def test_a_shutdown_can_be_cancelled(self):
+        marker, env = self.shutdown_env()
+        env['AGENT_PAIR_TIME_SCALE'] = '0.02'  # Eighteen seconds to cancel.
+        self.start_with_shutdown(**env)
+        self.wait_for(lambda s: s.get('shutdown_due'), timeout=60, what='the countdown')
+        subprocess.run([PAIR, 'cancel-shutdown', self.pair], env=self.env, check=True)
+        self.wait_for(lambda s: not s.get('shutdown') and not s.get('shutdown_due'), timeout=15, what='the cancel')
+        time.sleep(19)
+        self.assertFalse(marker.exists())
+
+
+class JoinedControls(Joined):
+    def test_a_joined_claude_coder_reads_an_urgent_message_through_the_workspace_hook(self):
+        hooks = {event: [{'hooks': [{'type': 'command', 'command': WORKSPACE_HOOK}]}]
+                 for event in ('UserPromptSubmit', 'Stop', 'PreToolUse')}
+        coder = (f'FAKE_ROLE=coder exec -a claude {sys.executable} {FAKE} --settings '
+                 f'{shlex.quote(json.dumps({"hooks": hooks}))}')
+        plan = {'orchestrator': ['(brief)', 'Step 1: refactor the parser', 'Stop: use v2.\nPAIR-NOW', 'All verified.\nPAIR-DONE'],
+                'wake': {'orchestrator': {'2': 2}}, 'work': {'coder': {'2': {'seconds': 6}}}}
+        orchestrator, coder_pane = self.window(plan, self.running('orchestrator'), 'bash -c ' + shlex.quote(coder))
+        self.join('--orchestrator-pane', orchestrator, '--coder-pane', coder_pane)
+        self.give_task(orchestrator)
+        self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE')
+        context = self.log('coder', 'context')
+        self.assertEqual(len(context), 1)
+        self.assertIn('urgent]\n\nStop: use v2.', context[0])
+
+
+class StatusCommand(unittest.TestCase):
+    def test_an_agent_sees_its_own_pair(self):
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, 'config.json').write_text(json.dumps({'id': 'p1', 'folder': '/tmp/x', 'roles': {}}))
+            Path(directory, 'status.json').write_text(json.dumps({'mode': 'running', 'round': 3, 'ball': 'coder',
+                                                                  'open_round': 3, 'sides': {'coder': 'working'}}))
+            env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE')}
+            env.update(AGENT_PAIR_DIR=directory, AGENT_PAIR_ROLE='coder')
+            result = subprocess.run([PAIR, 'status'], env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('you are the coder', result.stdout)
+            self.assertIn('Coder (you): working on round 3.', result.stdout)
+            result = subprocess.run([PAIR, 'status', directory, '--json'], env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(json.loads(result.stdout)['round'], 3)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,90 @@
+/*
+  The Workspace's dialogs (zenity), in the clipboard list's look: pure black with faint edges, bold text,
+  and the terminal's colours, each keeping its meaning. Loaded only by our dialogs (their own config folder).
+    chosen row, default button  rose  #ff91c8  (the Workspace's "You")
+    text #e4e4e4 · particulars #9698a8 · quiet #6c7086 · edges #2f2f2f · red #ff5555
+*/
+:root {
+  --accent-bg-color: #ff91c8;
+  --accent-color: #ff91c8;
+  --accent-fg-color: #000000;
+  --window-bg-color: #000000;
+  --window-fg-color: #e4e4e4;
+  --dialog-bg-color: #000000;
+  --dialog-fg-color: #e4e4e4;
+  --view-bg-color: #000000;
+  --view-fg-color: #e4e4e4;
+  --popover-bg-color: #0e0e0e;
+  --popover-fg-color: #e4e4e4;
+  --card-bg-color: #0e0e0e;
+  --destructive-bg-color: #ff5555;
+  --destructive-color: #ff5555;
+  --border-color: #2f2f2f;
+}
+
+window.messagedialog {
+  background-color: #000000;
+  color: #e4e4e4;
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px #2f2f2f, 0 6px 24px rgba(0, 0, 0, 0.6);
+  font-weight: bold;
+}
+window.messagedialog .message-area { padding-top: 22px; }
+window.messagedialog .message-area > .heading-bin label { font-size: 1.15em; font-weight: 800; color: #e4e4e4; }
+/* Body text: the main sentence (beside a dialog's icon) in white, explanations above lists and forms in grey;
+   form field names in white. */
+window.messagedialog .message-area label { color: #e4e4e4; }
+window.messagedialog .message-area box > label, window.messagedialog .message-area frame > label { color: #9698a8; }
+window.messagedialog .message-area box > image + label { color: #e4e4e4; }
+
+/* Lists: no grey slab, roomy bold rows; the chosen row in rose with a 3px rose bar, as in the clipboard list. */
+columnview, columnview > listview, scrolledwindow { background-color: #000000; }
+columnview { border: 1px solid #2f2f2f; border-radius: 10px; }
+/* No column titles: zenity's --hide-header leaves an empty title row (zenity 4.2), and these lists read fine
+   without titles, so the row is folded away. */
+columnview > header, columnview > header > button, columnview > header > button > box,
+columnview > header > button > box > label, columnview > header > button > box > sort-indicator,
+columnview > header > button sort-indicator {
+  min-height: 0; min-width: 0; padding: 0; margin: 0; border: none; background: none; box-shadow: none;
+}
+columnview > header > button > box > label { font-size: 1px; line-height: 0.1; color: transparent; }
+columnview > header > button > box > sort-indicator, columnview > header > button sort-indicator { -gtk-icon-size: 1px; }
+columnview > listview > row { color: #e4e4e4; border-radius: 0; }
+columnview label { color: inherit; }
+columnview > listview > row > cell { padding: 7px 12px; }
+columnview > listview > row:hover { background-color: #121212; }
+columnview > listview > row:selected { background-color: #1c1c1c; color: #ff91c8; box-shadow: inset 3px 0 #ff91c8; }
+columnview:focus:focus-visible { outline: none; }
+scrolledwindow undershoot { background: none; box-shadow: none; }
+
+/* Buttons: dark with a faint edge; the dialog's main answer (OK, Open, Yes: zenity adds it second) in rose. */
+window.messagedialog .response-area { padding: 18px 24px 22px; border-spacing: 10px; }
+window.messagedialog .response-area > button {
+  background-color: #0e0e0e;
+  color: #e4e4e4;
+  border: 1px solid #2f2f2f;
+  border-radius: 10px;
+  padding: 7px 16px;
+  min-width: 0;
+  min-height: 22px;
+  font-weight: bold;
+}
+window.messagedialog .response-area > button:hover { background-color: #1c1c1c; border-color: #4a4a4a; }
+window.messagedialog .response-area > button:nth-child(2), window.messagedialog .response-area > button:only-child { color: #ff91c8; border-color: #ff91c8; }
+window.messagedialog .response-area > button:focus:focus-visible { outline: 2px solid #4a4a4a; outline-offset: 1px; }
+
+/* Typing boxes and drop-downs, like the clipboard list's search box: no blue ring. */
+entry, textview, dropdown > button, combobox > box > button, spinbutton {
+  background-color: #0e0e0e;
+  color: #e4e4e4;
+  border: 1px solid #2f2f2f;
+  border-radius: 10px;
+  box-shadow: none;
+}
+textview text { background-color: #0e0e0e; color: #e4e4e4; }
+window.messagedialog .message-area dropdown label, window.messagedialog .message-area combobox label { color: #e4e4e4; }
+entry:focus-within, textview:focus-within, dropdown > button:focus-visible { border-color: #4a4a4a; outline: none; }
+frame > border { border: 1px solid #2f2f2f; border-radius: 12px; }
+popover > contents { background-color: #0e0e0e; border: 1px solid #2f2f2f; color: #e4e4e4; }
+popover listview > row:selected, popover listview > row:hover { background-color: #1c1c1c; color: #ff91c8; }
+scrollbar slider { background-color: #4a4a4a; }
