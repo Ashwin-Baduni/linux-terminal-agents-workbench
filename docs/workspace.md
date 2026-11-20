@@ -16,7 +16,7 @@ A few more words, each alone on the last line of a reply, let a pair run on its 
 - `PAIR-NOW` gets an urgent message to a coder that is busy.
 - A line starting `PAIR-NOTE:` goes only to you.
 
-When you start a pair you can also choose to shut the PC down when it finishes. After `PAIR-DONE` a fifteen-minute countdown gives you time to keep the PC on, and the Relay label shows the choice in amber the whole time. An agent that crashes is restarted on its own conversation, a few times an hour at most.
+When you start a pair you can also choose to shut the PC down when it finishes. After `PAIR-DONE` a fifteen-minute countdown gives you time to keep the PC on, and the Relay label shows the choice in amber the whole time. An agent that crashes is restarted on its own conversation, a few times an hour at most. A turn the pair depends on that stops on an error is tried again, even one you started, once you have left that agent alone for five minutes. When the coder's background work finishes after it has reported, the result goes straight to the orchestrator.
 
 **Copy everything** copies the available conversation or terminal history. The right-click menu also provides paste, pane splitting and opening file paths. Ordinary agent tabs get the mouse menu too when started through the installed shell wrappers. The Workspace's own dialogs are pure black with bold text, in the same colours.
 

@@ -16,12 +16,13 @@ import tempfile
 import time
 import tomllib
 import unittest
+from unittest import mock
 import uuid
 
+HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import support  # noqa: E402
 
-HERE = Path(__file__).resolve().parent
 STAGE = support.home()
 PAIR = STAGE / '.local/bin/agent-pair'
 FAKE = HERE / 'fake_agent.py'
@@ -51,7 +52,10 @@ class PairTest(unittest.TestCase):
             (quiet / name).write_text(f'#!/bin/bash\nexec -a {name} {sys.executable} {FAKE} "$@"\n')
         for path in quiet.iterdir():
             path.chmod(0o755)
+        # AGENT_PAIR_BIN: the relay, the agents' hooks and restarts run the same file as `start` (a copy under test,
+        # or the installed one); without it they ran the installed file whatever PAIR pointed at.
         self.env = dict(os.environ, WORKSPACE_TMUX_SOCKET=self.socket, AGENT_PAIR_STATE=str(self.tmp / 'state'),
+                        AGENT_PAIR_BIN=str(PAIR),
                         AGENT_PAIR_CLAUDE_BIN=str(quiet / 'claude'), AGENT_PAIR_CODEX_BIN=str(quiet / 'codex'),
                         PATH=str(quiet) + ':' + os.environ['PATH'])
         for name in ('TMUX', 'TMUX_PANE'):
@@ -589,6 +593,105 @@ class CodexJoin(unittest.TestCase):
         self.assertEqual((again.thread, again.start), ('mine', 2))
 
 
+class CodexOnItsOwn(unittest.TestCase):
+    """A reopened workspace starts Codex with -c options, so it runs on its own and writes its
+    session file itself. Codex's shared server reads that file and shows the turn still running as interrupted:
+    the relay took READY for an Esc. How the turn ended is read from the file instead."""
+
+    def test_a_running_turn_is_not_taken_for_an_interrupt(self):
+        pair = load_pair_module()
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        session = directory / 'rollout-2026-11-20T15-01-44-mine.jsonl'
+        session.write_text(json.dumps({'type': 'session_meta', 'payload': {'id': 'mine'}}) + '\n')
+        screen = {'text': 'working'}
+
+        def tmux(*args, **kwargs):
+            out = '4242' if args[0] == 'display-message' else screen['text']
+            return subprocess.CompletedProcess(args, 0, out, '')
+
+        def mark(kind, turn, **fields):
+            with session.open('a') as file:
+                file.write(json.dumps({'type': 'event_msg', 'payload': {'type': kind, 'turn_id': turn, **fields}}) + '\n')
+
+        held = {'pid': '4242'}
+        pair.WORKSPACE = type('Workspace', (), {'open_session_file': staticmethod(
+            lambda pid: session if pid == held['pid'] else None)})
+        self.addCleanup(setattr, pair, 'WORKSPACE', None)
+        mock.patch.object(pair, 'tmux', tmux).start()
+        self.addCleanup(mock.patch.stopall)
+
+        def user(text):
+            return {'type': 'userMessage', 'content': [{'type': 'text', 'text': text}]}
+        turns = {'mine': [{'id': 'setup', 'startedAt': 2, 'status': 'interrupted',
+                           'items': [user('[relay → orchestrator · setup · T:orch] hi')]}]}
+        relay = type('Relay', (), {'dir': directory, 'setup_sent': {'orchestrator': True}, 'say': lambda *a, **k: None,
+                                   'panes': {'orchestrator': '%0'},
+                                   'config': {'roles': {'orchestrator': {'token': 'T:orch'}}}, 'status': {}})()
+        watch = pair.CodexWatch(relay, 'orchestrator')
+        api = CodexJoin.Api(turns)
+        pair.codex_server = lambda: api
+
+        def poll():
+            watch.next = 0
+            watch.poll()
+
+        def events():
+            return [(e['hook_event_name'], e.get('last_assistant_message') or e.get('error'))
+                    for e in (json.loads(p.read_text()) for p in sorted((directory / 'events').glob('*.json')))]
+        poll()
+        poll()
+        self.assertEqual(events(), [('UserPromptSubmit', None)])  # Still running, though the server says interrupted.
+        turns['mine'][0]['items'].append({'type': 'agentMessage', 'text': 'thinking', 'phase': 'commentary'})
+        (directory / 'heartbeat-orchestrator').unlink(missing_ok=True)
+        poll()
+        self.assertTrue((directory / 'heartbeat-orchestrator').exists())  # Its new items are a sign of life.
+        mark('task_complete', 'setup', last_agent_message='READY')  # The server may not have read it yet.
+        poll()
+        poll()
+        self.assertEqual(events(), [('UserPromptSubmit', None), ('Stop', 'READY')])
+        # An Esc: the file says aborted, and the server's interrupted stands.
+        turns['mine'].append({'id': 'esc', 'startedAt': 3, 'status': 'interrupted', 'items': [user('[orchestrator] go')]})
+        mark('turn_aborted', 'esc', reason='interrupted')
+        poll()
+        self.assertEqual(events()[2:], [('UserPromptSubmit', None), ('Interrupt', None)])
+        # Ended with no reply and an error on screen: a failed turn.
+        turns['mine'].append({'id': 'failed', 'startedAt': 4, 'status': 'interrupted', 'items': [user('[orchestrator] more')]})
+        mark('task_complete', 'failed', last_agent_message=None)
+        screen['text'] = 'something\n■ stream disconnected before completion: 503 Service Unavailable\n'
+        poll()
+        self.assertEqual(events()[4:], [('UserPromptSubmit', None), ('StopFailure', 'unknown')])
+        # Codex quit mid-turn: no one has the file open, so the server's interrupted stands.
+        turns['mine'].append({'id': 'gone', 'startedAt': 5, 'status': 'interrupted', 'items': [user('[orchestrator] last')]})
+        held['pid'] = None
+        poll()
+        self.assertEqual(events()[6:], [('UserPromptSubmit', None), ('Interrupt', None)])
+        print('PASS: a Codex on its own: a running turn is not an interrupt, READY is relayed from its file, '
+              'an Esc and a failure are still told apart', flush=True)
+
+    def test_an_unreachable_server_is_said_not_silent(self):
+        pair = load_pair_module()
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        said = []
+        relay = type('Relay', (), {'dir': directory, 'setup_sent': {'coder': True}, 'say': lambda self, text, *a, **k: said.append(text),
+                                   'config': {'roles': {'coder': {'token': 'T:coder'}}}, 'status': {}})()
+        watch = pair.CodexWatch(relay, 'coder')
+
+        def refuse():
+            raise ConnectionResetError(104, 'Connection reset by peer')
+        pair.codex_server = refuse
+        watch.poll()
+        self.assertEqual(said, [])
+        watch.failing -= 31
+        for _ in range(2):
+            watch.next = 0
+            watch.poll()
+        self.assertEqual(len(said), 1)
+        self.assertIn("Cannot reach Codex's shared server", said[0])
+        print("PASS: when Codex's shared server cannot be reached for 30 seconds, the strip says so once", flush=True)
+
+
 class Handshake(unittest.TestCase):
     """Only the turn that answered the brief is the READY; a message of the human's never takes its place."""
 
@@ -653,9 +756,9 @@ class OwnMessages(unittest.TestCase):
         relay.prompt('coder', self.NOTICE)  # Mid-task: part of the same turn.
         relay.reply('coder', 'Built the row; checks pass.')
         self.assertEqual([item['text'] for item in relay.queue['orchestrator']], ['Built the row; checks pass.'])
-        relay.prompt('coder', self.NOTICE)  # After the report: the coder's own follow-up goes nowhere.
+        relay.prompt('coder', self.NOTICE)  # After the report: its result goes on as an update (since 2026-11-03).
         relay.reply('coder', 'The background comparison also finished.')
-        self.assertEqual(len(relay.queue['orchestrator']), 1)
+        self.assertEqual([item['kind'] for item in relay.queue['orchestrator']], ['report', 'update'])
         log = directory / 'relay.log'
         self.assertNotIn('You messaged', log.read_text() if log.exists() else '')
 
@@ -676,6 +779,102 @@ class OwnMessages(unittest.TestCase):
         relay.watched = 0
         relay.watchdog()
         self.assertEqual(relay.queue['coder'][0], {'kind': 'nudge', 'text': pair.ENDED_NOTE['coder']})
+
+
+class AfterTheReport(OwnMessages):
+    """Seen 2026-11-03: the coder reported while its helpers still ran; their results (a gate's FAIL verdict among
+    them) went nowhere, and the orchestrator learned of them only when its own PAIR-WAIT timer ran out."""
+
+    def reported(self):
+        pair, relay, directory = self.make()
+        relay.prompt('coder', '[orchestrator → coder]\n\nBuild the row.')
+        relay.reply('coder', 'Built the row; the judges are still running.')
+        relay.queue['orchestrator'].clear()
+        relay.status['ball'] = 'orchestrator'  # The report has gone in.
+        return pair, relay, directory
+
+    def test_a_result_after_the_report_goes_to_the_orchestrator(self):
+        pair, relay, directory = self.reported()
+        relay.prompt('coder', self.NOTICE)
+        relay.reply('coder', 'The judges finished: FAIL on the door leaf.')
+        self.assertEqual(relay.queue['orchestrator'], [{'kind': 'update', 'round': 1,
+                                                        'text': 'The judges finished: FAIL on the door leaf.'}])
+        self.assertTrue(relay.compose('orchestrator', relay.queue['orchestrator'][0])
+                        .startswith('[coder → orchestrator · update]\n\nThe judges finished'))
+        self.assertIn('update after its background work', (directory / 'conversation.md').read_text())
+
+    def test_a_turn_still_waiting_or_saying_nothing_stays(self):
+        pair, relay, directory = self.reported()
+        for text in ('Two judges left.\n\nPAIR-WAIT', 'PAIR-WAIT 20m', '.', ''):
+            relay.prompt('coder', self.NOTICE)
+            relay.reply('coder', text)
+        self.assertEqual(relay.queue['orchestrator'], [])
+
+    def test_updates_that_pile_up_go_as_one(self):
+        pair, relay, directory = self.reported()
+        for text in ('Judge 1 done.', 'All judges done: PASS.'):
+            relay.prompt('coder', self.NOTICE)
+            relay.reply('coder', text)
+        self.assertEqual(len(relay.queue['orchestrator']), 1)
+        self.assertEqual(relay.queue['orchestrator'][0]['text'], 'Judge 1 done.\n\n---\n\nAll judges done: PASS.')
+
+    def test_an_update_ends_the_orchestrators_wait(self):
+        pair, relay, directory = self.reported()
+        relay.prompt('orchestrator', '[coder → orchestrator]\n\nBuilt the row; the judges are still running.')
+        relay.reply('orchestrator', 'I will look once the judges finish.\n\nPAIR-WAIT 30m')
+        self.assertIsNotNone(relay.status['waits']['orchestrator']['due'])  # The ball is its own: a timed check-in.
+        relay.prompt('orchestrator', '[coder → orchestrator · update]\n\nThe judges finished: PASS.')
+        relay.reply('orchestrator', 'Good. Next: wire the gate into the nightly run.')
+        self.assertNotIn('orchestrator', relay.status['waits'])
+        self.assertEqual(relay.queue['coder'][-1]['text'], 'Good. Next: wire the gate into the nightly run.')
+
+    def test_an_orchestrator_waiting_only_for_the_coder_gets_no_timer(self):
+        pair, relay, directory = self.make()  # The coder owes the report on round 1.
+        relay.prompt('orchestrator', 'how is it going?')  # The human.
+        relay.reply('orchestrator', 'The coder is on it; nothing for it yet.\n\nPAIR-WAIT 45m')
+        wait = relay.status['waits']['orchestrator']
+        self.assertEqual((wait['due'], wait['for_coder']), (None, True))
+        relay.prompt('orchestrator', 'and the door?')
+        relay.reply('orchestrator', 'Still being rendered.\n\nPAIR-WAIT')
+        log = (directory / 'relay.log').read_text()
+        self.assertEqual(log.count("The orchestrator waits for the coder's report on round 1"), 1)
+        self.assertNotIn('checks in', log)
+        with mock.patch.object(pair.time, 'time', return_value=time.time() + 5 * 3600):
+            relay.checkins()
+        self.assertEqual(relay.queue['orchestrator'], [])  # No check-in: the coder's report wakes it.
+        relay.save()
+        self.assertIn("waiting for the coder's report on round 1", pair.status_text(directory))
+
+    def test_an_orchestrator_with_its_own_work_keeps_its_timer(self):
+        pair, relay, directory = self.make()
+        relay.background['orchestrator'] = [{'status': 'running', 'description': 'Research the gate'}]
+        relay.prompt('orchestrator', '[coder → orchestrator]\n\nStill rendering.')
+        relay.reply('orchestrator', 'PAIR-WAIT 20m')
+        self.assertIsNotNone(relay.status['waits']['orchestrator']['due'])
+
+    def test_a_wait_repeated_at_once_is_said_once(self):
+        pair, relay, directory = self.make()
+        for _ in range(5):  # Each helper that finishes wakes the coder, which waits again.
+            relay.waiting('coder', 3600, 'Still waiting.\n\nPAIR-WAIT 1h')
+        relay.waiting('coder', 20 * 60, 'Nearly there.\n\nPAIR-WAIT 20m')  # The check-in moves 40 minutes.
+        log = (directory / 'relay.log').read_text()
+        self.assertEqual(log.count('The coder is waiting for 1 hour'), 1)
+        self.assertEqual(log.count('The coder is waiting for 20 minutes'), 1)
+        self.assertEqual((directory / 'conversation.md').read_text().count('Coder · waiting (not sent)'), 6)
+
+
+class UpdateLive(PairTest):
+    def test_the_coders_late_result_reaches_a_waiting_orchestrator_at_once(self):
+        # The coder reports while its work runs; the orchestrator waits 30 minutes; the work finishes a second later.
+        plan = {'orchestrator': ['Step 1: build it', 'I will check when the judges finish.\nPAIR-WAIT 30m', 'All verified.\nPAIR-DONE'],
+                'coder_script': ['Done: {first_line}. The judges are still running.', 'The judges finished: PASS on all twelve.'],
+                'wake': {'coder': {'2': 2}}}
+        self.start(plan)
+        status = self.wait_for(lambda s: s['mode'] == 'stopped', timeout=60, what='PAIR-DONE after the update')
+        self.assertEqual(status['reason'], 'done')
+        prompts = self.prompts('orchestrator')
+        self.assertTrue(any(p.startswith('[coder → orchestrator · update]') and 'PASS on all twelve' in p for p in prompts), prompts)
+        self.assertNotIn('Checking in on the orchestrator', (self.pair / 'relay.log').read_text())
 
 
 class Hook(unittest.TestCase):
@@ -854,6 +1053,19 @@ class Failures(PairTest):
         self.assertEqual(len(self.prompts('coder')), 5)  # The handshake, the instruction and three retries.
         subprocess.run([PAIR, 'resume', self.pair], env=self.env, check=True)
         self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE after resume')
+
+    def test_an_error_in_a_turn_you_started_on_the_orchestrator_is_tried_again(self):
+        # The coder works; you ask the orchestrator for something; that turn dies on a server error. Once you have
+        # been quiet for ENDED_SECONDS the relay tries it again, and the pair carries on to PAIR-DONE.
+        plan = {'orchestrator': ['Step 1: create a.txt', 'Logs checked.\nPAIR-WAIT', 'All verified.\nPAIR-DONE'],
+                'fail': {'orchestrator': {'2': 'server_error'}}, 'work': {'coder': {'2': {'seconds': 8, 'spinner': True}}}}
+        self.start(plan, orchestrator='claude:claude-opus-5-5', AGENT_PAIR_ENDED_SECONDS='2', AGENT_PAIR_RETRY_SCALE='0.02')
+        self.wait_for(lambda s: s.get('open_round') == 1, what='round 1 at the coder')
+        self.type_into('orchestrator', 'Also check the logs.')
+        self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE after the retried error')
+        retries = [p for p in self.prompts('orchestrator') if 'your last turn stopped on an error (server_error)' in p]
+        self.assertEqual(len(retries), 1)
+        self.assertIn('unless you write to it first', (self.pair / 'relay.log').read_text())
 
     def test_your_message_takes_over_from_a_waiting_retry(self):
         self.start({'fail': {'coder': {'2': 'rate_limit'}}}, AGENT_PAIR_ENDED_SECONDS='3')  # The retry would be 5 minutes away.
@@ -1216,16 +1428,44 @@ class Units(RelayUnit):
         self.assertEqual(relay.status['reason'], 'error')
         self.assertIsNone(relay.status['failures']['coder']['due'])
 
-    def test_your_turn_failing_is_not_retried(self):
+    def test_an_orchestrator_turn_you_started_is_tried_again_once_you_are_quiet(self):
+        # Seen 2026-11-09: the orchestrator carried on with its own work in a turn the human had started, the turn
+        # died on a server_error, and it sat in Error for 76 minutes because only the relay's own turns were retried.
+        pair, relay, directory = self.make()
+        relay.status.update(open_round=1, ball='coder')
+        relay.prompt('orchestrator', 'Read Instagram as well while the coder works.')
+        before = time.time()
+        relay.failed('orchestrator', 'server_error')
+        failure = relay.status['failures']['orchestrator']
+        self.assertGreaterEqual(failure['due'], before + pair.ENDED_SECONDS - 5)  # You were just talking to it.
+        self.assertIn('unless you write to it first', (directory / 'relay.log').read_text())
+        relay.retries()
+        self.assertEqual(relay.queue['orchestrator'], [])  # Not yet.
+        with mock.patch.object(pair.time, 'time', return_value=failure['due'] + 1):
+            relay.retries()
+        self.assertEqual(relay.queue['orchestrator'],
+                         [{'kind': 'nudge', 'text': pair.RETRY_NOTE['orchestrator'].format(error='server_error')}])
+
+    def test_your_message_takes_over_from_the_retry(self):
+        pair, relay, directory = self.make()
+        relay.prompt('orchestrator', 'Read Instagram as well.')
+        relay.failed('orchestrator', 'server_error')
+        self.assertIn('orchestrator', relay.status['failures'])
+        relay.prompt('orchestrator', 'Are you there?')
+        self.assertEqual(relay.status['failures'], {})
+
+    def test_a_coder_turn_you_started_is_tried_again_only_while_it_owes_a_report(self):
         pair, relay, directory = self.make()
         relay.status.update(open_round=1, ball='coder')
         relay.prompt('coder', 'How is it going?')
-        relay.failed('coder', 'rate_limit')
-        self.assertEqual(relay.status['failures'], {})
-        self.assertIn('coder', relay.after_you)  # It still owes its report: reminded later.
-        relay.status['failures']['coder'] = {'count': 1, 'error': 'rate_limit', 'kind': 'rate_limit', 'due': 0}
-        relay.prompt('coder', 'Hello again')
-        self.assertEqual(relay.status['failures'], {})  # Your message takes over from a waiting retry.
+        relay.failed('coder', 'overloaded')
+        self.assertIn('coder', relay.status['failures'])  # It still owes its report.
+        relay.status['failures'].clear()
+        relay.status.update(open_round=0, ball='orchestrator')
+        relay.prompt('coder', 'Quick question about the logs.')
+        relay.failed('coder', 'overloaded')
+        self.assertEqual(relay.status['failures'], {})  # Only talking to you: left to you.
+        self.assertNotIn('coder', relay.after_you)
 
     def test_codex_errors_on_screen(self):
         pair, relay, directory = self.make()
@@ -1817,7 +2057,8 @@ class AgentControls(RelayUnit):
         relay.waiting('orchestrator', 600, 'PAIR-WAIT 10m')
         relay.save()
         text = pair.status_text(directory, 'coder')
-        for words in ('you are the coder', 'Orchestrator: waiting on its own work', 'Coder (you): working on round 7',
+        # Waiting only for the coder (no background work of its own): no timer since 2026-11-03.
+        for words in ('you are the coder', "Orchestrator: waiting for the coder's report on round 7", 'Coder (you): working on round 7',
                       'Open question for the human', '1 message from the orchestrator held', 'The PC shuts down'):
             self.assertIn(words, text)
 

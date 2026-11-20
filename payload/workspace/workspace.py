@@ -936,25 +936,45 @@ def open_workspace(folder=None, pick=False, new=False, session=None, restore=Non
         os.execvp('tmux', ['tmux', *selector, 'attach-session', '-d', '-t', target])
 
 
+CODEX_DAEMON_DIR = Path('/tmp') / f'codex-daemon-{os.getuid()}'
+
+
 class AppServer:
     """Read-only JSON-RPC requests over the local Codex Unix WebSocket."""
     def __init__(self):
         candidates = [Path(os.environ['CODEX_APP_SERVER_SOCKET'])] if os.environ.get('CODEX_APP_SERVER_SOCKET') else []
         runtime = Path(os.environ.get('XDG_RUNTIME_DIR', '/run/user/' + str(os.getuid())))
-        candidates += list(runtime.glob('codex/**/app-server.sock'))
-        candidates += [p for p in Path('/tmp').glob(f'codex-daemon-{os.getuid()}/*') if p.is_socket()]
+        candidates += sorted(runtime.glob('codex/**/app-server.sock'))
+        candidates += sorted(p for p in CODEX_DAEMON_DIR.glob('*') if p.is_socket())
         if not candidates:
             raise OSError('Codex app server is not running.')
+        # The daemon's folder also holds its update loop's socket, which drops this handshake, and the folder lists
+        # them in no set order: the first one used to be taken, so the relay could not see a joined
+        # Codex at all (READY never arrived). Each is tried until one answers.
+        problem = None
+        for candidate in candidates:
+            try:
+                self.connect(candidate)
+                return
+            except (OSError, ValueError, KeyError) as exc:
+                problem = exc
+                self.close()
+        raise problem if isinstance(problem, OSError) else OSError(f'No Codex app server answered: {problem}')
+
+    def connect(self, path):
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.settimeout(3)
-        self.sock.connect(str(candidates[0]))
+        self.sock.connect(str(path))
         self.buffer = b''
         self.counter = 0
         key = base64.b64encode(os.urandom(16)).decode()
         self.sock.sendall(('GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
                           f'Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n').encode())
         while b'\r\n\r\n' not in self.buffer:
-            self.buffer += self.sock.recv(4096)
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise OSError('Codex closed the connection before answering.')
+            self.buffer += chunk
         header, self.buffer = self.buffer.split(b'\r\n\r\n', 1)
         if not header.startswith(b'HTTP/1.1 101'):
             self.close()
@@ -964,7 +984,8 @@ class AppServer:
         self.send({'method': 'initialized', 'params': {}})
 
     def close(self):
-        self.sock.close()
+        if getattr(self, 'sock', None):
+            self.sock.close()
 
     def read(self, count):
         while len(self.buffer) < count:
@@ -1101,7 +1122,13 @@ def refresh_titles():
 
 
 def runs_codex(p):
-    return p['pane_current_command'] == 'codex' or p['private'] and p['@workspace_agent'] == 'codex'
+    if p['pane_current_command'] == 'codex':
+        return True
+    if p['@workspace_agent'] != 'codex':
+        return False
+    # Codex the Workspace started (a reopened pane, Start Codex) runs under run-agent, so tmux shows python3.
+    # Without this its conversation was never learnt while Codex ran on its shared server.
+    return p['private'] or p['pane_current_command'] == 'python3' and agent_process(p['pane_pid'])[0] == 'codex'
 
 
 def monitor_once(api=None):
@@ -1117,7 +1144,7 @@ def monitor_once(api=None):
                     option(p['pane_id'], '@workspace_agent', p['@workspace_agent'])
                 current.append(p)
     codex = [p for p in current if runs_codex(p)]
-    threads = []
+    threads = None  # Unknown without the Codex server: a pane keeps the conversation it had.
     if codex and api:
         folders = list({p['pane_current_path'] for p in codex})
         threads = api.request('thread/list', {'cwd': folders, 'limit': 100, 'sortKey': 'updated_at',
@@ -1139,14 +1166,14 @@ def monitor_pane(p, threads):
     elif runs_codex(p):
         option(identifier, '@workspace_agent', 'codex')
         title = codex_title_name(p['pane_title'])
-        local_threads = [t for t in threads if t.get('cwd') == p['pane_current_path']]
+        local_threads = [t for t in threads or [] if t.get('cwd') == p['pane_current_path']]
         matches = [t for t in local_threads if t.get('name') == title]
         cached = next((t for t in local_threads if t['id'] == p['@workspace_thread']), None)
         if len(matches) > 1 and cached in matches:
             matches = [cached]
         elif not matches and cached and (not title or not cached.get('name')):
             matches = [cached]
-        if not matches:
+        if not matches and threads is not None:
             option(identifier, '@workspace_thread', '')
         if len(matches) == 1:
             thread = matches[0]
@@ -1715,8 +1742,9 @@ def codex_entries(items):
 
 
 def open_session_file(pid):
-    """The Codex session file a process (or one of its children) is writing, if any."""
-    pending, seen = [str(pid)], set()
+    """The Codex session file a process (or one of its children) is writing, if any. With several open (an
+    earlier conversation left open after /resume or /new), the one written last."""
+    pending, seen, found = [str(pid)], set(), set()
     while pending:
         current = pending.pop()
         if current in seen:
@@ -1727,10 +1755,16 @@ def open_session_file(pid):
                 with contextlib.suppress(OSError):
                     target = os.readlink(fd)
                     if target.startswith(str(CODEX_SESSIONS) + '/') and target.endswith('.jsonl'):
-                        return Path(target)
+                        found.add(Path(target))
         with contextlib.suppress(OSError):
             pending += Path('/proc', current, 'task', current, 'children').read_text().split()
-    return None
+
+    def written(path):
+        try:
+            return path.stat().st_mtime
+        except OSError:
+            return 0
+    return max(found, key=written, default=None)
 
 
 def codex_conversation(details):

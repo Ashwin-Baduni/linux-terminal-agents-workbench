@@ -12,9 +12,12 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -216,6 +219,45 @@ class Reopen(unittest.TestCase):
         print('PASS: X saves; Open brings back the split, each agent on its conversation and model, Directory, '
               'Preview and the shell', flush=True)
 
+    def test_the_monitor_learns_which_conversation_a_codex_it_started_is_on(self):
+        """Codex started from the Workspace on Codex's shared server came back as a new Codex.
+        Under run-agent tmux shows python3, so the monitor never matched its conversation, and on the shared
+        server the pane holds no session file to read it from."""
+        w = self.w
+        session = w.ensure_session(self.project)
+        second = self.by_name(session)['Agent 2']['pane_id']
+        codex_id, _ = self.conversation('codex')
+        other_id, _ = self.conversation('codex')
+        self.run_in(second, w.SELF, 'run-agent', 'codex', 'new')
+        wait_for(lambda: self.agent_argv(second), what='Codex to start')
+        wait_for(lambda: w.agent_process(self.by_name(session)['Codex']['pane_pid'])[0] == 'codex', what='the Codex process')
+        # Codex names the conversation in the pane's title; the session file is the shared server's, not the pane's.
+        w.tmux('select-pane', '-t', second, '-T', 'Fix the export | ' + self.project.name)
+        self.assertEqual(self.by_name(session)['Codex']['pane_current_command'], 'python3')
+        self.assertIsNone(w.open_session_file(self.by_name(session)['Codex']['pane_pid']))
+        threads = [{'id': other_id, 'cwd': str(self.project), 'name': 'Another conversation', 'status': {'type': 'idle'}},
+                   {'id': codex_id, 'cwd': str(self.project), 'name': 'Fix the export', 'status': {'type': 'idle'}}]
+
+        folder = str(self.project)
+
+        class SharedServer:
+            def request(self, method, params):
+                assert method == 'thread/list' and params['cwd'] == [folder]
+                return {'data': threads}
+        with mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(self.tmp / 'no-private-tabs')}):
+            w.monitor_once(SharedServer())
+            self.assertEqual(self.by_name(session)['Codex']['@workspace_thread'], codex_id)
+            self.assertEqual(self.by_name(session)['Codex']['@workspace_status'], 'Ready')
+            # The shared server stopped: what the pane is on is unknown, not gone.
+            w.monitor_once()
+        self.assertEqual(self.by_name(session)['Codex']['@workspace_thread'], codex_id)
+        items = [item for window in w.capture(w.sessions()[0]) for item in window['panes'] if item['kind'] == 'codex']
+        self.assertEqual([item['conversation'] for item in items], [codex_id])
+        command = w.run_command(items[0])
+        self.assertEqual(command[2:4] + command[-2:], ['codex', 'resume', '--id', codex_id])
+        print('PASS: a Codex the Workspace started has its conversation learnt from its title, kept while the '
+              'shared server is down, and is reopened on it', flush=True)
+
     def test_a_conversation_that_is_gone_starts_fresh_and_a_missing_pane_is_dropped(self):
         w = self.w
         session, claude_id, codex_id = self.build_workspace()
@@ -407,6 +449,109 @@ class Reopen(unittest.TestCase):
         subprocess.run([str(AGENT_PAIR), 'resume', str(pair)], check=True, timeout=10)
         wait_for(lambda: status().get('reports', 0) > reports, timeout=40, what='the pair carrying on after Resume')
         print('PASS: a pair comes back paused, both agents on their conversations; Resume carries on', flush=True)
+
+
+class CodexServerSocket(unittest.TestCase):
+    """Codex's daemon folder gained its update loop's socket next to the app server's. The first one
+    listed was taken, so neither the relay nor the Workspace could read a Codex conversation (READY never arrived)."""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='workspace-codex-socket-'))
+        self.w = load('workspace_socket_test', WORKSPACE_PY)
+        self.w.CODEX_DAEMON_DIR = self.tmp / 'codex-daemon'
+        self.w.CODEX_DAEMON_DIR.mkdir()
+        self.servers = []
+        self.patch = mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(self.tmp / 'runtime')})
+        self.patch.start()
+        os.environ.pop('CODEX_APP_SERVER_SOCKET', None)
+
+    def tearDown(self):
+        self.patch.stop()
+        for server in self.servers:
+            server.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def listen(self, name, answer):
+        server = socket.socket(socket.AF_UNIX)
+        server.bind(str(self.w.CODEX_DAEMON_DIR / name))
+        server.listen(4)
+        self.servers.append(server)
+
+        def serve():
+            while True:
+                try:
+                    connection, _ = server.accept()
+                except OSError:
+                    return
+                with connection:
+                    answer(connection)
+        threading.Thread(target=serve, daemon=True).start()
+
+    @staticmethod
+    def drops(connection):
+        connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))  # A reset, as Codex's does.
+
+    @staticmethod
+    def closes(connection):
+        connection.recv(4096)
+
+    @staticmethod
+    def app_server(connection):
+        data = b''
+        while b'\r\n\r\n' not in data:
+            data += connection.recv(4096)
+        connection.sendall(b'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n')
+        rest = data.split(b'\r\n\r\n', 1)[1]
+
+        def take(count):
+            nonlocal rest
+            while len(rest) < count:
+                chunk = connection.recv(4096)
+                if not chunk:
+                    raise OSError('closed')
+                rest += chunk
+            out, rest = rest[:count], rest[count:]
+            return out
+        try:
+            while True:
+                _, second = take(2)
+                count = second & 127
+                if count == 126:
+                    count = struct.unpack('!H', take(2))[0]
+                elif count == 127:
+                    count = struct.unpack('!Q', take(8))[0]
+                mask = take(4)
+                message = json.loads(bytes(b ^ mask[i % 4] for i, b in enumerate(take(count))))
+                if 'id' not in message:
+                    continue
+                result = {'data': [{'id': 'the-thread', 'name': 'Fix the export'}]} if message['method'] == 'thread/list' else {}
+                payload = json.dumps({'id': message['id'], 'result': result}).encode()
+                header = bytes([0x81, len(payload)]) if len(payload) < 126 else bytes([0x81, 126]) + struct.pack('!H', len(payload))
+                connection.sendall(header + payload)
+        except OSError:
+            return
+
+    def test_the_socket_that_answers_is_used(self):
+        self.listen('a-closes', self.closes)
+        self.listen('b-update-loop', self.drops)
+        self.listen('c-app-server', self.app_server)
+        api = self.w.AppServer()
+        try:
+            self.assertTrue(api.sock.getpeername().endswith('c-app-server'))
+            self.assertEqual(api.request('thread/list', {})['data'][0]['name'], 'Fix the export')
+        finally:
+            api.close()
+        print("PASS: Codex's app server is found among the daemon's other sockets, whatever order they are listed in",
+              flush=True)
+
+    def test_no_answer_is_an_error_not_a_hang(self):
+        self.listen('a-closes', self.closes)
+        self.listen('b-update-loop', self.drops)
+        started = time.monotonic()
+        with self.assertRaises(OSError):
+            self.w.AppServer()
+        self.assertLess(time.monotonic() - started, 5)
+        print('PASS: with no app server answering, the Workspace and relay get an error at once (read as offline)',
+              flush=True)
 
 
 if __name__ == '__main__':

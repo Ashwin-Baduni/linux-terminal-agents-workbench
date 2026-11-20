@@ -1098,6 +1098,7 @@ def span_words(seconds):
 
 
 WORKSPACE = None
+SESSION_TAIL = 2 * 1024 * 1024  # How much of a Codex session file's end is read for how a turn ended.
 
 
 def codex_server():
@@ -1126,6 +1127,7 @@ class CodexWatch:
         found = relay.status.setdefault('threads', {}).get(role) or {}
         self.api, self.thread, self.seen, self.start = None, found.get('id'), {}, found.get('start', 0)
         self.next, self.since, self.warned = 0, None, False
+        self.failing, self.unreachable_warned = None, False  # Since when Codex's shared server has not answered.
         self.items, self.compactions = {}, set()
         self.active = None  # The turn in progress, which an urgent message can join.
 
@@ -1142,15 +1144,23 @@ class CodexWatch:
             if not self.thread:
                 if not self.warned and time.time() - self.since > 30:
                     self.warned = True
-                    self.relay.say(f"Cannot see the {self.role}'s Codex conversation on Codex's shared server, so its "
-                                   'replies cannot be relayed. Codex started with -c options runs on its own; start it '
-                                   'from Agents… instead.', 'problem')
+                    self.relay.say(f"Cannot find the {self.role}'s Codex conversation on Codex's shared server, so its "
+                                   'replies cannot be relayed. Check that the brief reached its pane.', 'problem')
                 return
             turns = self.api.request('thread/turns/list', {'threadId': self.thread, 'limit': 4, 'itemsView': 'full'})['data']
-            for turn in sorted(turns, key=lambda t: t.get('startedAt') or 0):
+            self.failing, self.unreachable_warned = None, False
+            ordered = sorted(turns, key=lambda t: t.get('startedAt') or 0)
+            for turn in ordered:
                 if (turn.get('startedAt') or 0) < self.start:
                     continue  # Older than the pair: the human's own conversation.
                 state, status = self.seen.get(turn['id']), turn.get('status')
+                reply = None
+                if status == 'interrupted' and state != 'stopped' and turn is ordered[-1]:
+                    ended, reply = self.standalone_end(turn['id'])
+                    if ended == 'running':
+                        status = 'inProgress'
+                    elif ended == 'completed':
+                        status = 'completed'
                 if state is None:
                     self.event('UserPromptSubmit', prompt=turn_text(turn, 'userMessage'))
                     state = 'started'
@@ -1175,7 +1185,11 @@ class CodexWatch:
                         name = info if isinstance(info, str) else next(iter(info), 'unknown') if isinstance(info, dict) else 'unknown'
                         self.event('StopFailure', error=name, error_details=error.get('message') or '')
                     else:
-                        self.event('Stop', last_assistant_message=turn_text(turn, 'agentMessage'))
+                        error = screen_error(self.relay.panes[self.role]) if reply == '' else ''
+                        if error:  # Ended with no reply and an error on screen: a failed turn of a Codex on its own.
+                            self.event('StopFailure', error=error_name(error), error_details=error)
+                        else:
+                            self.event('Stop', last_assistant_message=reply or turn_text(turn, 'agentMessage'))
                     state = 'stopped'
                     self.items.pop(turn['id'], None)
                 self.seen[turn['id']] = state
@@ -1183,6 +1197,44 @@ class CodexWatch:
             if self.api:
                 self.api.close()
             self.api = None
+            self.failing = self.failing or time.time()
+            if not self.unreachable_warned and time.time() - self.failing > 30:
+                self.unreachable_warned = True  # It used to fail silently.
+                self.relay.say(f"Cannot reach Codex's shared server, so the {self.role}'s replies cannot be read. "
+                               'Any Codex started from Agents… starts it; the relay carries on once it answers.', 'problem')
+
+    def standalone_end(self, turn_id):
+        """How a turn ended, read from the session file of a Codex that runs on its own: started with -c options,
+        as a reopened workspace starts it. Codex's shared server reads that file and shows the turn still running
+        there as interrupted. ('running' | 'completed' | 'aborted', its reply); (None, None) when
+        this pane's Codex does not have the conversation's file open, and the server's word stands."""
+        pane = (getattr(self.relay, 'panes', None) or {}).get(self.role)
+        if WORKSPACE is None or not pane:
+            return None, None
+        pid = tmux('display-message', '-p', '-t', pane, '#{pane_pid}', check=False).stdout.strip()
+        session = WORKSPACE.open_session_file(pid) if pid.isdigit() else None
+        if not session or self.thread not in session.name:
+            return None, None
+        try:
+            with session.open('rb') as file:
+                size = file.seek(0, os.SEEK_END)
+                file.seek(max(0, size - SESSION_TAIL))
+                tail = file.read()
+        except OSError:
+            return None, None
+        key = turn_id.encode()
+        for line in reversed(tail.splitlines()):
+            if key not in line:
+                continue
+            try:
+                payload = json.loads(line).get('payload') or {}
+            except ValueError:
+                continue  # The first line of the tail may be cut.
+            if payload.get('turn_id') == turn_id and payload.get('type') == 'task_complete':
+                return 'completed', payload.get('last_agent_message') or ''
+            if payload.get('turn_id') == turn_id and payload.get('type') == 'turn_aborted':
+                return 'aborted', None
+        return 'running', None
 
     def event(self, name, **fields):
         write_event(self.relay.dir, self.role, {'hook_event_name': name, **fields})
@@ -1380,6 +1432,7 @@ class Relay:
         self.restart_due = {}  # role -> (when to try again, why, give up at): a restart waiting for free memory.
         self.rebriefed = {}  # role -> why it was sent the brief again ('compact').
         self.urgent_checked = 0
+        self.wait_said = {}  # role -> what its last wait line said, so a wait repeated at once is not said again.
         # Reopened by the Workspace after its window closed: both agents start again on their own conversations,
         # which is not a switch to another one (as after a crash restart).
         self.revived = bool(self.status.pop('restored', None))
@@ -1453,14 +1506,31 @@ class Relay:
         """The agent has nothing to pass on yet: nothing is sent, and the relay checks in later."""
         now = time.time()
         tasks = [task_label(task) for task in self.background[role]]
-        span = min(max(seconds, WAIT_MIN), WAIT_MAX) if seconds else WAIT_BACKGROUND if tasks else WAIT_DEFAULT
         previous = previous or {}
-        self.status['waits'][role] = {'since': previous.get('since', now), 'at': now, 'due': now + span * TIME_SCALE,
-                                      'tasks': tasks[:6], 'alerted': previous.get('alerted', False)}
         conversation(self.dir, f'{role.title()} · waiting (not sent)', text or '(only a note for the human)')
+        round_ = self.status['open_round']
+        if role == 'orchestrator' and not tasks and self.status['ball'] == 'coder' and round_:
+            # It only waits for the coder (often after answering the human): the coder's report or update wakes it,
+            # so no timer and no check-in (those check-ins only cost turns).
+            self.status['waits'][role] = {'since': previous.get('since', now), 'at': now, 'due': None, 'tasks': [],
+                                          'for_coder': True, 'alerted': previous.get('alerted', False)}
+            if self.wait_said.get(role) != ('coder', round_):
+                self.wait_said[role] = ('coder', round_)
+                self.say(f"The orchestrator waits for the coder's report on round {round_}")
+            return
+        span = min(max(seconds, WAIT_MIN), WAIT_MAX) if seconds else WAIT_BACKGROUND if tasks else WAIT_DEFAULT
+        due = now + span * TIME_SCALE
+        self.status['waits'][role] = {'since': previous.get('since', now), 'at': now, 'due': due,
+                                      'tasks': tasks[:6], 'alerted': previous.get('alerted', False)}
+        # A Claude woken by each helper that finishes waits again at once: say it again only when the check-in
+        # moves by ten minutes or more, or ten minutes after the last line (12 lines in 5 minutes were seen).
+        said = self.wait_said.get(role)
+        if said and said[0] == 'time' and abs(due - said[1]) < 600 * TIME_SCALE and now - said[2] < 600 * TIME_SCALE:
+            return
+        self.wait_said[role] = ('time', due, now)
         running = ', '.join(tasks[:3]) + (', …' if len(tasks) > 3 else '') + '; ' if tasks else ''
         self.say(f'The {role} is waiting for {span_words(span * TIME_SCALE)}',
-                 detail=f'{running}the relay checks in at {clock(now + span * TIME_SCALE)} unless it carries on first')
+                 detail=f'{running}the relay checks in at {clock(due)} unless it carries on first')
 
     def checkins(self):
         """Look in on an agent the pair waits for: at the time its PAIR-WAIT gave, or after a quiet spell, so a
@@ -1605,7 +1675,7 @@ class Relay:
         """What a fresh brief adds for an agent the pair was waiting on."""
         extra = ''
         wait = self.status['waits'].get(role)
-        if wait and not wait.get('implicit'):
+        if wait and not wait.get('implicit') and not wait.get('for_coder'):
             extra += WAIT_REMINDER.format(since=clock(wait['at']), due=clock(wait['due'] or time.time()))
         if role == 'coder' and self.status['open_round']:
             extra += OWED_REMINDER.format(round=self.status['open_round'])
@@ -1864,7 +1934,14 @@ class Relay:
     def coder_reply(self, origin, text, noted=False, previous=None):
         open_round = self.status['open_round']
         if origin == 'auto':
-            conversation(self.dir, 'Coder, after a background task (not forwarded)', text or '(no reply text)')
+            # Its background work finished after it had reported. A result goes on to the orchestrator at once: before,
+            # a gate's FAIL verdict and four other results sat unseen until the orchestrator's own timer.
+            # A turn that is still waiting (PAIR-WAIT) or says nothing stays here, so the two never ping-pong.
+            mark = marker(text)
+            if not text or trivial(text) or (mark and mark[0] == 'wait') or self.status['mode'] == 'stopped':
+                conversation(self.dir, 'Coder, after a background task (not forwarded)', text or '(no reply text)')
+                return
+            self.update(text)
             return
         if not (origin == 'relay' or (origin is None and open_round)):
             conversation(self.dir, 'Coder → You (not forwarded)', text or '(no reply text)')
@@ -1906,6 +1983,18 @@ class Relay:
         self.loop_check('report', text)
         if self.status['mode'] == 'paused':
             self.say("Holding the coder's report until you resume.")
+
+    def update(self, text):
+        """The coder's result from work that finished after its report: to the orchestrator, ending any wait it is in.
+        Updates that pile up while the orchestrator is busy go as one message."""
+        conversation(self.dir, 'Coder → Orchestrator · update after its background work', text)
+        queued = next((item for item in self.queue['orchestrator'] if item['kind'] == 'update'), None)
+        if queued:
+            queued['text'] += '\n\n---\n\n' + text
+        else:
+            self.queue['orchestrator'].append({'kind': 'update', 'round': self.status['round'], 'text': text})
+        if self.status['mode'] == 'paused':
+            self.say("Holding the coder's update until you resume.")
 
     def orchestrator_reply(self, origin, text, noted=False, previous=None, asked=False):
         if not text and not noted:
@@ -1992,9 +2081,10 @@ class Relay:
         conversation(self.dir, f'{role.title()} · stopped on an error ({error})', details or '(no details)')
         open_round = self.status['open_round']
         for_relay = origin == 'relay' or (origin is None and (open_round if role == 'coder' else self.status['ball'] == 'orchestrator'))
-        if not for_relay or self.status['mode'] == 'stopped':
-            if origin == 'you' and role == 'coder' and open_round:
-                self.after_you['coder'] = time.monotonic()  # Still owes its report: reminded later, as after any chat.
+        # The orchestrator, and a coder that still owes a report, are what the pair runs on: their turn is tried again
+        # whoever started it (overnight an orchestrator's own work once sat in Error for 76 minutes,
+        # because the human had started that turn). A coder that was only talking to the human is left to them.
+        if self.status['mode'] == 'stopped' or not (for_relay or role == 'orchestrator' or open_round):
             self.say(f'The {role} stopped on an error', detail=error)
             return
         failure = self.status['failures'].get(role) or {'count': 0, 'since': time.time()}
@@ -2005,8 +2095,13 @@ class Relay:
             failure['due'] = None  # Tried again when you resume.
             self.wait('error', f'The {role} stopped on an error ({error}). Look at its pane, then Resume.')
             return
+        if not for_relay:
+            # A turn the human started (or one the relay did not see start) waits until they have been quiet with that
+            # agent for ENDED_SECONDS; writing to it before then takes over from the retry, as for any failure.
+            wait = max(wait, ENDED_SECONDS - (time.monotonic() - self.heard_human.get(role, -1e9)))
         failure['due'] = time.time() + wait
-        self.say(f'The {role} stopped on an error ({error}); trying again in {minutes(round(wait))}.', 'problem')
+        self.say(f'The {role} stopped on an error ({error}); trying again in {minutes(round(wait))}'
+                 + ('.' if for_relay else ' unless you write to it first.'), 'problem')
         if failure['kind'] == 'rate_limit' and failure['count'] == 1:
             notify(f'Agent pair — the {role} hit a usage limit',
                    'The relay keeps trying by itself and carries on when the limit resets.')
@@ -2128,6 +2223,7 @@ class Relay:
         if kind == 'setup':
             return item['text']
         head = {'instruction': header('orchestrator', 'coder', item.get('extra', '')), 'report': header('coder', 'orchestrator'),
+                'update': header('coder', 'orchestrator', 'update'),
                 'note': header('relay', 'orchestrator'), 'nudge': header('relay', role),
                 'answer': header('relay', 'orchestrator', "the human's answer")}[kind]
         body = ANSWER.format(text=item['text']) if kind == 'answer' else item['text']
@@ -2242,6 +2338,8 @@ class Relay:
             if kind == 'instruction':
                 self.status['open_round'] = item['round']
                 self.status['relayed']['orchestrator'] += not again
+            elif kind == 'update':
+                self.status['ball'] = 'orchestrator'  # Held messages and relay notes wait for a report or a note.
             else:
                 self.status.update(ball='orchestrator', held_notes=[], footnotes=[])
                 if kind == 'report':
@@ -2250,6 +2348,7 @@ class Relay:
             who, what = {'instruction': ('Orchestrator → Coder', f"round {item.get('round')}"
                                                                     + (f" · {item['extra']}" if item.get('extra') else '')),
                          'report': ('Coder → Orchestrator', f"round {item.get('round')}"),
+                         'update': ('Coder → Orchestrator', 'update after its background work'),
                          'note': ('Relay → Orchestrator', 'note')}[kind]
             self.say(who, detail=f'{what} · {len(body):,} chars', message=body[:300])
 
@@ -2616,7 +2715,9 @@ def status_text(directory, me=None):
     for role in ROLES:
         name = role.title() + (' (you)' if role == me else '')
         wait = waits.get(role)
-        if wait and not wait.get('implicit'):
+        if wait and wait.get('for_coder'):
+            state = f"waiting for the coder's report on round {status.get('open_round') or round_}"
+        elif wait and not wait.get('implicit'):
             due = f", check-in at {clock(wait['due'])}" if wait.get('due') else ', check-in sent'
             state = f"waiting on its own work since {clock(wait['since'])}{due}"
         elif role == 'coder' and status.get('open_round'):
