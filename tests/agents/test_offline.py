@@ -367,7 +367,8 @@ class Join(Joined):
         self.assertTrue(brief.startswith('[relay → orchestrator · setup · '))
         self.assertTrue(brief.endswith('Reply READY. The task comes next.'))
         deadline = time.monotonic() + 5
-        while self.option(orchestrator, '@pair_dir') and time.monotonic() < deadline:
+        # Both panes: the relay releases them one after the other (checking only the first raced).
+        while any(self.option(p, '@pair_dir') for p in (orchestrator, coder)) and time.monotonic() < deadline:
             time.sleep(0.2)
         self.assertEqual([self.option(p, '@pair_dir') for p in (orchestrator, coder)], ['', ''])  # Released when done.
         relay = json.loads((self.pair / 'config.json').read_text())['relay_pane']
@@ -594,80 +595,109 @@ class CodexJoin(unittest.TestCase):
 
 
 class CodexOnItsOwn(unittest.TestCase):
-    """A reopened workspace starts Codex with -c options, so it runs on its own and writes its
-    session file itself. Codex's shared server reads that file and shows the turn still running as interrupted:
-    the relay took READY for an Esc. How the turn ended is read from the file instead."""
+    """A reopened workspace starts Codex with -c options, so it runs on its own and writes its session file
+    itself. Codex's shared server showed its running turn as interrupted, and the relay took
+    READY for an Esc. After a restart no shared server was running at all, so the relay could read
+    nothing. The relay now reads such a Codex's own file and needs no server."""
 
-    def test_a_running_turn_is_not_taken_for_an_interrupt(self):
+    THREAD = '00000000-0000-7000-8000-000000000001'
+
+    def test_replies_are_read_from_its_own_file_without_the_shared_server(self):
         pair = load_pair_module()
         directory = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
-        session = directory / 'rollout-2026-11-20T15-01-44-mine.jsonl'
-        session.write_text(json.dumps({'type': 'session_meta', 'payload': {'id': 'mine'}}) + '\n')
+        session = directory / f'rollout-2026-11-19T23-45-56-{self.THREAD}.jsonl'
+        helper = directory / 'rollout-2026-11-21T10-40-00-00000000-0000-7000-8000-000000000002.jsonl'
+        session.write_text(json.dumps({'type': 'session_meta', 'payload': {'id': self.THREAD}}) + '\n')
+        helper.write_text('')
         screen = {'text': 'working'}
 
         def tmux(*args, **kwargs):
             out = '4242' if args[0] == 'display-message' else screen['text']
             return subprocess.CompletedProcess(args, 0, out, '')
 
-        def mark(kind, turn, **fields):
-            with session.open('a') as file:
-                file.write(json.dumps({'type': 'event_msg', 'payload': {'type': kind, 'turn_id': turn, **fields}}) + '\n')
+        def mark(kind, turn, file=session, **fields):
+            with file.open('a') as handle:
+                handle.write(json.dumps({'type': 'event_msg', 'payload': {'type': kind, 'turn_id': turn, **fields}}) + '\n')
+
+        def said_to_it(turn, text, started):
+            mark('task_started', turn, started_at=started)
+            mark('item_completed', turn, item={'type': 'UserMessage', 'content': [{'type': 'text', 'text': text}]})
 
         held = {'pid': '4242'}
-        pair.WORKSPACE = type('Workspace', (), {'open_session_file': staticmethod(
-            lambda pid: session if pid == held['pid'] else None)})
+        pair.WORKSPACE = type('Workspace', (), {'open_session_files': staticmethod(
+            lambda pid: {session, helper} if pid == held['pid'] else set())})
         self.addCleanup(setattr, pair, 'WORKSPACE', None)
         mock.patch.object(pair, 'tmux', tmux).start()
         self.addCleanup(mock.patch.stopall)
 
-        def user(text):
-            return {'type': 'userMessage', 'content': [{'type': 'text', 'text': text}]}
-        turns = {'mine': [{'id': 'setup', 'startedAt': 2, 'status': 'interrupted',
-                           'items': [user('[relay → orchestrator · setup · T:orch] hi')]}]}
-        relay = type('Relay', (), {'dir': directory, 'setup_sent': {'orchestrator': True}, 'say': lambda *a, **k: None,
-                                   'panes': {'orchestrator': '%0'},
-                                   'config': {'roles': {'orchestrator': {'token': 'T:orch'}}}, 'status': {}})()
-        watch = pair.CodexWatch(relay, 'orchestrator')
-        api = CodexJoin.Api(turns)
-        pair.codex_server = lambda: api
+        def refuse():
+            raise ConnectionRefusedError(111, 'Connection refused')
+        pair.codex_server = refuse  # No shared server at all, as after a restart.
+        said = []
+        relay = type('Relay', (), {'dir': directory, 'setup_sent': {'coder': True},
+                                   'say': lambda self, text, *a, **k: said.append(text), 'panes': {'coder': '%0'},
+                                   'config': {'roles': {'coder': {'token': 'T:coder'}}}, 'status': {}})()
+        watch = pair.CodexWatch(relay, 'coder')
 
         def poll():
             watch.next = 0
             watch.poll()
 
         def events():
-            return [(e['hook_event_name'], e.get('last_assistant_message') or e.get('error'))
+            return [(e['hook_event_name'], e.get('last_assistant_message') or e.get('error') or e.get('source'))
                     for e in (json.loads(p.read_text()) for p in sorted((directory / 'events').glob('*.json')))]
+        said_to_it('own', 'the human, before the pair', 1)  # Its own conversation: never relayed.
+        mark('task_complete', 'own', last_agent_message='done')
+        mark('task_started', 'setup', started_at=2)  # Its message is not written yet.
         poll()
+        self.assertEqual((events(), watch.thread), ([], None))
+        mark('item_completed', 'setup', item={'type': 'UserMessage', 'content': [{'type': 'text', 'text': '[relay → coder · setup · T:coder] hi'}]})
         poll()
-        self.assertEqual(events(), [('UserPromptSubmit', None)])  # Still running, though the server says interrupted.
-        turns['mine'][0]['items'].append({'type': 'agentMessage', 'text': 'thinking', 'phase': 'commentary'})
-        (directory / 'heartbeat-orchestrator').unlink(missing_ok=True)
+        self.assertEqual(events(), [('UserPromptSubmit', None)])
+        self.assertEqual((watch.thread, watch.start), (self.THREAD, 2))
+        self.assertEqual(relay.status['threads']['coder'], {'id': self.THREAD, 'start': 2})
+        (directory / 'heartbeat-coder').unlink(missing_ok=True)
+        mark('item_completed', 'setup', item={'type': 'AgentMessage', 'id': 'a1'})
+        mark('task_started', 'sub', file=helper, started_at=3)  # An agent it started writes its own file.
         poll()
-        self.assertTrue((directory / 'heartbeat-orchestrator').exists())  # Its new items are a sign of life.
-        mark('task_complete', 'setup', last_agent_message='READY')  # The server may not have read it yet.
+        self.assertTrue((directory / 'heartbeat-coder').exists())  # A new step is a sign of life.
+        line = json.dumps({'type': 'event_msg', 'payload': {'type': 'task_complete', 'turn_id': 'setup', 'last_agent_message': 'READY'}})
+        with session.open('a') as handle:
+            handle.write(line[:40])  # Codex is still writing the line.
+        poll()
+        self.assertEqual(len(events()), 1)
+        with session.open('a') as handle:
+            handle.write(line[40:] + '\n')
         poll()
         poll()
         self.assertEqual(events(), [('UserPromptSubmit', None), ('Stop', 'READY')])
-        # An Esc: the file says aborted, and the server's interrupted stands.
-        turns['mine'].append({'id': 'esc', 'startedAt': 3, 'status': 'interrupted', 'items': [user('[orchestrator] go')]})
+        # An Esc.
+        said_to_it('esc', '[orchestrator → coder] go', 4)
         mark('turn_aborted', 'esc', reason='interrupted')
         poll()
         self.assertEqual(events()[2:], [('UserPromptSubmit', None), ('Interrupt', None)])
-        # Ended with no reply and an error on screen: a failed turn.
-        turns['mine'].append({'id': 'failed', 'startedAt': 4, 'status': 'interrupted', 'items': [user('[orchestrator] more')]})
+        # Compacted mid-turn, then ended with no reply and an error on screen: a failed turn.
+        said_to_it('failed', '[orchestrator → coder] more', 5)
+        mark('item_completed', 'failed', item={'type': 'ContextCompaction', 'id': 'c1'})
+        poll()
+        self.assertEqual(watch.active, 'failed')
         mark('task_complete', 'failed', last_agent_message=None)
         screen['text'] = 'something\n■ stream disconnected before completion: 503 Service Unavailable\n'
         poll()
-        self.assertEqual(events()[4:], [('UserPromptSubmit', None), ('StopFailure', 'unknown')])
-        # Codex quit mid-turn: no one has the file open, so the server's interrupted stands.
-        turns['mine'].append({'id': 'gone', 'startedAt': 5, 'status': 'interrupted', 'items': [user('[orchestrator] last')]})
+        self.assertEqual(events()[4:], [('UserPromptSubmit', None), ('SessionStart', 'compact'), ('StopFailure', 'unknown')])
+        self.assertIsNone(watch.active)
+        self.assertEqual(said, [])  # Never a word about the shared server.
+        # Codex quit: no file is open, so it is the shared server's turn, which cannot be reached.
         held['pid'] = None
         poll()
-        self.assertEqual(events()[6:], [('UserPromptSubmit', None), ('Interrupt', None)])
-        print('PASS: a Codex on its own: a running turn is not an interrupt, READY is relayed from its file, '
-              'an Esc and a failure are still told apart', flush=True)
+        watch.failing -= 31
+        poll()
+        self.assertEqual(len(said), 1)
+        self.assertIn("Cannot reach Codex's shared server", said[0])
+        print("PASS: a Codex on its own is relayed from its own file with no shared server: READY, an Esc, a "
+              "compaction and a failure; its own earlier turns, a half-written line and a helper agent's file are left alone",
+              flush=True)
 
     def test_an_unreachable_server_is_said_not_silent(self):
         pair = load_pair_module()

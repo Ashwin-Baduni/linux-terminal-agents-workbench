@@ -1098,17 +1098,26 @@ def span_words(seconds):
 
 
 WORKSPACE = None
-SESSION_TAIL = 2 * 1024 * 1024  # How much of a Codex session file's end is read for how a turn ended.
+THREAD_ID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+# The lines of a Codex session file that tell how its turns go; any other line is skipped unread.
+SESSION_MARKS = (b'"task_started"', b'"item_completed"', b'"task_complete"', b'"turn_aborted"')
+SESSION_ITEM = {'type': 'item'}  # A step of a turn the relay only counts, as a sign of life.
+
+
+def workspace():
+    """The workspace controller, loaded once: its Codex server client and its session-file lookup."""
+    global WORKSPACE
+    if WORKSPACE is None:
+        spec = importlib.util.spec_from_file_location('workspace_control', HOME / '.local/share/workspace/workspace.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        WORKSPACE = module
+    return WORKSPACE
 
 
 def codex_server():
     """The workspace controller's read-only client for Codex's shared app server."""
-    global WORKSPACE
-    if WORKSPACE is None:
-        spec = importlib.util.spec_from_file_location('workspace_control', HOME / '.local/share/workspace/workspace.py')
-        WORKSPACE = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(WORKSPACE)
-    return WORKSPACE.AppServer()
+    return workspace().AppServer()
 
 
 def turn_text(turn, kind):
@@ -1120,7 +1129,10 @@ def turn_text(turn, kind):
 
 
 class CodexWatch:
-    """Turn events for a joined Codex, read from the shared app server: it was not started with the pair hooks."""
+    """Turn events for a joined Codex: it was not started with the pair hooks. A Codex on its own (started with -c
+    options, as a reopened workspace starts it) writes its session file itself, and the relay reads that file:
+    Codex's shared server may not even be running then (after a restart), and it showed such a Codex's
+    running turn as interrupted. Any other Codex keeps its conversation on the shared server."""
     def __init__(self, relay, role):
         self.relay, self.role = relay, role
         self.token = relay.config['roles'][role]['token']
@@ -1130,12 +1142,16 @@ class CodexWatch:
         self.failing, self.unreachable_warned = None, False  # Since when Codex's shared server has not answered.
         self.items, self.compactions = {}, set()
         self.active = None  # The turn in progress, which an urgent message can join.
+        self.files = {}  # Session files read so far: path → how far, and the turns found.
 
     def poll(self):
         if not self.relay.setup_sent[self.role] or time.monotonic() < self.next:
             return
         self.next = time.monotonic() + 1.0
         self.since = self.since or time.time()
+        if self.poll_file():
+            self.failing, self.unreachable_warned = None, False
+            return
         try:
             if self.api is None:
                 self.api = codex_server()
@@ -1149,50 +1165,7 @@ class CodexWatch:
                 return
             turns = self.api.request('thread/turns/list', {'threadId': self.thread, 'limit': 4, 'itemsView': 'full'})['data']
             self.failing, self.unreachable_warned = None, False
-            ordered = sorted(turns, key=lambda t: t.get('startedAt') or 0)
-            for turn in ordered:
-                if (turn.get('startedAt') or 0) < self.start:
-                    continue  # Older than the pair: the human's own conversation.
-                state, status = self.seen.get(turn['id']), turn.get('status')
-                reply = None
-                if status == 'interrupted' and state != 'stopped' and turn is ordered[-1]:
-                    ended, reply = self.standalone_end(turn['id'])
-                    if ended == 'running':
-                        status = 'inProgress'
-                    elif ended == 'completed':
-                        status = 'completed'
-                if state is None:
-                    self.event('UserPromptSubmit', prompt=turn_text(turn, 'userMessage'))
-                    state = 'started'
-                items = turn.get('items', [])
-                for item in items:
-                    if item.get('type') == 'contextCompaction' and item.get('id') not in self.compactions:
-                        self.compactions.add(item.get('id'))
-                        self.event('SessionStart', source='compact')  # As Claude Code reports a compacted conversation.
-                if status == 'inProgress':
-                    self.active = turn['id']
-                elif self.active == turn['id']:
-                    self.active = None
-                if status == 'inProgress' and len(items) != self.items.get(turn['id']):
-                    self.items[turn['id']] = len(items)
-                    heartbeat(self.relay.dir, self.role)  # New items: the turn is moving.
-                if status != 'inProgress' and state != 'stopped':
-                    if status == 'interrupted':
-                        self.event('Interrupt')
-                    elif status == 'failed':
-                        error = turn.get('error') or {}
-                        info = error.get('codexErrorInfo')
-                        name = info if isinstance(info, str) else next(iter(info), 'unknown') if isinstance(info, dict) else 'unknown'
-                        self.event('StopFailure', error=name, error_details=error.get('message') or '')
-                    else:
-                        error = screen_error(self.relay.panes[self.role]) if reply == '' else ''
-                        if error:  # Ended with no reply and an error on screen: a failed turn of a Codex on its own.
-                            self.event('StopFailure', error=error_name(error), error_details=error)
-                        else:
-                            self.event('Stop', last_assistant_message=reply or turn_text(turn, 'agentMessage'))
-                    state = 'stopped'
-                    self.items.pop(turn['id'], None)
-                self.seen[turn['id']] = state
+            self.consider(sorted(turns, key=lambda t: t.get('startedAt') or 0))
         except (OSError, ValueError, KeyError):
             if self.api:
                 self.api.close()
@@ -1203,38 +1176,133 @@ class CodexWatch:
                 self.relay.say(f"Cannot reach Codex's shared server, so the {self.role}'s replies cannot be read. "
                                'Any Codex started from Agents… starts it; the relay carries on once it answers.', 'problem')
 
-    def standalone_end(self, turn_id):
-        """How a turn ended, read from the session file of a Codex that runs on its own: started with -c options,
-        as a reopened workspace starts it. Codex's shared server reads that file and shows the turn still running
-        there as interrupted. ('running' | 'completed' | 'aborted', its reply); (None, None) when
-        this pane's Codex does not have the conversation's file open, and the server's word stands."""
+    def consider(self, ordered):
+        """Tell the relay what changed in the newest turns, oldest first: one started, moved on, was compacted, ended."""
+        for turn in ordered:
+            if (turn.get('startedAt') or 0) < self.start:
+                continue  # Older than the pair: the human's own conversation.
+            state, status, reply = self.seen.get(turn['id']), turn.get('status'), turn.get('reply')
+            if state is None:
+                if turn.get('file') and status == 'inProgress' and not turn_text(turn, 'userMessage'):
+                    continue  # Its message is written just after it starts: tell the relay what it was given.
+                self.event('UserPromptSubmit', prompt=turn_text(turn, 'userMessage'))
+                state = 'started'
+            items = turn.get('items', [])
+            for item in items:
+                if item.get('type') == 'contextCompaction' and item.get('id') not in self.compactions:
+                    self.compactions.add(item.get('id'))
+                    self.event('SessionStart', source='compact')  # As Claude Code reports a compacted conversation.
+            if status == 'inProgress':
+                self.active = turn['id']
+            elif self.active == turn['id']:
+                self.active = None
+            if status == 'inProgress' and len(items) != self.items.get(turn['id']):
+                self.items[turn['id']] = len(items)
+                heartbeat(self.relay.dir, self.role)  # New items: the turn is moving.
+            if status != 'inProgress' and state != 'stopped':
+                if status == 'interrupted':
+                    self.event('Interrupt')
+                elif status == 'failed':
+                    error = turn.get('error') or {}
+                    info = error.get('codexErrorInfo')
+                    name = info if isinstance(info, str) else next(iter(info), 'unknown') if isinstance(info, dict) else 'unknown'
+                    self.event('StopFailure', error=name, error_details=error.get('message') or '')
+                else:
+                    error = screen_error(self.relay.panes[self.role]) if reply == '' else ''
+                    if error:  # Ended with no reply and an error on screen: a failed turn of a Codex on its own.
+                        self.event('StopFailure', error=error_name(error), error_details=error)
+                    else:
+                        self.event('Stop', last_assistant_message=reply or turn_text(turn, 'agentMessage'))
+                state = 'stopped'
+                self.items.pop(turn['id'], None)
+            self.seen[turn['id']] = state
+
+    def own_files(self):
+        """The session files this pane's Codex has open itself: it runs on its own. None open: it uses the shared server."""
         pane = (getattr(self.relay, 'panes', None) or {}).get(self.role)
-        if WORKSPACE is None or not pane:
-            return None, None
-        pid = tmux('display-message', '-p', '-t', pane, '#{pane_pid}', check=False).stdout.strip()
-        session = WORKSPACE.open_session_file(pid) if pid.isdigit() else None
-        if not session or self.thread not in session.name:
-            return None, None
+        if not pane:
+            return set()
         try:
-            with session.open('rb') as file:
-                size = file.seek(0, os.SEEK_END)
-                file.seek(max(0, size - SESSION_TAIL))
-                tail = file.read()
+            module = workspace()
+        except (OSError, ImportError, SyntaxError):
+            return set()
+        pid = tmux('display-message', '-p', '-t', pane, '#{pane_pid}', check=False).stdout.strip()
+        if not pid.isdigit():
+            return set()
+        if hasattr(module, 'open_session_files'):
+            return set(module.open_session_files(pid))
+        found = module.open_session_file(pid)  # An older workspace controller.
+        return {found} if found else set()
+
+    def poll_file(self):
+        """Read the conversation from the session file of a Codex on its own; False when its pane has none open."""
+        files = self.own_files()
+        if not files:
+            return False
+        if self.thread:
+            files = [path for path in files if self.thread in path.name]
+            if not files:
+                return False  # It moved to another conversation: leave it to the shared server, as before.
+        for path in sorted(files, key=lambda path: path.name):
+            turns = self.read(path)
+            if not self.thread:
+                mine = [turn for turn in turns.values() if self.token in turn_text(turn, 'userMessage')]
+                ids = THREAD_ID.findall(path.name)
+                if not (mine and ids):
+                    continue
+                self.thread, self.start = ids[-1], min(turn['startedAt'] for turn in mine)
+                self.relay.status.setdefault('threads', {})[self.role] = {'id': self.thread, 'start': self.start}
+                self.files = {path: self.files[path]}
+            self.consider(sorted(turns.values(), key=lambda turn: turn['startedAt'])[-4:])
+            return True
+        if not self.warned and time.time() - self.since > 30:
+            self.warned = True
+            self.relay.say(f"Cannot find the {self.role}'s Codex conversation, so its replies cannot be relayed. "
+                           'Check that the brief reached its pane.', 'problem')
+        return True
+
+    def read(self, path):
+        """The turns in a Codex session file, read on from where the last poll stopped, in the shape the shared
+        server gives them. A line still being written waits for the next poll."""
+        known = self.files.setdefault(path, {'offset': 0, 'turns': {}})
+        try:
+            with path.open('rb') as file:
+                file.seek(known['offset'])
+                data = file.read()
         except OSError:
-            return None, None
-        key = turn_id.encode()
-        for line in reversed(tail.splitlines()):
-            if key not in line:
+            return known['turns']
+        complete = data.rfind(b'\n') + 1
+        known['offset'] += complete
+        turns = known['turns']
+        for line in data[:complete].splitlines():
+            if b'"event_msg"' not in line or not any(mark in line for mark in SESSION_MARKS):
                 continue
             try:
                 payload = json.loads(line).get('payload') or {}
             except ValueError:
-                continue  # The first line of the tail may be cut.
-            if payload.get('turn_id') == turn_id and payload.get('type') == 'task_complete':
-                return 'completed', payload.get('last_agent_message') or ''
-            if payload.get('turn_id') == turn_id and payload.get('type') == 'turn_aborted':
-                return 'aborted', None
-        return 'running', None
+                continue
+            kind, turn_id = payload.get('type'), payload.get('turn_id')
+            if not turn_id or kind not in ('task_started', 'item_completed', 'task_complete', 'turn_aborted'):
+                continue
+            turn = turns.setdefault(turn_id, {'id': turn_id, 'startedAt': 0, 'status': 'inProgress', 'items': [],
+                                              'file': True})
+            if kind == 'task_started':
+                turn['startedAt'] = payload.get('started_at') or 0
+            elif kind == 'item_completed':
+                item = payload.get('item') or {}
+                if item.get('type') == 'UserMessage':
+                    turn['items'].append({'type': 'userMessage', 'content': item.get('content') or []})
+                elif item.get('type') == 'ContextCompaction':
+                    turn['items'].append({'type': 'contextCompaction', 'id': item.get('id')})
+                else:
+                    turn['items'].append(SESSION_ITEM)
+            elif kind == 'task_complete':
+                turn['status'], turn['reply'] = 'completed', payload.get('last_agent_message') or ''
+            else:
+                turn['status'] = 'interrupted'
+        for old in sorted(turns.values(), key=lambda turn: turn['startedAt'])[:-8]:
+            del turns[old['id']]  # Only the newest turns matter.
+        return turns
 
     def event(self, name, **fields):
         write_event(self.relay.dir, self.role, {'hook_event_name': name, **fields})

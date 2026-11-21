@@ -49,3 +49,13 @@ path = "*.md"
 value = "Baduni"
 context = "github.com/Ashwin-Baduni/linux-terminal-agents-workbench"
 reason = "the public repository's own clone URL"
+
+[[allow]]
+path = "tests/agents/test_offline.py"
+value = "00000000-0000-7000-8000-000000000001"
+reason = "made-up Codex conversation id for the session-file test"
+
+[[allow]]
+path = "tests/agents/test_offline.py"
+value = "00000000-0000-7000-8000-000000000002"
+reason = "made-up Codex conversation id for the session-file test (a helper agent's file)"

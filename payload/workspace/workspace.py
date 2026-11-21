@@ -1741,9 +1741,9 @@ def codex_entries(items):
     return entries
 
 
-def open_session_file(pid):
-    """The Codex session file a process (or one of its children) is writing, if any. With several open (an
-    earlier conversation left open after /resume or /new), the one written last."""
+def open_session_files(pid):
+    """The Codex session files a process (or one of its children) has open: the conversation a Codex on its own
+    writes, any earlier one left open after /resume or /new, and those of agents it started."""
     pending, seen, found = [str(pid)], set(), set()
     while pending:
         current = pending.pop()
@@ -1758,13 +1758,18 @@ def open_session_file(pid):
                         found.add(Path(target))
         with contextlib.suppress(OSError):
             pending += Path('/proc', current, 'task', current, 'children').read_text().split()
+    return found
 
+
+def open_session_file(pid):
+    """The Codex session file a process (or one of its children) is writing, if any. With several open, the one
+    written last."""
     def written(path):
         try:
             return path.stat().st_mtime
         except OSError:
             return 0
-    return max(found, key=written, default=None)
+    return max(open_session_files(pid), key=written, default=None)
 
 
 def codex_conversation(details):
