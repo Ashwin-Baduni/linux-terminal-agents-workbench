@@ -1,0 +1,565 @@
+#!/usr/bin/python3 -I
+"""agent-budget: the shared RAM / VRAM / swap / CPU budget for AI-agent jobs on this machine.
+
+Advisory, not enforcement: it never limits or kills anything. It counts what agent jobs hold,
+refuses to START a job that does not fit, writes a claim for the job so other agents see its
+planned size while it is still loading, and sets thread-count environment variables for it.
+
+  agent-budget                      show what is used and what is left (exit 0 OK, 1 CAUTION, 2 STOP)
+  agent-budget run --agent claude --ram 10 --vram 8 --threads 6 --what "embed" -- python job.py
+  agent-budget check --ram 10 --vram 8 --threads 6     would this fit? (starts nothing)
+  agent-budget claim --pid N ...    claim for a program that is already running (Ollama, ...)
+  agent-budget release PID          remove the claim of that PID
+  agent-budget prune                remove claims whose job is gone
+
+The limits live in LIMITS below. They suit a desktop with about 32 GB of RAM and a 24 GB GPU: set them for yours.
+"""
+import argparse
+import fcntl
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+GIB = 1024 ** 3
+MIB = 1024 ** 2
+LIMITS = {"ram": 20.0, "vram": 20.0, "swap": 20.0, "threads": 14}   # GB, GB, GB, threads
+SWAP_BLOCK_GB = 10.0          # job swap above this: start no new job
+MEM_RESERVE_GB = 4.0          # MemAvailable below this: STOP
+PSI_SOME_STOP = 5.0           # /proc/pressure/memory some avg10
+PSI_FULL_STOP = 1.0           # /proc/pressure/memory full avg10
+FLUSH_MARGIN_GB = 6.0
+JOB_MIN_RSS = 200 * MIB       # an unclaimed program is a "job" at this size ...
+JOB_MIN_CPU = 0.5             # ... or this many busy threads ...
+GPU_CACHE_SECONDS = 15        # nvidia-smi is never called more often than this
+
+HOME = Path(os.environ.get("AGENT_BUDGET_HOME", str(Path.home() / ".local" / "state")))
+CLAIMS = HOME / "agent-claims"
+PSI_FILE = os.environ.get("AGENT_BUDGET_PSI", "/proc/pressure/memory")
+NVSMI = os.environ.get("AGENT_BUDGET_NVSMI", "nvidia-smi")
+EXTRA_IGNORE = Path(os.environ.get("AGENT_BUDGET_IGNORE", str(Path.home() / ".config" / "agent-budget" / "ignore")))
+CLK = os.sysconf("SC_CLK_TCK")
+PAGE = os.sysconf("SC_PAGE_SIZE")
+
+# Programs that are the desktop, browsers or the agent CLIs themselves: never counted as jobs.
+IGNORE_COMM = re.compile(
+    r"^(gnome-.*|Xwayland|ghostty|gjs|gopeed|claude|codex|opencode|tmux.*|bash|sh|zsh|fish|ssh.*|"
+    r"systemd.*|\(sd-pam\)|dbus.*|pipewire.*|wireplumber|pulse.*|localsearch.*|tracker.*|ibus.*|"
+    r"xdg-.*|evolution.*|fwupd|earlyoom|ollama|firefox.*|chrome.*|chromium.*|Isolated Web Co|"
+    r"Web Content|WebExtensions|Privileged Cont|RDD Process|Socket Process|Utility Process|"
+    r"GPU Process|Gecko.*|snap.*|nautilus|dart:.*)$")
+IGNORE_ARGV0 = {"claude", "codex", "opencode", "agent-pair", "agent-budget", "firefox", "chrome", "gopeed"}
+
+
+# ---------------------------------------------------------------- reading the machine
+
+def read_stat(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            s = f.read()
+    except OSError:
+        return None
+    r = s.rfind(")")
+    comm = s[s.find("(") + 1:r]
+    rest = s[r + 2:].split()
+    return {"comm": comm, "ppid": int(rest[1]), "ticks": int(rest[11]) + int(rest[12]),
+            "start": int(rest[19]), "rss": int(rest[21]) * PAGE}
+
+
+def snapshot():
+    me, out = os.getuid(), {}
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            if os.stat(f"/proc/{name}").st_uid != me:
+                continue
+        except OSError:
+            continue
+        st = read_stat(int(name))
+        if st:
+            out[int(name)] = st
+    return out
+
+
+def scan(sample=True):
+    s0 = snapshot()
+    t0 = time.monotonic()
+    if sample:
+        time.sleep(1.0)
+    s1 = snapshot()
+    dt = max(time.monotonic() - t0, 0.001)
+    for pid, st in s1.items():
+        st["cpu"] = ((st["ticks"] - s0[pid]["ticks"]) / CLK / dt) if (sample and pid in s0) else 0.0
+    return s1
+
+
+def argv_of(pid):
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return []
+    return [a.decode("utf-8", "replace") for a in raw.split(b"\0") if a]
+
+
+def job_name(pid, comm):
+    argv = argv_of(pid)
+    if not argv:
+        return comm
+    name = os.path.basename(argv[0])
+    if re.match(r"(python|node|bash|sh)", name):
+        for a in argv[1:]:
+            if not a.startswith("-"):
+                name += " " + os.path.basename(a)
+                break
+    return name[:48]
+
+
+def mem_of(pid):
+    """(bytes held that cannot be dropped = anonymous + shared memory, bytes in swap) for one process."""
+    try:
+        d = {}
+        with open(f"/proc/{pid}/smaps_rollup") as f:
+            for line in f:
+                k, _, v = line.partition(":")
+                if v.strip().endswith("kB"):
+                    d[k] = int(v.split()[0]) * 1024
+        ram = d["Pss_Anon"] + d.get("Pss_Shmem", 0) if "Pss_Anon" in d else d.get("Pss", 0)
+        return ram, d.get("SwapPss", d.get("Swap", 0))
+    except (OSError, KeyError):
+        return None
+
+
+def meminfo():
+    d = {}
+    with open("/proc/meminfo") as f:
+        for line in f:
+            k, _, v = line.partition(":")
+            d[k] = int(v.split()[0]) * 1024
+    return d
+
+
+def psi():
+    out = {"some": 0.0, "full": 0.0}
+    try:
+        with open(PSI_FILE) as f:
+            for line in f:
+                kind, _, rest = line.partition(" ")
+                m = re.search(r"avg10=([\d.]+)", rest)
+                if kind in out and m:
+                    out[kind] = float(m.group(1))
+    except OSError:
+        pass
+    return out
+
+
+def gpu_info():
+    """{'apps': {pid: bytes}, 'used': bytes, 'total': bytes} or None. Cached: never polled in a loop."""
+    cache = CLAIMS / ".gpu-cache.json"
+    try:
+        c = json.loads(cache.read_text())
+        if time.time() - c["t"] < GPU_CACHE_SECONDS:
+            return {"apps": {int(k): v for k, v in c["apps"].items()}, "used": c["used"], "total": c["total"]}
+    except (OSError, ValueError, KeyError):
+        pass
+    try:
+        a = subprocess.run([NVSMI, "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"],
+                           capture_output=True, text=True, timeout=15)
+        g = subprocess.run([NVSMI, "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"],
+                           capture_output=True, text=True, timeout=15)
+        if a.returncode or g.returncode:
+            return None
+        apps = {}
+        for line in a.stdout.splitlines():
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) == 2 and parts[0].isdigit():
+                apps[int(parts[0])] = int(float(parts[1])) * MIB
+        used, total = [int(float(x)) * MIB for x in g.stdout.split(",")[:2]]
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    try:
+        CLAIMS.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({"t": time.time(), "apps": apps, "used": used, "total": total}))
+    except OSError:
+        pass
+    return {"apps": apps, "used": used, "total": total}
+
+
+# ---------------------------------------------------------------- claims
+
+def read_claims():
+    claims, stale = [], []
+    for p in sorted(CLAIMS.glob("*.claim")) if CLAIMS.is_dir() else []:
+        try:
+            c = json.loads(p.read_text())
+            pid = int(c["pid"])
+        except (OSError, ValueError, KeyError, TypeError):
+            stale.append(p)
+            continue
+        st = read_stat(pid)
+        if not st or (c.get("start") and st["start"] != c["start"]):
+            stale.append(p)
+            continue
+        c["_path"] = p
+        claims.append(c)
+    return claims, stale
+
+
+class Lock:
+    def __enter__(self):
+        CLAIMS.mkdir(parents=True, exist_ok=True)
+        self.f = open(CLAIMS / ".lock", "w")
+        fcntl.flock(self.f, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *a):
+        fcntl.flock(self.f, fcntl.LOCK_UN)
+        self.f.close()
+
+
+def remove_claim_file(p):
+    if p.parent == CLAIMS and p.suffix == ".claim":   # only ever claim files in the claims folder
+        try:
+            p.unlink()
+        except OSError:
+            pass
+
+
+def write_claim(agent, pid, ram, vram, threads, what, cmd, cwd):
+    st = read_stat(pid)
+    c = {"agent": agent, "pid": pid, "start": st["start"] if st else None, "cwd": cwd,
+         "started": time.strftime("%Y-%m-%d %H:%M:%S"), "ram_gb": ram, "vram_gb": vram,
+         "threads": threads, "what": what, "cmd": cmd[:200]}
+    path = CLAIMS / f"{re.sub(r'[^A-Za-z0-9_.-]', '_', agent)}-{pid}.claim"
+    path.write_text(json.dumps(c) + "\n")
+    return path
+
+
+# ---------------------------------------------------------------- the accounting
+
+def extra_ignores():
+    try:
+        return [re.compile(l.strip()) for l in EXTRA_IGNORE.read_text().splitlines() if l.strip() and not l.startswith("#")]
+    except OSError:
+        return []
+
+
+def ignored(pid, comm, extra):
+    if IGNORE_COMM.match(comm):
+        return True
+    argv = argv_of(pid)
+    if argv and os.path.basename(argv[0]) in IGNORE_ARGV0:
+        return True
+    if any(os.path.basename(a) in ("agent-pair", "agent-budget") for a in argv[:3]):
+        return True
+    name = job_name(pid, comm)
+    return any(r.search(name) or r.search(comm) for r in extra)
+
+
+def compute(sample=True):
+    procs = scan(sample)
+    gpu = gpu_info()
+    gpu_apps = dict(gpu["apps"]) if gpu else {}
+    claims, stale = read_claims()
+    me = os.getpid()
+    children = {}
+    for pid, st in procs.items():
+        children.setdefault(st["ppid"], []).append(pid)
+
+    def live(pids):
+        ram = swap = cpu = vram = 0
+        for p in pids:
+            st = procs.get(p)
+            if not st:
+                continue
+            cpu += st["cpu"]
+            m = mem_of(p) if st["rss"] >= 20 * MIB else None
+            if m:
+                ram += m[0]
+                swap += m[1]
+            else:
+                ram += st["rss"]
+            vram += gpu_apps.pop(p, 0)
+        return ram, swap, cpu, vram
+
+    jobs, assigned = [], set()
+    for c in claims:
+        tree, stack = [], [c["pid"]]
+        while stack:
+            p = stack.pop()
+            if p in assigned or p not in procs or p == me:
+                continue
+            assigned.add(p)
+            tree.append(p)
+            stack.extend(children.get(p, []))
+        ram, swap, cpu, vram = live(tree)
+        cl_ram, cl_vram, cl_thr = c.get("ram_gb", 0) * GIB, c.get("vram_gb", 0) * GIB, c.get("threads", 0)
+        jobs.append({"kind": "claim", "pid": c["pid"], "agent": c.get("agent", "?"), "what": c.get("what", ""),
+                     "live": (ram, vram, cpu), "claimed": (cl_ram, cl_vram, cl_thr), "swap": swap,
+                     "ram": max(ram, cl_ram), "vram": max(vram, cl_vram), "threads": max(cpu, cl_thr),
+                     "over": ram > cl_ram * 1.15 + 0.5 * GIB or vram > cl_vram * 1.15 + 0.5 * GIB or cpu > cl_thr + 1.5})
+
+    extra = extra_ignores()
+    cand = {}
+    for pid, st in procs.items():
+        if pid in assigned or pid == me:
+            continue
+        if (st["rss"] >= JOB_MIN_RSS or st["cpu"] >= JOB_MIN_CPU or pid in gpu_apps) and not ignored(pid, st["comm"], extra):
+            cand[pid] = st
+
+    def root_of(pid):
+        root, cur, seen = pid, pid, set()
+        while cur in procs and cur not in seen:
+            seen.add(cur)
+            cur = procs[cur]["ppid"]
+            if cur in cand:
+                root = cur
+        return root
+
+    groups = {}
+    for pid in cand:
+        groups.setdefault(root_of(pid), []).append(pid)
+    for root, members in groups.items():
+        ram, swap, cpu, vram = live(members)
+        jobs.append({"kind": "live", "pid": root, "agent": "?", "what": job_name(root, procs[root]["comm"]),
+                     "live": (ram, vram, cpu), "claimed": None, "swap": swap,
+                     "ram": ram, "vram": vram, "threads": cpu, "over": False})
+    for pid, v in gpu_apps.items():                      # GPU users that are not my processes (other users, containers)
+        jobs.append({"kind": "live", "pid": pid, "agent": "?", "what": "(GPU program, not mine)",
+                     "live": (0, v, 0.0), "claimed": None, "swap": 0, "ram": 0, "vram": v, "threads": 0.0, "over": False})
+
+    used = {"ram": sum(j["ram"] for j in jobs) / GIB, "vram": sum(j["vram"] for j in jobs) / GIB,
+            "swap": sum(j["swap"] for j in jobs) / GIB, "threads": sum(j["threads"] for j in jobs)}
+    left = {k: LIMITS[k] - used[k] for k in LIMITS}
+    mi = meminfo()
+    sysinfo = {"avail": mi["MemAvailable"] / GIB, "swap_used": (mi["SwapTotal"] - mi["SwapFree"]) / GIB,
+               "swap_total": mi["SwapTotal"] / GIB, "psi": psi(), "gpu": gpu}
+
+    stop, block, warn = [], [], []
+    if sysinfo["psi"]["some"] > PSI_SOME_STOP or sysinfo["psi"]["full"] > PSI_FULL_STOP:
+        stop.append(f"memory pressure is high (some avg10 {sysinfo['psi']['some']}, full avg10 {sysinfo['psi']['full']}): "
+                    "the machine is thrashing. Stop the heaviest job now, shrink it, rerun.")
+    if sysinfo["avail"] < MEM_RESERVE_GB:
+        stop.append(f"only {sysinfo['avail']:.1f} GiB of RAM is available (reserve is {MEM_RESERVE_GB:.0f} GiB). Stop the heaviest job.")
+    for k, label in (("ram", "RAM"), ("vram", "VRAM"), ("swap", "swap")):
+        if used[k] > LIMITS[k] + 0.05:
+            stop.append(f"jobs hold {used[k]:.1f} GB of {label}, over the {LIMITS[k]:.0f} GB budget. Stop the biggest job and shrink it.")
+    if used["swap"] > SWAP_BLOCK_GB:
+        block.append(f"jobs hold {used['swap']:.1f} GB in swap (above {SWAP_BLOCK_GB:.0f} GB): start no new job; check pressure; tell the human if it keeps rising.")
+    for j in jobs:
+        if j["over"]:
+            warn.append(f"job pid {j['pid']} ({j['what']}) uses more than it claimed: RAM {j['live'][0] / GIB:.1f} vs {j['claimed'][0] / GIB:.1f} GB, "
+                        f"VRAM {j['live'][1] / GIB:.1f} vs {j['claimed'][1] / GIB:.1f} GB, threads {j['live'][2]:.1f} vs {j['claimed'][2]}. Its owner should shrink it.")
+    if used["threads"] > LIMITS["threads"] + 0.5:
+        warn.append(f"jobs use {used['threads']:.1f} threads, over the {LIMITS['threads']} budget.")
+    flush = (not jobs and sysinfo["swap_used"] > SWAP_BLOCK_GB and sysinfo["avail"] > sysinfo["swap_used"] + FLUSH_MARGIN_GB)
+    if sysinfo["swap_used"] > SWAP_BLOCK_GB:
+        warn.append(f"{sysinfo['swap_used']:.1f} GB of swap is in use system-wide."
+                    + (" No job runs and RAM is free: swap may be flushed (sudo swapoff -a, then sudo swapon -a, while the machine is idle)." if flush else ""))
+    verdict = "STOP" if stop else ("CAUTION" if block or warn else "OK")
+    return {"jobs": jobs, "stale": stale, "used": used, "left": left, "sys": sysinfo,
+            "stop": stop, "block": block, "warn": warn, "verdict": verdict, "flush": flush}
+
+
+# ---------------------------------------------------------------- output
+
+def gb(x):
+    return f"{x / GIB:5.1f}"
+
+
+def print_status(st, jobs_n=None):
+    u, l, s = st["used"], st["left"], st["sys"]
+    print(f"agent-budget {time.strftime('%H:%M:%S')}   verdict: {st['verdict']}")
+    print(f"{'':8}{'budget':>9}{'jobs use':>11}{'left':>10}")
+    for k, label in (("ram", "RAM"), ("vram", "VRAM"), ("swap", "swap")):
+        print(f"{label:8}{LIMITS[k]:>6.0f} GB{u[k]:>7.1f} GB{max(l[k], 0):>6.1f} GB")
+    print(f"{'CPU':8}{LIMITS['threads']:>6} th{u['threads']:>7.1f} th{max(l['threads'], 0):>6.1f} th")
+    print(f"system: MemAvailable {s['avail']:.1f} GiB (reserve {MEM_RESERVE_GB:.0f}), swap in use {s['swap_used']:.1f}/{s['swap_total']:.0f} GiB, "
+          f"memory pressure some {s['psi']['some']} / full {s['psi']['full']} (STOP above {PSI_SOME_STOP:g} / {PSI_FULL_STOP:g})")
+    if s["gpu"]:
+        g = s["gpu"]
+        print(f"GPU: {g['used'] / GIB:.1f} of {g['total'] / GIB:.0f} GiB in use in total (the desktop's own share is not a job)")
+    print()
+    if st["jobs"]:
+        print("Jobs counted:")
+        for j in st["jobs"]:
+            lr, lv, lc = j["live"]
+            tag = "claim" if j["kind"] == "claim" else "live "
+            who = j["agent"] if j["kind"] == "claim" else "no claim"
+            plan = ""
+            if j["claimed"]:
+                plan = f"   claimed RAM {j['claimed'][0] / GIB:.1f} VRAM {j['claimed'][1] / GIB:.1f} threads {j['claimed'][2]}"
+            print(f"  [{tag}] pid {j['pid']:<7} {who:<9} {j['what'][:44]:<44} using RAM {lr / GIB:.1f} VRAM {lv / GIB:.1f} "
+                  f"threads {lc:.1f} swap {j['swap'] / GIB:.1f}{plan}")
+    else:
+        print("Jobs counted: none")
+    print("  (not counted: desktop, browsers, the agent CLIs themselves, anything under ~/.config/agent-budget/ignore)")
+    if st["stale"]:
+        print("Stale claims (job gone, ignored; `agent-budget prune` removes them): " + ", ".join(p.name for p in st["stale"]))
+    print()
+    one = {"ram": max(l["ram"], 0), "vram": max(l["vram"], 0), "threads": max(int(l["threads"]), 1)}
+    print(f"One job may take up to: RAM {one['ram']:.1f} GB, VRAM {one['vram']:.1f} GB, {one['threads']} threads. "
+          f"Two jobs at once: each RAM {one['ram'] / 2:.1f}, VRAM {one['vram'] / 2:.1f}, {max(one['threads'] // 2, 1)} threads.")
+    if jobs_n and jobs_n > 2:
+        print(f"{jobs_n} jobs at once: each RAM {one['ram'] / jobs_n:.1f}, VRAM {one['vram'] / jobs_n:.1f}, {max(one['threads'] // jobs_n, 1)} threads.")
+    for m in st["stop"]:
+        print("STOP: " + m)
+    for m in st["block"]:
+        print("CAUTION (blocks new jobs): " + m)
+    for m in st["warn"]:
+        print("CAUTION: " + m)
+    if st["verdict"] == "OK":
+        print("Start a job with: agent-budget run --agent <you> --ram GB --vram GB --threads N --what <text> -- <command>")
+
+
+# ---------------------------------------------------------------- commands
+
+def refusal_reasons(st, a):
+    why = list(st["stop"]) + list(st["block"])
+    l = st["left"]
+    allowed_threads = max(int(l["threads"]), 1)
+    if a.ram > l["ram"] + 0.05:
+        why.append(f"asked for {a.ram:g} GB RAM, only {max(l['ram'], 0):.1f} GB left")
+    if a.vram > l["vram"] + 0.05:
+        why.append(f"asked for {a.vram:g} GB VRAM, only {max(l['vram'], 0):.1f} GB left")
+    if a.threads > allowed_threads:
+        why.append(f"asked for {a.threads} threads, only {allowed_threads} left")
+    return why
+
+
+def cmd_status(a):
+    st = compute(sample=not a.quick)
+    print_status(st, a.jobs)
+    return {"OK": 0, "CAUTION": 1, "STOP": 2}[st["verdict"]]
+
+
+def cmd_check(a):
+    with Lock():
+        why = refusal_reasons(compute(), a)
+    if why:
+        print("agent-budget: does NOT fit:\n  - " + "\n  - ".join(why) + "\nRun `agent-budget` to see what is left. Shrink the job, wait for another job to end, or ask the human. Do not work around this.")
+        return 3
+    print("agent-budget: fits.")
+    return 0
+
+
+def cmd_run(a):
+    cmd = a.cmd[1:] if a.cmd and a.cmd[0] == "--" else a.cmd
+    if not cmd:
+        print("agent-budget run: no command given (put it after --)", file=sys.stderr)
+        return 64
+    with Lock():
+        _, stale = read_claims()
+        for p in stale:
+            remove_claim_file(p)
+        st = compute()
+        why = refusal_reasons(st, a)
+        if why:
+            print("agent-budget: job NOT started:\n  - " + "\n  - ".join(why) + "\nRun `agent-budget` to see what is left. Shrink the job, wait for another job to end, or ask the human. Do not work around this.", file=sys.stderr)
+            return 3
+        claim_path = write_claim(a.agent, os.getpid(), a.ram, a.vram, a.threads, a.what or os.path.basename(cmd[0]), " ".join(cmd), os.getcwd())
+    env = dict(os.environ)
+    t = str(a.threads)
+    for k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "RAYON_NUM_THREADS"):
+        env[k] = t
+    env["AGENT_BUDGET_RAM_GB"] = f"{a.ram:g}"
+    env["AGENT_BUDGET_VRAM_GB"] = f"{a.vram:g}"
+    env["AGENT_BUDGET_THREADS"] = t
+    total = st["sys"]["gpu"]["total"] / GIB if st["sys"]["gpu"] else 24
+    env["AGENT_BUDGET_VRAM_FRACTION"] = f"{a.vram / total:.4f}"
+    print(f"agent-budget: claimed RAM {a.ram:g} GB, VRAM {a.vram:g} GB, {a.threads} threads (claim {claim_path.name}). Keep the job inside these numbers "
+          f"(env AGENT_BUDGET_RAM_GB / _VRAM_GB / _VRAM_FRACTION / _THREADS).", file=sys.stderr)
+    try:
+        child = subprocess.Popen(cmd, env=env)
+    except OSError as e:
+        remove_claim_file(claim_path)
+        print(f"agent-budget: cannot start {cmd[0]}: {e}", file=sys.stderr)
+        return 127
+
+    def forward(sig, _frame):
+        try:
+            child.send_signal(sig)
+        except OSError:
+            pass
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, forward)
+    try:
+        rc = child.wait()
+    finally:
+        remove_claim_file(claim_path)
+    return rc if rc >= 0 else 128 - rc
+
+
+def cmd_claim(a):
+    st = read_stat(a.pid)
+    if not st:
+        print(f"agent-budget claim: pid {a.pid} is not running (or is not yours)", file=sys.stderr)
+        return 1
+    with Lock():
+        p = write_claim(a.agent, a.pid, a.ram, a.vram, a.threads, a.what or job_name(a.pid, st["comm"]), " ".join(argv_of(a.pid)), os.getcwd())
+    print(f"agent-budget: claim written ({p.name}). Remove it with: agent-budget release {a.pid}")
+    return 0
+
+
+def cmd_release(a):
+    with Lock():
+        files = sorted(CLAIMS.glob(f"*-{a.pid}.claim")) if CLAIMS.is_dir() else []
+        for p in files:
+            remove_claim_file(p)
+    print(f"agent-budget: removed {len(files)} claim(s) for pid {a.pid}")
+    return 0
+
+
+def cmd_prune(a):
+    with Lock():
+        _, stale = read_claims()
+        for p in stale:
+            remove_claim_file(p)
+    print(f"agent-budget: removed {len(stale)} stale claim(s)")
+    return 0
+
+
+def main():
+    top = argparse.ArgumentParser(prog="agent-budget", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = top.add_subparsers(dest="cmd_name")
+
+    def sizes(p, need=True):
+        p.add_argument("--agent", default=os.environ.get("AGENT_BUDGET_AGENT", "agent"), help="who you are: claude, codex, ...")
+        p.add_argument("--ram", type=float, required=need, default=0.0, help="GB of RAM the job needs")
+        p.add_argument("--vram", type=float, default=0.0, help="GB of VRAM the job needs (0 = no GPU)")
+        p.add_argument("--threads", type=int, required=need, default=1, help="CPU threads the job will use")
+        p.add_argument("--what", default="", help="a few words about the job")
+
+    p = sub.add_parser("status", help="show the budget (default)")
+    p.add_argument("--quick", action="store_true", help="skip the 1 s CPU sample")
+    p.add_argument("--jobs", type=int, help="also show the share if N jobs start at once")
+    p.set_defaults(fn=cmd_status)
+    p = sub.add_parser("run", help="check, claim, then run a command")
+    sizes(p)
+    p.add_argument("cmd", nargs=argparse.REMAINDER)
+    p.set_defaults(fn=cmd_run)
+    p = sub.add_parser("check", help="would this fit? starts nothing")
+    sizes(p)
+    p.set_defaults(fn=cmd_check)
+    p = sub.add_parser("claim", help="claim for an already running program")
+    sizes(p)
+    p.add_argument("--pid", type=int, required=True)
+    p.set_defaults(fn=cmd_claim)
+    p = sub.add_parser("release", help="remove the claim of a PID")
+    p.add_argument("pid", type=int)
+    p.set_defaults(fn=cmd_release)
+    p = sub.add_parser("prune", help="remove claims whose job is gone")
+    p.set_defaults(fn=cmd_prune)
+
+    a = top.parse_args()
+    if not a.cmd_name:
+        a = top.parse_args(["status"])
+    return a.fn(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

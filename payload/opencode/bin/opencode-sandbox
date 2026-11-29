@@ -1,0 +1,455 @@
+#!/usr/bin/env python3
+"""opencode-sandbox: run a command (normally OpenCode) in a bubblewrap sandbox.
+
+Why: OpenCode runs a third-party model with shell access, and a desktop may have sudo, a signed-in browser and
+local servers. The sandbox gives the command only:
+  - the project folder(s) given with --roots (read and write) and OpenCode's own small state folders;
+  - read-only system programs (/usr) and the few /etc files programs need, no sudo (no new privileges);
+  - an empty home folder: no ~/.ssh, ~/.claude, browser profiles, ~/ai-memory, drives, X or Wayland, D-Bus, tmux;
+  - its own network namespace with NO route out. The only way out is a CONNECT proxy on the host (reached through a
+    unix socket) that allows only the hosts listed in ~/.config/opencode-sandbox/allowed-hosts, never a private,
+    loopback or link-local address, and only port 443. Localhost services and the LAN are unreachable.
+Not covered: what the model sends to an allowed host (the project folder's content goes to the model provider by
+design, which is why only public folders are allowed, see ~/ai-memory/repo-visibility.md), and kernel bugs.
+
+Usage: opencode-sandbox --roots DIR[:DIR...] [--cwd DIR] [--allow-file FILE] [--] COMMAND [ARGS...]
+       (no COMMAND: an interactive bash, for looking around inside the sandbox)
+"""
+import argparse
+import asyncio
+import ipaddress
+import os
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+HOME = Path.home()
+SELF = Path(__file__).resolve()
+ALLOW_FILE = HOME / '.config/opencode-sandbox/allowed-hosts'
+LOG_FILE = HOME / '.local/state/opencode-sandbox/proxy.log'
+DEFAULT_ALLOWED = ['opencode.ai']  # used only if the allow file is missing
+INNER_PORT = 18080  # loopback port inside the sandbox's private network; nothing else lives there
+IDLE_SECONDS = 900  # a model may think a long time between streamed bytes
+ETC_FILES = ('passwd', 'group', 'nsswitch.conf', 'hosts', 'localtime', 'timezone', 'ld.so.cache', 'ld.so.conf',
+             'ld.so.conf.d', 'ssl', 'ca-certificates', 'ca-certificates.conf', 'alternatives', 'os-release', 'lsb-release')
+PASS_PREFIXES = ('OPENCODE_', 'AGENT_PAIR_')
+PASS_NAMES = ('TERM', 'COLORTERM', 'LANG', 'LANGUAGE', 'LC_ALL', 'LC_CTYPE', 'LC_MESSAGES', 'LC_TIME', 'NO_COLOR')
+
+
+# --- inside the sandbox: `sandbox-info`, so an agent can tell "hidden" from "missing" --------------------------------
+
+SYSTEM_AREAS = ('/usr', '/etc', '/proc', '/dev', '/opt/sandbox', '/bin', '/sbin', '/lib', '/lib64')
+SCAN_SKIP = {'.git', 'node_modules', '__pycache__', '.venv', 'venv', '.mypy_cache', '.pytest_cache'}
+
+
+def under(path, folder):
+    return path == folder or path.startswith(folder.rstrip('/') + '/')
+
+
+def outside_links(roots, ro_roots=(), limit=40, seconds=3):
+    """Symlinks inside the project folders whose targets are outside them (so dead in here), found by a bounded scan.
+    A link into a public dataset folder is fine: those are mounted read-only at the same path."""
+    visible = list(roots) + list(ro_roots)
+    found, seen, started = [], 0, time.monotonic()
+    stack = list(roots)
+    while stack and len(found) < limit and seen < 50000 and time.monotonic() - started < seconds:
+        folder = stack.pop()
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            continue
+        for entry in entries:
+            seen += 1
+            try:
+                if entry.is_symlink():
+                    target = os.path.normpath(os.path.join(os.path.dirname(entry.path), os.readlink(entry.path)))
+                    if not any(under(target, root) for root in visible) and not under(target, '/usr'):
+                        found.append((entry.path, target))
+                elif entry.is_dir(follow_symlinks=False) and entry.name not in SCAN_SKIP:
+                    stack.append(entry.path)
+            except OSError:
+                continue
+    return found
+
+
+def describe_path(argument, roots, home, ro_roots=()):
+    path = os.path.abspath(os.path.expanduser(argument))
+    visible = list(roots) + list(ro_roots)
+    if any(under(path, root) for root in ro_roots) and not any(under(path, root) for root in roots):
+        if os.path.lexists(path):
+            return f'{path}: a public dataset folder, so you can READ it but not change it (it is mounted read-only).'
+        return f'{path}: inside a public dataset folder (read-only), and it really does not exist.'
+    if any(under(path, root) for root in roots):
+        if os.path.islink(path):
+            target = os.path.normpath(os.path.join(os.path.dirname(path), os.readlink(path)))
+            if any(under(target, root) for root in ro_roots) and not any(under(target, root) for root in roots):
+                return (f'{path}: a link in the project to {target}, a public dataset folder: you can READ through it '
+                        'but not change anything there (it is mounted read-only).')
+            if not any(under(target, root) for root in visible) and not under(target, '/usr'):
+                return (f'{path}: a link in the project that points to {target}, which is OUTSIDE the sandbox, so it is '
+                        'NOT ACCESSIBLE here (hidden on purpose, not broken by accident). ' + ASK)
+        if os.path.lexists(path):
+            return f'{path}: inside the project folder, so you can read and write it.'
+        return f'{path}: inside the project folder, and it really does not exist.'
+    if any(under(path, area) for area in SYSTEM_AREAS):
+        return f'{path}: part of the sandbox\'s read-only system programs and settings.'
+    if under(path, '/tmp') or path == home:
+        return f'{path}: the sandbox\'s own scratch space (empty, and gone when the sandbox ends); nothing of the real machine is here.'
+    return (f'{path}: NOT ACCESSIBLE IN THE SANDBOX. It is outside the project folder, so it is hidden on purpose. That says '
+            'nothing about whether it exists, and no command here can open it, so do not search for it or look for another way. '
+            + ASK)
+
+
+ASK = ('Say so in your report with a line starting `NEED:` (what you need from it, and where in the project folder the result '
+       'should go); your partner has full access and can read it for you.')
+
+
+def info(arguments):
+    """The sandbox-info command."""
+    roots = [r for r in os.environ.get('OCSB_ROOTS', '').split(':') if r]
+    ro_roots = [r for r in os.environ.get('OCSB_RO_ROOTS', '').split(':') if r]
+    home = os.environ.get('HOME', '')
+    if arguments:
+        for argument in arguments:
+            print(describe_path(argument, roots, home, ro_roots))
+        return 0
+    hosts = os.environ.get('OCSB_HOSTS', '').replace(',', ', ') or 'none'
+    datasets = ('  Public dataset folders, readable but NOT writable: ' + ', '.join(ro_roots) + '\n') if ro_roots else ''
+    print('You are inside a sandbox.\n'
+          f'  Visible, readable and writable: {", ".join(roots)}\n' + datasets +
+          '  Read-only: system programs. Scratch only: /tmp and your home folder (empty, gone at exit).\n'
+          '  Not here, on purpose: every other folder, drive, browser, key and password, and sudo.\n'
+          f'  Network: only HTTPS to {hosts}; everything else is blocked ("blocked by opencode-sandbox").\n'
+          '  A path outside the project folder is hidden, not missing. Check one with: sandbox-info PATH\n'
+          '  ' + ASK)
+    links = outside_links(roots, ro_roots)
+    if links:
+        print('\nLinks in the project that point outside the sandbox (not accessible here):')
+        for link, target in links:
+            print(f'  {link} -> {target}')
+    return 0
+
+
+# --- the host side: an allow-list CONNECT proxy ------------------------------------------------------------------
+
+def allowed_hosts(path=None):
+    """Hostnames from the allow file (one per line, # comments); a name allows itself and its subdomains."""
+    path = Path(path) if path else ALLOW_FILE
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return list(DEFAULT_ALLOWED)
+    names = [line.split('#', 1)[0].strip().lower().rstrip('.') for line in lines]
+    return [name for name in names if name]
+
+
+def host_allowed(host, allowed):
+    host = host.lower().rstrip('.')
+    return any(host == name or host.endswith('.' + name) for name in allowed)
+
+
+def log(text):
+    try:
+        LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with LOG_FILE.open('a') as file:
+            file.write(time.strftime('%Y-%m-%d %H:%M:%S ') + text + '\n')
+    except OSError:
+        pass
+
+
+async def pipe(reader, writer):
+    try:
+        while True:
+            data = await asyncio.wait_for(reader.read(65536), IDLE_SECONDS)
+            if not data:
+                break
+            writer.write(data)
+            await writer.drain()
+    except (asyncio.TimeoutError, ConnectionError, OSError):
+        pass
+    finally:
+        try:
+            writer.close()
+        except OSError:
+            pass
+
+
+async def refuse(writer, code, reason):
+    try:
+        writer.write(f'HTTP/1.1 {code}\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n'
+                     f'blocked by opencode-sandbox: {reason}\n'.encode())
+        await writer.drain()
+    except (ConnectionError, OSError):
+        pass
+    finally:
+        writer.close()
+
+
+async def handle(reader, writer, allowed):
+    try:
+        first = await asyncio.wait_for(reader.readline(), 30)
+        while True:  # the request headers are not needed
+            header = await asyncio.wait_for(reader.readline(), 30)
+            if header in (b'\r\n', b'\n', b''):
+                break
+        parts = first.decode('latin-1').split()
+        if not parts:
+            return  # a readiness probe: connected and closed
+        if len(parts) != 3 or parts[0].upper() != 'CONNECT':
+            log(f'DENY  {first[:80]!r}  only CONNECT is allowed')
+            return await refuse(writer, '405 Method Not Allowed', 'only HTTPS (CONNECT) goes through')
+        host, _, port = parts[1].rpartition(':')
+        host = host.strip('[]')
+        if port != '443':
+            log(f'DENY  {host}:{port}  port')
+            return await refuse(writer, '403 Forbidden', 'only port 443 is allowed')
+        try:
+            ipaddress.ip_address(host)
+            log(f'DENY  {host}  address instead of a name')
+            return await refuse(writer, '403 Forbidden', 'connect by name, not by address')
+        except ValueError:
+            pass
+        if not host_allowed(host, allowed()):  # read again each time: an approved host works at once
+            log(f'DENY  {host}  not on the allow list')
+            return await refuse(writer, '403 Forbidden', f'{host} is not in {ALLOW_FILE}')
+        loop = asyncio.get_running_loop()
+        try:
+            infos = await asyncio.wait_for(loop.getaddrinfo(host, 443, type=socket.SOCK_STREAM), 15)
+        except (OSError, asyncio.TimeoutError):
+            log(f'FAIL  {host}  no address')
+            return await refuse(writer, '502 Bad Gateway', 'name did not resolve')
+        addresses = [info[4][0] for info in infos]
+        public = [a for a in addresses if ipaddress.ip_address(a.split('%')[0]).is_global]
+        if not public:
+            log(f'DENY  {host}  resolves to a private address {addresses[:2]}')
+            return await refuse(writer, '403 Forbidden', 'that name points at a private address')
+        try:
+            upstream_reader, upstream_writer = await asyncio.wait_for(asyncio.open_connection(public[0], 443), 20)
+        except (OSError, asyncio.TimeoutError):
+            log(f'FAIL  {host}  could not connect')
+            return await refuse(writer, '502 Bad Gateway', 'could not connect')
+        log(f'ALLOW {host}')
+        writer.write(b'HTTP/1.1 200 Connection established\r\n\r\n')
+        await writer.drain()
+        await asyncio.gather(pipe(reader, upstream_writer), pipe(upstream_reader, writer))
+    except (asyncio.TimeoutError, ConnectionError, OSError):
+        pass
+    finally:
+        try:
+            writer.close()
+        except OSError:
+            pass
+
+
+class Proxy:
+    """The proxy on a unix socket, in a background thread; the sandbox reaches it through a forwarder."""
+
+    def __init__(self, socket_path, allowed):
+        self.socket_path, self.allowed = socket_path, allowed
+        self.ready = threading.Event()
+        self.loop = None
+        self.thread = threading.Thread(target=self.run, daemon=True)
+
+    def run(self):
+        self.loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self.loop)
+        server = self.loop.run_until_complete(
+            asyncio.start_unix_server(lambda r, w: handle(r, w, self.allowed), path=str(self.socket_path)))
+        os.chmod(self.socket_path, 0o600)
+        self.ready.set()
+        try:
+            self.loop.run_forever()
+        finally:
+            server.close()
+
+    def start(self):
+        self.thread.start()
+        if not self.ready.wait(10):
+            raise RuntimeError('the proxy did not start')
+
+    def stop(self):
+        if not self.loop:
+            return
+
+        async def shutdown():
+            tasks = [task for task in asyncio.all_tasks() if task is not asyncio.current_task()]
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+        try:
+            asyncio.run_coroutine_threadsafe(shutdown(), self.loop).result(5)
+        except Exception:
+            pass
+        self.loop.call_soon_threadsafe(self.loop.stop)
+
+
+# --- inside the sandbox: loopback port -> unix socket, then the command -----------------------------------------
+
+def forwarder(port, socket_path):
+    """Listen on the sandbox's own loopback and hand each connection to the proxy's unix socket."""
+    listener = socket.socket()
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(('127.0.0.1', port))
+    listener.listen(64)
+
+    def copy(source, target):
+        try:
+            while True:
+                data = source.recv(65536)
+                if not data:
+                    break
+                target.sendall(data)
+        except OSError:
+            pass
+        finally:
+            for end in (source, target):
+                try:
+                    end.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+    while True:
+        client, _ = listener.accept()
+        upstream = socket.socket(socket.AF_UNIX)
+        try:
+            upstream.connect(socket_path)
+        except OSError:
+            client.close()
+            continue
+        threading.Thread(target=copy, args=(client, upstream), daemon=True).start()
+        threading.Thread(target=copy, args=(upstream, client), daemon=True).start()
+
+
+def inner(port, socket_path, command):
+    if os.fork() == 0:
+        try:
+            forwarder(port, socket_path)
+        finally:
+            os._exit(0)
+    for _ in range(100):  # wait until the forwarder listens, so the command never races it
+        try:
+            socket.create_connection(('127.0.0.1', port), 1).close()
+            break
+        except OSError:
+            time.sleep(0.05)
+    os.execvp(command[0], command)
+
+
+# --- the sandbox ------------------------------------------------------------------------------------------------
+
+def sandbox_command(roots, cwd, socket_dir, command, environment, hosts=(), ro_roots=()):
+    state = [HOME / '.local/share/opencode', HOME / '.local/state/opencode', HOME / '.cache/opencode']
+    for folder in state:
+        folder.mkdir(parents=True, exist_ok=True)
+    args = ['bwrap', '--unshare-all', '--die-with-parent', '--cap-drop', 'ALL', '--hostname', 'opencode-sandbox',
+            '--clearenv',
+            '--ro-bind', '/usr', '/usr', '--symlink', 'usr/bin', '/bin', '--symlink', 'usr/sbin', '/sbin',
+            '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib64', '/lib64',
+            '--proc', '/proc', '--dev', '/dev',
+            '--dir', '/etc', '--dir', '/var', '--dir', '/run',
+            '--size', str(512 << 20), '--tmpfs', '/tmp', '--symlink', '../tmp', '/var/tmp',
+            '--size', str(1 << 30), '--tmpfs', str(HOME)]
+    for name in ETC_FILES:
+        args += ['--ro-bind-try', f'/etc/{name}', f'/etc/{name}']
+    # What OpenCode needs from the home folder: itself and its settings (read-only), its own state (writable).
+    for path in (HOME / '.local/opt/opencode', HOME / '.config/opencode'):
+        args += ['--ro-bind-try', str(path), str(path)]
+    for path in state:
+        args += ['--bind', str(path), str(path)]
+    # The agent-pair relay's plugin and hook: the program, the plugin, the brief and this pair's own folder only.
+    for path in (HOME / '.local/bin/agent-pair', HOME / '.local/share/agent-pair/opencode-plugin',
+                 HOME / '.local/state/agent-pair/briefs', SELF):
+        args += ['--ro-bind-try', str(path), str(path)]
+    if environment.get('AGENT_PAIR_DIR'):
+        pair = environment['AGENT_PAIR_DIR']
+        args += ['--bind', pair, pair]
+    for root in roots:
+        args += ['--bind', str(root), str(root)]
+    for root in ro_roots:  # public dataset folders: readable, never writable
+        args += ['--ro-bind', str(root), str(root)]
+    # The sandbox's own root is an in-memory area: make it read-only so only /tmp and the home folder (both size-capped,
+    # both gone at exit) and the project folder can be written.
+    args += ['--ro-bind', str(socket_dir), '/run/ocsb', '--dir', '/opt/sandbox',
+             '--ro-bind', str(SELF), '/opt/sandbox/sandbox-info', '--remount-ro', '/', '--chdir', str(cwd)]
+    # Kernels that still allow TIOCSTI need a new session so the model cannot type into our terminal.
+    try:
+        if Path('/proc/sys/dev/tty/legacy_tiocsti').read_text().strip() == '1':
+            args.append('--new-session')
+    except OSError:
+        pass
+    proxy = f'http://127.0.0.1:{INNER_PORT}'
+    env = {'HOME': str(HOME), 'USER': os.environ.get('USER', HOME.name), 'LOGNAME': os.environ.get('USER', HOME.name),
+           'PATH': '/opt/sandbox:/usr/local/bin:/usr/bin:/bin', 'SHELL': '/bin/bash', 'TMPDIR': '/tmp',
+           'OCSB_ROOTS': ':'.join(str(root) for root in roots), 'OCSB_HOSTS': ','.join(hosts),
+           'OCSB_RO_ROOTS': ':'.join(str(root) for root in ro_roots),
+           'HTTPS_PROXY': proxy, 'HTTP_PROXY': proxy, 'ALL_PROXY': proxy, 'https_proxy': proxy, 'http_proxy': proxy,
+           'NO_PROXY': '', 'no_proxy': ''}
+    for name, value in os.environ.items():
+        if name in PASS_NAMES or name.startswith(PASS_PREFIXES):
+            env[name] = value
+    env.setdefault('TERM', 'xterm-256color')
+    for name, value in env.items():
+        args += ['--setenv', name, value]
+    return args + ['/usr/bin/python3', str(SELF), '--inner', str(INNER_PORT), '/run/ocsb/proxy.sock', '--', *command]
+
+
+def main():
+    if Path(sys.argv[0]).name == 'sandbox-info':
+        return info(sys.argv[1:])
+    if len(sys.argv) > 1 and sys.argv[1] == '--inner':
+        separator = sys.argv.index('--')
+        inner(int(sys.argv[2]), sys.argv[3], sys.argv[separator + 1:])
+        return 0
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--roots', required=True, help='folders the command may read and write, separated by ":"')
+    parser.add_argument('--ro-roots', default='', help='public dataset folders to show read-only, separated by ":"')
+    parser.add_argument('--cwd', default=os.getcwd())
+    parser.add_argument('--allow-file', default=None)
+    parser.add_argument('command', nargs=argparse.REMAINDER)
+    options = parser.parse_args()
+    command = options.command[1:] if options.command[:1] == ['--'] else options.command
+    command = command or ['/bin/bash']
+    roots = [Path(r).resolve(strict=True) for r in options.roots.split(':') if r]
+    cwd = Path(options.cwd).resolve(strict=True)
+    if not roots or not any(cwd == root or root in cwd.parents for root in roots):
+        sys.exit(f'opencode-sandbox: the current folder {cwd} is not inside --roots')
+    ro_roots = []
+    for name in options.ro_roots.split(':'):
+        if name and Path(name).is_dir():
+            folder = Path(name).resolve()
+            # Skip one already shown writable, and one that contains a writable root (it would hide it).
+            nested = any(folder == root or root in folder.parents or folder in root.parents for root in roots)
+            if not nested and folder not in ro_roots:
+                ro_roots.append(folder)
+    base = Path(os.environ.get('XDG_RUNTIME_DIR') or tempfile.gettempdir())
+    socket_dir = Path(tempfile.mkdtemp(prefix='opencode-sandbox-', dir=base))
+    proxy = Proxy(socket_dir / 'proxy.sock', lambda: allowed_hosts(options.allow_file))
+    proxy.start()
+    # Our own Ctrl+C is the sandboxed program's business (a handler, not SIG_IGN, so the child keeps the default).
+    signal.signal(signal.SIGINT, lambda *_: None)
+    child = subprocess.Popen(sandbox_command(roots, cwd, socket_dir, command, dict(os.environ),
+                                             allowed_hosts(options.allow_file), ro_roots))
+    for name in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(name, lambda number, _frame: child.send_signal(number))
+    try:
+        code = child.wait()
+    finally:
+        proxy.stop()
+        time.sleep(0.2)  # the proxy removes its own socket when its loop closes
+        for leftover in socket_dir.iterdir():
+            leftover.unlink(missing_ok=True)
+        try:
+            socket_dir.rmdir()
+        except OSError:
+            pass
+    return code
+
+
+if __name__ == '__main__':
+    sys.exit(main())

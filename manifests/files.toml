@@ -330,6 +330,13 @@ source = "payload/agents/bin/agent-pair"
 target = ".local/bin/agent-pair"
 mode = "755"
 
+# The shared RAM, VRAM, swap and CPU budget agents start heavy jobs through; a pair's shutdown waits for its jobs.
+[[file]]
+component = "agents"
+source = "payload/agents/bin/agent-budget"
+target = ".local/bin/agent-budget"
+mode = "755"
+
 [[file]]
 component = "agents"
 kind = "merge"
@@ -362,6 +369,41 @@ kind = "merge"
 strategy = "mimeapps"
 source = "payload/agents/mime-defaults.json"
 target = ".config/mimeapps.list"
+live = false
+
+# --- opencode (optional) -----------------------------------------------------
+
+# The only way OpenCode runs: public folders only, never reading Claude Code's files, inside the sandbox.
+[[file]]
+component = "opencode"
+source = "payload/opencode/bin/opencode"
+target = ".local/bin/opencode"
+mode = "755"
+
+[[file]]
+component = "opencode"
+source = "payload/opencode/bin/opencode-sandbox"
+target = ".local/bin/opencode-sandbox"
+mode = "755"
+
+[[file]]
+component = "opencode"
+source = "payload/opencode/plugin/agent-pair.js"
+target = ".local/share/agent-pair/opencode-plugin/agent-pair.js"
+
+# Hosts the sandbox may reach; yours to extend, so an existing list is kept.
+[[file]]
+component = "opencode"
+kind = "seed"
+source = "payload/opencode/allowed-hosts"
+target = ".config/opencode-sandbox/allowed-hosts"
+
+# Which folders are public. It starts empty: everything is private until you list it.
+[[file]]
+component = "opencode"
+kind = "seed"
+source = "templates/memory/repo-visibility.md"
+target = "ai-memory/repo-visibility.md"
 live = false
 
 # --- memory ------------------------------------------------------------------

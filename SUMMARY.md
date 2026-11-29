@@ -6,6 +6,7 @@ The workbench now has a sanitized source tree, a working installer and rollback,
 
 - Ghostty with JetBrains Mono at 10 pt, a pure black background and the matching shell/tool themes.
 - The tmux workspace, Directory sidebar, mouse menus, saved workspaces that reopen with their agents resumed, and the agent relay.
+- OpenCode as an optional third pair agent (`--only opencode`), always run in a bubblewrap sandbox and only in folders listed as public, and `agent-budget`, a shared resource budget that agents can start heavy jobs through.
 - An empty shared-memory system for Claude Code and Codex, stable project markers and local snapshots. Folder renames retain the project memory name.
 - The Super+V clipboard history (version 2: search, a full preview and colour-coded ages) and the selected GNOME theme and dock settings.
 - Component manifests, upstream licences, configuration merges, backups, conflict-aware rollback and publication checks.

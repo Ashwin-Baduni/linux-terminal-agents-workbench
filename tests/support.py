@@ -17,7 +17,13 @@ REPO = Path(__file__).resolve().parent.parent
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
+from installer.manifest import load  # noqa: E402
 from installer.stage import MARKER, stage  # noqa: E402
+
+
+def stage_everything(home):
+    """Stage every component, the optional ones too, so each suite finds the files it tests."""
+    return stage(home, list(load(REPO).components))
 
 
 def environment(home):
@@ -34,7 +40,7 @@ def home():
     if not staged:
         scratch = Path(tempfile.mkdtemp(prefix='workbench-test-'))
         try:
-            stage(scratch / 'home')
+            stage_everything(scratch / 'home')
             code = subprocess.run(sys.orig_argv, env=environment(scratch / 'home')).returncode
         finally:
             shutil.rmtree(scratch, ignore_errors=True)

@@ -7,6 +7,7 @@
   ./install.sh --rollback last       undo the most recent installation's file and settings changes
 
 Components: terminal, workspace, agents, memory, clipboard, gnome-look.
+Optional, chosen with --only: opencode.
 """
 import argparse
 import os

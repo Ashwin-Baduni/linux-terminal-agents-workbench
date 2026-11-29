@@ -1,0 +1,40 @@
+#!/bin/bash
+# OpenCode wrapper. OpenCode is a third-party model gateway with shell access, so it runs under three rules:
+# 1. It never reads Claude Code's files (~/.claude/CLAUDE.md, skills): those hold the private global memory.
+# 2. It only runs in a folder on the public list in ~/ai-memory/repo-visibility.md (everything else is private).
+# 3. It runs inside a sandbox (opencode-sandbox): only the public folder(s) are visible and writable (plus the public
+#    dataset folders from the list, read-only), no sudo, no
+#    browser profiles or keys, no drives, and no network except HTTPS to the hosts in
+#    ~/.config/opencode-sandbox/allowed-hosts. Commands that send no code anywhere (models, --version, ...) run directly.
+export OPENCODE_DISABLE_CLAUDE_CODE=1
+export OPENCODE_DISABLE_AUTOUPDATE=1
+real="$HOME/.local/opt/opencode/node_modules/.bin/opencode"
+installed() {
+  [ -x "$real" ] || { echo "OpenCode is not installed. Install it for your user: npm install --prefix ~/.local/opt/opencode opencode-ai" >&2; exit 1; }
+}
+case "${1:-}" in
+  models|providers|auth|stats|export|import|session|db|plugin|plug|upgrade|uninstall|completion|mcp|agent|-v|--version|-h|--help)
+    installed
+    exec "$real" "$@"
+    ;;
+esac
+roots=""
+add_root() {
+  local root
+  root=$("$HOME/.local/bin/agent-pair" is-public "$1") || exit 1
+  case ":$roots:" in *":$root:"*) ;; *) roots="${roots:+$roots:}$root" ;; esac
+}
+add_root "$PWD"
+[ -d "${1:-}" ] && add_root "$(realpath "$1")"
+previous=""
+for argument in "$@"; do
+  [ "$previous" = "--dir" ] && add_root "$(realpath -m "$argument")"
+  previous="$argument"
+done
+# The public dataset folders (marked "data folder" in the public list) are shown read-only in every sandbox.
+datasets=""
+while IFS= read -r folder; do
+  [ -n "$folder" ] && datasets="${datasets:+$datasets:}$folder"
+done < <("$HOME/.local/bin/agent-pair" public-data)
+installed
+exec "$HOME/.local/bin/opencode-sandbox" --roots "$roots" --ro-roots "$datasets" --cwd "$PWD" -- "$real" "$@"

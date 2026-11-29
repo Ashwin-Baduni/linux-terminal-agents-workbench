@@ -21,7 +21,7 @@ When it finishes, open a new terminal window. Log out and back in once so GNOME 
 |---|---|
 | `--check` | Shows the plan and changes nothing. This is also what happens with no option. |
 | `--install` | Installs the selected components. |
-| `--only terminal,memory` | Chooses components. Whatever they need is added: workspace needs terminal, and agents needs workspace. |
+| `--only terminal,memory` | Chooses components. Whatever they need is added: workspace needs terminal, and agents needs workspace. The optional opencode component is installed only this way. |
 | `--agent-policy full-access` | Also turns off the approval prompts of Claude Code and Codex (see below). |
 | `--claude-version`, `--codex-version` | The release used when that CLI is missing. The default is `latest`. Claude Code also takes `stable`, and both take an exact version such as `2.1.89`. |
 | `--no-activate` | Files only. No packages, agent CLIs, GNOME settings or services. |
@@ -35,12 +35,32 @@ When it finishes, open a new terminal window. Log out and back in once so GNOME 
 |---|---|
 | terminal | Ghostty with the pure black theme and JetBrains Mono, the Bash setup, Starship, Atuin, zoxide, fzf, bat, eza, glow, micro, Yazi and their colours, plus the Markdown viewer and Ctrl+Alt+T in Ghostty |
 | workspace | The mouse-driven tmux workspace, the Directory sidebar, the menu-enabled agent tabs, Open Workspace Here in Files, the dock launcher and the two services that watch agents and save layouts |
-| agents | Agent pairs (the relay), Claude Code and Codex when they are missing, and their theme, voice, copy and hook settings |
+| agents | Agent pairs (the relay), Claude Code and Codex when they are missing, their theme, voice, copy and hook settings, and `agent-budget` |
 | memory | An empty shared memory in `~/ai-memory`, the `ai-memory` helper and its snapshot timer, and the links both agents read |
 | clipboard | The Super+V clipboard history: search, a full preview of the selected copy, and how long ago each one was copied. It keeps text only and forgets it at logout. |
 | gnome-look | Dark Yaru blue style and a bottom dock that hides itself |
+| opencode (optional) | OpenCode as a pair agent: the `opencode` wrapper, its bubblewrap sandbox, the relay plugin and an empty public-folder list. Install it with `--only opencode`. |
 
 `manifests/files.toml` lists every file and where it goes. `manifests/components.toml` lists the packages, services and GNOME settings.
+
+`agent-budget` is a shared RAM, VRAM, swap and CPU budget that agents can start heavy jobs through: `agent-budget run --agent claude --ram 10 --threads 6 -- python job.py` checks what is left, refuses a job that does not fit and claims its share. It is advisory and stops nothing. With the shutdown chosen, the PC waits while such a job is still working. Its limits, `LIMITS` at the top of `~/.local/bin/agent-budget`, suit a desktop with about 32 GB of RAM and a 24 GB GPU, so set them for your own machine.
+
+## OpenCode (optional)
+
+OpenCode is a terminal agent that reaches many models, some of them free, through its own gateway. That gateway is a third party, so the opencode component keeps it on a short lead:
+
+- It runs only in folders you list as public in `~/ai-memory/repo-visibility.md`. The list starts empty, so nothing is public until you add a folder.
+- The `opencode` wrapper stops it from reading Claude Code's files, which hold your shared memory.
+- Every run, yours or a pair's, happens inside `opencode-sandbox`: only that folder is visible, there is no sudo, and the network reaches only the hosts in `~/.config/opencode-sandbox/allowed-hosts`.
+
+The component installs those files and the `bubblewrap` and `npm` packages. Install OpenCode itself as your user, never with sudo:
+
+```bash
+./install.sh --install --only opencode
+npm install --prefix ~/.local/opt/opencode opencode-ai
+```
+
+Then add a public folder to the list and choose an OpenCode model as the coder or orchestrator when you start a pair.
 
 ## What happens to your existing files
 

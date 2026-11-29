@@ -7,7 +7,7 @@ Enter calls the hook exactly as the real agents do (UserPromptSubmit, then Stop)
 Started with --settings it behaves like Claude Code; otherwise like Codex: Esc is reported
 as Interrupt, and a failed turn calls no hook at all and shows a "■" line instead.
 
-Behaviour comes from the FAKE_PLAN environment variable (JSON):
+Behaviour comes from the FAKE_PLAN environment variable (JSON), or fake-plan.json in the agent's folder:
   orchestrator: list of replies, used in order (the last one repeats)
   coder:        reply template; {first_line} is the instruction's first line
   coder_script: reply templates used in order instead (the last one repeats)
@@ -52,6 +52,9 @@ import uuid
 # A pair-launched agent knows its role from agent-pair; one that joins later is told by the test (FAKE_ROLE).
 ROLE = os.environ.get('AGENT_PAIR_ROLE') or os.environ.get('FAKE_ROLE', 'coder')
 PLAN = json.loads(os.environ.get('FAKE_PLAN', '{}'))
+# Pairs sharing one tmux server share its environment, so a plan for one pair can come from its folder instead.
+if os.path.isfile('fake-plan.json'):
+    PLAN = json.loads(open('fake-plan.json').read())
 CLAUDE = '--settings' in sys.argv
 RESUMED = (sys.argv[sys.argv.index('--resume') + 1] if '--resume' in sys.argv else
            sys.argv[-1] if len(sys.argv) > 1 and sys.argv[1] == 'resume' else None)

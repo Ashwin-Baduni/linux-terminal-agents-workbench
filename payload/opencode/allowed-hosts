@@ -1,0 +1,12 @@
+# Hosts the sandboxed OpenCode may reach (HTTPS, port 443, by name only). A name also allows its subdomains.
+# Everything else, including your LAN, localhost and any other website, is blocked. Decisions are logged in
+# ~/.local/state/opencode-sandbox/proxy.log (host names only, never content).
+#
+# opencode.ai: the Zen model gateway (api) and models.opencode.ai (the model list). Observed 2026-11-25.
+opencode.ai
+#
+# Add a line only when something you need fails and the log shows a DENY for it, for example:
+#   github.com            (git clone / npm packages from GitHub)
+#   registry.npmjs.org    (npm install)
+#   pypi.org              (pip install)
+#   files.pythonhosted.org

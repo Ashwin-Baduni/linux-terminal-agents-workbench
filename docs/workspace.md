@@ -6,7 +6,7 @@ Open windows never share a number, so Alt-Tab tells them apart: Workspace 1, Wor
 
 Each new workspace starts with two terminal panes. Click a pane to focus it and drag a border to resize it. The pane you are in has a heavy white border. Right-click for **Agents…**, **Pair two agents…**, **Project / review…**, **Layout / output / resources…** and **Workspaces…**. **Show Directory** adds the file browser when you need it. Its top row shows the folder's path, and its bottom row has **↑ Up**, **⋯ Actions** and **✕ Close**. Close, or the q key, removes the pane at once.
 
-Sign in to Claude Code and Codex before starting a pair. Pairing connects an orchestrator and a coder. The orchestrator's final replies become the coder's instructions, and the coder's replies return to the orchestrator. The relay keeps one message in flight. Use **Pair controls…** to manage a running pair. The relay ends when the orchestrator finishes a reply with a line that says only `PAIR-DONE`; the coder cannot end it. Unpair before starting a different Codex conversation with `/new` or `/resume`.
+Sign in to Claude Code and Codex before starting a pair. Pairing connects an orchestrator and a coder. The orchestrator's reply to your task, and its replies to the coder's reports, become the coder's instructions. The coder's replies return to the orchestrator. Once the work is under way you can talk with either agent, and its answers stay with you. The relay keeps one message in flight. Use **Pair controls…** to manage a running pair. The relay ends when the orchestrator finishes a reply with a line that says only `PAIR-DONE`; the coder cannot end it. Unpair before starting a different Codex conversation with `/new` or `/resume`.
 
 A few more words, each alone on the last line of a reply, let a pair run on its own for hours:
 
@@ -14,9 +14,12 @@ A few more words, each alone on the last line of a reply, let a pair run on its 
 - `PAIR-ASK` puts a question to you. You answer through **Pair controls…**. If no answer comes within fifteen minutes, the orchestrator picks the most sensible option itself and notes it.
 - `PAIR-STUCK` says it truly cannot go on without you.
 - `PAIR-NOW` gets an urgent message to a coder that is busy.
+- `PAIR-SEND` at the end of an answer to you passes it on to the other agent.
 - A line starting `PAIR-NOTE:` goes only to you.
 
-When you start a pair you can also choose to shut the PC down when it finishes. After `PAIR-DONE` a fifteen-minute countdown gives you time to keep the PC on, and the Relay label shows the choice in amber the whole time. An agent that crashes is restarted on its own conversation, a few times an hour at most. A turn the pair depends on that stops on an error is tried again, even one you started, once you have left that agent alone for five minutes. When the coder's background work finishes after it has reported, the result goes straight to the orchestrator.
+You can also choose to shut the PC down when the pairs finish. It is one choice for the whole PC: switch it on or off in any pair and every pair follows, and a new pair starts with it. The PC goes off only once every pair is done and nothing else is still working. A fifteen-minute countdown first gives you time to keep it on, and each Relay label shows the choice in amber. When a pair ends, each agent still running hears that the relay is off. An agent that crashes is restarted on its own conversation, a few times an hour at most. A turn the pair depends on that stops on an error is tried again, even one you started, once you have left that agent alone for five minutes. When the coder's background work finishes after it has reported, the result goes straight to the orchestrator.
+
+With the optional opencode component, OpenCode can be one of the two agents. OpenCode sends your prompts and code to a third-party model gateway, so it runs only in folders you list as public in `~/ai-memory/repo-visibility.md`. It always runs inside a sandbox that sees only that folder, has no sudo and reaches only the hosts in `~/.config/opencode-sandbox/allowed-hosts`. A sandboxed agent asks its partner for anything outside with a `NEED:` line. [Installing](install.md#opencode-optional) explains the setup.
 
 **Copy everything** copies the available conversation or terminal history. The right-click menu also provides paste, pane splitting and opening file paths. Ordinary agent tabs get the mouse menu too when started through the installed shell wrappers. The Workspace's own dialogs are pure black with bold text, in the same colours.
 
@@ -24,7 +27,7 @@ When you start a pair you can also choose to shut the PC down when it finishes. 
 
 Nothing keeps running without a window. Closing a workspace with its X, or with **Close workspace** in the right-click menu, stops its agents and saves it. A workspace the PC shut down is saved the same way. The save records the split, which agent was in which pane, its conversation, and a pair's roles.
 
-Choose a closed workspace in the Workspaces list and click **Open**. It comes back as it was, and each agent is resumed on its conversation, so you can carry on typing. A pair comes back paused, with the shutdown choice off. Click **Resume** in **Pair controls…** when you are ready. Only the last five closed workspaces are kept.
+Choose a closed workspace in the Workspaces list and click **Open**. It comes back as it was, and each agent is resumed on its conversation, so you can carry on typing. A pair comes back paused, with the shutdown choice off. Click **Resume** in **Pair controls…** when you are ready. The orchestrator hears that the relay is running again, and so does a coder that still owes a report. Only the last five closed workspaces are kept.
 
 ## Checking the setup
 

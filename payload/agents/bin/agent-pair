@@ -43,7 +43,33 @@ RELAYED = re.compile(r'\[(?:orchestrator|coder|relay) → (?:orchestrator|coder)
 
 # Agents copy the headers they see and sometimes open a reply with one (seen live: an orchestrator wrote
 # "[relay → coder]"); the relay adds the right header itself, so a copied one at the start is dropped.
-COPIED_HEADER = re.compile(r'\A\s*[*_`#>]*\s*\[(?:orchestrator|coder|relay) → (?:orchestrator|coder)(?: · [^\]\n]*)?\][*_`]*[ \t]*\n*')
+# Also as small models invent it: "[relay → coder, from orchestrator]" (Haiku), "[Coder -> Orchestrator]".
+COPIED_HEADER = re.compile(r'\A\s*[*_`#>]*\s*\[(?:orchestrator|coder|relay)\s*(?:→|->)\s*(?:orchestrator|coder)'
+                           r'(?:[\s·,:;-][^\]\n]*)?\][*_`]*[ \t]*\n*', re.I)
+# An orchestrator's answer to the human that opens with a header for the coder is meant for the coder. Written on a
+# line of its own after words for the human, the header splits the message: those words stay with the human (scans of
+# 21 real pairs: 23 times in one project both halves went to the coder; "Do I give this to the agent, or
+# did you give it to the coder to fix?").
+TO_CODER = re.compile(r'\A\s*[*_`#>]*\s*\[(?:orchestrator|relay)\s*(?:→|->)\s*coder\b', re.I)
+INLINE_TO_CODER = re.compile(r'[ \t]*[*_`#>]*[ \t]*\[(?:orchestrator|relay)\s*(?:→|->)\s*coder\b[^\]\n]*\][*_`]*[ \t]*',
+                             re.I)
+# A coder's answer to the human that opens with a header for the orchestrator, or "To the orchestrator:", is meant for
+# it ("**To the orchestrator: progress…**" and a resent report under "[coder → orchestrator]" both stayed
+# with the human).
+TO_ORCHESTRATOR = re.compile(r'\A\s*[*_`#>]*\s*(?:\[(?:coder|relay)\s*(?:→|->)\s*orchestrator\b'
+                             r'|(?:to|for) the orchestrator\s*[*_`]*\s*[:—–-])', re.I)
+
+
+def split_for_coder(text):
+    """(words for the human, the message for the coder) when a line of its own opens with a header for the coder after
+    some words for the human; None otherwise."""
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        match = INLINE_TO_CODER.match(line)
+        if match and index and '\n'.join(lines[:index]).strip():
+            rest = '\n'.join([line[match.end():]] + lines[index + 1:]).strip()
+            return '\n'.join(lines[:index]).strip(), rest
+    return None
 
 
 def header(sender, receiver, extra=''):
@@ -61,8 +87,10 @@ def signature(text):
 
 
 # Messages an agent's own tool sends itself, such as Claude Code's notice that a background command
-# finished. They continue the agent's work; they are not the human talking.
-AUTOMATIC = re.compile(r'\s*<(task-notification|system-reminder|local-command-stdout|bash-notification)\b')
+# finished, or a message from one of its own helper agents (18 of 51 "You messaged" lines in one project's pairs
+# in a scan of real pairs; one closed the orchestrator's open question). They continue the agent's work; they are not the
+# human talking.
+AUTOMATIC = re.compile(r'\s*<(task-notification|system-reminder|local-command-stdout|bash-notification|agent-message)\b')
 LONG = 20000  # Longer messages travel as a file the receiver is told to read.
 SIMILAR = 0.9  # Two messages at least this alike count as a repeat.
 LOOP_REPEATS = 2  # The same instruction and the same report twice more in a row: a loop.
@@ -81,6 +109,18 @@ PERMANENT = {'authentication_failed', 'oauth_org_not_allowed', 'account_on_hold'
              'contextWindowExceeded', 'sessionBudgetExceeded', 'cyberPolicy', 'misalignmentPolicyViolation',
              'sandboxError', 'threadRollbackFailed', 'tooManyDenials'}
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
+# OpenCode reaches many models through its Zen gateway, which is a third party: its agents only
+# ever run in public folders (see publicly_listed). The model names are what `opencode models` prints.
+OPENCODE_MODELS = [('opencode/deepseek-v4.1-flash-free', 'DeepSeek V4.1 Flash (free)'),
+                   ('opencode/mimo-v2.6-flash-free', 'MiMo V2.6 Flash (free)'),
+                   ('opencode/glm-5.3-flash-free', 'GLM 5.3 Flash (free)'),
+                   ('opencode/longcat-2.5-free', 'LongCat 2.5 (free)'),
+                   ('opencode/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash'),
+                   ('opencode/deepseek-v4-pro', 'DeepSeek V4 Pro')]
+OPENCODE_PLUGIN = HOME / '.local/share/agent-pair/opencode-plugin/agent-pair.js'
+VISIBILITY_NOTE = HOME / 'ai-memory/repo-visibility.md'
+# Scratch folders for tests: toy code only, so OpenCode may work there.
+OPENCODE_SANDBOX = HOME / '.local/share/agent-pair/tests/sandbox'
 CLAUDE_MODELS = [('claude-fable-5-1', 'Fable 5.1'), ('claude-opus-5-5', 'Opus 5.5'),
                  ('claude-sonnet-5-5', 'Sonnet 5.5'), ('claude-haiku-5-5', 'Haiku 5.5')]
 
@@ -90,36 +130,64 @@ CLAUDE_MODELS = [('claude-fable-5-1', 'Fable 5.1'), ('claude-opus-5-5', 'Opus 5.
 # missed a helper that failed, and a timeout that kills a download loses it).
 BRIEFS = {
     'orchestrator': """A relay connects you with a coding agent ({other}); you both work in {folder}.
-You are the orchestrator: you plan and review the work, and the coder carries it out. You may also edit files yourself when that is quicker.
-- What you write at the end of each turn is sent to the coder. Its reply comes back to you headed [coder → orchestrator].
-- Notes headed [relay → orchestrator] come from the relay itself. Messages without such a header come directly from the human. They are not sent on.
+You are the orchestrator: you plan and review, and the coder (in its own pane, not a helper you start) does the work. Edit files yourself only for quick fixes.
+- Your replies to the coder's reports and to relay notes go to the coder; its replies come headed [coder → orchestrator].
+- Notes headed [relay → orchestrator] come from the relay; messages without a header, from the human. Your reply to their first message (the task) goes to the coder; later answers stay with the human.
 - When needed, end a turn with one of these words alone on its last line:
   PAIR-DONE when the work is complete; the relay stops.
-  PAIR-WAIT, or PAIR-WAIT 50m, when there is nothing for the coder yet; nothing is sent, and the relay checks in then.
-  PAIR-ASK after a question for the human (not the coder). Carry on meanwhile; the relay tells you if no answer comes.
-  PAIR-STUCK after saying what is pending, when you truly cannot go on without the human.
-  PAIR-NOW after a message the coder must read at once; otherwise what you write while it works comes back with its report.
-- A line starting PAIR-NOTE: goes only to the human. Never send a message just to acknowledge or say you are waiting. `{status}` shows the relay.
+  PAIR-WAIT, or PAIR-WAIT 50m, while your own work runs; it reaches nobody, not even the human. The relay checks in then.
+  PAIR-ASK after a question for the human. Carry on meanwhile; you hear if no answer comes.
+  PAIR-STUCK after saying what is pending, when you cannot go on without the human.
+  PAIR-NOW after a message the coder must read at once; otherwise one sent while it works comes back with its report.
+  PAIR-SEND after an answer to the human that the coder should also get.
+- A line starting PAIR-NOTE: goes only to the human. Never message just to acknowledge or to say you wait. `{status}` shows the relay.
 - Background work: plan a check-in rather than a timeout that kills it, make sure failures reach you, restart only clear stalls.
 - Never shut down the computer yourself.""",
     'coder': """A relay connects you with an orchestrating agent ({other}); you both work in {folder}.
 You are the coder: the orchestrator gives you the work.
-- Instructions arrive headed [orchestrator → coder]. Do the work, then end your turn with a short report of what you changed and how you checked it. The report goes back to the orchestrator.
-- Notes headed [relay → coder] come from the relay itself. Messages without such a header come directly from the human. Answer them directly; those answers are not sent on.
-- Your own work still running (a build, tests, a download)? End with PAIR-WAIT, or PAIR-WAIT 20m, alone on the last line instead of a report; the relay checks in then. Anything you need from the orchestrator goes in a report. Never report just to acknowledge.
-- An instruction marked urgent can arrive mid-task: read it and adjust.
+- Instructions arrive headed [orchestrator → coder]. Do the work, then end your turn with a short report for the orchestrator: what changed, how you checked it.
+- Notes headed [relay → coder] come from the relay. Messages without a header come from the human; your answers stay with them. What they ask you to pass on goes in a PAIR-SEND: line to the orchestrator.
+- End with PAIR-WAIT (or PAIR-WAIT 20m) only while your own work runs (a build, tests, a download), under a line saying what you wait for; the relay checks in then. Never use it to wait for the orchestrator: report, and its next message continues the work. Never report just to acknowledge.
+- An urgent instruction can arrive mid-task: read it and adjust.
 - A line starting PAIR-NOTE: goes only to the human. `{status}` shows the relay.
 - Background work: plan a check-in rather than a timeout that kills it, make sure failures reach you, restart only clear stalls.
 - Never shut down the computer yourself.""",
 }
 STATUS_COMMAND = shlex.quote(str(BIN)) + ' status'
 HANDSHAKE = header('relay', 'coder', 'setup') + ' Reply READY. Instructions come next.'
+
+# An OpenCode agent runs in a sandbox (see opencode-sandbox), so it cannot fetch, install or reach anything outside
+# its folder. These notes teach both sides the one convention for that: a report line starting NEED: asks the
+# other agent, which has full access, to do it.
+SANDBOX_SELF = """
+You run inside a sandbox. You can read and write only {folder} (the project folder). There is no sudo and no other folder, drive, browser or key, and the only network is HTTPS to opencode.ai (your model). A blocked network step says "blocked by opencode-sandbox". A path outside this folder, or a link in it that points outside, is hidden, not missing, even though the error says "No such file": run `sandbox-info PATH` to check, and `sandbox-info` alone to see the limits and the links that point outside. Do not look for workarounds. When you need something outside, such as a file from elsewhere, a download or package install, a root command or another web host, do everything else you can first, then end your report with a line starting `NEED:` that says exactly what, why, and where in this folder to put it. {help}"""
+SANDBOX_HELP = {True: 'Your partner ({other}) is sandboxed too, so put the NEED: in a PAIR-NOTE: line for the human.',
+                False: 'Your partner ({other}) has full access and will answer.'}
+SANDBOX_OTHER = """
+The {role} ({other}) runs inside a sandbox: it sees only {folder}, with no sudo, drives, keys or browser, and its only network is its model gateway. A report line starting `NEED:` asks for something only you can do. Do it yourself (download, install, run a command) and put the result in {folder}, then tell it where. A file kept outside the folder may be there on purpose, because it is private or too big: do not copy it in just because it was asked for. Do the step that needs it yourself, or give a small harmless excerpt, or ask the human with PAIR-ASK. Never copy in anything private (keys, tokens, browser data, the memory folder): the folder's content goes to a third-party model. Never widen its network (`~/.config/opencode-sandbox/allowed-hosts`) unless the human said so; fetch things yourself instead. Its blocked requests are logged in `~/.local/state/opencode-sandbox/proxy.log`."""
+
+
+def role_brief(role, own_agent, folder, other):
+    """The brief for a role; other is the partner's label ('Claude · Opus 5.5', 'OpenCode · ...')."""
+    brief = BRIEFS[role].format(other=other, folder=folder, status=STATUS_COMMAND)
+    partner_sandboxed = other.startswith('OpenCode')
+    if own_agent == 'opencode':
+        brief += SANDBOX_SELF.format(folder=folder, help=SANDBOX_HELP[partner_sandboxed].format(other=other))
+    elif partner_sandboxed:
+        brief += SANDBOX_OTHER.format(role='coder' if role == 'orchestrator' else 'orchestrator', other=other, folder=folder)
+    return brief
 NEW_ORCHESTRATOR = header('relay', 'orchestrator', 'setup') + ' Reply READY. The task comes next.'
 # Agents already running in a window get the brief as their first message; the token finds a joined Codex's conversation.
-JOINED = '[relay → {role} · setup · {token}]\n\n'
+JOINED = '[relay → {role} · setup · {token}]\n\n(If you had a relay brief before, this one replaces it.)\n\n'
 SETUP_END = {'orchestrator': '\n\nReply READY. The task comes next.',
              'orchestrator-task': '\n\nThe task: {task}',
              'coder': '\n\nReply READY. Instructions come next.'}
+# The brief again, mid-run, after the agent's conversation was compacted: "the task comes next" misled agents that
+# were mid-task.
+SETUP_AGAIN = {'orchestrator': ('\n\nYour conversation was compacted, so this is the brief again. Carry on where you '
+                                'were. A reply of only READY is not passed on.'),
+               'coder': ('\n\nYour conversation was compacted, so this is the brief again. Carry on where you were and '
+                         'report to the orchestrator as before. A reply of only READY is not passed on.')}
 HELD = 'While the coder was working, you also wrote this. It was not sent to the coder:\n\n'
 REMINDER = '(Relay reminder: PAIR-DONE ends the relay when needed.)'
 LOOP_NOTE = ('(Relay note: the last few messages between you and the coder look almost the same. '
@@ -127,6 +195,12 @@ LOOP_NOTE = ('(Relay note: the last few messages between you and the coder look 
 QUIET_NOTE = ('(Relay note: the last {count} reports changed no files. If that is intended, carry on; '
               'if the work is complete, end with PAIR-DONE.)')
 SKIP_NOTE = "The coder's last turn ended without a report. Decide what to send next."
+# The relay's last message to each agent still running when it stops (newer Claude and Codex remembered
+# the brief after PAIR-DONE and kept ending turns with pair words or checking the relay, which was gone).
+FAREWELL = ('{head}\n\nThe relay is off: {why}. It is disconnected until further notice. '
+            'If the pair is started again, you will get a new brief.')
+FAREWELL_WHY = {'done': {'orchestrator': 'you ended it with PAIR-DONE', 'coder': 'the orchestrator ended it with PAIR-DONE'},
+                'by you': 'the human stopped it', 'parked': 'it was parked because the work needs the human'}
 # Notes for an agent whose turn stalled. A stuck one is stopped with Esc first.
 STUCK_NOTE = {
     'coder': ('(Relay note: nothing changed on your screen for {minutes}, so your last step was stopped. If a command '
@@ -139,23 +213,77 @@ ENDED_NOTE = {
     'coder': '(Relay note: your last turn ended without a report. Carry on where you left off, then report to the orchestrator.)',
     'orchestrator': '(Relay note: your last turn ended without a message for the coder. Carry on where you left off.)',
 }
+# After the coder answered the human while it still owed a report ("your last turn ended without a report"
+# contradicted a coder whose report had been taken as its answer to the human, in scans of real pairs).
+AFTER_YOU_NOTE = ('(Relay note: your last reply went to the human, not the orchestrator, and the orchestrator is still '
+                  'waiting for your report on round {round}. Carry on, then report; end with PAIR-WAIT only while your own '
+                  'work is still running.)')
 TWICE_NOTE = '(Relay note: the coder got stuck twice on this step. Decide what to send next.)'
+# The orchestrator waits for a coder that has nothing to do (Haiku: it gave the work to a helper agent of
+# its own, called it "the coder's agent", and waited for "the coder's report" while the real coder sat idle).
+# Or it ended its instruction with PAIR-WAIT, meaning "now I wait for the report", so nothing was sent (Haiku,
+# the first message of a run).
+CODER_IDLE_NOTE = ('(Relay note: the coder has nothing to do: the relay has not sent it anything yet. You ended your turn with '
+                   'PAIR-WAIT, so nothing you '
+                   'wrote in it was sent. Only a message without PAIR-WAIT reaches the coder, and a helper agent you start '
+                   'yourself is not the coder. If that message was for the coder, send it again now without PAIR-WAIT; '
+                   'the coder\'s report wakes you. If you are waiting on your own work, end with PAIR-WAIT again. If '
+                   'you are waiting for the human, ask with PAIR-ASK, or say what is pending and end with PAIR-STUCK.)')
 RETRY_NOTE = {
     'coder': '(Relay note: your last turn stopped on an error ({error}). Carry on where you left off, then report to the orchestrator.)',
     'orchestrator': '(Relay note: your last turn stopped on an error ({error}). Carry on where you left off.)',
 }
 CLEARED_NOTE = "(Relay note: the coder's conversation was cleared, so it lost the step it was on. Decide what to send next.)"
 RESUMED_NOTE = '(Relay note: the relay is running again. Carry on; your next message goes to the coder.)'
+# The first Resume after the workspace was reopened tells both agents, whoever holds the turn (after a
+# power cut the coder held the turn, so neither agent heard anything and the human had to explain it).
+RESTORED = ('(Relay note: the workspace closed and was reopened, perhaps because the PC restarted, and the relay is '
+            'running again. Your conversation carried over, but any shells, background jobs and helpers {who} started '
+            'before are gone. {then})')
+RESTORED_THEN = {
+    'coder': 'Check what was lost and restart what is still needed, then carry on with round {round} and report to the '
+             'orchestrator.',
+    'orchestrator-waits': 'The coder is still on round {round} and has been told the same; its report comes to you. If '
+                          'nothing needs saying to it now, end your turn with PAIR-WAIT.',
+    'orchestrator': 'Check what was lost; your next message goes to the coder.'}
 BRIEFED_NOTE = {'coder': '(Relay note: carry on with the step you were on, then report to the orchestrator.)',
                 'orchestrator': '(Relay note: carry on where you left off; your next message goes to the coder.)'}
 # Waiting. An agent that ends with PAIR-WAIT hears from the relay at the time it gave, or after a default
 # that is longer when Claude's own background work will wake it anyway. One that just went quiet while
 # the pair waits on it gets the same check-in, so a pair never waits forever in silence.
-CHECKIN_NOTE = ('(Relay check-in: you ended your turn with PAIR-WAIT {ago} ago.{tasks} Check that your background work is '
-                'still making progress, and restart only what has clearly stalled or failed. Then carry on{carry}, or end '
-                'with PAIR-WAIT again.)')
+# It says plainly that a PAIR-WAIT turn sent nothing (a coder put its whole report above PAIR-WAIT,
+# then answered six check-ins with "holding until you've checked", while the orchestrator never saw the report).
+CHECKIN_NOTE = ('(Relay check-in: you ended your turn with PAIR-WAIT {ago} ago.{tasks}{above}{owed} Check that your '
+                'background work is still making progress, and restart only what has clearly stalled or failed. Then carry '
+                'on{carry}, or end with PAIR-WAIT again while your own work is still running. If you are waiting for the '
+                '{other} instead, end your turn without PAIR-WAIT, and what you write goes to it.{human})')
+# What became of the text above that PAIR-WAIT: a coder's long progress goes on (see PROGRESS_ABOVE_WAIT).
+CHECKIN_ABOVE = {'unsent': ' A turn that ends with PAIR-WAIT sends nothing, so the {other} has not seen what you wrote in it.',
+                 'sent': ' What you wrote above it went to the {other} as progress.', '': ''}
+# A Haiku orchestrator told the human "nothing can move until you create key.txt", then PAIR-WAIT 50m,
+# which reaches nobody.
+CHECKIN_HUMAN = {'orchestrator': ' If you are waiting for the human, ask with PAIR-ASK, or say what is pending and end '
+                                 'with PAIR-STUCK: PAIR-WAIT does not reach them.', 'coder': ''}
+CHECKIN_OWED = {'coder': ' The orchestrator is still waiting for your report on round {round}.',
+                'orchestrator': ' The coder is still waiting for your next message.'}
 IDLE_NOTE = ('(Relay check-in: your last turn ended {ago} ago and nothing has happened since.{owed} Carry on{carry}, or end '
-             'with PAIR-WAIT if you are waiting on your own work.)')
+             'with PAIR-WAIT if you are waiting on your own work.{human})')
+# After answers to the human that stayed with them, while the coder has nothing to do (the
+# pair should still carry on by itself once they have gone).
+HUMAN_IDLE_NOTE = ('(Relay check-in: you last answered the human {ago} ago, and nothing has happened since. Those answers '
+                   'went only to them; the coder has nothing to do. If work for the coder is ready, send it now: what you '
+                   'write goes to it. If you are waiting for the human, ask with PAIR-ASK, or say what is pending and end '
+                   'with PAIR-STUCK. If the work is complete, end with PAIR-DONE.)')
+# The relay's routing rules, saved in status.json: 2 since answers to the human stay with them. The hook
+# (always the newest file) adds HUMAN_CONTEXT only for a pair whose relay follows them.
+RULES = 2
+# Added to what the human types to an agent of a running pair (Claude and Codex hooks), so that even a small model
+# knows where its answer goes.
+HUMAN_CONTEXT = {
+    'orchestrator': ('(Relay: this message is from the human, not the coder. Your answer stays with them; end it with '
+                     'PAIR-SEND if the coder should get it too.)'),
+    'coder': ('(Relay: this message is from the human, not the orchestrator. Your answer stays with them; put anything '
+              'they ask you to pass on in a line starting PAIR-SEND:.)')}
 CARRY = {'coder': ' and report on round {round} to the orchestrator', 'orchestrator': '; your next message goes to the coder'}
 OWED = {'coder': ' You still owe the orchestrator your report on round {round}.',
         'orchestrator': ' The coder is waiting for your next message.'}
@@ -172,7 +300,7 @@ ASK_NOTE = ('(Relay note: the human has not answered your question for {minutes}
             ' If you truly cannot go on without them, say what is pending and end with PAIR-STUCK. Their answer still '
             'reaches you here if it comes.)')
 # Shutting down when done means the human is away: the orchestrator hears so with its next message.
-AWAY_NOTE = ('(Relay note: the human is away until morning, and the PC shuts down when the pair finishes. Work through '
+AWAY_NOTE = ('(Relay note: the human is away, and the PC shuts down once every pair on it has finished. Work through '
              'everything you can rather than stopping to ask: make the decisions yourself and note them in PAIR-NOTE: lines '
              'so the human can change them later. ' + RISKY +
              ' End with PAIR-DONE when the work is done; if you truly cannot go on without the human, say what is pending '
@@ -180,10 +308,24 @@ AWAY_NOTE = ('(Relay note: the human is away until morning, and the PC shuts dow
 PUSH_NOTE = ('(Relay note: before you stop, make sure nothing is left that you can do without the human. Where a decision '
               'is missing, make it yourself, note it in a PAIR-NOTE: line and carry on. ' + RISKY + ' If you still cannot go '
               'on, end with PAIR-STUCK again: {then}.)')
-AWAY_WAIT = ('(The human is away until morning: if what you are waiting for is them, end with PAIR-STUCK instead, so '
+AWAY_WAIT = ('(The human is away: if what you are waiting for is them, end with PAIR-STUCK instead, so '
              'the PC can shut down.)')
 PUSH_THEN = {True: 'the relay then stops and the PC shuts down, and the human reads what is pending in the morning',
               False: 'the relay then pauses and tells the human'}
+# Switched off again for every pair after the away note went: the human may well be back.
+BACK_NOTE = '(Relay note: the PC no longer shuts down when the pairs finish.)'
+# Shutdown chosen: a pair where nothing has happened for a while (STUCK_QUIET) is asked once (as asked:
+# "check up and say, hey, are you stuck").
+QUIET_PAIR_NOTE = ('(Relay check-in: nothing has happened in this pair for {minutes}: no message, no command and no '
+                   'PAIR-WAIT. If you are stuck, say on what. Carry on{carry}; end with PAIR-WAIT while your own work '
+                   'runs, or with PAIR-STUCK if you need the human. The PC shuts down once every pair is done, so a pair '
+                   'that stays silent another {answer} is stopped.)')
+# Shutdown chosen: PAIR-DONE while jobs it started through agent-budget still run (agents
+# forget a job, or one that is done never exits, and it keeps the PC on).
+JOBS_DONE_NOTE = ('(Relay note: you ended with PAIR-DONE, but these jobs started through agent-budget in this folder '
+                  'are still running, and the PC stays on while they work: {jobs}. Stop any that is no longer needed '
+                  '(kill its PID); one that must finish can keep running. Then end with PAIR-DONE again.)')
+FAREWELL_JOBS = (' Still running from agent-budget in this folder: {jobs}. If one is no longer needed, stop it{why}.')
 ANSWER = 'The human answered your question:\n\n{text}'
 URGENT_TAIL = ('\n\n(Relay: the orchestrator sent this while you were working on round {round}. Read it now and adjust; '
                'your report on round {round} still goes back when you finish.)')
@@ -197,24 +339,39 @@ RESTARTED_NOTE = {
 }
 # Timers for waiting, questions, reminders, restarts and the shutdown; tests shorten them all.
 TIME_SCALE = float(os.environ.get('AGENT_PAIR_TIME_SCALE', 1))
-WAIT_DEFAULT, WAIT_BACKGROUND, WAIT_MIN, WAIT_MAX = 900, 3600, 60, 4 * 3600
+# Claude's prompt cache lasts an hour and its idle compaction runs at 54 minutes, so a check-in by 45 minutes still
+# reads the cache: one at an hour came just after the compaction (18 of 46 idle compactions in real
+# transcripts were agents woken at 54–59 minutes, wasted work and lost detail). So: 45 minutes. A wait asked
+# for up to 75 minutes is checked at 45 too.
+WAIT_DEFAULT, WAIT_BACKGROUND, WAIT_MIN, WAIT_MAX = 900, 2700, 60, 4 * 3600
+WAIT_CACHE, WAIT_CACHE_UP_TO = 2700, 4500
 WAIT_ALERT = 4 * 3600  # Waiting this long in a row: the human hears once.
 QUESTION_NOTE, QUESTION_REMINDERS = 900, (3600, 7200, 14400)  # Fifteen minutes.
 PARK_AFTER = 900  # Shutdown chosen: a pair stuck waiting for the human this long stops, so the PC can go off.
 FAILING_PARK = 5 * 3600  # Shutdown chosen: agents unable to work this long (a usage limit) stop too.
 PAUSE_REMINDER = 1800  # A pause the human did not choose is announced again while messages pile up.
 SHUTDOWN_DELAY = 900  # Fifteen minutes to cancel.
+# Shutdown chosen: a running pair where nothing has happened for 45 minutes, with no
+# PAIR-WAIT, is asked whether it is stuck; still nothing 15 minutes later, it stops, so it no longer keeps the PC on.
+STUCK_QUIET, STUCK_ANSWER = 45 * 60, 15 * 60
+# A job started through agent-budget keeps the PC on while it works: it used at least JOB_CPU seconds of processor
+# time in the last JOB_IDLE seconds. One that finished but never exited, or hangs, stops counting.
+JOB_IDLE, JOB_CPU = 15 * 60, 1.0
+CLAIMS = Path(os.environ.get('AGENT_PAIR_CLAIMS', HOME / '.local/state/agent-claims'))
 RESTARTS_PER_HOUR = int(os.environ.get('AGENT_PAIR_RESTARTS', 3))  # 0 turns crash restarts off.
 LOW_MEMORY = 2 * 1024 ** 3  # A restart after the out-of-memory killer waits for this much free memory.
 # An agent that joined got its brief as a message, which compacting its conversation may summarise away.
 REMIND = {
-    'orchestrator': ('(Relay reminder: you are the orchestrator. What you write at the end of each turn goes to the coder, '
-                     'and its replies come back headed [coder → orchestrator]. End with PAIR-WAIT when you have nothing to '
-                     'send yet, PAIR-ASK to ask the human, and PAIR-DONE on its own line when the work is complete. '
-                     + STATUS_COMMAND + ' shows the relay.)'),
+    'orchestrator': ('(Relay reminder: you are the orchestrator. Your reply to the coder\'s reports and to relay notes goes '
+                     'to the coder, and its replies come back headed [coder → orchestrator]. Your answers to the human stay '
+                     'with them; end one with PAIR-SEND when the coder should get it too. End with PAIR-WAIT only while '
+                     'your own work runs, PAIR-ASK after a question for the human, and PAIR-DONE on its own line when the '
+                     'work is complete. ' + STATUS_COMMAND + ' shows the relay.)'),
     'coder': ('(Relay reminder: you are the coder. Instructions arrive headed [orchestrator → coder]; end each turn with a '
-              'short report of what you changed and how you checked it, which goes back to the orchestrator, or with '
-              'PAIR-WAIT while your work is still running. ' + STATUS_COMMAND + ' shows the relay.)'),
+              'short report of what you changed and how you checked it, which goes back to the orchestrator. End with '
+              'PAIR-WAIT only while your own work is still running, never to wait for the orchestrator. Your answers to '
+              'the human stay with them; a line starting PAIR-SEND: passes something on. '
+              + STATUS_COMMAND + ' shows the relay.)'),
 }
 RELAY_LINES = 3  # The bottom strip: the latest exchanges, one line each; scroll it for more.
 # The Workspace palette (shared with the pane labels in workspace.conf and the window title), all
@@ -324,6 +481,110 @@ def read_json(path, default=None):
         return default
 
 
+# --- the PC-wide shutdown --------------------------------------------------
+# One choice for every pair: switched on or off in any pair, it is on or off in all of
+# them, and a new pair starts with it. The PC goes off once every pair is done and nothing else is working. A choice
+# made before the PC last started is void, so the morning's pairs never inherit last night's.
+
+def boot_time():
+    try:
+        with open('/proc/stat') as file:
+            for line in file:
+                if line.startswith('btime'):
+                    return int(line.split()[1])
+    except (OSError, ValueError):
+        pass
+    return 0
+
+
+def shutdown_plan():
+    """{'on', 'since', 'by', 'due', 'reason'}: whether the PC shuts down when every pair is done, and when its countdown
+    ends if one is running."""
+    data = read_json(STATE / 'shutdown.json', {}) or {}
+    if not isinstance(data, dict) or not data.get('on') or (data.get('since') or 0) < boot_time():
+        return {'on': False, 'due': None, 'reason': (data.get('reason') if isinstance(data, dict) else '') or ''}
+    return {'due': None, 'reason': '', **data}
+
+
+@contextlib.contextmanager
+def shutdown_lock():
+    import fcntl
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(STATE / 'shutdown.lock', 'a') as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(file, fcntl.LOCK_UN)
+
+
+def set_shutdown(on, by='', reason=''):
+    """Switch the PC-wide shutdown on or off for every pair."""
+    with shutdown_lock():
+        atomic_json(STATE / 'shutdown.json', {'on': bool(on), 'since': time.time(), 'by': by, 'reason': reason, 'due': None})
+
+
+def set_shutdown_due(due):
+    """The countdown of a shutdown that is still on (None: no countdown)."""
+    with shutdown_lock():
+        plan = shutdown_plan()
+        if plan['on'] and plan.get('due') != due:
+            atomic_json(STATE / 'shutdown.json', {**plan, 'due': due})
+
+
+def process_table():
+    """pid -> (parent pid, start time, processor ticks so far) for this user's processes."""
+    table, me = {}, os.getuid()
+    for name in os.listdir('/proc'):
+        if not name.isdigit():
+            continue
+        try:
+            if os.stat(f'/proc/{name}').st_uid != me:
+                continue
+            with open(f'/proc/{name}/stat') as file:
+                raw = file.read()
+        except OSError:
+            continue
+        rest = raw[raw.rfind(')') + 2:].split()
+        try:
+            table[int(name)] = (int(rest[1]), int(rest[19]), int(rest[11]) + int(rest[12]))
+        except (IndexError, ValueError):
+            continue
+    return table
+
+
+def budget_jobs(table=None):
+    """The jobs started through agent-budget whose process still runs: its claim plus 'ticks', the processor time its
+    whole process tree has used so far."""
+    table = process_table() if table is None else table
+    children = {}
+    for pid, (parent, _, _) in table.items():
+        children.setdefault(parent, []).append(pid)
+    jobs = []
+    for path in sorted(CLAIMS.glob('*.claim')) if CLAIMS.is_dir() else []:
+        claim = read_json(path, {}) or {}
+        try:
+            pid = int(claim['pid'])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if pid not in table or (claim.get('start') and table[pid][1] != claim['start']):
+            continue  # Gone, or a new process with its old number.
+        ticks, todo = 0, [pid]
+        while todo:
+            current = todo.pop()
+            ticks += table.get(current, (0, 0, 0))[2]
+            todo += children.get(current, [])
+        jobs.append({**claim, 'pid': pid, 'ticks': ticks})
+    return jobs
+
+
+def job_line(job):
+    what = ' '.join(str(job.get('what') or job.get('cmd') or 'a job').split())[:90]
+    started = str(job.get('started') or '')[11:16]
+    return f"\"{what}\" (PID {job['pid']}" + (f", started {started}" if started else '') + (
+        f" by {job['agent']}" if job.get('agent') else '') + ')'
+
+
 def clean(text):
     """Keep newlines and tabs; drop escape and other control bytes a terminal would act on."""
     return re.sub(r'[\x00-\x08\x0b-\x1f\x7f]', '', str(text))
@@ -401,14 +662,15 @@ def choices():
     """(spec, label) for every agent/model the picker offers."""
     rows = [('codex:' + slug, 'Codex · ' + name) for slug, name in codex_models()]
     rows += [('claude:' + slug, 'Claude · ' + name) for slug, name in CLAUDE_MODELS]
+    rows += [('opencode:' + slug, 'OpenCode · ' + name) for slug, name in OPENCODE_MODELS]
     return rows
 
 
 def parse_spec(text):
     """'codex:gpt-6-astra:high' -> {'agent', 'model', 'effort'}; effort is optional."""
     parts = text.split(':')
-    if parts[0] not in ('claude', 'codex') or len(parts) not in (2, 3) or not parts[1]:
-        raise ValueError('Agent must look like codex:gpt-6-astra or claude:claude-opus-5-5[:effort], not ' + text)
+    if parts[0] not in ('claude', 'codex', 'opencode') or len(parts) not in (2, 3) or not parts[1]:
+        raise ValueError('Agent must look like codex:gpt-6-astra, claude:claude-opus-5-5[:effort] or opencode:opencode/deepseek-v4.1-flash-free, not ' + text)
     effort = parts[2] if len(parts) == 3 and parts[2] not in ('', 'default') else ''
     if effort and effort not in EFFORTS + ('ultra',):
         raise ValueError('Unknown effort ' + effort)
@@ -416,8 +678,8 @@ def parse_spec(text):
 
 
 def describe(spec):
-    names = dict(codex_models() if spec['agent'] == 'codex' else CLAUDE_MODELS)
-    text = spec['agent'].title() + ' · ' + names.get(spec['model'], spec['model'])
+    names = dict({'codex': codex_models, 'opencode': lambda: OPENCODE_MODELS}.get(spec['agent'], lambda: CLAUDE_MODELS)())
+    text = {'opencode': 'OpenCode'}.get(spec['agent'], spec['agent'].title()) + ' · ' + names.get(spec['model'], spec['model'])
     return text + (' · ' + spec['effort'] if spec['effort'] else '')
 
 
@@ -435,9 +697,67 @@ CODEX_HOOKS = ('UserPromptSubmit', 'Stop', 'Interrupt', 'SessionStart', 'Session
 ACTIVITY = ('PreToolUse', 'PostToolUse', 'PostToolUseFailure')
 
 
+def public_entries():
+    """(folder, is_data) for each folder on the public list in ~/ai-memory/repo-visibility.md. A line that says
+    'data folder' marks a dataset folder: public, and mounted read-only in every OpenCode sandbox."""
+    try:
+        text = VISIBILITY_NOTE.read_text()
+    except OSError:
+        return []  # No list, no public folders.
+    section = text.split('**Public list', 1)[-1].split('**Private', 1)[0] if '**Public list' in text else ''
+    return [(Path(os.path.expanduser(path)).resolve(), 'data folder' in rest)
+            for path, rest in re.findall(r'^- `([^`]+)`(.*)$', section, re.M)]
+
+
+def public_root(folder):
+    """The listed public folder that contains folder (or is it); None when folder is private, which is every
+    folder not on the list."""
+    folder = Path(folder).resolve()
+    if folder == OPENCODE_SANDBOX.resolve() or OPENCODE_SANDBOX.resolve() in folder.parents:
+        return OPENCODE_SANDBOX.resolve()
+    return next((path for path, _ in public_entries() if folder == path or path in folder.parents), None)
+
+
+def public_data_folders():
+    """The public dataset folders that exist right now (a drive may not be mounted)."""
+    return [path for path, is_data in public_entries() if is_data and path.is_dir()]
+
+
+def publicly_listed(folder):
+    """Whether folder is on the public list (every other folder is private)."""
+    return public_root(folder) is not None
+
+
+def opencode_command(spec, brief, folder, prompt, resume):
+    """OpenCode with the relay plugin and the brief, through session-only config (never its global config)."""
+    if not publicly_listed(folder):
+        raise ValueError('OpenCode sends your prompts and code to a third-party model gateway, so it only runs in public '
+                         'folders, and ' + str(folder) + ' is not on the public list in ' + str(VISIBILITY_NOTE) +
+                         '. Ask the human to add it to that list first, or use Claude or Codex here.')
+    briefs = STATE / 'briefs'
+    briefs.mkdir(parents=True, exist_ok=True)
+    brief_file = briefs / (hashlib.sha1(brief.encode()).hexdigest()[:12] + '.md')
+    brief_file.write_text(brief)
+    # Unattended: the relay never answers a permission prompt, so nothing may ask. The sandbox is the boundary (outside
+    # paths do not exist there, datasets are read-only mounts), so OpenCode's own outside-folder rule is allowed: denying
+    # it would only stop the agent reading the public datasets. Sharing off; the global Claude files are never read.
+    config = {'plugin': [OPENCODE_PLUGIN.as_uri()], 'instructions': [str(brief_file)], 'share': 'disabled',
+              'autoupdate': False, 'permission': {'edit': 'allow', 'bash': 'allow', 'webfetch': 'allow',
+                                                  'external_directory': 'allow', 'question': 'deny'}}
+    args = ['env', 'OPENCODE_CONFIG_CONTENT=' + json.dumps(config), 'OPENCODE_DISABLE_CLAUDE_CODE=1',
+            'AGENT_PAIR_BIN=' + str(BIN), binary('opencode'), '-m', spec['model']]
+    if spec.get('effort'):
+        args += ['--variant', spec['effort']]
+    if resume:
+        args += ['-s', resume]
+    return args + (['--prompt', prompt] if prompt else [])
+
+
 def agent_command(spec, role, folder, other, prompt, resume=None):
     """The agent with the pair's hooks and brief; resume carries on an earlier conversation (a restart)."""
-    brief = BRIEFS[role].format(other=other, folder=folder, status=STATUS_COMMAND)
+    brief = role_brief(role, spec['agent'], folder, other)
+    if spec['agent'] == 'opencode':
+        return opencode_command(spec, brief, folder, prompt, resume)
     if spec['agent'] == 'claude':
         hooks = {event: [{'hooks': [{'type': 'command', 'command': HOOK}]}] for event in CLAUDE_HOOKS}
         args = [binary('claude'), *(['--model', spec['model']] if spec.get('model') else []),
@@ -464,8 +784,9 @@ def agent_command(spec, role, folder, other, prompt, resume=None):
 
 # --- starting a pair -------------------------------------------------------
 
-def create(folder, orchestrator, coder, task='', session=None, shutdown=False):
-    """Write the pair folder and open its window; returns (pair folder, session id)."""
+def create(folder, orchestrator, coder, task='', session=None, shutdown=None):
+    """Write the pair folder and open its window; returns (pair folder, session id). shutdown: True or False sets the
+    PC-wide shutdown for every pair, None leaves it as it is."""
     folder = str(Path(folder).resolve(strict=True))
     if not Path(folder).is_dir() or any(c in folder for c in '\n\r\x1f'):
         raise ValueError('Choose a folder with a single-line path.')
@@ -476,7 +797,9 @@ def create(folder, orchestrator, coder, task='', session=None, shutdown=False):
     task = task.strip()
     prompts = {'orchestrator': header('relay', 'orchestrator', 'task from the human') + '\n\n' + task if task else '',
                'coder': HANDSHAKE}
-    config = {'id': identifier, 'folder': folder, 'task': task, 'roles': {}, 'shutdown': bool(shutdown)}
+    if shutdown is not None:
+        set_shutdown(shutdown, by=identifier, reason='chosen when starting a pair')
+    config = {'id': identifier, 'folder': folder, 'task': task, 'roles': {}, 'shutdown': shutdown_plan()['on']}
     for role in ROLES:
         other = 'coder' if role == 'orchestrator' else 'orchestrator'
         config['roles'][role] = {**specs[role], 'label': describe(specs[role]),
@@ -635,17 +958,18 @@ def new_agent_pane(window, beside, folder, command):
     return tmux('split-window', '-h', '-P', '-F', '#{pane_id}', '-t', beside, '-c', folder, command).stdout.strip()
 
 
-def setup_text(config, role, task='', extra=''):
+def setup_text(config, role, task='', extra='', again=False):
     """The first message for an agent that joins: the brief, which a launched agent gets as its system prompt.
-    extra (what it was waiting on) goes just before the request for READY."""
+    extra (what it was waiting on) goes just before the request for READY; again: the brief once more, mid-run."""
     other = 'coder' if role == 'orchestrator' else 'orchestrator'
-    brief = BRIEFS[role].format(other=config['roles'][other]['label'], folder=config['folder'], status=STATUS_COMMAND)
-    ending = SETUP_END['orchestrator-task'].format(task=task) if task and role == 'orchestrator' else SETUP_END[role]
+    brief = role_brief(role, config['roles'][role]['agent'], config['folder'], config['roles'][other]['label'])
+    ending = (SETUP_AGAIN[role] if again else
+              SETUP_END['orchestrator-task'].format(task=task) if task and role == 'orchestrator' else SETUP_END[role])
     return JOINED.format(role=role, token=config['roles'][role]['token']) + brief + extra + ending
 
 
-def join(sides, task='', shutdown=False):
-    """Pair agents already running in one window; their conversations carry over.
+def join(sides, task='', shutdown=None):
+    """Pair agents already running in one window; their conversations carry over. shutdown as for create().
 
     sides maps each role to {'pane': id} for a running agent or {'spec': spec} to start a new one.
     """
@@ -668,7 +992,9 @@ def join(sides, task='', shutdown=False):
     task = task.strip()
     labels = {role: running_agent(infos[role]).title() + ' · ' + (infos[role]['@name'] or infos[role]['pane_id'])
               if role in infos else describe(sides[role]['spec']) for role in ROLES}
-    config = {'id': identifier, 'folder': folder, 'task': task, 'joined': True, 'shutdown': bool(shutdown),
+    if shutdown is not None:
+        set_shutdown(shutdown, by=identifier, reason='chosen when pairing')
+    config = {'id': identifier, 'folder': folder, 'task': task, 'joined': True, 'shutdown': shutdown_plan()['on'],
               'session': session, 'roles': {}, 'setup': {}}
     for role in ROLES:
         other = 'coder' if role == 'orchestrator' else 'orchestrator'
@@ -745,8 +1071,15 @@ def release(directory, config, keep_relay=False):
 def end(directory):
     """Stop the relay. A joined pair leaves its agents where they were; a pair window closes."""
     config = read_json(directory / 'config.json', {})
+    running = read_json(directory / 'status.json', {}).get('mode') != 'stopped'
     send_control(directory, 'stop')
     if config.get('joined'):
+        relay = config.get('relay_pane')
+        if running and relay and tmux('display-message', '-p', '-t', relay, '#{pane_id}', check=False).stdout.strip():
+            # The relay tells both agents it is off before its pane goes (a few seconds; at most half a minute).
+            deadline = time.monotonic() + 30
+            while 'farewell' not in read_json(directory / 'status.json', {}) and time.monotonic() < deadline:
+                time.sleep(0.3)
         release(directory, config)
         if config.get('relay_pane'):
             tmux('kill-pane', '-t', config['relay_pane'], check=False)
@@ -760,8 +1093,8 @@ def end(directory):
 def revive(directory, panes, relay, sessions=None):
     """A pair whose workspace closed (its window's X, or the PC going off) comes back when the Workspace reopens
     it: each agent in its new pane on its own conversation, with the pair's hooks and brief, and the relay where
-    it left off but paused, so nothing goes out until the human resumes it. The shutdown is not carried over:
-    it is chosen afresh for each pair."""
+    it left off but paused, so nothing goes out until the human resumes it. The shutdown follows the PC-wide choice
+    once the relay runs (a choice made before the PC last started is void)."""
     directory = Path(directory)
     config, status = read_json(directory / 'config.json'), read_json(directory / 'status.json', {})
     if not config or set(panes) != set(ROLES):
@@ -817,8 +1150,8 @@ def attach(session):
     spawn(['xdg-terminal-exec', *args], env=env)
 
 
-# Chosen afresh for each pair and never remembered: most pairs finish while the human is still around.
-WHEN_DONE = ('Keep the PC on', 'Shut down the PC (15-minute warning you can cancel)')
+# One choice for every pair; the form starts from it, and what is chosen there applies to every pair.
+WHEN_DONE = ('Keep the PC on', 'Shut down the PC once every pair is done (15-minute warning you can cancel)')
 
 
 def start_dialog(folder):
@@ -841,7 +1174,8 @@ def start_dialog(folder):
                     '--add-combo=Coder', '--combo-values=' + '|'.join(ordered(coder_default)),
                     '--add-combo=Coder effort', '--combo-values=' + '|'.join(effort_values(last.get('coder_effort', 'Default'))),
                     '--add-multiline-entry=Task (optional)',
-                    '--add-combo=When the pair finishes', '--combo-values=' + '|'.join(WHEN_DONE),
+                    '--add-combo=When every pair finishes (for all pairs)',
+                    '--combo-values=' + '|'.join(WHEN_DONE[::-1] if shutdown_plan()['on'] else WHEN_DONE),
                     '--ok-label=Start pair')
     if result is None:
         return None
@@ -945,6 +1279,28 @@ def hook():
     if data.get('agent_id'):
         return  # A background helper's own turn (or its error) is not the agent's.
     write_event(directory, role, {key: data.get(key) for key in EVENT_FIELDS if data.get(key) is not None})
+    context = human_context(directory, role, data.get('prompt') or '') if name == 'UserPromptSubmit' else None
+    if context:
+        print(json.dumps({'hookSpecificOutput': {'hookEventName': name, 'additionalContext': context}}))
+
+
+def human_context(directory, role, prompt):
+    """The line added to a message the human typed to an agent of a running pair, saying where its answer goes; None
+    for the relay's own messages, the agent's own notices, the task, and a message typed while a turn runs (whose
+    answer may go either way)."""
+    text = prompt.strip()
+    if not text or RELAYED.search(text[:400]) or AUTOMATIC.match(text):
+        return None
+    status = read_json(Path(directory) / 'status.json', {})
+    if status.get('mode') not in ('running', 'paused', 'waiting') or not status.get(role + '_ready'):
+        return None
+    if (status.get('sides') or {}).get(role) == 'working' or text in (status.get('crons') or {}).get(role, []):
+        return None
+    if role == 'orchestrator' and not status.get('round'):
+        return None
+    if not isinstance(status.get('rules'), int) or status['rules'] < RULES:
+        return None  # A pair still run by an older relay sends the orchestrator's answers on: the line would be wrong.
+    return HUMAN_CONTEXT[role]
 
 
 EVENT_FIELDS = ('hook_event_name', 'session_id', 'turn_id', 'prompt', 'last_assistant_message', 'model', 'transcript_path',
@@ -982,37 +1338,105 @@ def last_line(text):
     return lines[-1] if lines else ''
 
 
-# The control words an agent ends a turn with, each on its own line: PAIR-DONE, PAIR-WAIT [time],
-# PAIR-ASK and PAIR-NOW. A line starting PAIR-NOTE: anywhere goes to the human only.
-WAIT_LINE = re.compile(r'PAIR-WAIT(?![\w-])(.*)')
-# Agents sometimes add the reason on the same line: "PAIR-STUCK: waiting for the password".
-MARKER_LINE = re.compile(r'(PAIR-(?:DONE|ASK|NOW|STUCK))(?:\s*[:—–-]\s*(.*))?')
-NOTE_LINE = re.compile(r'[\s*_`>#-]*PAIR-NOTE:\s*(.*?)[\s*_`]*')
+# The control words an agent ends a turn with, each on its own line: PAIR-DONE, PAIR-WAIT [time], PAIR-ASK,
+# PAIR-NOW, PAIR-STUCK and PAIR-SEND. A line starting PAIR-NOTE: anywhere goes to the human only.
+# Small models dress them (Haiku tests): bold, a heading or list mark, a full stop or an emoji, any
+# case, a code fence, a short sign-off line after. All of that still counts; a sentence that only mentions the
+# word ("PAIR-DONE when the work is complete") does not. A reason may follow: "PAIR-STUCK: need the password".
+CONTROL_LINE = re.compile(r'PAIR[-_ ](DONE|ASK|NOW|STUCK|SEND|WAIT)(?![\w-])(.*)', re.I)
+DRESS = re.compile(r'^(?:[#>*+•-]+\s*|\d+[.)]\s+)+')
+FENCE = re.compile(r'\s*(?:```|~~~)[\w-]*\s*')
+# Lines a control word may still be followed by: a sign-off ("Thanks!"), or what is pending written after the word
+# instead of above it (Haiku: "PAIR-STUCK" then "Pending: the human must create key.txt …").
+SIGN_OFF, SIGN_OFF_CHARS = 2, 600
+# A coder's turn that ends with PAIR-WAIT but holds this much text above it: results or a report the orchestrator
+# should see. It goes on as progress, and the wait goes on.
+PROGRESS_ABOVE_WAIT = int(os.environ.get('AGENT_PAIR_PROGRESS_ABOVE_WAIT', 800))
+# A coder's turn after its background work that only says nothing changed.
+NOTHING_NEW = re.compile(r"\bnothing (?:new|more|else|further) (?:to report|to add)\b|\bnothing has changed\b", re.I)
+# What a PAIR-WAIT line says it waits for: the other agent or the human, whom PAIR-WAIT never reaches.
+WAITS_FOR_OTHER = re.compile(r"\b(?:orchestrator|human|your|approval|go-ahead)\b", re.I)
+WAITS_FOR_HUMAN = re.compile(r"\bhuman\b", re.I)
+PROGRESS_LEAD = ('(Progress on round {round}, written while the coder waits on its own work; its report comes later. '
+                 'Reply only if it needs something from you now; otherwise end with PAIR-WAIT.)\n\n')
+NOTE_LINE = re.compile(r'[\s*_`>#•+-]*PAIR[-_ ]NOTE[*_`]*\s*[:—–-][*_`\s]*(.*?)[\s*_`]*', re.I)
+# A coder's line for the orchestrator, written like a note (Haiku put "PAIR-SEND: …" in a reply to the
+# human that ended with PAIR-WAIT).
+SEND_LINE = re.compile(r'[\s*_`>#•+-]*PAIR[-_ ]SEND[*_`]*\s*[:—–-][*_`\s]*(.*?)[\s*_`]*', re.I)
+
+
+def control_line(line):
+    """The control word on one line, however it is dressed: (kind, rest) or None. For PAIR-WAIT the rest is its
+    time; for the others a reason after a colon or dash ('' when there is none)."""
+    core = DRESS.sub('', line.strip(), count=1).strip('*`_~[]() \t')
+    match = CONTROL_LINE.fullmatch(core)
+    if not match:
+        return None
+    kind, rest = match[1].lower(), match[2].strip().strip('*`_~[]()').strip()
+    if kind == 'wait' or not re.search(r'[^\W_]', rest):
+        return kind, rest if kind == 'wait' else ''  # Nothing after it, or only a full stop or an emoji.
+    reason = re.match(r'[:—–-]\s*(.*)', rest)
+    if not reason and kind == 'ask' and '?' in rest and match[2][:1].isspace():
+        return kind, rest  # The question on the same line: "PAIR-ASK Should I add kelvin next?" (Haiku).
+    return (kind, reason[1].strip()) if reason else None
+
+
+def find_control(text):
+    """(line index, kind, rest) of the control word ending the message, or None: the last line that is one, with
+    nothing after it but code fences and at most two lines (600 characters)."""
+    lines, after, chars = text.rstrip().splitlines(), 0, 0
+    for index in range(len(lines) - 1, -1, -1):
+        line = lines[index]
+        if not line.strip() or FENCE.fullmatch(line):
+            continue
+        found = control_line(line)
+        if found:
+            return (index, *found)
+        after, chars = after + 1, chars + len(line.strip())
+        if after > SIGN_OFF or chars > SIGN_OFF_CHARS:
+            return None
+    return None
 
 
 def marker(text):
-    """('done' | 'ask' | 'now' | 'stuck', None), ('wait', seconds or None), or None for an ordinary message."""
-    line = last_line(text)
-    match = MARKER_LINE.fullmatch(line)
-    if match:
-        return match[1][5:].lower(), None
-    match = WAIT_LINE.fullmatch(line)
-    return ('wait', duration(match[1])) if match else None
+    """('done' | 'ask' | 'now' | 'stuck' | 'send', None), ('wait', seconds or None), or None for an ordinary message."""
+    found = find_control(text)
+    if not found:
+        return None
+    return ('wait', duration(found[2])) if found[1] == 'wait' else (found[1], None)
 
 
-def duration(text):
-    """'50m', '1h 30m', 'until the build ends (~20 min)' -> seconds; None when no time is given."""
+def duration(text, now=None):
+    """'50m', '1h 30m', 'until the build ends (~20 min)' -> seconds; a clock time ('[15:10]', 'until 15:10')
+    -> the seconds until then; None when no time is given or the time has passed."""
     total = 0
     for number, unit in re.findall(r'(\d+(?:\.\d+)?)\s*([A-Za-z]+)', text or ''):
         total += float(number) * {'s': 1, 'm': 60, 'h': 3600}.get(unit[0].lower(), 0)
-    return total or None
+    clock_ = re.search(r'(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])', text or '')
+    if total or not clock_:
+        return total or None
+    import datetime
+    start = datetime.datetime.fromtimestamp(time.time() if now is None else now)
+    then = start.replace(hour=int(clock_[1]), minute=int(clock_[2]), second=0, microsecond=0)
+    if (then - start).total_seconds() < -12 * 3600:
+        then += datetime.timedelta(days=1)  # Just past midnight.
+    seconds = (then - start).total_seconds()
+    return seconds if seconds > 0 else None
 
 
 def body_of(text):
-    """The message without its control word (a reason written after it on the same line is kept)."""
-    lines = text.rstrip().splitlines()
-    match = MARKER_LINE.fullmatch(lines[-1].strip().strip('*`_ ')) if lines else None
-    return '\n'.join(lines[:-1] + ([match[2]] if match and match[2] else [])).strip()
+    """The message without its control word and a code fence around it (a reason written after it on the same
+    line is kept, and so is a sign-off after it)."""
+    found = find_control(text)
+    if not found:
+        return text.strip()
+    lines, index, kind, rest = text.rstrip().splitlines(), *found
+    before, after = lines[:index], lines[index + 1:]
+    if before and FENCE.fullmatch(before[-1]) and after and FENCE.fullmatch(after[0]):
+        before, after = before[:-1], after[1:]
+    kept = [rest] if rest and kind != 'wait' else []
+    body = '\n'.join(before + kept + [line for line in after if not FENCE.fullmatch(line)])
+    return re.sub(r'\n\s*\n(\s*\n)+', '\n\n', body).strip()
 
 
 def trivial(text):
@@ -1022,14 +1446,50 @@ def trivial(text):
 
 def split_notes(text):
     """The message without its PAIR-NOTE: lines, and those notes for the human."""
-    kept, notes = [], []
-    for line in text.splitlines():
-        match = NOTE_LINE.fullmatch(line)
-        if match:
-            if match[1].strip():
-                notes.append(match[1].strip())
+    return split_lines(text, NOTE_LINE)
+
+
+def split_sends(text):
+    """The coder's message without its PAIR-SEND: lines, and what those lines are for the orchestrator."""
+    return split_lines(text, SEND_LINE)
+
+
+LIST_ITEM = re.compile(r'\s*(?:[-*+•]|\d+[.)])\s+\S')
+
+
+def split_lines(text, pattern):
+    """The message without the lines that start with one prefix, and what those lines say. A line with nothing after
+    the prefix, or ending in a colon, takes the paragraph or list below it; a list straight under the line is part of
+    it too (scans of real pairs: "PAIR-NOTE: the round-2 fixes are in:" reached the human ending in a colon,
+    and its six bullets went to the coder as the next round)."""
+    kept, notes, lines = [], [], text.splitlines()
+
+    def ends_block(line):
+        return (not line.strip() or find_control(line) or pattern.fullmatch(line) or NOTE_LINE.fullmatch(line)
+                or SEND_LINE.fullmatch(line) or INLINE_TO_CODER.match(line) or RELAYED.match(line.strip()))
+
+    index = 0
+    while index < len(lines):
+        match = pattern.fullmatch(lines[index])
+        index += 1
+        if not match:
+            kept.append(lines[index - 1])
+            continue
+        note = match[1].strip()
+        if not note or note.endswith(':'):  # The paragraph or list below it is the note (or its rest).
+            if note and index + 1 < len(lines) and not lines[index].strip() and not ends_block(lines[index + 1]):
+                index += 1  # A blank line between "…are in:" and its list.
+            listed = index < len(lines) and bool(LIST_ITEM.match(lines[index]))
+            while index < len(lines) and not ends_block(lines[index]):
+                line = lines[index].strip() if not listed else lines[index].rstrip()
+                note += ('\n' if listed else ' ' if note else '') + line
+                index += 1
         else:
-            kept.append(line)
+            while index < len(lines) and LIST_ITEM.match(lines[index]) and not ends_block(lines[index]):
+                note += '\n' + lines[index].rstrip()
+                index += 1
+        if note.strip():
+            notes.append(note.strip())
     return ('\n'.join(kept).strip() if notes else text), notes
 
 
@@ -1056,6 +1516,53 @@ def transcript_origin(path, prompt_id):
             automatic = row.get('promptSource') == 'system' or row.get('turnOrigin') in ('scheduled', 'task_notification')
             return 'automatic' if automatic else 'typed'
     return None
+
+
+def human_prompt_place(path, prompt_id, ended, typed=''):
+    """Where a message the human typed while a relay turn ran sits in Claude's transcript, against the answer that
+    just ended: 'later' (not written yet, or after it: Claude queued it and runs it next), 'folded' (Claude added it
+    to the running turn: a queued_command attachment, or a prompt marked queued before the answer), 'own' (a typed
+    prompt before it: the human stopped the turn with Esc and started their own), or None when it cannot tell.
+    Found by its text: a folded message carries the running turn's prompt id (Claude 2.1.332)."""
+    if not path or not (prompt_id or typed):
+        return None
+    try:
+        with open(path, 'rb') as file:
+            file.seek(0, 2)
+            file.seek(max(0, file.tell() - 1024 * 1024))
+            lines = file.read().splitlines()
+    except OSError:
+        return None
+    def same(text):
+        return isinstance(text, str) and ' '.join(text.split())[:200] == ' '.join(typed.split())[:200]
+    probe, prompt_at, folded_at, answer_at, queued = ended.strip()[:60], None, None, None, False
+    for index, line in enumerate(lines):
+        if not (b'queued_command' in line or b'user' in line or b'assistant' in line):
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        kind, message, attachment = row.get('type'), row.get('message') or {}, row.get('attachment')
+        content = message.get('content') if isinstance(message, dict) else None
+        if typed and isinstance(attachment, dict) and attachment.get('type') == 'queued_command' and same(attachment.get('prompt')):
+            folded_at = index
+        elif kind == 'user' and (same(content) if typed else (
+                prompt_at is None and prompt_id and row.get('promptId') == prompt_id
+                and ('promptSource' in row or isinstance(content, str)))):
+            prompt_at, queued = index, row.get('promptSource') == 'queued'
+        elif kind == 'assistant' and probe and isinstance(content, list) and any(
+                isinstance(part, dict) and probe in (part.get('text') or '') for part in content):
+            answer_at = index
+    if folded_at is not None and (answer_at is None or folded_at < answer_at):
+        return 'folded'
+    if prompt_at is None:
+        return 'later'
+    if answer_at is None:
+        return None
+    return 'later' if prompt_at > answer_at else 'folded' if queued else 'own'
 
 
 def question_line(text):
@@ -1143,6 +1650,13 @@ class CodexWatch:
         self.items, self.compactions = {}, set()
         self.active = None  # The turn in progress, which an urgent message can join.
         self.files = {}  # Session files read so far: path → how far, and the turns found.
+        self.unread = {}  # Turn id → when it was first seen without its message.
+        self.said = {}  # Turn id → how many of its messages the relay has seen.
+
+    @staticmethod
+    def user_messages(turn):
+        return ['\n'.join(part.get('text', '') for part in item.get('content', []) if part.get('type') == 'text')
+                for item in turn.get('items', []) if item.get('type') == 'userMessage']
 
     def poll(self):
         if not self.relay.setup_sent[self.role] or time.monotonic() < self.next:
@@ -1183,10 +1697,25 @@ class CodexWatch:
                 continue  # Older than the pair: the human's own conversation.
             state, status, reply = self.seen.get(turn['id']), turn.get('status'), turn.get('reply')
             if state is None:
-                if turn.get('file') and status == 'inProgress' and not turn_text(turn, 'userMessage'):
-                    continue  # Its message is written just after it starts: tell the relay what it was given.
+                if status == 'inProgress' and not turn_text(turn, 'userMessage'):
+                    # Its message is written just after it starts: tell the relay what it was given. The shared server
+                    # too lists the turn before its message (scans of real pairs: three of the human's messages, one an
+                    # overnight script of 8,768 characters, were logged as empty); after 15 seconds it goes without.
+                    first = self.unread.setdefault(turn['id'], time.monotonic())
+                    if turn.get('file') or time.monotonic() - first < 15:
+                        continue
+                self.unread.pop(turn['id'], None)
                 self.event('UserPromptSubmit', prompt=turn_text(turn, 'userMessage'))
+                self.said[turn['id']] = len(self.user_messages(turn))
                 state = 'started'
+            elif status == 'inProgress':
+                # The human added to a running turn (Codex takes it in at once): logged, as nothing else records it.
+                messages = self.user_messages(turn)
+                for text in messages[self.said.get(turn['id'], len(messages)):]:
+                    if text.strip() and not RELAYED.search(text[:400]):
+                        conversation(self.relay.dir, f'You → {self.role.title()} (added to its running turn)', text)
+                        self.relay.say(f'You added a message to the {self.role}\'s running turn.')
+                self.said[turn['id']] = len(messages)
             items = turn.get('items', [])
             for item in items:
                 if item.get('type') == 'contextCompaction' and item.get('id') not in self.compactions:
@@ -1357,8 +1886,8 @@ def minutes(seconds):
 
 
 # While a turn runs, Claude shows a spinner line such as "✢ Scampering… (27m 59s · ↓ 77k tokens)" and Codex
-# "• Working (3s • esc to interrupt)"; both footers say "esc to interrupt", which a narrow pane may cut short.
-BUSY_SCREEN = re.compile(r'esc to (interrupt|…)|…\s*\(\d+[hms]|\bWorking \(\d+[hms]')
+# "• Working (3s • esc to interrupt)"; both footers say "esc to interrupt" (OpenCode's says "esc interrupt"), which a narrow pane may cut short.
+BUSY_SCREEN = re.compile(r'esc (to )?(interrupt|…)|…\s*\(\d+[hms]|\bWorking \(\d+[hms]')
 
 
 def screen_busy(pane):
@@ -1456,7 +1985,7 @@ class Relay:
                        # waits: an agent waiting on its own work and when the relay checks in; question: one the
                        # orchestrator asked the human; urgent: a PAIR-NOW message the coder has not read yet.
                        'waits': {}, 'question': None, 'notes': 0, 'urgent': None, 'sessions': {}, 'restarts': {},
-                       'shutdown': bool(self.config.get('shutdown')), 'report_at': time.time(), 'quiet_checkins': {},
+                       'shutdown': shutdown_plan()['on'], 'report_at': time.time(), 'quiet_checkins': {},
                        **saved}
         if not saved:
             self.status['fingerprint'] = folder_state(self.config['folder'])
@@ -1496,6 +2025,7 @@ class Relay:
         self.crons = {role: set() for role in ROLES}
         self.heard_human = {}  # role -> when the human last wrote to it: no check-ins mid-conversation.
         self.unsure = {}  # role -> (transcript, prompt id) of a turn that looked typed, checked at its end.
+        self.queued_you = {}  # role -> (transcript, prompt id) of a message the human typed while a relay turn ran.
         self.restarting = {}  # role -> when the relay restarted it after a crash.
         self.restart_due = {}  # role -> (when to try again, why, give up at): a restart waiting for free memory.
         self.rebriefed = {}  # role -> why it was sent the brief again ('compact').
@@ -1504,6 +2034,7 @@ class Relay:
         # Reopened by the Workspace after its window closed: both agents start again on their own conversations,
         # which is not a switch to another one (as after a crash restart).
         self.revived = bool(self.status.pop('restored', None))
+        self.restored_told = False  # Whether the first Resume has told the agents the workspace was reopened.
         if self.revived:
             self.restarting = {role: time.monotonic() for role in ROLES}
             self.side = {role: 'starting' for role in ROLES}
@@ -1519,6 +2050,8 @@ class Relay:
     def save(self):
         self.status['held'] = sum(len(q) for q in self.queue.values()) if self.status['mode'] != 'running' else 0
         self.status['sides'] = dict(self.side)
+        self.status['crons'] = {role: sorted(prompts) for role, prompts in self.crons.items() if prompts}  # For the hook.
+        self.status['rules'] = RULES
         atomic_json(self.dir / 'status.json', self.status)
         self.border()
 
@@ -1557,6 +2090,19 @@ class Relay:
         for failure in self.status['failures'].values():
             if failure.get('due') is None:
                 failure.update(due=time.time(), count=0)
+        round_ = self.status['open_round'] or self.status['round']
+        if self.revived and not self.restored_told and self.status['round']:
+            self.restored_told = True
+            coder_owes = self.status['ball'] == 'coder' and bool(self.status['open_round'])
+            if coder_owes:
+                self.status['waits'].pop('coder', None)  # The note takes the place of its check-in.
+                self.queue['coder'].insert(0, {'kind': 'nudge', 'text': RESTORED.format(
+                    who='you', then=RESTORED_THEN['coder'].format(round=round_))})
+            self.queue['orchestrator'].insert(0, {'kind': 'nudge', 'text': RESTORED.format(
+                who='you or the coder', then=RESTORED_THEN['orchestrator-waits' if coder_owes else 'orchestrator'].format(round=round_))})
+            self.say('Resumed.', detail='both agents are told the workspace was reopened' if coder_owes else
+                     'the orchestrator is told the workspace was reopened')
+            return
         # The orchestrator owes the next message but has nothing coming (it stalled, or answered you while
         # paused): without a word from the relay the pair would wait forever.
         if (self.status['ball'] == 'orchestrator' and self.status['round'] and self.side['orchestrator'] == 'idle'
@@ -1570,12 +2116,18 @@ class Relay:
             self.status['footnotes'].append(text)
 
     # waiting, questions, notes and urgent messages
-    def waiting(self, role, seconds, text, previous=None):
-        """The agent has nothing to pass on yet: nothing is sent, and the relay checks in later."""
+    def waiting(self, role, seconds, text, previous=None, sent=False):
+        """The agent has nothing to pass on yet: nothing is sent (sent: its text above went on as progress), and the
+        relay checks in later."""
         now = time.time()
         tasks = [task_label(task) for task in self.background[role]]
         previous = previous or {}
-        conversation(self.dir, f'{role.title()} · waiting (not sent)', text or '(only a note for the human)')
+        conversation(self.dir, f'{role.title()} · waiting' + (' (its text went on as progress)' if sent else ' (not sent)'),
+                     text or '(only a note for the human)')
+        above = body_of(text or '')
+        # What it waits for, in the strip (asked: "Why are you waiting for 20 minutes even though
+        # nothing is working?"; the strip said only how long).
+        reason = next((line.strip(' *_#>`-•') for line in above.splitlines() if line.strip(' *_#>`-•')), '')
         round_ = self.status['open_round']
         if role == 'orchestrator' and not tasks and self.status['ball'] == 'coder' and round_:
             # It only waits for the coder (often after answering the human): the coder's report or update wakes it,
@@ -1587,9 +2139,25 @@ class Relay:
                 self.say(f"The orchestrator waits for the coder's report on round {round_}")
             return
         span = min(max(seconds, WAIT_MIN), WAIT_MAX) if seconds else WAIT_BACKGROUND if tasks else WAIT_DEFAULT
+        if WAIT_CACHE < span <= WAIT_CACHE_UP_TO:
+            span = WAIT_CACHE  # Within the hour of Claude's prompt cache, before its idle compaction.
         due = now + span * TIME_SCALE
+        # Answering a check-in with PAIR-WAIT again while nothing of its own runs: it is probably waiting for the other
+        # agent or the human, which PAIR-WAIT tells nobody (a coder for 1 h 40 min; a Haiku
+        # orchestrator waiting for a key only the human had). The human hears of it once, after two in a row.
+        checked = bool(previous) and previous.get('due') is None and not previous.get('for_coder')
+        idle = previous.get('idle', 0) + 1 if checked and not tasks else 0
         self.status['waits'][role] = {'since': previous.get('since', now), 'at': now, 'due': due,
-                                      'tasks': tasks[:6], 'alerted': previous.get('alerted', False)}
+                                      'tasks': tasks[:6], 'alerted': previous.get('alerted', False), 'idle': idle,
+                                      'idle_alerted': previous.get('idle_alerted', False) if idle else False,
+                                      'above': 'sent' if sent else 'unsent' if above else ''}
+        if idle >= 2 and not self.status['waits'][role]['idle_alerted']:
+            self.status['waits'][role]['idle_alerted'] = True
+            self.say(f'The {role} keeps answering check-ins with PAIR-WAIT, with nothing of its own running that the '
+                     'relay can see', 'problem', detail='it may be waiting for the other agent or for you: look at its pane')
+            notify(f'Agent pair — the {role} may be stuck waiting',
+                   'It answered two check-ins in a row with PAIR-WAIT, with no background work the relay can see. '
+                   'Look at its pane.')
         # A Claude woken by each helper that finishes waits again at once: say it again only when the check-in
         # moves by ten minutes or more, or ten minutes after the last line (12 lines in 5 minutes were seen).
         said = self.wait_said.get(role)
@@ -1598,7 +2166,7 @@ class Relay:
         self.wait_said[role] = ('time', due, now)
         running = ', '.join(tasks[:3]) + (', …' if len(tasks) > 3 else '') + '; ' if tasks else ''
         self.say(f'The {role} is waiting for {span_words(span * TIME_SCALE)}',
-                 detail=f'{running}the relay checks in at {clock(due)} unless it carries on first')
+                 detail=f'{running}the relay checks in at {clock(due)} unless it carries on first', message=reason[:200])
 
     def checkins(self):
         """Look in on an agent the pair waits for: at the time its PAIR-WAIT gave, or after a quiet spell, so a
@@ -1630,10 +2198,18 @@ class Relay:
                     self.status['quiet_checkins'].pop(role, None)
                     self.wait('stalled', f'The {role} has done nothing after three check-ins. Look at its pane, then Resume.')
                     return
-                text = IDLE_NOTE.format(ago=ago, owed=OWED[role].format(round=round_), carry=carry)
+                answered = self.status.get('answered_human') if role == 'orchestrator' else None
+                text = (HUMAN_IDLE_NOTE.format(ago=minutes(round(now - answered))) if answered else
+                        IDLE_NOTE.format(ago=ago, owed=OWED[role].format(round=round_), carry=carry, human=CHECKIN_HUMAN[role]))
             else:
                 tasks = (' At the end of that turn you had running: ' + ', '.join(wait['tasks']) + '.') if wait.get('tasks') else ''
-                text = CHECKIN_NOTE.format(ago=ago, tasks=tasks, carry=carry)
+                owes = (self.status['ball'] == 'coder' and self.status['open_round'] if role == 'coder' else
+                        self.status['ball'] == 'orchestrator' and self.status['round'])
+                other = 'coder' if role == 'orchestrator' else 'orchestrator'
+                owed = CHECKIN_OWED[role].format(round=round_) if owes else ''
+                above = CHECKIN_ABOVE[wait.get('above', 'unsent')].format(other=other)
+                text = CHECKIN_NOTE.format(ago=ago, tasks=tasks, above=above, carry=carry, other=other, owed=owed,
+                                           human=CHECKIN_HUMAN[role])
             if role == 'orchestrator' and self.status['shutdown'] and (
                     self.status.get('stuck_pushed') or self.status['question'] or not wait.get('tasks')):
                 text += ' ' + AWAY_WAIT  # An over-careful agent might wait all night for the human.
@@ -1676,7 +2252,8 @@ class Relay:
     def note(self, role, notes):
         with (self.dir / 'notes.md').open('a') as file:
             for text in notes:
-                file.write(f'- {time.strftime("%Y-%m-%d %H:%M")} · {role.title()}: {text}\n')
+                body = text.replace('\n', '\n  ')  # A note with a list under it stays one entry.
+                file.write(f'- {time.strftime("%Y-%m-%d %H:%M")} · {role.title()}: {body}\n')
         self.status['notes'] = self.status.get('notes', 0) + len(notes)
         for text in notes:
             self.say(f'Note for you from the {role}', message=text[:300])
@@ -1768,7 +2345,7 @@ class Relay:
             self.status.update(mode='stopped', reason='parked', waits={})
             self.say(f'Parked: {why}', 'problem', detail='the PC shuts down next; what is pending is in the conversation')
         else:
-            self.wait('needs you', f'Parked: {why}. Answer in its pane, then Resume.')
+            self.wait('needs you', f'Parked: {why}. Answer in its pane; the relay then runs again.')
 
     def away(self):
         """Shutdown chosen: a pair left waiting for the human (a pause they did not choose, or agents unable to
@@ -1786,6 +2363,58 @@ class Relay:
             failing = [f for f in self.status['failures'].values() if now - f.get('since', now) >= FAILING_PARK * TIME_SCALE]
             if failing:
                 self.park(f"the agents could not work for hours ({failing[0].get('error', 'an error')})")
+
+    def sync_shutdown(self, here=False):
+        """Follow the PC-wide shutdown choice wherever it was made (here: in this pair's own controls)."""
+        plan = shutdown_plan()
+        if self.status['mode'] != 'stopped':
+            self.status['shutdown_due'] = plan.get('due') if plan['on'] else None
+        if plan['on'] == bool(self.status['shutdown']):
+            return
+        self.status['shutdown'] = plan['on']
+        where = '' if here else ', chosen in another pair'
+        if plan['on']:
+            self.footnote(AWAY_NOTE)
+            self.say('The PC shuts down once every pair is done', 'shutdown',
+                     detail=f'on for every pair{where}; a 15-minute warning first, which you can cancel')
+            return
+        if AWAY_NOTE in self.status['footnotes']:
+            self.status['footnotes'].remove(AWAY_NOTE)  # Never sent: nothing to take back.
+        elif self.status['round'] or self.status['mode'] == 'running':
+            self.footnote(BACK_NOTE)
+        if plan.get('reason') != 'powered off':
+            self.say('The PC stays on when the pairs finish', 'shutdown', detail=f'off for every pair{where}')
+
+    def stuck_check(self):
+        """Shutdown chosen: a running pair where nothing has happened for STUCK_QUIET, and nothing is waiting on a time
+        (no PAIR-WAIT, no retry), is asked whether it is stuck; nothing for STUCK_ANSWER more and it stops, so it does
+        not keep the PC on all night."""
+        asked = self.status.get('stuck_asked')
+        if not self.status['shutdown'] or self.status['mode'] != 'running':
+            self.status.pop('stuck_asked', None)
+            return
+        now = time.time()
+        quiet = min([self.quiet_for(role) for role in ROLES] + [time.monotonic() - self.started])
+        if asked and quiet < now - asked:
+            self.status.pop('stuck_asked', None)  # Something happened since: it answered.
+            return
+        if quiet < STUCK_QUIET * TIME_SCALE or any(self.side[role] in ('working', 'delivering') for role in ROLES):
+            return
+        timed = [w for w in self.status['waits'].values() if w.get('due') and w['due'] > now]
+        timed += [f for f in self.status['failures'].values() if f.get('due') and f['due'] > now]
+        if timed or self.pending or any(screen_busy(self.panes[role]) for role in ROLES):
+            return
+        if not asked:
+            role = 'coder' if self.status['ball'] == 'coder' and self.status['open_round'] else 'orchestrator'
+            round_ = self.status['open_round'] or self.status['round']
+            self.status['stuck_asked'] = now
+            self.queue[role].insert(0, {'kind': 'nudge', 'text': QUIET_PAIR_NOTE.format(
+                minutes=minutes(round(quiet)), carry=CARRY[role].format(round=round_),
+                answer=minutes(round(STUCK_ANSWER * TIME_SCALE)))})
+            self.say(f'Nothing has happened in this pair for {minutes(round(quiet))}', 'problem',
+                     detail=f'the {role} is asked whether it is stuck; with no answer the pair stops, so the PC can go off')
+        elif now - asked >= STUCK_ANSWER * TIME_SCALE:
+            self.park(f'nothing happened for {minutes(round(quiet))}, and it did not answer the relay')
 
     def pause_reminder(self):
         """A pause the human did not choose is announced again, at most every half hour, while messages pile up."""
@@ -1927,7 +2556,12 @@ class Relay:
             if self.origin[role] is None:
                 self.origin[role] = 'relay' if role == 'orchestrator' or self.status['open_round'] else 'auto'
         elif not relayed:
-            self.origin[role] = 'you'  # Even mid-turn: an answer to the human stays with the human.
+            if self.side[role] == 'working' and self.origin[role] in ('relay', 'auto'):
+                # Typed while a relay turn runs. Claude may queue it and run it as the next turn, yet report the prompt
+                # at once (Haiku test: the coder's report was kept from the orchestrator as an answer to
+                # the human, and its answer to the human went on as the report). The turn's end checks the transcript.
+                self.queued_you[role] = (event.get('transcript_path'), event.get('prompt_id'), self.origin[role], text)
+            self.origin[role] = 'you'  # An answer to the human stays with the human.
             self.status['failures'].pop(role, None)  # The human has taken over: no retry on top of them.
             if event.get('prompt_id') and event.get('transcript_path'):
                 self.unsure[role] = (event['transcript_path'], event['prompt_id'])  # Checked against the transcript at its end.
@@ -1945,8 +2579,28 @@ class Relay:
         if role == 'orchestrator' and self.status['question']:
             self.status['question'] = None
             self.say("The orchestrator's question counts as answered", detail='you wrote in its pane')
+        if role == 'orchestrator' and self.status['mode'] == 'waiting' and self.status['reason'] == 'needs you':
+            # Parked because it needed the human: their message in its pane is what it waited for.
+            self.resume()
+            self.say('The relay runs again', detail='you wrote to the orchestrator it was parked for')
 
     def reply(self, role, text):
+        """A turn ended. If the human typed while a relay turn ran, Claude's transcript says whose turn this was: the
+        relay's when their message runs later (that next turn is theirs) or was folded into this one; theirs when they
+        stopped the relay's turn with Esc and started their own. Without a transcript it is theirs, as before."""
+        queued = self.queued_you.pop(role, None)
+        place = human_prompt_place(queued[0], queued[1], text, queued[3]) if queued else None
+        if place in ('later', 'folded'):
+            self.origin[role] = queued[2]
+            self.unsure.pop(role, None)
+        try:
+            self.turn_ended(role, text)
+        finally:
+            if place == 'later':
+                self.origin[role], self.side[role] = 'you', 'working'
+                self.unsure[role] = (queued[0], queued[1])
+
+    def turn_ended(self, role, text):
         origin, self.origin[role] = self.origin[role], None
         unsure = self.unsure.pop(role, None)
         if origin == 'you' and unsure and transcript_origin(*unsure) == 'automatic':
@@ -1972,13 +2626,19 @@ class Relay:
             return
         if not self.status[ready]:
             self.status[ready] = True
-            if self.status['round']:
-                self.say(f'The {role} has the pair brief again.')
-                if self.rebriefed.pop(role, None) == 'compact':
-                    self.briefed(role)
-            else:
+            if not self.status['round']:
                 self.say('Coder is ready.' if role == 'coder' else 'Orchestrator is ready: tell it the task in its pane.')
-            return
+                return
+            self.say(f'The {role} has the pair brief again.')
+            again = self.rebriefed.pop(role, None)
+            # Given the brief again mid-run, agents often carried on working instead of answering READY, and that turn
+            # was thrown away (scans of real pairs: five times, once a PAIR-NOW of 4,000 characters, and
+            # notes for the human). A turn that says more than READY is handled like any other.
+            if (re.fullmatch(r'[\W_]*(?:ready[\W_]*)?', text, re.I) or self.status['mode'] == 'stopped'
+                    or (role == 'coder' and not self.status['open_round'])):
+                if again == 'compact':
+                    self.briefed(role)
+                return
         if self.status['mode'] == 'stopped':
             conversation(self.dir, role.title() + ' (not forwarded)', text or '(no reply text)')
             return
@@ -1990,37 +2650,98 @@ class Relay:
             if role == 'orchestrator' and asking and not self.status['question'] and self.status['mode'] != 'stopped':
                 self.ask('\n\n'.join(asking))  # Seen live: a question put in a note; it still gets the 15-minute push.
                 asked = True
+        split = split_for_coder(text) if role == 'orchestrator' else None
+        if split and split[1] and not trivial(split[0]):
+            # Words for the human, then a header and the message for the coder: only the message goes on.
+            conversation(self.dir, 'Orchestrator → You (before its message for the coder)', split[0])
+            text, addressed = split[1], True
+        else:  # Opening with a header for the other agent: meant for it, even in an answer to the human.
+            addressed = bool((TO_CODER if role == 'orchestrator' else TO_ORCHESTRATOR).match(text))
         text = COPIED_HEADER.sub('', text, count=1).strip() or text
         # A turn of its own work ends the wait it was in (a new PAIR-WAIT carries on from it); a reply to
         # the human does not.
         previous = self.status['waits'].pop(role, None) if origin != 'you' else None
         if role == 'coder':
-            self.coder_reply(origin, text, bool(notes), previous)
+            self.coder_reply(origin, text, bool(notes), previous, addressed)
         else:
-            self.orchestrator_reply(origin, text, bool(notes), previous, asked)
+            self.orchestrator_reply(origin, text, bool(notes), previous, asked, addressed)
 
-    def coder_reply(self, origin, text, noted=False, previous=None):
+    def coder_reply(self, origin, text, noted=False, previous=None, addressed=False):
+        """The coder's turn. A line starting PAIR-SEND: goes to the orchestrator whatever the rest of the turn does:
+        inside a report it stays in the report; otherwise (a reply to the human, a wait) it goes as an update."""
+        text, sends = split_sends(text)
+        self.coder_turn(origin, text, noted, previous, sends, addressed)
+        if sends and self.status['mode'] != 'stopped':
+            self.update('\n\n'.join(sends), 'sent with PAIR-SEND')
+            self.say('The coder sent the orchestrator a message', detail='with PAIR-SEND, as an update')
+
+    def coder_turn(self, origin, text, noted, previous, sends, addressed=False):
+        """Everything of the coder's turn but its PAIR-SEND: lines; a path that forwards the turn takes them along
+        (and empties the list)."""
+        def take_sends(body):
+            together = '\n\n'.join([body] + sends if body else sends)
+            sends.clear()
+            return together
         open_round = self.status['open_round']
+        mark = marker(text)
+        send = bool(mark and mark[0] == 'send')
+        if send:
+            # The human asked it to pass this on: without PAIR-SEND its answer to them stays with them.
+            text, mark = body_of(text), None
+        elif addressed and origin == 'you':
+            # It opened with a header for the orchestrator, or "To the orchestrator:": as if it had used PAIR-SEND.
+            if mark and mark[0] == 'wait':
+                sends.append(body_of(text))  # Progress while it still waits: an update, and the wait goes on.
+                text, mark = '', None
+            else:
+                send = True
         if origin == 'auto':
             # Its background work finished after it had reported. A result goes on to the orchestrator at once: before,
             # a gate's FAIL verdict and four other results sat unseen until the orchestrator's own timer.
             # A turn that is still waiting (PAIR-WAIT) or says nothing stays here, so the two never ping-pong.
-            mark = marker(text)
-            if not text or trivial(text) or (mark and mark[0] == 'wait') or self.status['mode'] == 'stopped':
+            progress = bool(mark and mark[0] == 'wait') and len(body_of(text)) >= PROGRESS_ABOVE_WAIT
+            # "…has finished. There's nothing new to report" woke the orchestrator for nothing (Haiku).
+            unchanged = len(text) < 600 and bool(NOTHING_NEW.search(text))
+            if (not text or trivial(text) or (mark and mark[0] == 'wait' and not progress) or unchanged
+                    or self.status['mode'] == 'stopped'):
                 conversation(self.dir, 'Coder, after a background task (not forwarded)', text or '(no reply text)')
                 return
-            self.update(text)
+            self.update(take_sends(body_of(text) if progress else text))
             return
-        if not (origin == 'relay' or (origin is None and open_round)):
+        if not (origin == 'relay' or (origin is None and open_round) or send):
             conversation(self.dir, 'Coder → You (not forwarded)', text or '(no reply text)')
-            self.say('The coder answered you', detail='that reply stays with you')
+            if text or not sends:
+                self.say('The coder answered you', detail='that reply stays with you')
             if open_round:
                 self.after_you['coder'] = time.monotonic()
             return
-        mark = marker(text)
+        if send and not open_round:
+            if not text or trivial(text) or self.status['mode'] == 'stopped':
+                conversation(self.dir, 'Coder · PAIR-SEND with nothing to send (not forwarded)', text or '(no reply text)')
+                return
+            self.update(take_sends(text), 'passed on at your request')  # It owes no report, so this goes as an update.
+            self.say('The coder passed on what you asked it to send', detail='to the orchestrator as an update')
+            return
         if mark and mark[0] == 'wait':
+            # Results and reports written above PAIR-WAIT go to the orchestrator as progress, and the wait goes on
+            # (scans of 21 real pairs: 17 of 167 coder waits in one project hid results, once for 8 hours;
+            # treating such text as the report, as tried that morning, closed rounds while their jobs still ran).
+            above = body_of(text)
+            found = find_control(text)
+            if open_round and above and WAITS_FOR_OTHER.search(found[2] if found else ''):
+                # It says it waits for the orchestrator (or the human): "PAIR-WAIT: the orchestrator's answer on kelvin
+                # support" (Haiku). That wait would reach nobody; its turn is its report.
+                text, mark = above, None
+                self.say('The coder ended with PAIR-WAIT for the orchestrator', detail='its turn is passed on as its report')
+            else:
+                sent = len(above) >= PROGRESS_ABOVE_WAIT and self.status['mode'] != 'stopped'
+        if mark and mark[0] == 'wait':
+            if sent:
+                self.update(take_sends(above), 'progress, written above PAIR-WAIT',
+                            lead=PROGRESS_LEAD.format(round=open_round) if open_round else '')
+                self.say('The coder wrote its progress above PAIR-WAIT', detail='it goes to the orchestrator; the wait goes on')
             if open_round:
-                self.waiting('coder', mark[1], text, previous)
+                self.waiting('coder', mark[1], text, previous, sent=sent)
             else:
                 conversation(self.dir, 'Coder · waiting (it owes no report)', text)
             return
@@ -2028,6 +2749,16 @@ class Relay:
         self.status['quiet_checkins'].pop('coder', None)
         round_ = open_round or self.status['round']
         self.status['open_round'] = 0
+        # A message for it while it waited that has not reached it yet goes back with this report, so it is never
+        # delivered after the report as well as sent again (Haiku: the coder got --kelvin twice).
+        late = [item for item in self.queue['coder'] if item.get('extra') == 'while you wait']
+        if late:
+            self.queue['coder'] = [item for item in self.queue['coder'] if item not in late]
+            self.status['held_notes'] += [item['text'] for item in late]
+            self.say("The orchestrator's message did not reach the coder before its report",
+                     detail='it goes back to the orchestrator with the report')
+        if sends:
+            text = take_sends(text)
         if (text and trivial(text)) or (noted and not text):
             # Nothing to pass on (a lone "."): the turn goes back to the orchestrator without waking it.
             what = f'"{text[:40]}"' if text else 'a note for the human'
@@ -2052,10 +2783,12 @@ class Relay:
         if self.status['mode'] == 'paused':
             self.say("Holding the coder's report until you resume.")
 
-    def update(self, text):
-        """The coder's result from work that finished after its report: to the orchestrator, ending any wait it is in.
-        Updates that pile up while the orchestrator is busy go as one message."""
-        conversation(self.dir, 'Coder → Orchestrator · update after its background work', text)
+    def update(self, text, why='update after its background work', lead=''):
+        """The coder's result from work that finished after its report (or a message the human asked it to pass on,
+        or progress written above PAIR-WAIT): to the orchestrator, ending any wait it is in. Updates that pile up while
+        the orchestrator is busy go as one."""
+        conversation(self.dir, f'Coder → Orchestrator · {why}', text)
+        text = lead + text
         queued = next((item for item in self.queue['orchestrator'] if item['kind'] == 'update'), None)
         if queued:
             queued['text'] += '\n\n---\n\n' + text
@@ -2064,24 +2797,75 @@ class Relay:
         if self.status['mode'] == 'paused':
             self.say("Holding the coder's update until you resume.")
 
-    def orchestrator_reply(self, origin, text, noted=False, previous=None, asked=False):
-        if not text and not noted:
+    def orchestrator_reply(self, origin, text, noted=False, previous=None, asked=False, addressed=False):
+        """The orchestrator's turn. Its reply to the relay (a report, a note) goes to the coder. Its answer to the human
+        stays with them once the work has begun, unless it ends with PAIR-SEND (or PAIR-NOW, or opens with a header for
+        the coder); lines starting PAIR-SEND: go to the coder on their own. Before the first round the human's message
+        is the task, and the reply to it goes to the coder."""
+        # Talking with the orchestrator must not turn into work for the coder. Each answer
+        # to the human went on as the next round (or rode along while the coder worked), even a status answer or a question.
+        human = origin == 'you' and bool(self.status['round'])
+        sends = []
+        if human:
+            text, sends = split_sends(text)
+        if not text and not noted and not sends:
             conversation(self.dir, 'Orchestrator (not forwarded)', '(no reply text)')
             self.say('The orchestrator ended its turn without a reply; nothing to forward.', 'problem')
             return
         mark = marker(text)
+        whole = bool(mark and mark[0] == 'send')
+        if mark and mark[0] in ('send', 'now'):
+            text = body_of(text) or text  # The word itself is not passed on.
+            mark = None if whole else mark
+        explicit = whole or addressed or bool(mark and mark[0] == 'now')
+        if human and explicit:
+            human = False  # Meant for the coder as a whole.
+            text, sends = '\n\n'.join(part for part in [text, *sends] if part), []
+        if human and sends and mark and mark[0] in ('wait', 'ask', 'stuck'):
+            self.instruct('\n\n'.join(sends))  # Its PAIR-SEND: lines go on whatever the rest of the turn does.
+            sends = []
         if mark and mark[0] == 'done':
+            jobs = self.pair_jobs() if self.status['shutdown'] and not self.status.get('done_pushed') else []
+            if jobs:
+                # They keep the PC on while they work: once, the orchestrator is asked to stop what is not needed.
+                self.status['done_pushed'] = True
+                conversation(self.dir, 'Orchestrator · done (asked about the jobs still running)', text)
+                self.queue['orchestrator'].insert(0, {'kind': 'nudge', 'text': JOBS_DONE_NOTE.format(
+                    jobs='; '.join(job_line(job) for job in jobs))})
+                self.say('The orchestrator ended with PAIR-DONE while jobs from this folder still run', 'shutdown',
+                         detail='it is asked once to stop what is not needed')
+                return
             # Final: the relay stops and lets the panes go, so nothing said afterwards is forwarded.
             conversation(self.dir, 'Orchestrator · done', text)
             self.status.update(mode='stopped', reason='done', held_notes=[], footnotes=[], waits={}, question=None)
             self.say('✓ Finished: the orchestrator ended the relay with PAIR-DONE.', 'done')
             notify('Agent pair — finished', self.config['folder'].replace(str(HOME), '~'))
             return
-        if self.status['mode'] != 'running' and origin != 'relay':
+        if self.status['mode'] != 'running' and origin != 'relay' and not (explicit or sends):
             conversation(self.dir, 'Orchestrator → You (not forwarded: relay paused)', text)
             self.say('The orchestrator answered you while the relay is paused', detail='that reply stays with you')
             return
+        if human and not (mark and mark[0] in ('wait', 'ask', 'stuck')):
+            self.status['answered_human'] = time.time()  # The check-in after a quiet spell says so.
+            if (self.status['waits'].get('orchestrator') or {}).get('implicit'):
+                del self.status['waits']['orchestrator']  # Its quiet spell starts again from this answer.
+            if text and not trivial(text):
+                conversation(self.dir, 'Orchestrator → You (not sent to the coder)', text)
+            if not sends:
+                self.say('The orchestrator answered you', detail='that reply stays with you; nothing went to the coder')
+                return
+            self.say('The orchestrator answered you', detail='its PAIR-SEND: lines go to the coder; the rest stays with you')
+            self.instruct('\n\n'.join(sends))
+            return
+        self.status.pop('answered_human', None)
+        found = find_control(text) if mark and mark[0] == 'wait' else None
+        if found and WAITS_FOR_HUMAN.search(found[2]) and body_of(text) and not self.status['question']:
+            # "PAIR-WAIT for the human's answer": PAIR-WAIT reaches nobody, so it is their question (Haiku
+            # waited on the human that way and was never answered).
+            self.ask(body_of(text))
+            return
         if (mark and mark[0] == 'wait') or trivial(text):
+            self.idle_coder_check(origin, text)
             self.waiting('orchestrator', mark[1] if mark else None, text, previous)
             return
         if mark and mark[0] == 'ask':
@@ -2103,10 +2887,30 @@ class Relay:
             else:
                 self.park('the orchestrator cannot go on without you', body_of(text) or text)
             return
+        self.instruct(text, urgent=bool(mark and mark[0] == 'now'))
+
+    def idle_coder_check(self, origin, text):
+        """A wait before the coder has had any work, after words that were probably meant for it (or speak of it as
+        busy): the orchestrator hears at once that nothing went, rather than at the check-in."""
+        above = body_of(text)
+        # Only before the coder's first round: later, a wait while the coder idles is often right (its background
+        # judges finish after its report; a job outside both agents), and the check-in at the time given covers it.
+        if (origin == 'you' or self.status['ball'] != 'orchestrator' or self.status['open_round'] or self.status['round']
+                or not above or trivial(above) or self.status['mode'] != 'running' or self.status.get('idle_told') == 0):
+            return
+        if self.background['orchestrator'] and not re.search(r'\bcoder\b', above, re.I):
+            return  # It waits on its own helper or job.
+        self.status['idle_told'] = 0
+        self.queue['orchestrator'].insert(0, {'kind': 'nudge', 'text': CODER_IDLE_NOTE})
+        self.say('The orchestrator ended with PAIR-WAIT, but the coder has nothing to do', 'problem',
+                 detail='it is told that nothing was sent')
+
+    def instruct(self, text, urgent=False):
+        """The orchestrator's message for the coder: the next round, or, while the coder still owes a report, straight
+        to it if it waits, at once if urgent, and otherwise back to the orchestrator with that report."""
         self.status['stuck_pushed'] = False
-        urgent = bool(mark and mark[0] == 'now')
-        if urgent:
-            text = body_of(text) or text
+        self.status.pop('done_pushed', None)
+        self.status.pop('answered_human', None)
         self.status['waits'].pop('orchestrator', None)
         self.status['quiet_checkins'].pop('orchestrator', None)
         if self.status['ball'] == 'coder':
@@ -2126,6 +2930,9 @@ class Relay:
             if open_round:
                 self.say("Holding the orchestrator's message",
                          detail=f'the coder is still on round {round_}; it goes back to the orchestrator with that report')
+            elif self.status['mode'] == 'running':
+                self.say("Holding the orchestrator's message",
+                         detail=f'round {round_} is on its way to the coder; it goes back to the orchestrator with that report')
             else:
                 why = f" ({self.status['reason']})" if self.status['reason'] else ''
                 self.say("Holding the orchestrator's message",
@@ -2218,7 +3025,8 @@ class Relay:
                 # yours, so it gets the brief again now. Its READY is not forwarded.
                 self.queue[role] = [item for item in self.queue[role] if item['kind'] != 'setup']
                 self.queue[role].insert(0, {'kind': 'setup', 'handshake': True,
-                                            'text': setup_text(self.config, role, extra=self.reminders_for(role))})
+                                            'text': setup_text(self.config, role, extra=self.reminders_for(role),
+                                                               again=bool(self.status['round']))})
                 self.status['reminders'].pop(role, None)
                 self.rebriefed[role] = 'compact'
                 self.say(f"The {role}'s conversation was compacted", detail='it gets the pair brief again')
@@ -2407,7 +3215,10 @@ class Relay:
                 self.status['open_round'] = item['round']
                 self.status['relayed']['orchestrator'] += not again
             elif kind == 'update':
-                self.status['ball'] = 'orchestrator'  # Held messages and relay notes wait for a report or a note.
+                # The turn stays where it is: while a round is open or queued, the orchestrator's reply to an update goes
+                # to the waiting coder or back with its report (handing it the turn made its reply a
+                # second round for a coder already on round 3). Held messages and relay notes wait for a report.
+                pass
             else:
                 self.status.update(ball='orchestrator', held_notes=[], footnotes=[])
                 if kind == 'report':
@@ -2416,7 +3227,7 @@ class Relay:
             who, what = {'instruction': ('Orchestrator → Coder', f"round {item.get('round')}"
                                                                     + (f" · {item['extra']}" if item.get('extra') else '')),
                          'report': ('Coder → Orchestrator', f"round {item.get('round')}"),
-                         'update': ('Coder → Orchestrator', 'update after its background work'),
+                         'update': ('Coder → Orchestrator', 'update'),
                          'note': ('Relay → Orchestrator', 'note')}[kind]
             self.say(who, detail=f'{what} · {len(body):,} chars', message=body[:300])
 
@@ -2433,14 +3244,9 @@ class Relay:
                 self.queue['orchestrator'].insert(0, {'kind': 'answer', 'text': answer})
                 self.say('Your answer goes to the orchestrator.' if self.status['mode'] == 'running' else
                          'Your answer goes to the orchestrator when you resume.')
-            elif command in ('shutdown-on', 'shutdown-off'):
-                self.status['shutdown'] = command == 'shutdown-on'
-                if self.status['shutdown']:
-                    self.footnote(AWAY_NOTE)
-                elif AWAY_NOTE in self.status['footnotes']:
-                    self.status['footnotes'].remove(AWAY_NOTE)
-                self.say('The PC shuts down 15 minutes after the pair finishes (you can still cancel).'
-                         if self.status['shutdown'] else 'The PC stays on when the pair finishes.', 'shutdown')
+            elif command in ('shutdown-on', 'shutdown-off', 'shutdown-cancel'):
+                set_shutdown(command == 'shutdown-on', by=self.config.get('id', ''), reason='by you')
+                self.sync_shutdown(here=True)
             if command == 'pause' and self.status['mode'] == 'running':
                 self.status['mode'], self.status['reason'] = 'paused', 'by you'
                 self.say('Paused. Replies are held until you resume; you can talk to either agent.')
@@ -2493,7 +3299,7 @@ class Relay:
                 and self.side['coder'] == 'idle' and self.status['open_round'] and not self.queue['coder']
                 and 'coder' not in self.pending and not self.status['waits'].get('coder')):
             del self.after_you['coder']
-            self.queue['coder'].insert(0, {'kind': 'nudge', 'text': ENDED_NOTE['coder']})
+            self.queue['coder'].insert(0, {'kind': 'nudge', 'text': AFTER_YOU_NOTE.format(round=self.status['open_round'])})
             self.say('The coder still owes its report after talking to you; sending it a note.')
         for role in ROLES:
             pane = self.panes[role]
@@ -2613,7 +3419,9 @@ class Relay:
         self.questions()
         self.deliver()
         self.pause_reminder()
+        self.sync_shutdown()
         self.away()
+        self.stuck_check()
         self.startup_warning()
         self.watchdog()
         self.panes_alive()
@@ -2621,25 +3429,30 @@ class Relay:
 
     # shutting down when the pair is done
     def power_off(self):
-        """The human chose it when starting the pair: after PAIR-DONE a 15-minute warning they can cancel, then a
-        normal shutdown once nothing else is working (no other pair running, no agent in the middle of a turn)."""
-        due = time.time() + SHUTDOWN_DELAY * TIME_SCALE
+        """The shutdown is on (for every pair) and this pair is done or parked: the PC goes off once every pair is done
+        and nothing else works (no agent mid-turn, no agent-budget job still working), after one 15-minute warning for
+        the whole PC (the first pair to finish must not decide for the others). One finished
+        relay leads the countdown; the others wait and take over if it goes. Keep the PC on, in the notification or in
+        any pair's controls, switches the shutdown off for every pair."""
+        import fcntl
         done = self.status['reason'] == 'done'
-        self.status['shutdown_due'] = due
-        self.save()
-        self.say(f'The PC shuts down at {clock(due)}', 'shutdown',
-                 detail='to keep it on: Keep the PC on in the notification, or right-click → Pair controls')
-        try:
-            notice = subprocess.Popen(['notify-send', '-a', 'Agent pair', '-i', 'system-shutdown', '-u', 'critical', '-w',
-                                       '-A', 'cancel=Keep the PC on',
-                                       f'Agent pair {"finished" if done else "stopped: it needs you"} — shutting down at {clock(due)}',
-                                       ('The work is done.' if done else "What it needs is in the orchestrator's last message.")
-                                       + ' Choose Keep the PC on to cancel.'],
-                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-                                      start_new_session=True)
-        except OSError:
-            notice = None
-        blockers, checked = None, 0
+        leader, notice, blockers, checked, tried, due = None, None, None, -1e9, -1e9, None
+        self.say('The PC shuts down once every pair is done', 'shutdown', detail='this pair is done; the others are checked')
+
+        def warn(when):
+            try:
+                return subprocess.Popen(['notify-send', '-a', 'Agent pair', '-i', 'system-shutdown', '-u', 'critical', '-w',
+                                         '-A', 'cancel=Keep the PC on',
+                                         f'Agent pair {"finished" if done else "stopped: it needs you"} — shutting down at '
+                                         f'{clock(when)}',
+                                         ('Every pair is done.' if done else "Every pair is done or needs you; what this one "
+                                          "needs is in the orchestrator's last message.")
+                                         + ' Choose Keep the PC on to cancel, for every pair.'],
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                        text=True, start_new_session=True)
+            except OSError:
+                return None
+
         try:
             while True:
                 cancel = False
@@ -2652,24 +3465,62 @@ class Relay:
                     path.unlink(missing_ok=True)
                     cancel = cancel or command in ('shutdown-cancel', 'shutdown-off')
                 if cancel:
+                    set_shutdown(False, by=self.config.get('id', ''), reason='kept on')
+                plan = shutdown_plan()
+                if not plan['on']:
                     self.status['shutdown'], self.status['shutdown_due'] = False, None
                     self.save()
-                    self.say('Shutdown cancelled', 'shutdown', detail='the PC stays on')
+                    if plan.get('reason') != 'powered off':
+                        self.say('Shutdown cancelled', 'shutdown', detail='the PC stays on, for every pair')
                     return
-                if time.time() >= due and time.monotonic() - checked >= 15:
+                if leader is None and time.monotonic() - tried >= 5:
+                    tried = time.monotonic()
+                    STATE.mkdir(parents=True, exist_ok=True)
+                    handle = open(STATE / 'shutdown.leader', 'a')
+                    try:
+                        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        leader = handle
+                    except OSError:
+                        handle.close()  # Another finished pair leads the countdown.
+                if leader is None:
+                    if self.status.get('shutdown_due') != plan.get('due'):
+                        self.status['shutdown_due'] = plan.get('due')
+                        self.save()
+                    time.sleep(1)
+                    continue
+                if time.monotonic() - checked >= 15 or (due and time.time() >= due):
                     checked = time.monotonic()
                     found = self.other_activity()
-                    if not found:
-                        break
                     if found != blockers:
                         blockers = found
-                        self.say('The shutdown waits for other work', 'shutdown', detail='; '.join(found))
-                self.flash()
+                        if found:
+                            self.say('The PC shuts down once the other work is done', 'shutdown', detail='; '.join(found))
+                    if found and due:
+                        due = None  # Something works again: a fresh warning once it is done.
+                        set_shutdown_due(None)
+                        if notice is not None and notice.poll() is None:
+                            notice.terminate()
+                        notice = None
+                    elif not found and not due:
+                        due = time.time() + SHUTDOWN_DELAY * TIME_SCALE
+                        set_shutdown_due(due)
+                        self.say(f'The PC shuts down at {clock(due)}', 'shutdown',
+                                 detail='to keep it on: Keep the PC on in the notification, or right-click → Pair controls')
+                        notice = warn(due)
+                    elif not found and time.time() >= due:
+                        break
+                if self.status.get('shutdown_due') != due:
+                    self.status['shutdown_due'] = due
+                    self.save()
+                if due:
+                    self.flash()
                 time.sleep(1)
         finally:
             self.flash(on=True)
             if notice is not None and notice.poll() is None:
                 notice.terminate()
+        # Off again before the PC goes, so the next pairs do not inherit it.
+        set_shutdown(False, by=self.config.get('id', ''), reason='powered off')
         self.status['shutdown_due'] = None
         self.save()
         self.say('Saving the Workspace layout, then shutting down.', 'shutdown')
@@ -2686,6 +3537,8 @@ class Relay:
         if problem:
             self.say('Could not shut down: ' + str(problem)[:200], 'problem')
             notify('Agent pair — could not shut down', str(problem)[:300])
+        if leader is not None:
+            leader.close()
 
     def flash(self, on=None):
         """Ghostty draws no blinking text, so the countdown flag flashes by itself: amber, then dark, each second.
@@ -2700,15 +3553,20 @@ class Relay:
             tmux('refresh-client', '-S', '-t', client, check=False)
 
     def other_activity(self):
-        """What a shutdown waits for: another pair still running, or an agent anywhere in the middle of a turn."""
+        """What a shutdown waits for: another pair still running (its relay alive), an agent anywhere in the middle of a
+        turn, or a job started through agent-budget that is still working."""
         found = []
         for folder in sorted((STATE / 'pairs').glob('*')):
             if folder == self.dir:
                 continue
             status, config = read_json(folder / 'status.json', {}), read_json(folder / 'config.json', {})
             relay = config.get('relay_pane') or ''
-            if status.get('mode') == 'running' and relay and tmux('display-message', '-p', '-t', relay, '#{@pair_dir}',
-                                                                   check=False).stdout.strip() == str(folder):
+            try:
+                fresh = time.time() - (folder / 'status.json').stat().st_mtime < 300  # A live relay saves it each second.
+            except OSError:
+                fresh = False
+            if (status.get('mode') == 'running' and relay and fresh and tmux('display-message', '-p', '-t', relay,
+                                                                               '#{@pair_dir}', check=False).stdout.strip() == str(folder)):
                 found.append('the pair in ' + str(config.get('folder', '?')).replace(str(HOME), '~'))
         result = tmux('list-panes', '-a', '-F', SEP.join('#{' + f + '}' for f in PANE_FIELDS), check=False)
         for line in result.stdout.splitlines():
@@ -2716,7 +3574,66 @@ class Relay:
             agent = running_agent(info)
             if agent and (busy(info) or screen_busy(info['pane_id'])):
                 found.append(f'{agent.title()} working in {info["@name"] or info["pane_id"]}')
+        found += ['the job ' + job_line(job) for job in self.working_jobs()]
         return found
+
+    def working_jobs(self):
+        """Jobs started through agent-budget that used the processor in the last JOB_IDLE; a new one counts at first.
+        One that has done nothing that long (finished but never exited, or hung) is left out, and said once."""
+        seen = self.__dict__.setdefault('job_seen', {})
+        idle_said = self.__dict__.setdefault('job_idle_said', set())
+        now, tick = time.monotonic(), os.sysconf('SC_CLK_TCK')
+        working = []
+        for job in budget_jobs():
+            key = (job['pid'], job.get('start'))
+            ticks, since = seen.get(key, (None, now))
+            if ticks is None or job['ticks'] - ticks >= JOB_CPU * tick:
+                seen[key] = ticks, since = job['ticks'], now
+            if now - since < JOB_IDLE * TIME_SCALE:
+                working.append(job)
+            elif key not in idle_said:
+                idle_said.add(key)
+                self.say('A job no longer keeps the PC on', 'shutdown',
+                         detail=f'{job_line(job)} has used no processor time for {minutes(round(JOB_IDLE * TIME_SCALE))}')
+        return working
+
+    def pair_jobs(self):
+        """Jobs started through agent-budget in this pair's folder that still run."""
+        folder = Path(self.config['folder']).resolve()
+        jobs = []
+        for job in budget_jobs():
+            try:
+                Path(job.get('cwd') or '/').resolve().relative_to(folder)
+            except ValueError:
+                continue
+            jobs.append(job)
+        return jobs
+
+    def farewell(self):
+        """Tell each agent still running that the relay is off, so it stops reaching for it. Best effort: an agent
+        that is busy gets a few seconds to finish, then the note waits in its input like any typed message."""
+        reason, told = self.status.get('reason') or '', []
+        jobs = self.pair_jobs()
+        for role in ROLES:
+            other = 'coder' if role == 'orchestrator' else 'orchestrator'
+            why = FAREWELL_WHY.get(reason, f'the {other} disconnected')
+            why = why[role] if isinstance(why, dict) else why
+            text = FAREWELL.format(head=header('relay', role, 'relay off'), why=why, other=other)
+            if jobs:  # A job left running keeps the GPU budget, and with the shutdown on, the PC on.
+                text += FAREWELL_JOBS.format(jobs='; '.join(job_line(job) for job in jobs),
+                                             why=': the PC stays on while it works' if shutdown_plan()['on'] else '')
+            try:
+                deadline = time.monotonic() + 10
+                while screen_busy(self.panes[role]) and time.monotonic() < deadline:
+                    time.sleep(0.5)
+                self.send(role, text)
+            except (AgentGone, OSError, subprocess.SubprocessError):
+                continue  # Gone with its pane, or back at the shell: nobody to tell.
+            told.append(role)
+            conversation(self.dir, f'Relay → {role.title()} · relay off', text)
+        self.status['farewell'] = told
+        if told:
+            self.say('Told the ' + ' and the '.join(told) + ' that the relay is off.', 'quiet')
 
     def loop(self):
         roles = self.config['roles']
@@ -2742,8 +3659,13 @@ class Relay:
                 time.sleep(2)
             time.sleep(0.4)
         self.save()
-        if self.status['reason'] in ('done', 'parked') and self.status.get('shutdown'):
-            release(self.dir, self.config, keep_relay=True)  # Pair controls stay reachable to cancel.
+        shutdown = self.status['reason'] in ('done', 'parked') and shutdown_plan()['on']
+        # Pair controls stay reachable to cancel the shutdown. The panes go first, so the agents' answers to the
+        # relay-off note reach no pair.
+        release(self.dir, self.config, keep_relay=shutdown)
+        self.farewell()
+        self.save()
+        if shutdown:
             self.power_off()
         release(self.dir, self.config)  # Right-click → Pair two agents… can pair the same agents again.
         print('\nThe relay has stopped. Close this pane when you are done; pair again for a new task.\nConversation: '
@@ -2809,7 +3731,7 @@ def status_text(directory, me=None):
     if status.get('urgent'):
         lines.append('An urgent message waits for the coder to read it after its current command.')
     if status.get('shutdown'):
-        lines.append('The PC shuts down 15 minutes after the pair finishes.')
+        lines.append('The PC shuts down once every pair is done (a 15-minute warning first; on for every pair).')
     return '\n'.join(lines)
 
 
@@ -2842,8 +3764,8 @@ def controls(pane_id, directory):
         if status.get('notes'):
             rows += [('notes', f"Read the notes the agents left for you ({status['notes']})")]
         if mode != 'stopped':
-            rows += [('shutdown-off', 'Keep the PC on when this pair finishes (now: shut down)') if status.get('shutdown')
-                     else ('shutdown-on', 'Shut down the PC when this pair finishes')]
+            rows += [('shutdown-off', 'Keep the PC on when the pairs finish (now: shut down; for every pair)')
+                     if shutdown_plan()['on'] else ('shutdown-on', 'Shut down the PC once every pair is done (for every pair)')]
     if mode == 'stopped' and status.get('shutdown_due'):
         pass
     elif config.get('relay_position', 'bottom') == 'left':
@@ -2921,13 +3843,13 @@ def choose_pairing(pane_id):
         start_from_pane(pane_id)
         return
     rows.append(('new', 'Start two new agents in a new Pair window…'))
-    shutdown = False
+    shutdown = shutdown_plan()['on']
     while True:
         args = ['--list', '--title=Pair two agents', '--width=640', f'--height={185 + 33 * (len(rows) + 1)}',
                 '--text=' + markup(text, LABEL_COLOURS['grey']), '--column=ID', '--column=Pairing', '--hide-column=1',
                 '--print-column=1', '--hide-header', '--ok-label=Pair']
-        switch = ('When the pair finishes: shut down the PC (choose this row to keep it on)' if shutdown else
-                  'When the pair finishes: keep the PC on (choose this row to shut it down)')
+        switch = ('When every pair finishes: shut down the PC, for all pairs (choose this row to keep it on)' if shutdown else
+                  'When every pair finishes: keep the PC on (choose this row to shut it down, for all pairs)')
         for key, label in rows + [('when-done', switch)]:
             args += [key, label]
         selected = dialog(*args)
@@ -2985,7 +3907,7 @@ def main():
     sub = parser.add_subparsers(dest='command')
     starting = sub.add_parser('start', help='Start a pair (no options: open the clickable form)')
     starting.add_argument('--folder', default=os.getcwd())
-    starting.add_argument('--orchestrator', help='codex:gpt-6-astra[:effort] or claude:claude-fable-5-1[:effort]')
+    starting.add_argument('--orchestrator', help='codex:gpt-6-astra[:effort], claude:claude-fable-5-1[:effort] or opencode:opencode/deepseek-v4.1-flash-free')
     starting.add_argument('--coder', help='Same format as --orchestrator')
     starting.add_argument('--task', default='')
     starting.add_argument('--task-file')
@@ -3022,12 +3944,34 @@ def main():
     menu = sub.add_parser('action')
     menu.add_argument('pane')
     sub.add_parser('hook')
+    telling = sub.add_parser('human-context', help="The line added to the human's message (the prompt on stdin); the "
+                             "Workspace's hook asks it for a joined Claude")
+    telling.add_argument('pair')
+    telling.add_argument('role')
     sub.add_parser('models', help='List the agent:model choices')
     sub.add_parser('colours', help='Show a sample of the relay strip in its colours')
+    public = sub.add_parser('is-public', help='Exit 0 when a folder is on the public list (the OpenCode wrapper asks this)')
+    public.add_argument('folder', nargs='?', default=os.getcwd())
+    sub.add_parser('public-data', help='Print the public dataset folders (one per line); the OpenCode wrapper mounts them read-only')
     args = parser.parse_args()
     try:
+        if args.command == 'public-data':
+            for path in public_data_folders():
+                print(path)
+            return 0
+        if args.command == 'is-public':
+            root = public_root(args.folder)
+            if root:
+                print(root)  # the sandbox opens exactly this folder
+                return
+            sys.exit(f'{args.folder} is not on the public list in {VISIBILITY_NOTE}, so OpenCode (a third-party model '
+                     'gateway) will not run here. Add the folder to that list if it really is public.')
         if args.command == 'hook':
             hook()
+        elif args.command == 'human-context':
+            context = human_context(args.pair, args.role, sys.stdin.read()) if args.role in ROLES else None
+            if context:
+                print(context)
         elif args.command == 'relay':
             Relay(args.pair).loop()
         elif args.command == 'run-agent':
@@ -3036,7 +3980,7 @@ def main():
             action(args.pane)
         elif args.command == 'colours':
             sample = [('Coder is ready.', '', '', ''), ('You messaged the orchestrator.', '', '', ''),
-                      ('The PC shuts down 15 minutes after the pair finishes (you can still cancel).', 'shutdown', '', ''),
+                      ('The PC shuts down once every pair is done', 'shutdown', 'on for every pair; a 15-minute warning first, which you can cancel', ''),
                       ('Orchestrator → Coder', '', 'round 1 · 3,238 chars', 'Claude, proceed with the agreed desktop prototype…'),
                       ('Coder → Orchestrator', '', 'round 2 · 610 chars', 'Final render delivered to research/…/delivery/. Every check passes…'),
                       ('The coder answered you', '', 'that reply stays with you', ''),
@@ -3079,13 +4023,13 @@ def main():
                 if bool(pane) == bool(spec):
                     raise ValueError(f'Give either --{role}-pane or --{role}.')
                 sides[role] = {'pane': pane} if pane else {'spec': parse_spec(spec)}
-            print(join(sides, args.task, shutdown=args.shutdown_when_done))
+            print(join(sides, args.task, shutdown=True if args.shutdown_when_done else None))
         else:
             options = args if args.command == 'start' else None
             if options and options.orchestrator and options.coder:
                 task = Path(options.task_file).read_text() if options.task_file else options.task
                 chosen = {'orchestrator': parse_spec(options.orchestrator), 'coder': parse_spec(options.coder),
-                          'task': task, 'shutdown': options.shutdown_when_done}
+                          'task': task, 'shutdown': True if options.shutdown_when_done else None}
                 folder = options.folder
             else:
                 folder = options.folder if options else os.getcwd()
@@ -3099,10 +4043,10 @@ def main():
             else:
                 attach(session)
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
-        if args.command == 'hook':
+        if args.command in ('hook', 'human-context'):
             return 0
-        if sys.stdin.isatty():
-            print('agent-pair: ' + str(exc), file=sys.stderr)
+        if sys.stdin.isatty() or not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
+            print('agent-pair: ' + str(exc), file=sys.stderr)  # no screen (a sandboxed agent) means no dialog either
         else:
             dialog('--error', '--title=Agent pair', '--text=' + markup(str(exc)))
         return 1

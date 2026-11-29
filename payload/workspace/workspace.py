@@ -1302,6 +1302,16 @@ def forward_to_pair(target, event):
         json.dump(data, file, ensure_ascii=False)
         temp = Path(file.name)
     temp.replace(events / f'{time.time_ns()}-{values[1]}.json')
+    if name == 'UserPromptSubmit' and event.get('prompt'):
+        # What the human types carries a line saying where the agent's answer goes (agent-pair decides).
+        try:
+            context = subprocess.run([os.environ.get('WORKSPACE_AGENT_PAIR', str(HOME / '.local/bin/agent-pair')),
+                                      'human-context', values[0], values[1]], input=event['prompt'], text=True,
+                                     capture_output=True, timeout=5).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            context = ''
+        if context:
+            print(json.dumps({'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': context}}))
 
 
 def take_urgent(directory, role):

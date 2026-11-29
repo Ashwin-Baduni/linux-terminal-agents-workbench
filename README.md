@@ -38,6 +38,8 @@ Close a workspace and it is saved. Open it again and everything is where you lef
 
 **Agent pairs.** Two agents that hand work to each other.
 
+**OpenCode, if you want it.** A third kind of agent for pairs. It stays in a sandbox and works only in folders you mark as public.
+
 **Shared memory.** One memory your agents share.
 
 **Clipboard history.** Super+V, kept in RAM.

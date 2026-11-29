@@ -33,8 +33,10 @@ class Manifest(unittest.TestCase):
     def test_sound(self):
         self.assertEqual(problems(MANIFEST), [])
 
-    def test_default_includes_every_component(self):
-        self.assertEqual(set(MANIFEST.closure(MANIFEST.default)), set(MANIFEST.components))
+    def test_default_includes_every_component_but_the_optional_ones(self):
+        optional = {name for name, component in MANIFEST.components.items() if component.get('optional')}
+        self.assertEqual(optional, {'opencode'})
+        self.assertEqual(set(MANIFEST.closure(MANIFEST.default)), set(MANIFEST.components) - optional)
 
     def test_dependencies(self):
         self.assertEqual(MANIFEST.closure(['agents']), ['terminal', 'workspace', 'agents'])
@@ -83,10 +85,10 @@ class Manifest(unittest.TestCase):
 
 
 class Staged(unittest.TestCase):
-    """The home tests/run.py staged with the default components."""
+    """The home tests/run.py staged with every component, the optional ones too."""
 
     def test_every_entry_landed(self):
-        for entry in MANIFEST.select():
+        for entry in MANIFEST.select(list(MANIFEST.components)):
             path = HOME / entry.target
             if entry.kind == 'merge':
                 continue
@@ -102,7 +104,7 @@ class Staged(unittest.TestCase):
             self.assertEqual(path.stat().st_mode & 0o777, entry.mode, entry.target)
 
     def test_rendered_for_the_staged_home_only(self):
-        for entry in MANIFEST.select():
+        for entry in MANIFEST.select(list(MANIFEST.components)):
             if not entry.source or entry.kind == 'merge':
                 continue
             data = (HOME / entry.target).read_bytes()
@@ -128,7 +130,8 @@ class Staged(unittest.TestCase):
 
     def test_python_compiles(self):
         for path in [HOME / '.local/share/workspace/workspace.py',
-                     *[p for p in (HOME / '.local/bin').iterdir() if p.read_bytes().startswith(b'#!/usr/bin/env python3')]]:
+                     *[p for p in (HOME / '.local/bin').iterdir()
+                       if p.read_bytes().startswith((b'#!/usr/bin/env python3', b'#!/usr/bin/python3'))]]:
             compile(path.read_bytes(), str(path), 'exec')
 
     def test_shell_syntax(self):

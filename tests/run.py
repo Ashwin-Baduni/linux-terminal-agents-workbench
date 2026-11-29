@@ -6,10 +6,10 @@
   tests/run.py memory repo   only the named suites
   tests/run.py --keep        leave the scratch folder for inspection
 
-The runner stages the default components into a new folder under the system temporary
-directory and runs each suite with HOME pointing there, so nothing reads or changes
-the real home. The suites need tmux, git, bash and Python 3.11+; the workspace check
-also needs Yazi.
+The runner stages every component, the optional ones too, into a new folder under the
+system temporary directory and runs each suite with HOME pointing there, so nothing
+reads or changes the real home. The suites need tmux, git, bash and Python 3.11+; the
+workspace check also needs Yazi, and the OpenCode sandbox tests bubblewrap.
 """
 import argparse
 from pathlib import Path
@@ -29,6 +29,8 @@ SUITES = {
     'memory': ['memory/test_ai_memory.py'],
     'copy': ['workspace/test_copy_everything.py'],
     'workspace': ['workspace/check_workspace.py', 'workspace/test_reopen.py'],
+    'opencode': ['agents/test_opencode.py'],
+    'budget': ['agents/test_agent_budget.py'],
     'relay': ['agents/test_offline.py'],
 }
 SLOW = {'relay'}
@@ -50,7 +52,7 @@ def main():
     home = scratch / 'home'
     results = []
     try:
-        written = support.stage(home)
+        written = support.stage_everything(home)
         print(f'Staged {len(written)} files into {home}', flush=True)
         env = support.environment(home)
         for name in chosen:
