@@ -1,6 +1,6 @@
-# Handoff — 2026-10-11
+# Summary
 
-The workbench now has a sanitized source tree, a working installer and rollback, documentation and a completed Ubuntu 26.04 / GNOME 50 Wayland rehearsal. Work is committed locally on `feature/sanitized-source-tree`. Nothing has been pushed or merged.
+The workbench has a sanitized source tree, a working installer and rollback, documentation and a completed Ubuntu 26.04 / GNOME 50 Wayland rehearsal. It is published on `main`, and changes to the setup it came from arrive as numbered updates.
 
 ## What is included
 
@@ -41,7 +41,7 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The repository, publication, installer, memory and copy suites passed, along with all nine workspace scenarios and 73 offline relay tests. The real VM passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore, rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
+The latest offline run, on 2026-11-29, passed the repository, publication, installer, memory, copy and OpenCode suites, all nine workspace scenarios, the reopen tests and 161 offline relay tests. The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
 
 Sign-ins and a pair of authenticated agents still need your accounts. Hardware-specific display and voice behavior were not tested in the VM. Only Ubuntu 26.04, GNOME 50, Wayland and amd64 are currently accepted for a real install.
 

@@ -1,8 +1,28 @@
-# Verification record — 2026-10-11
+# Verification record
+
+## Latest offline run — 2026-11-29
+
+These suites ran for "Workspace v8 update" (`969658a`). Each installed that checkout into a scratch home with every component staged, the optional OpenCode one included.
+
+| Suite | Result |
+|---|---|
+| Repository and manifest | 29 passed |
+| Publication scanner regressions | 11 passed |
+| Installer and recovery | 65 passed |
+| Shared memory | 32 passed |
+| Copy everything | 12 passed |
+| Workspace scenarios | 9 passed |
+| Workspace reopen | 12 passed |
+| OpenCode wrapper and sandbox | 49 passed, 1 skipped because OpenCode itself was not installed |
+| Offline relay | 161 passed |
+
+The `agent-budget` suite skipped its checks because another job was running on the machine, so exact numbers could not be asserted. The desktop rehearsal was not repeated for this run.
+
+## Release verification — 2026-10-11
 
 The desktop rehearsal below used the code in `78f08a8`. A subsequent review fix prevents files-only installations from executing existing agent CLIs; two regression tests cover staging and `--no-activate`, including executable side effects and unchanged binary contents. The automated results below include that fix. The source machine's terminal, desktop, agent accounts and memory were not modified by installation tests.
 
-## Automated checks
+### Automated checks
 
 | Suite | Result |
 |---|---|
@@ -20,7 +40,7 @@ The relay suite was run at `03c5d86`. Its source, workspace integration and test
 
 Publication checks covered the working tree, every reachable commit and commit identity, with additional private-name patterns kept outside the repository. Commit identities use GitHub noreply addresses. A scan supplements inspection of the source and staged diff; it cannot prove that arbitrary text is non-sensitive.
 
-## Real desktop rehearsal
+### Real desktop rehearsal
 
 A disposable KVM guest used the [official Ubuntu 26.04 cloud image](https://cloud-images.ubuntu.com/releases/26.04/release/) and Ubuntu's GNOME desktop packages. The image's SHA-256 was checked against its published checksum:
 
