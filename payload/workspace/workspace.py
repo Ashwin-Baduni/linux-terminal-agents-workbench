@@ -232,6 +232,34 @@ def new_pane(target, name, command=None, folder=None, *, vertical=False, percent
     return identifier
 
 
+def next_agent_name(target):
+    """The lowest free "Agent N" in the target's workspace, so a new pane is never one of several "Terminal"s.
+
+    With four panes (Agent 1, Agent 2, Terminal, Terminal) the panes could not be told apart when pairing.
+    Every window of the session counts, and a number frees up when its pane closes. A pane joined
+    to a pair keeps its "Agent N" name, so the numbers never collide when the pair ends.
+    """
+    used = {int(match.group(1)) for p in panes(pane(target)['session'], all_windows=True)
+            if (match := re.fullmatch(r'Agent (\d+)', p['@name']))}
+    return 'Agent ' + str(min(set(range(1, len(used) + 2)) - used))
+
+
+@contextlib.contextmanager
+def agent_name_lock():
+    """Held while choosing an "Agent N" and giving it to a pane. The menu runs each action in the background, so a
+    double-click on Split runs two at once: both picked "Agent 3" (tested 2026-12-05)."""
+    STATE.mkdir(parents=True, exist_ok=True)
+    with (STATE / 'agent-names.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def new_agent_pane(target, command=None, *, vertical=False):
+    """Split off a pane named by next_agent_name; the lock makes a second split wait until this pane has its name."""
+    with agent_name_lock():
+        return new_pane(target, next_agent_name(target), command, vertical=vertical)
+
+
 def pick_folder(title='Choose a workspace folder'):
     result = run(['zenity', '--file-selection', '--directory', '--title=' + title], check=False)
     return result.stdout.strip() if result.returncode == 0 else None
@@ -1345,7 +1373,13 @@ def run_agent(agent, mode, conversation='', model='', effort='', keep_name=False
         option(target, '@workspace_thread', conversation if agent == 'codex' else '')
         option(target, '@workspace_transcript', transcript or '')
         if not keep_name:
-            option(target, '@name', 'Claude' if agent == 'claude' else 'Codex')
+            # Since 2026-12-05 an agent pane keeps a number ("Agent 3"), so two Claudes are never both "Claude";
+            # which agent runs there shows in its status, the window title and the pair picker. The name is read
+            # inside the lock: a pane Start Claude splits off runs this before its creator has named it.
+            with agent_name_lock():
+                current = tmux('display-message', '-p', '-t', target, '#{@name}').stdout.strip()
+                if not re.fullmatch(r'Agent \d+', current):
+                    option(target, '@name', next_agent_name(target))
         set_status(target, 'Starting')
     options = []
     if model:
@@ -1379,7 +1413,7 @@ def start_agent(target, agent, mode):
         # Only replace an idle shell with no foreground job or child processes.
         tmux('respawn-pane', '-k', '-t', identifier, '-c', available['pane_current_path'], shlex.join(map(str, command)))
     else:
-        identifier = new_pane(target, 'Claude' if agent == 'claude' else 'Codex', command)
+        identifier = new_agent_pane(target, command)
     option(identifier, 'allow-passthrough', 'on')
     tmux('select-pane', '-t', identifier)
 
@@ -1904,7 +1938,7 @@ def layout(target, kind):
     elif kind == 'two':
         agents = [p for p in all_panes if p['@name'] != 'Directory']
         if len(agents) < 2:
-            new_pane(target, 'Agent 2')
+            new_agent_pane(target)
         tmux('resize-pane', '-Z', '-t', target) if tmux('display-message', '-p', '-t', target, '#{window_zoomed_flag}').stdout.strip() == '1' else None
         reset_layout(target)
     elif kind == 'logs':
@@ -1992,7 +2026,7 @@ def action(target, name):
     elif name == 'copy-all':
         copy_everything(target)
     elif name in ('split-right', 'split-down'):
-        new_pane(target, 'Terminal', vertical=name == 'split-down')
+        new_agent_pane(target, vertical=name == 'split-down')
     elif name.endswith('-menu'):
         menus = {
             'agents-menu': [('pair', 'Pair two agents: orchestrator + coder…'),

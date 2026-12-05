@@ -28,7 +28,7 @@ SUITES = {
     'installer': ['installer/test_installer.py'],
     'memory': ['memory/test_ai_memory.py'],
     'copy': ['workspace/test_copy_everything.py'],
-    'workspace': ['workspace/check_workspace.py', 'workspace/test_reopen.py'],
+    'workspace': ['workspace/check_workspace.py', 'workspace/test_reopen.py', 'workspace/test_agent_names.py'],
     'opencode': ['agents/test_opencode.py'],
     'budget': ['agents/test_agent_budget.py'],
     'relay': ['agents/test_offline.py'],

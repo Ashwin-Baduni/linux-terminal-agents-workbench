@@ -168,8 +168,8 @@ class Reopen(unittest.TestCase):
         record = w.read_record(w.saved_folder() / (key + '.json'))
         items = record['windows'][0]['panes']
         kinds = {item['name']: item['kind'] for item in items}
-        self.assertEqual(kinds, {'Directory': 'directory', 'Claude': 'claude', 'Preview': 'viewer',
-                                 'Codex': 'codex', 'Terminal': 'shell'})
+        self.assertEqual(kinds, {'Directory': 'directory', 'Agent 1': 'claude', 'Preview': 'viewer',
+                                 'Agent 2': 'codex', 'Terminal': 'shell'})
         agents = {item['kind']: item for item in items if item['kind'] in ('claude', 'codex')}
         self.assertEqual(agents['claude']['conversation'], claude_id)
         self.assertEqual((agents['codex']['conversation'], agents['codex']['model'], agents['codex']['effort']),
@@ -189,8 +189,8 @@ class Reopen(unittest.TestCase):
         reopened = w.restore_workspace(key)
         self.assertEqual(w.restore_workspace(key), reopened)  # A second click finds it open.
         names = self.by_name(reopened)
-        self.assertEqual(set(names), {'Directory', 'Claude', 'Preview', 'Codex', 'Terminal'})
-        claude, codex = names['Claude']['pane_id'], names['Codex']['pane_id']
+        self.assertEqual(set(names), {'Directory', 'Agent 1', 'Preview', 'Agent 2', 'Terminal'})
+        claude, codex = names['Agent 1']['pane_id'], names['Agent 2']['pane_id']
         wait_for(lambda: self.agent_argv(claude) and self.agent_argv(codex), what='agents to start again')
         self.assertEqual(self.agent_argv(claude)[1:][-2:], ['--resume', claude_id])
         self.assertEqual(self.agent_argv(codex)[1:], ['resume', '-m', 'gpt-6-astra', '-c', 'model_reasoning_effort="high"',
@@ -202,13 +202,13 @@ class Reopen(unittest.TestCase):
         # Same split; same active pane; same name; same key; known conversations from the first moment.
         self.assertEqual(self.geometry(w.tmux('display-message', '-p', '-t', reopened, '#{window_layout}').stdout.strip()),
                          self.geometry(saved_layout))
-        self.assertEqual(w.tmux('display-message', '-p', '-t', reopened, '#{@name}').stdout.strip(), 'Codex')
+        self.assertEqual(w.tmux('display-message', '-p', '-t', reopened, '#{@name}').stdout.strip(), 'Agent 2')
         self.assertEqual(w.tmux('show-option', '-v', '-t', reopened, '@workspace_label').stdout.strip(), 'Workspace 1')
         self.assertEqual(w.tmux('show-option', '-v', '-t', reopened, '@workspace_key').stdout.strip(), key)
         self.assertEqual(w.tmux('show-option', '-v', '-t', reopened, '@workspace_restored').stdout.strip(), '1')
         names = self.by_name(reopened)
-        self.assertEqual(Path(names['Claude']['@workspace_transcript']).stem, claude_id)
-        self.assertEqual(names['Codex']['@workspace_thread'], codex_id)
+        self.assertEqual(Path(names['Agent 1']['@workspace_transcript']).stem, claude_id)
+        self.assertEqual(names['Agent 2']['@workspace_thread'], codex_id)
         w.save_records()
         again = w.read_record(w.saved_folder() / (key + '.json'))
         self.assertIsNone(again['closed'])
@@ -230,11 +230,11 @@ class Reopen(unittest.TestCase):
         other_id, _ = self.conversation('codex')
         self.run_in(second, w.SELF, 'run-agent', 'codex', 'new')
         wait_for(lambda: self.agent_argv(second), what='Codex to start')
-        wait_for(lambda: w.agent_process(self.by_name(session)['Codex']['pane_pid'])[0] == 'codex', what='the Codex process')
+        wait_for(lambda: w.agent_process(self.by_name(session)['Agent 2']['pane_pid'])[0] == 'codex', what='the Codex process')
         # Codex names the conversation in the pane's title; the session file is the shared server's, not the pane's.
         w.tmux('select-pane', '-t', second, '-T', 'Fix the export | ' + self.project.name)
-        self.assertEqual(self.by_name(session)['Codex']['pane_current_command'], 'python3')
-        self.assertIsNone(w.open_session_file(self.by_name(session)['Codex']['pane_pid']))
+        self.assertEqual(self.by_name(session)['Agent 2']['pane_current_command'], 'python3')
+        self.assertIsNone(w.open_session_file(self.by_name(session)['Agent 2']['pane_pid']))
         threads = [{'id': other_id, 'cwd': str(self.project), 'name': 'Another conversation', 'status': {'type': 'idle'}},
                    {'id': codex_id, 'cwd': str(self.project), 'name': 'Fix the export', 'status': {'type': 'idle'}}]
 
@@ -246,11 +246,11 @@ class Reopen(unittest.TestCase):
                 return {'data': threads}
         with mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(self.tmp / 'no-private-tabs')}):
             w.monitor_once(SharedServer())
-            self.assertEqual(self.by_name(session)['Codex']['@workspace_thread'], codex_id)
-            self.assertEqual(self.by_name(session)['Codex']['@workspace_status'], 'Ready')
+            self.assertEqual(self.by_name(session)['Agent 2']['@workspace_thread'], codex_id)
+            self.assertEqual(self.by_name(session)['Agent 2']['@workspace_status'], 'Ready')
             # The shared server stopped: what the pane is on is unknown, not gone.
             w.monitor_once()
-        self.assertEqual(self.by_name(session)['Codex']['@workspace_thread'], codex_id)
+        self.assertEqual(self.by_name(session)['Agent 2']['@workspace_thread'], codex_id)
         items = [item for window in w.capture(w.sessions()[0]) for item in window['panes'] if item['kind'] == 'codex']
         self.assertEqual([item['conversation'] for item in items], [codex_id])
         command = w.run_command(items[0])
@@ -262,7 +262,7 @@ class Reopen(unittest.TestCase):
         w = self.w
         session, claude_id, codex_id = self.build_workspace()
         key = w.tmux('show-option', '-v', '-t', session, '@workspace_key').stdout.strip()
-        history = w.new_pane(self.by_name(session)['Codex']['pane_id'], 'History', ['sleep', '100000'])
+        history = w.new_pane(self.by_name(session)['Agent 2']['pane_id'], 'History', ['sleep', '100000'])
         w.save_records()
         record = w.read_record(w.saved_folder() / (key + '.json'))
         self.assertNotIn('History', [i['name'] for i in record['windows'][0]['panes']])
@@ -272,7 +272,7 @@ class Reopen(unittest.TestCase):
         next(self.home.glob(f'.claude/projects/*/{claude_id}.jsonl')).unlink()
         self.starts.write_text('')
         reopened = w.restore_workspace(key)
-        claude = self.by_name(reopened)['Claude']['pane_id']
+        claude = self.by_name(reopened)['Agent 1']['pane_id']
         wait_for(lambda: self.agent_argv(claude), what='claude')
         self.assertNotIn('--resume', self.agent_argv(claude))
         self.assertEqual(len(w.panes(reopened)), 5)
@@ -327,6 +327,37 @@ class Reopen(unittest.TestCase):
                              if time.localtime(old).tm_year == time.localtime(now).tm_year else
                              time.strftime('%-d %B %Y', time.localtime(old)))
         print('PASS: times read 1 minute ago … 23 hours ago, 1 day ago … 7 days ago, then the date', flush=True)
+
+    def test_new_panes_are_numbered_agents_not_terminals(self):
+        """Split right/down used to give every new pane the name "Terminal", so with four panes two
+        were called Terminal and pairing meant reading carefully. New panes are Agent 3, Agent 4, … instead."""
+        w = self.w
+        session = w.ensure_session(self.project)
+        first = self.by_name(session)['Agent 1']['pane_id']
+        w.action(first, 'directory')  # Panes with other names never take a number.
+        w.action(first, 'split-right')
+        w.action(first, 'split-down')
+        names = sorted(n for n in self.by_name(session) if n != 'Directory')
+        self.assertEqual(names, ['Agent 1', 'Agent 2', 'Agent 3', 'Agent 4'])
+        self.assertNotIn('Terminal', [p['@name'] for p in w.panes(session, all_windows=True)])
+        # A closed pane's number is used again; the others keep theirs.
+        w.tmux('kill-pane', '-t', self.by_name(session)['Agent 3']['pane_id'])
+        w.action(self.by_name(session)['Agent 4']['pane_id'], 'split-right')
+        names = sorted(n for n in self.by_name(session) if n != 'Directory')
+        self.assertEqual(names, ['Agent 1', 'Agent 2', 'Agent 3', 'Agent 4'])
+        # Each workspace counts its own panes.
+        other = self.tmp / 'Other project'
+        other.mkdir()
+        second = w.ensure_session(other)
+        w.action(self.by_name(second)['Agent 2']['pane_id'], 'split-right')
+        self.assertIn('Agent 3', self.by_name(second))
+        # A new pane is a plain shell like before, so Start Claude can use it.
+        new = self.by_name(second)['Agent 3']
+        wait_for(lambda: w.pane(new['pane_id']) and
+                 next(p for p in w.panes(second) if p['pane_id'] == new['pane_id'])['pane_current_command'] == 'bash',
+                 what='the new pane to be a shell')
+        print('PASS: split panes are named Agent 3, Agent 4, …; a closed number is reused; each workspace counts its own',
+              flush=True)
 
     def test_open_workspaces_never_share_a_number(self):
         w = self.w

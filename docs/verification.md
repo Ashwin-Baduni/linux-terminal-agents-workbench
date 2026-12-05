@@ -1,22 +1,24 @@
 # Verification record
 
-## Latest offline run — 2026-11-29
+## Latest offline run — 2026-12-05
 
-These suites ran for "Workspace v8 update" (`969658a`). Each installed that checkout into a scratch home with every component staged, the optional OpenCode one included.
+These suites ran for "Workspace v10". Each installed that checkout into a scratch home with every component staged, the optional OpenCode one included.
 
 | Suite | Result |
 |---|---|
 | Repository and manifest | 29 passed |
 | Publication scanner regressions | 11 passed |
-| Installer and recovery | 65 passed |
+| Installer and recovery | 65 passed, including the online vendor-interface check |
 | Shared memory | 32 passed |
 | Copy everything | 12 passed |
 | Workspace scenarios | 9 passed |
-| Workspace reopen | 12 passed |
-| OpenCode wrapper and sandbox | 49 passed, 1 skipped because OpenCode itself was not installed |
+| Workspace reopen | 13 passed |
+| Numbered agent panes | 7 passed |
+| OpenCode wrapper and sandbox | 48 passed with the online proxy check, 1 skipped because OpenCode itself was not installed |
+| `agent-budget` | 30 of 30 checks passed |
 | Offline relay | 161 passed |
 
-The `agent-budget` suite skipped its checks because another job was running on the machine, so exact numbers could not be asserted. The desktop rehearsal was not repeated for this run.
+The installer and OpenCode suites were run a second time with `WORKBENCH_ONLINE=1` for their online checks. The desktop rehearsal was not repeated for this run.
 
 ## Release verification — 2026-10-11
 

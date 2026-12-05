@@ -106,7 +106,7 @@ with tempfile.TemporaryDirectory(prefix='workspace-check-') as temporary:
         w.action(target, 'split-right')
         assert len(w.panes(w.pane(target)['window'])) == 3
         assert len(w.panes(w.pane(other)['window'])) == 1
-        split = next(p['pane_id'] for p in w.panes(w.pane(target)['window']) if p['@name'] == 'Terminal')
+        split = next(p['pane_id'] for p in w.panes(w.pane(target)['window']) if p['@name'] == 'Agent 3')
         wait_for(lambda: w.pane(split)['cwd'] == str(project))
         w.tmux('kill-pane', '-t', split)
         w.tmux('kill-pane', '-t', other)
