@@ -15,7 +15,7 @@ A few more words, each alone on the last line of a reply, let a pair run on its 
 - `PAIR-STUCK` says it truly cannot go on without you.
 - `PAIR-NOW` gets an urgent message to a coder that is busy.
 - `PAIR-SEND` at the end of an answer to you passes it on to the other agent.
-- A line starting `PAIR-NOTE:` goes only to you.
+- A line starting `PAIR-NOTE:` goes only to you. A note from the orchestrator that asks you something counts as a question too, but one that answers itself ("Is it verified? Only half.") does not.
 
 You can also choose to shut the PC down when the pairs finish. It is one choice for the whole PC: switch it on or off in any pair and every pair follows, and a new pair starts with it. The PC goes off only once every pair is done and nothing else is still working. A fifteen-minute countdown first gives you time to keep it on, and each Relay label shows the choice in amber. When a pair ends, each agent still running hears that the relay is off. An agent that crashes is restarted on its own conversation, a few times an hour at most. A turn the pair depends on that stops on an error is tried again, even one you started, once you have left that agent alone for five minutes. When the coder's background work finishes after it has reported, the result goes straight to the orchestrator.
 

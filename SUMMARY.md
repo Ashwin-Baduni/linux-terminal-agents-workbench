@@ -41,7 +41,7 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest offline run, on 2026-12-05, passed the repository, publication, installer, memory, copy, OpenCode and `agent-budget` suites, all nine workspace scenarios, the reopen and numbered-pane tests and 161 offline relay tests. The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
+The latest offline run, on 2026-12-08, passed the repository, publication, installer, memory, copy and OpenCode suites, all nine workspace scenarios, the reopen and numbered-pane tests and 162 offline relay tests. The `agent-budget` suite last ran in full on 2026-12-05. The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
 
 Sign-ins and a pair of authenticated agents still need your accounts. Hardware-specific display and voice behavior were not tested in the VM. Only Ubuntu 26.04, GNOME 50, Wayland and amd64 are currently accepted for a real install.
 

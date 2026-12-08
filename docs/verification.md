@@ -1,8 +1,8 @@
 # Verification record
 
-## Latest offline run — 2026-12-05
+## Latest offline run — 2026-12-08
 
-These suites ran for "Workspace v10". Each installed that checkout into a scratch home with every component staged, the optional OpenCode one included.
+These suites ran for "Workspace v11". Each installed that checkout into a scratch home with every component staged, the optional OpenCode one included.
 
 | Suite | Result |
 |---|---|
@@ -15,8 +15,8 @@ These suites ran for "Workspace v10". Each installed that checkout into a scratc
 | Workspace reopen | 13 passed |
 | Numbered agent panes | 7 passed |
 | OpenCode wrapper and sandbox | 48 passed with the online proxy check, 1 skipped because OpenCode itself was not installed |
-| `agent-budget` | 30 of 30 checks passed |
-| Offline relay | 161 passed |
+| `agent-budget` | skipped its checks because other jobs were running; unchanged since it passed 30 of 30 on 2026-12-05 |
+| Offline relay | 162 passed |
 
 The installer and OpenCode suites were run a second time with `WORKBENCH_ONLINE=1` for their online checks. The desktop rehearsal was not repeated for this run.
 

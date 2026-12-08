@@ -1840,6 +1840,35 @@ class AgentControls(RelayUnit):
         self.assertEqual(relay.status['question']['text'], 'What title should notes.md use?')
         self.assertEqual(relay.queue['coder'][0]['text'], 'Coder: write notes.md with a placeholder title.')
 
+    def test_a_question_the_note_answers_itself_is_not_one_for_the_human(self):
+        """2026-12-08: two notes held a "?" the orchestrator answered at once, and the pair said
+        Clarification requested for an hour; its answer box was as wide as the screen."""
+        pair, relay, directory = self.make()
+        relay.status.update(ball='orchestrator', round=1)
+        self.stop(relay, 'orchestrator',
+                  'PAIR-NOTE: Your question first: did moving away from the old model help? No. The small '
+                  'experiment came out for the other direction.\n'
+                  'PAIR-NOTE: Is it verified? Only half. Codex ran its own separate test, designed before it read mine.\n'
+                  'Task 26: score the boxes.')
+        self.assertIsNone(relay.status['question'])
+        self.assertEqual(relay.status['notes'], 2)  # Still notes for the human, in notes.md.
+        self.assertEqual(relay.queue['coder'][0]['text'], 'Task 26: score the boxes.')
+        # Real questions from the scanned pairs still open one, with context after the question mark.
+        for note in ('One decision for you, about disk space. Can I delete `sources/dataset-full/val.zip` (41.9 GB)? '
+                     'Its images are unpacked and checked, so the zip is now a spare.',
+                     'Do you want me to carry on with step 2, the GPU candidates (about 36 minutes)? Reply "go on", or '
+                     'tell me what to do instead.',
+                     'Two questions for the stage after that. (1) Shall I have it installed, or do we keep our own timer?'):
+            self.assertTrue(pair.note_asks(note), note)
+        for note in ('Is it verified? Only half.', 'Did it help? No, not on far video.', 'Does it hold? Partly: on near video.',
+                     'Your point about the cause: could it be the camera? Probably not, the test repeats it.'):
+            self.assertFalse(pair.note_asks(note), note)
+        # The answer box wraps a long question instead of growing as wide as the screen.
+        long_question = ' '.join(['word'] * 400) + '?\n\nAnd a second paragraph?'
+        lines = pair.wrapped(long_question).splitlines()
+        self.assertLessEqual(max(map(len, lines)), 90)
+        self.assertIn('', lines)  # The paragraph break is kept.
+
     def test_a_wait_sends_nothing_and_the_check_in_names_the_running_work(self):
         pair, relay, directory = self.make(agents=('claude', 'codex'))
         relay.status.update(ball='orchestrator', round=1)

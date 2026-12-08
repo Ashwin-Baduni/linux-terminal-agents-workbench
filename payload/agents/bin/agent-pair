@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import uuid
 
@@ -1573,6 +1574,36 @@ def question_line(text):
     return asking[-1] if asking else (paragraphs or [''])[0]
 
 
+# A question the note answers at once ("Is it verified? Only half.") is the agent's own, not one for the human.
+SELF_ANSWER = re.compile(r"(?:yes|no|nope|not (?:yet|really|quite|clearly)|only (?:half|partly|in part)|partly|half|mostly|"
+                         r"largely|both|neither|probably|likely|unclear|short answer|in short)\b[\s,.;:!—–-]", re.I)
+ECHOED = re.compile(r'(?:your|the human\'s|his) (?:question|worry|point|ask)\b', re.I)
+
+
+def note_asks(text):
+    """Whether a note asks the human something. Before 2026-12-08 any "?" did: in one project a note opening
+    "Is it verified? Only half. …" (and one repeating the human's question, "Your question first: did … help? No.")
+    became an open question, and the pair said Clarification requested for an hour. Of 471 orchestrator notes in the real
+    pairs, 12 held a "?"; this keeps the 10 that ask and drops those 2."""
+    flat = ' '.join(text.split())
+    for mark in re.finditer(r'\?', flat):
+        before = flat[:mark.start()]
+        sentence_start = max(before.rfind('. '), before.rfind('? '), before.rfind(': '), before.rfind('! '))
+        lead_in = before[:sentence_start + 1].rsplit('. ', 1)[-1] if sentence_start >= 0 else ''
+        after = flat[mark.end():].lstrip(' *_"\')»”’')
+        if SELF_ANSWER.match(after + ' ') or ECHOED.search(lead_in):
+            continue
+        return True
+    return False
+
+
+def wrapped(text, width=90):
+    """Text for a dialog, wrapped: zenity's form never wraps its label, so one long paragraph made the answer box as
+    wide as the screen, its buttons stretched along the bottom (2026-12-08)."""
+    paragraphs = [' '.join(part.split()) for part in re.split(r'\n\s*\n', text) if part.strip()]
+    return '\n\n'.join(textwrap.fill(part, width) for part in paragraphs)
+
+
 def task_label(task):
     """One of Claude's background tasks, as a check-in names it."""
     kind = {'subagent': 'helper', 'shell': 'shell'}.get(task.get('type'), task.get('type') or 'task')
@@ -2646,7 +2677,7 @@ class Relay:
         text, notes = split_notes(text)  # Notes first: a header the agent copied may follow one.
         if notes:
             self.note(role, notes)
-            asking = [note for note in notes if '?' in note]
+            asking = [note for note in notes if note_asks(note)]
             if role == 'orchestrator' and asking and not self.status['question'] and self.status['mode'] != 'stopped':
                 self.ask('\n\n'.join(asking))  # Seen live: a question put in a note; it still gets the 15-minute push.
                 asked = True
@@ -3792,7 +3823,8 @@ def controls(pane_id, directory):
     elif selected == 'answer':
         question = (status.get('question') or {}).get('text', '')
         shown = question if len(question) <= 1500 else question[:1500] + '…'
-        answer = dialog('--forms', '--title=The orchestrator asks', '--width=640', '--text=' + markup(shown, LABEL_COLOURS['white']),
+        answer = dialog('--forms', '--title=The orchestrator asks', '--width=640',
+                        '--text=' + markup(wrapped(shown), LABEL_COLOURS['white']),
                         '--add-multiline-entry=Your answer', '--ok-label=Send answer')
         if answer and answer.strip():
             send_control(directory, 'answer', text=answer.strip())
