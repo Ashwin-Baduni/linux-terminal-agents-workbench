@@ -231,6 +231,11 @@ target = ".local/share/workspace/workspace.py"
 
 [[file]]
 component = "workspace"
+source = "payload/workspace/menu.py"
+target = ".local/share/workspace/menu.py"
+
+[[file]]
+component = "workspace"
 source = "payload/workspace/tmux/workspace.conf"
 target = ".config/tmux/workspace.conf"
 

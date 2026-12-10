@@ -34,8 +34,8 @@ When it finishes, open a new terminal window. Log out and back in once so GNOME 
 | Component | What you get |
 |---|---|
 | terminal | Ghostty with the pure black theme and JetBrains Mono, the Bash setup, Starship, Atuin, zoxide, fzf, bat, eza, glow, micro, Yazi and their colours, plus the Markdown viewer and Ctrl+Alt+T in Ghostty |
-| workspace | The mouse-driven tmux workspace, the Directory sidebar, the menu-enabled agent tabs, Open Workspace Here in Files, the dock launcher and the two services that watch agents and save layouts |
-| agents | Agent pairs (the relay), Claude Code and Codex when they are missing, their theme, voice, copy and hook settings, and `agent-budget` |
+| workspace | The mouse-driven tmux workspace and its right-click menu, the Directory sidebar, the menu-enabled agent tabs, Open Workspace Here in Files, the dock launcher and the two services that watch agents and save layouts |
+| agents | The agent relay for two or four agents, Claude Code and Codex when they are missing, their theme, voice, copy and hook settings, and `agent-budget` |
 | memory | An empty shared memory in `~/ai-memory`, the `ai-memory` helper and its snapshot timer, and the links both agents read |
 | clipboard | The Super+V clipboard history: search, a full preview of the selected copy, and how long ago each one was copied. It keeps text only and forgets it at logout. |
 | gnome-look | Dark Yaru blue style and a bottom dock that hides itself |

@@ -10,15 +10,15 @@ Super+V opens your clipboard history. It lives in RAM, so it starts fresh each t
 
 ## The workspace
 
-![The workspace: the Directory sidebar, two panes and the right-click menu](docs/media/workspace.svg)
+![The workspace: right-click for the first list, then one choice per step in a dialog](docs/media/workspace.svg)
 
-Everything is a right-click away.
+Everything is a right-click away. A short first list says where each row leads, and every step after it asks one thing in a dialog in the middle of the screen, with a way back.
 
 ## Multiple agents via relay
 
-![An agent pair working overnight: two agents, their labels and the relay strip](docs/media/pair.svg)
+![Four agents in one relay: orchestrator, researcher, auditor and coder, with the relay strip below](docs/media/relay.svg)
 
-The relay system automates and controls the back and forth between two agents, seamlessly.
+The relay carries the work between your agents, two of them or four. With four, the orchestrator agrees a plan with the researcher, the auditor gives the coder one step at a time, and the result comes back up for review.
 
 ## Workspaces that come back
 
@@ -36,7 +36,7 @@ Close a workspace and it is saved. Open it again and everything is where you lef
 
 **Workspace.** Panes, a file browser and a right-click menu, all driven by the mouse.
 
-**Agent pairs.** Two agents that hand work to each other.
+**Agent relays.** Two or four visible agents that hand work to each other, each in its own pane.
 
 **OpenCode, if you want it.** A third kind of agent for pairs. It stays in a sandbox and works only in folders you mark as public.
 

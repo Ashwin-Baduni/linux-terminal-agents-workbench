@@ -233,7 +233,10 @@ def write_claim(agent, pid, ram, vram, threads, what, cmd, cwd):
     st = read_stat(pid)
     c = {"agent": agent, "pid": pid, "start": st["start"] if st else None, "cwd": cwd,
          "started": time.strftime("%Y-%m-%d %H:%M:%S"), "ram_gb": ram, "vram_gb": vram,
-         "threads": threads, "what": what, "cmd": cmd[:200]}
+         "threads": threads, "what": what, "cmd": cmd[:200],
+         # The tmux pane (and server) the job was started from: an agent pair counts only its own panes' jobs, so two
+         # pairs in one folder are never asked about each other's jobs (2026-12-09).
+         "pane": os.environ.get("TMUX_PANE", ""), "tmux": os.environ.get("TMUX", "").split(",")[0]}
     path = CLAIMS / f"{re.sub(r'[^A-Za-z0-9_.-]', '_', agent)}-{pid}.claim"
     path.write_text(json.dumps(c) + "\n")
     return path

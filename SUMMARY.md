@@ -5,7 +5,7 @@ The workbench has a sanitized source tree, a working installer and rollback, doc
 ## What is included
 
 - Ghostty with JetBrains Mono at 10 pt, a pure black background and the matching shell/tool themes.
-- The tmux workspace, Directory sidebar, mouse menus, saved workspaces that reopen with their agents resumed, and the agent relay.
+- The tmux workspace, Directory sidebar, a right-click menu that asks one thing per step, saved workspaces that reopen with their agents resumed, and the agent relay for two or four agents (orchestrator and coder, or orchestrator, researcher, auditor and coder).
 - OpenCode as an optional third pair agent (`--only opencode`), always run in a bubblewrap sandbox and only in folders listed as public, and `agent-budget`, a shared resource budget that agents can start heavy jobs through.
 - An empty shared-memory system for Claude Code and Codex, stable project markers and local snapshots. Folder renames retain the project memory name.
 - The Super+V clipboard history (version 2: search, a full preview and colour-coded ages) and the selected GNOME theme and dock settings.
@@ -41,7 +41,7 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest offline run, on 2026-12-08, passed the repository, publication, installer, memory, copy and OpenCode suites, all nine workspace scenarios, the reopen and numbered-pane tests and 162 offline relay tests. The `agent-budget` suite last ran in full on 2026-12-05. The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
+The latest offline run, on 2026-12-10, passed the repository, publication, installer, memory, copy, OpenCode and `agent-budget` suites, all nine workspace scenarios, the reopen, numbered-pane, open-path and foreign-agent tests, the right-click menu tests (also in a real tmux client), the four-agent relay tests and 169 offline relay tests. The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
 
 Sign-ins and a pair of authenticated agents still need your accounts. Hardware-specific display and voice behavior were not tested in the VM. Only Ubuntu 26.04, GNOME 50, Wayland and amd64 are currently accepted for a real install.
 

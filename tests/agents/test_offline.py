@@ -537,6 +537,95 @@ class Join(Joined):
         along_the_bottom()
 
 
+class TwoPairsInOneWindow(Joined):
+    """Two unrelated pairs side by side in one window (e.g. audio work and visual work in one repo).
+    Before, right-clicking any pane opened the window's first pair, so a second pair was impossible."""
+
+    def agent(self, role, log, plan):
+        hooks = {event: [{'hooks': [{'type': 'command', 'command': WORKSPACE_HOOK}]}] for event in ('UserPromptSubmit', 'Stop')}
+        command = (f'FAKE_ROLE={role} FAKE_LOG={shlex.quote(str(log))} FAKE_PLAN={shlex.quote(json.dumps(plan))} '
+                   f'exec -a claude {sys.executable} {FAKE} --settings {shlex.quote(json.dumps({"hooks": hooks}))}')
+        return 'bash -c ' + shlex.quote(command)
+
+    def test_two_pairs_in_one_window_stay_apart(self):
+        logs = {name: self.tmp / name for name in ('a', 'b')}
+        for folder in logs.values():
+            folder.mkdir()
+        plans = {'a': {'orchestrator': ['(brief)', 'Audio: write audio.txt', 'Audio checked.\nPAIR-DONE']},
+                 'b': {'orchestrator': ['(brief)', 'Visual: write visual.txt', 'Visual checked.\nPAIR-DONE']}}
+        panes = self.window({}, self.agent('orchestrator', logs['a'], plans['a']), self.agent('coder', logs['a'], plans['a']),
+                            self.agent('orchestrator', logs['b'], plans['b']), self.agent('coder', logs['b'], plans['b']))
+        first = self.join('--orchestrator-pane', panes[0], '--coder-pane', panes[1])
+        second = self.join('--orchestrator-pane', panes[2], '--coder-pane', panes[3])
+        self.assertNotEqual(first, second)
+        configs = [json.loads((d / 'config.json').read_text()) for d in (first, second)]
+        self.assertEqual([c['number'] for c in configs], [1, 2])
+        relays = [c['relay_pane'] for c in configs]
+        self.assertTrue(self.option(relays[0], '@relay_title').startswith('Relay 1 · '))
+        self.assertTrue(self.option(relays[1], '@relay_title').startswith('Relay 2 · '))
+        self.assertEqual([self.option(p, '@relay_no') for p in panes], ['1', '1', '2', '2'])
+        # Right-click: each pane, and each relay strip, belongs to its own pair.
+        with mock.patch.dict(os.environ, self.env):
+            pair = load_pair_module()  # It reads the tmux server from the environment when loaded.
+            self.assertEqual([pair.pair_of(p) for p in panes + relays], [first, first, second, second, first, second])
+        # Both work at the same time; nothing crosses.
+        for directory, orchestrator, task in ((first, panes[0], 'Do the audio.'), (second, panes[2], 'Do the visual.')):
+            self.pair = directory
+            self.wait_for(lambda s: s['orchestrator_ready'] and s['coder_ready'], what='both READY')
+            self.say(orchestrator, task)
+        for directory in (first, second):
+            self.pair = directory
+            self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE')
+
+        def coder_prompts(name):
+            path = logs[name] / 'fake-coder.jsonl'
+            return ' '.join(json.loads(line)['text'] for line in path.read_text().splitlines()
+                            if json.loads(line)['kind'] == 'prompt')
+        self.assertIn('Audio: write audio.txt', coder_prompts('a'))
+        self.assertNotIn('Visual', coder_prompts('a'))
+        self.assertIn('Visual: write visual.txt', coder_prompts('b'))
+        self.assertNotIn('Audio', coder_prompts('b'))
+
+    def test_ending_one_pair_leaves_the_other_running(self):
+        logs = {name: self.tmp / name for name in ('a', 'b')}
+        for folder in logs.values():
+            folder.mkdir()
+        plan = {'orchestrator': ['Step 1.']}
+        panes = self.window({}, *(self.agent(role, logs[n], plan) for n in ('a', 'b') for role in ('orchestrator', 'coder')))
+        first = self.join('--orchestrator-pane', panes[0], '--coder-pane', panes[1])
+        second = self.join('--orchestrator-pane', panes[2], '--coder-pane', panes[3])
+        subprocess.run([PAIR, 'end', first], env=self.env, check=True, timeout=60)
+        self.wait_until(lambda: json.loads((first / 'status.json').read_text()).get('mode') == 'stopped', what='pair 1 stopped')
+        self.pair = second
+        self.assertNotEqual(self.status().get('mode'), 'stopped')
+        self.assertEqual([self.option(p, '@pair_dir') for p in panes], ['', '', str(second), str(second)])
+        self.assertEqual([self.option(p, '@relay_no') for p in panes], ['', '', '2', '2'])
+        # A free agent can pair again; the new pair takes the free number 1.
+        third = self.join('--orchestrator-pane', panes[0], '--coder-pane', panes[1])
+        self.assertEqual(json.loads((third / 'config.json').read_text())['number'], 1)
+
+    def test_two_pairings_at_once_cannot_take_the_same_agent(self):
+        plan = {'orchestrator': ['Step 1.']}
+        panes = self.window({}, *(self.agent(role, self.tmp, plan) for role in ('orchestrator', 'coder')))
+        # Without a screen the loser's error is printed, not shown in a dialog that would wait for a click.
+        quiet = {k: v for k, v in self.env.items() if k not in ('DISPLAY', 'WAYLAND_DISPLAY')}
+        runs = [subprocess.Popen([PAIR, 'join', '--orchestrator-pane', panes[0], '--coder-pane', panes[1]], env=quiet,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(2)]
+        results = [run.communicate(timeout=60) + (run.returncode,) for run in runs]
+        self.assertEqual(sorted(r[2] for r in results), [0, 1], results)
+        self.assertIn('already in a pair', next(r[1] for r in results if r[2]))
+
+    def test_ending_a_launched_pair_keeps_other_panes_in_its_window(self):
+        self.start({'orchestrator': ['Step 1.']})
+        relay = json.loads((self.pair / 'config.json').read_text())['relay_pane']
+        window = self.tmux('display-message', '-p', '-t', relay, '#{window_id}')
+        other = self.tmux('split-window', '-P', '-F', '#{pane_id}', '-t', relay, 'sleep 600')
+        subprocess.run([PAIR, 'end', self.pair], env=self.env, check=True, timeout=60)
+        time.sleep(1)
+        alive = self.tmux('list-panes', '-a', '-F', '#{pane_id} #{window_id}')
+        self.assertIn(f'{other} {window}', alive)  # The window and the other pane survive.
+
+
 class CodexJoin(unittest.TestCase):
     """A joined Codex has no pair hooks, so its turns are read from Codex's shared server."""
 
@@ -2274,6 +2363,68 @@ class AgentControls(RelayUnit):
         self.stop(relay, 'coder', 'Changelog written; key length noted.')
         self.assertEqual([(i['kind'], i['round']) for i in relay.queue['orchestrator']], [('report', 3)])
 
+    def fold(self, relay, transcript, typed, answer):
+        """The human types while the orchestrator works on the relay's message, and Claude folds it into that turn."""
+        relay.prompt('orchestrator', typed, {'transcript_path': str(transcript), 'prompt_id': 'p-fold'})
+        with transcript.open('a') as file:
+            file.write(json.dumps({'type': 'attachment', 'attachment': {'type': 'queued_command', 'prompt': typed,
+                                                                        'origin': {'kind': 'human'}}}) + '\n')
+            file.write(json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': answer}]}}) + '\n')
+
+    def test_a_reply_mixing_an_answer_to_the_human_with_the_relays_turn_is_held(self):
+        """Replay of a real pair: the human's answer went to the orchestrator; they then asked
+        "what work do I give Opus?", Claude folded it into that turn, and the reply (an answer for them, a note for the
+        coder, a bare PAIR-SEND) went to the coder whole as round 9."""
+        pair, relay, directory = self.make()
+        transcript = directory / 'orchestrator.jsonl'
+        transcript.write_text('')
+        relay.status.update(ball='orchestrator', round=8)
+        relay.prompt('orchestrator', "[relay → orchestrator · the human's answer]\n\nThe human answered your question: limit of 32?")
+        reply = ('**Give Opus these two jobs now.** Paste this into Opus: run the two plans.\n\n'
+                 'For Codex: check my reading of the zone code.\n\nPAIR-SEND')
+        self.fold(relay, transcript, 'So what work do I have to give Opus?', reply)
+        self.stop(relay, 'orchestrator', reply, transcript_path=str(transcript))
+        self.assertEqual(relay.queue['coder'], [])  # Nothing reached the coder.
+        nudge = relay.queue['orchestrator'][0]
+        self.assertEqual(nudge['kind'], 'nudge')
+        self.assertIn('send only that part now', nudge['text'])
+        log = (directory / 'conversation.md').read_text()
+        self.assertIn("held: your message was folded into the relay's turn", log)
+        self.assertIn('Give Opus these two jobs now', log)
+        # Its next, clean reply to the relay's note goes to the coder as usual.
+        relay.queue['orchestrator'].pop(0)
+        relay.prompt('orchestrator', '[relay → orchestrator]\n\n' + nudge['text'])
+        self.stop(relay, 'orchestrator', 'Codex: check my reading of the zone code in detection_zones.hpp.')
+        self.assertEqual(relay.queue['coder'][-1]['text'], 'Codex: check my reading of the zone code in detection_zones.hpp.')
+        # Explicit routes still work in a mixed turn: an addressed section, or PAIR-SEND: lines.
+        relay.queue['coder'] = []
+        relay.status.update(ball='orchestrator')
+        relay.prompt('orchestrator', '[coder → orchestrator]\n\nDone with the zone check.')
+        reply = 'Thanks, that answers you.\n\n[orchestrator → coder]\n\nNow check the 16-track limit.'
+        self.fold(relay, transcript, 'any news?', reply)
+        self.stop(relay, 'orchestrator', reply, transcript_path=str(transcript))
+        self.assertEqual(relay.queue['coder'][-1]['text'], 'Now check the 16-track limit.')
+        relay.queue['coder'] = []
+        relay.status.update(ball='orchestrator')
+        relay.prompt('orchestrator', '[coder → orchestrator]\n\n16 is set in the daemon.')
+        reply = 'It is 16, set in the daemon.\nPAIR-SEND: also note where the 64 cap lives.'
+        self.fold(relay, transcript, 'and the cap?', reply)
+        self.stop(relay, 'orchestrator', reply, transcript_path=str(transcript))
+        self.assertEqual(relay.queue['coder'][-1]['text'], 'also note where the 64 cap lives.')
+        self.assertFalse(any(i['kind'] == 'nudge' for i in relay.queue['orchestrator']))
+
+    def test_another_agent_inside_a_members_pane_is_reported_once(self):
+        """2026-12-09: the coder started its own Claude window from inside its pane; its hooks wrote a marker."""
+        pair, relay, directory = self.make()
+        (directory / 'foreign-coder-4242.json').write_text(json.dumps(
+            {'pid': 4242, 'role': 'coder', 'time': time.time(), 'command': 'claude --model opus The owner assigns both jobs'}))
+        relay.foreign_check()
+        relay.foreign_check()
+        notes = [i for i in relay.queue['orchestrator'] if i['kind'] == 'note']
+        self.assertEqual(len(notes), 1)
+        self.assertIn("another agent was started inside the coder's pane", notes[0]['text'])
+        self.assertIn('another agent inside the coder', (directory / 'conversation.md').read_text())
+
     def test_an_agent_that_keeps_waiting_with_nothing_running_is_brought_to_the_humans_attention(self):
         # 2026-11-29, Haiku orchestrator: "nothing can move until you create key.txt", then PAIR-WAIT 50m, which
         # reaches nobody; it answered the check-in with another PAIR-WAIT.
@@ -2741,6 +2892,17 @@ class AgentControls(RelayUnit):
         relay.status['waits'].clear()
         relay.stuck_check()
         self.assertEqual(relay.queue['orchestrator'], [])
+
+    def test_a_job_belongs_to_the_pair_whose_pane_started_it(self):
+        """2026-12-09: two pairs in one folder; a job started from pair 2's pane is never offered to pair 1."""
+        pair, relay, directory = self.make()
+        relay.config['panes'] = {'orchestrator': '%11', 'coder': '%12'}
+        jobs = [{'pid': 1, 'cwd': str(directory), 'pane': '%12', 'tmux': ''},   # this pair's coder
+                {'pid': 2, 'cwd': str(directory), 'pane': '%31', 'tmux': ''},   # the other pair, same folder
+                {'pid': 3, 'cwd': str(directory)},                               # an old claim: by folder, as before
+                {'pid': 4, 'cwd': '/elsewhere'}]
+        with mock.patch.object(pair, 'budget_jobs', return_value=jobs):
+            self.assertEqual([j['pid'] for j in relay.pair_jobs()], [1, 3])
 
     def test_pair_done_with_jobs_still_running_asks_once(self):
         # Agents forget a job started through agent-budget, or one that is done never exits,

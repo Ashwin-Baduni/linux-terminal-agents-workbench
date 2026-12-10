@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""The right-click menus in a real tmux client: right-click and click rows exactly as the mouse does.
+
+Run: tests/run.py menu-live   (about a minute; needs uv, which supplies pyte:
+     uv run --with pyte python tests/workspace/test_menu_live.py)
+MENU_TEST_CONF=<tmux config> tests a config before it is installed (default: the installed one).
+MENU_TEST_CONTROL=<a workspace-control> tests copies of workspace.py and menu.py: the right-click and the first
+list's rows run it instead of ~/.local/bin/workspace-control.
+Dialogs and agent-pair join are stand-ins that record what they were asked; nothing real starts.
+"""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from menu_harness import Client  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import support  # noqa: E402
+
+HOME = support.home()   # the staged home, never the real one
+CONF = Path(os.environ.get('MENU_TEST_CONF', HOME / '.config/tmux/workspace.conf'))
+CONTROL = os.environ.get('MENU_TEST_CONTROL', '')
+PAIR = HOME / '.local/bin/agent-pair'
+# Whether the menu under test has Pair four agents switched on (MENU_UNDER_TEST: a copy, as in test_menu.py).
+_spec = importlib.util.spec_from_file_location(
+    'menu_for_live', os.environ.get('MENU_UNDER_TEST', HOME / '.local/share/workspace/menu.py'))
+_menu = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_menu)
+FOUR_AGENTS_ON = bool(getattr(_menu, 'FOUR_AGENTS_ON', False))
+
+
+class LiveMenu(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='menu-live-'))
+        self.socket = 'menu-live-' + uuid.uuid4().hex[:8]
+        self.bin = self.tmp / 'bin'
+        self.bin.mkdir()
+        self.calls = self.tmp / 'calls.jsonl'
+        record = (f'import json, sys\nwith open({str(self.calls)!r}, "a") as f:\n'
+                  f'    f.write(json.dumps([__file__.rsplit("/", 1)[-1]] + sys.argv[1:]) + "\\n")\n')
+        # The stand-in dialog picks the next row from choices.txt, as a click on it would (Back = the Back button).
+        self.choices = self.tmp / 'choices.txt'
+        (self.bin / 'zenity').write_text('#!/usr/bin/env python3\n' + record + f'''
+from pathlib import Path
+if "--forms" in sys.argv:
+    print("Do the thing")
+    sys.exit(0)
+if "--list" not in sys.argv:
+    sys.exit(1)
+script = Path({str(self.choices)!r})
+wanted = script.read_text().splitlines() if script.exists() else []
+if not wanted:
+    sys.exit(1)
+script.write_text("".join(line + "\\n" for line in wanted[1:]))
+choice = wanted[0]
+if choice == "Back":
+    print("Back")
+    sys.exit(1)
+values = [a for a in sys.argv[1:] if not a.startswith("--")]
+rows = dict(zip(values[1::2], values[0::2]))
+clean = lambda label: label.replace("✓ ", "").strip().removesuffix("")
+match = next((key for label, key in rows.items() if clean(label) == clean(choice)), None)
+if match is None:
+    sys.exit(1)
+print(match)
+''')
+        (self.bin / 'agent-chain').write_text('#!/usr/bin/env python3\n' + record)
+        (self.bin / 'agent-pair').write_text('#!/usr/bin/env python3\n' + record +
+                                             f'import os\nif sys.argv[1] != "join":\n'
+                                             f'    os.execv(sys.executable, [sys.executable, {str(PAIR)!r}] + sys.argv[1:])\n')
+        for tool in ('zenity', 'agent-chain', 'agent-pair'):
+            (self.bin / tool).chmod(0o755)
+        self.env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE', 'DISPLAY', 'WAYLAND_DISPLAY')}
+        self.env.update(HOME=str(HOME), WORKSPACE_TMUX_SOCKET=self.socket, AGENT_PAIR_STATE=str(self.tmp / 'pair-state'),
+                        WORKSPACE_STATE_DIR=str(self.tmp / 'ws-state'), WORKSPACE_AGENT_CHAIN=str(self.bin / 'agent-chain'),
+                        WORKSPACE_AGENT_PAIR=str(self.bin / 'agent-pair'), PATH=str(self.bin) + ':' + os.environ['PATH'])
+        self.conf = CONF
+        if CONTROL:
+            self.env['WORKSPACE_CONTROL'] = CONTROL
+            self.conf = self.tmp / 'workspace.conf'
+            self.conf.write_text(CONF.read_text().replace('$HOME/.local/bin/workspace-control', CONTROL))
+        self.client = None
+
+    def tearDown(self):
+        if self.client:
+            self.client.close()
+        subprocess.run(['tmux', '-L', self.socket, 'kill-server'], capture_output=True)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def tmux(self, *args):
+        return subprocess.run(['tmux', '-L', self.socket, *args], capture_output=True, text=True, env=self.env,
+                              stdin=subprocess.DEVNULL).stdout.strip()
+
+    def start(self, agents=4, cols=160, rows=48):
+        fake = lambda kind: 'bash -c ' + shlex.quote(f'exec -a {kind} sleep 100000')  # noqa: E731
+        kinds = ['claude', 'codex'] * 4
+        commands = [fake(kinds[i]) for i in range(agents)] or ['bash --norc']
+        subprocess.run(['tmux', '-L', self.socket, '-f', str(self.conf), 'new-session', '-d', '-s', 'w', '-x', str(cols),
+                        '-y', str(rows), '-c', str(self.tmp), commands[0]], env=self.env, check=True,
+                       stdin=subprocess.DEVNULL, capture_output=True)
+        for command in commands[1:]:
+            self.tmux('split-window', '-t', 'w', '-c', str(self.tmp), command)
+            self.tmux('select-layout', '-t', 'w', 'tiled')
+        self.panes = self.tmux('list-panes', '-t', 'w', '-F', '#{pane_id}').split()
+        for number, pane in enumerate(self.panes, 1):
+            self.tmux('set-option', '-p', '-t', pane, '@name', f'Agent {number}')
+        self.client = Client(self.socket, 'w', cols=cols, rows=rows, env=self.env)
+        time.sleep(1.0)
+
+    def pane_box(self, pane):
+        left, top, width, height = map(int, self.tmux('display-message', '-p', '-t', pane,
+                                                     '#{pane_left} #{pane_top} #{pane_width} #{pane_height}').split())
+        return left, top, width, height
+
+    def right_click(self, pane=None, dx=10, dy=4):
+        left, top, _, _ = self.pane_box(pane or self.panes[0])
+        self.client.right_click(left + dx, top + dy)
+        return left + dx, top + dy
+
+    def calls_of(self, tool):
+        if not self.calls.exists():
+            return []
+        return [c[1:] for c in map(json.loads, self.calls.read_text().splitlines()) if c[0] == tool]
+
+    def wait_call(self, tool, timeout=8):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            found = self.calls_of(tool)
+            if found:
+                return found
+            time.sleep(0.1)
+        self.fail(f'{tool} was not called; screen:\n{self.client.text()}')
+
+    def see(self, label, timeout=6):
+        self.assertTrue(self.client.wait_for(label, timeout), f'{label!r} not shown:\n{self.client.text()}')
+
+    def script(self, *choices):
+        self.choices.write_text(''.join(c + '\n' for c in choices))
+
+    def lists(self):
+        return [c for c in self.calls_of('zenity') if '--list' in c]
+
+    def wait_lists(self, count, timeout=8):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline and len(self.lists()) < count:
+            time.sleep(0.1)
+        found = self.lists()
+        self.assertGreaterEqual(len(found), count, f'only {len(found)} dialogs: {found}')
+        return found
+
+    def test_first_list_opens_at_the_click_and_its_steps_are_centred_dialogs(self):
+        self.start(agents=2)
+        x, y = self.right_click()
+        self.see('Pairing agents')
+        self.see('Close pane')
+        title_row = next(i for i, line in enumerate(self.client.lines()) if '╭' in line and 'Agent 1' in line)
+        self.assertEqual(title_row, y, 'the first list opens at the click')
+        # Split Back brings the first list back at the click; Split Right adds a pane.
+        self.script('Back')
+        self.client.click_label('Split')
+        self.see('Pairing agents')
+        dialog = self.wait_lists(1)[0]
+        self.assertIn('--title=Split', dialog)
+        self.assertIn('--extra-button=Back', dialog)
+        self.assertEqual([a for a in dialog if not a.startswith('--')][1::2], ['Left', 'Right', 'Up', 'Down'])
+        self.script('Right')
+        self.client.click_label('Split', hover=True)
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline and len(self.tmux('list-panes', '-t', 'w', '-F', '#{pane_id}').split()) < 3:
+            time.sleep(0.1)
+        self.assertIn('Agent 3', self.tmux('list-panes', '-t', 'w', '-F', '#{@name}').split('\n'))
+
+    @unittest.skipUnless(FOUR_AGENTS_ON, 'Pair four agents is dimmed until agent-pair runs four-agent relays '
+                         "(menu.py's FOUR_AGENTS_ON, 2026-12-09); this runs once it is switched on.")
+    def test_four_agent_steps_name_where_you_are_and_the_last_agent_becomes_the_coder(self):
+        self.start(agents=4)
+        self.script('Pair four agents', 'Agent 4 · Codex', 'Agent 2 · Codex', 'Agent 1 · Claude')
+        self.right_click()
+        self.client.click_label('Pairing agents')
+        call = [c for c in self.wait_call('agent-pair') if c[0] == 'join'][0]
+        p = self.panes
+        self.assertEqual(call, ['join', '--task', 'Do the thing', '--orchestrator-pane', p[3], '--researcher-pane', p[1],
+                                '--auditor-pane', p[0], '--coder-pane', p[2]])
+        dialogs = self.lists()
+        self.assertIn('--text=Pairing agents / Four agents · Orchestrator', dialogs[1])
+        self.assertIn('--text=Pairing agents / Four agents · Orchestrator / Four agents · Researcher', dialogs[2])
+        researchers = [a for a in dialogs[2] if not a.startswith('--')][1::2]
+        self.assertEqual(researchers, ['Agent 1 · Claude', 'Agent 2 · Codex', 'Agent 3 · Claude'])
+        auditors = [a for a in dialogs[3] if not a.startswith('--')][1::2]
+        self.assertEqual(auditors, ['Agent 1 · Claude', 'Agent 3 · Claude'])
+        task_box = [c for c in self.calls_of('zenity') if '--forms' in c][0]
+        self.assertIn('--title=Four agents · Task', task_box)
+
+    def test_pair_four_agents_shows_dimmed_while_being_merged(self):
+        if FOUR_AGENTS_ON:
+            self.skipTest('Pair four agents is switched on')
+        self.start(agents=4)
+        self.script('Back')
+        self.right_click()
+        self.client.click_label('Pairing agents')
+        dialog = self.wait_lists(1)[0]
+        self.assertIn('Not here: Pair four agents (being merged)', ' '.join(dialog))
+        self.assertNotIn('Pair four agents', [a for a in dialog if not a.startswith('--')][1::2])
+
+    def relay_folder(self, parent, config, status):
+        relay = self.tmp / 'pair-state' / parent / 'r1'
+        relay.mkdir(parents=True)
+        (relay / 'status.json').write_text(json.dumps(status))
+        (relay / 'config.json').write_text(json.dumps(config))
+        for pane in self.panes:
+            self.tmux('set-option', '-p', '-t', pane, '@pair_dir', str(relay))
+        return relay
+
+    def test_four_agent_relay_controls_are_relay_n_and_call_agent_pair(self):
+        self.start(agents=4)
+        relay = self.relay_folder('pairs', {'shape': 'four', 'number': 2, 'joined': True,
+                                            'order': ['orchestrator', 'researcher', 'auditor', 'coder'],
+                                            'panes': dict(zip(['orchestrator', 'researcher', 'auditor', 'coder'],
+                                                              self.panes))},
+                                  {'mode': 'running', 'question': {'text': 'Which GPU?'}})
+        self.script('Relay 2 controls', 'Pause relay')
+        self.right_click()
+        self.client.click_label('Close pane')
+        self.assertIn(['pause', str(relay)], self.wait_call('agent-pair'))
+        dialogs = self.lists()
+        self.assertEqual([a for a in dialogs[0] if not a.startswith('--')][1::2], ['Relay 2 controls', 'Close it anyway'])
+        self.assertIn('--text=Agent 1 is in Relay 2 / Relay 2', dialogs[1])
+        self.assertEqual([a for a in dialogs[1] if not a.startswith('--')][1::2],
+                         ['Status', 'Pause relay', 'Answer question', 'Read', 'Strip', 'End'])
+        for dialog in dialogs:
+            self.assertNotIn('chain', ' '.join(dialog).lower())
+            for mark in ('›', '→'):
+                self.assertNotIn(mark, ' '.join(dialog))
+        self.assertEqual(self.calls_of('agent-chain'), [])
+
+    def test_legacy_four_agent_relay_controls_still_call_agent_chain(self):
+        self.start(agents=4)
+        relay = self.relay_folder('chains', {'members': {}}, {'mode': 'running', 'paused': True})
+        self.script('Relay controls', 'Resume relay')
+        self.right_click()
+        self.client.click_label('Close pane')
+        self.assertEqual(self.wait_call('agent-chain'), [['resume', str(relay)]])
+        dialogs = self.lists()
+        self.assertEqual([a for a in dialogs[0] if not a.startswith('--')][1::2], ['Relay controls', 'Close it anyway'])
+        self.assertNotIn('chain', ' '.join(dialogs[1]).lower())
+
+    def test_back_steps_back_one_dialog(self):
+        self.start(agents=4)
+        self.script('Pair two agents', 'Agent 2 · Codex', 'Back', 'Agent 3 · Claude', 'Agent 1 · Claude')
+        self.right_click()
+        self.client.click_label('Pairing agents')
+        joins = [c for c in self.wait_call('agent-pair') if c[0] == 'join']
+        self.assertEqual(joins[0], ['join', '--task', 'Do the thing', '--orchestrator-pane', self.panes[2],
+                                    '--coder-pane', self.panes[0]])
+
+    def test_pair_with_a_new_agent_asks_only_claude_or_codex(self):
+        """A new agent is Claude or Codex; no model or effort step."""
+        self.start(agents=1)
+        self.script('Pair two agents', 'Agent 1 · Claude', 'New agent', 'Codex')
+        self.right_click()
+        self.client.click_label('Pairing agents')
+        joins = [c for c in self.wait_call('agent-pair') if c[0] == 'join']
+        self.assertEqual(joins[0], ['join', '--task', 'Do the thing', '--orchestrator-pane', self.panes[0],
+                                    '--coder', 'codex'])
+
+    def test_open_names_a_clicked_path_with_spaces(self):
+        folder = self.tmp / 'Fresh entrance crowds'
+        folder.mkdir()
+        (folder / 'REPORT.md').write_text('# report\n')
+        shown = shlex.quote(f'printf "see {folder}/REPORT.md now\\n"; exec sleep 100000')
+        subprocess.run(['tmux', '-L', self.socket, '-f', str(self.conf), 'new-session', '-d', '-s', 'w', '-x', '160', '-y', '48',
+                        '-c', str(self.tmp), 'bash --norc -c ' + shown], env=self.env, check=True,
+                       stdin=subprocess.DEVNULL, capture_output=True)
+        self.panes = self.tmux('list-panes', '-t', 'w', '-F', '#{pane_id}').split()
+        self.client = Client(self.socket, 'w', env=self.env)
+        self.assertTrue(self.client.wait_for('REPORT.md now', 5))
+        x, y = self.client.find('crowds/REPORT.md')
+        self.client.right_click(x + 3, y)
+        self.see('Open REPORT.md')
+
+    def test_pc_power_ticks_the_setting_and_switches_it(self):
+        self.start(agents=1)
+        self.script('When all relays finish', 'Shut down the PC')
+        self.right_click()
+        self.client.click_label('Pairing agents')
+        deadline = time.monotonic() + 8
+        plan = {}
+        while time.monotonic() < deadline and not plan.get('on'):
+            try:
+                plan = json.loads((self.tmp / 'pair-state' / 'shutdown.json').read_text())
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.1)
+        self.assertTrue(plan.get('on'), 'the shutdown was not switched on')
+        self.assertIn('✓ Keep PC on', self.lists()[1])
+        self.script('When all relays finish')
+        time.sleep(0.5)
+        self.right_click()
+        self.client.click_label('Pairing agents')
+        self.assertIn('✓ Shut down the PC', self.wait_lists(4)[3])
+
+    def test_closing_a_relay_member_offers_its_controls(self):
+        self.start(agents=2)
+        relay = self.tmp / 'pair-state' / 'pairs' / 'p1'
+        relay.mkdir(parents=True)
+        (relay / 'status.json').write_text(json.dumps({'mode': 'running'}))
+        (relay / 'config.json').write_text(json.dumps({'number': 1, 'joined': True}))
+        self.tmux('set-option', '-p', '-t', self.panes[0], '@pair_dir', str(relay))
+        self.script('Relay 1 controls')
+        self.right_click()
+        self.client.click_label('Close pane')
+        dialogs = self.wait_lists(2)
+        self.assertEqual([a for a in dialogs[0] if not a.startswith('--')][1::2], ['Relay 1 controls', 'Close it anyway'])
+        self.assertIn('Pause relay', dialogs[1])
+        self.assertEqual(len(self.tmux('list-panes', '-t', 'w', '-F', '#{pane_id}').split()), 2, 'nothing was closed')
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

@@ -1,0 +1,413 @@
+#!/usr/bin/env python3
+"""The right-click menus (menu.py) without tmux: every scenario of the 2026-12-09 design.
+
+Run: tests/run.py menu   (instant; or run this file directly)
+"""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import support  # noqa: E402
+
+MODULE = Path(os.environ.get('MENU_UNDER_TEST', support.home() / '.local/share/workspace/menu.py'))
+spec = importlib.util.spec_from_file_location('menu', MODULE)
+menu = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(menu)
+
+MODELS = {'claude': [('claude-opus-5-5', 'Opus 5.5'), ('claude-haiku-5-5', 'Haiku 5.5')],
+          'codex': [('gpt-6.2-astra', 'GPT-6.2-Astra'), ('gpt-5.6-luna', 'GPT-5.6-Luna')]}
+
+
+def facts(agents=4, kind='agent', relay=None, power=None, windows=1, neighbours=None, zoomed=False, busy=False):
+    free = [{'pane': f'%{i}', 'name': f'Agent {i}', 'agent': 'claude' if i % 2 else 'codex', 'window': '@1',
+             'window_name': 'work', 'busy': False, 'in_relay': False} for i in range(1, agents + 1)]
+    return {'pane': '%1' if agents else '%99', 'name': 'Agent 1' if kind == 'agent' else 'Directory' if kind == 'directory'
+            else 'Agent 9', 'kind': kind, 'agent': 'claude' if kind == 'agent' else '', 'command': 'claude', 'busy': busy,
+            'cwd': '/tmp/project', 'root': '/tmp/project', 'window': '@1', 'session': '$1', 'zoomed': zoomed,
+            'window_panes': agents + 1, 'work_panes': agents, 'free': free, 'all_agents': free,
+            'windows': [{'id': f'@{i}', 'label': f'{i} · work'} for i in range(1, windows + 1)], 'relay': relay,
+            'power': power or {'on': False, 'due': None}, 'directory_open': False,
+            'neighbours': neighbours or {'left': None, 'right': '%2', 'up': None, 'down': None}, 'git': True,
+            'open': '', 'models': MODELS, 'me': {}}
+
+
+def labels(m):
+    return [r.label for r in m.all_rows() if r is not menu.SEP]
+
+
+def row(m, label):
+    found = [r for r in m.all_rows() if r is not menu.SEP and r.label.rstrip('').strip(' ✓') == label]
+    if not found:
+        raise AssertionError(f'{label!r} not in {labels(m)}')
+    return found[0]
+
+
+class FirstList(unittest.TestCase):
+    def test_the_first_list_is_the_three_quick_actions_then_groups_then_close_pane(self):
+        m = menu.build('.', facts())
+        self.assertEqual(labels(m), ['Open', 'Paste', 'Copy everything', 'Agents', 'Pairing agents', 'Split',
+                                     'Window view', 'Output', 'Files', 'Resources', 'Workspace', 'Close pane'])
+        self.assertTrue(row(m, 'Open').dim)  # No path under the mouse.
+        self.assertIsNone(m.back)  # The first list has no Back.
+
+    def test_open_names_the_file_and_cancel_shutdown_appears_only_during_the_countdown(self):
+        f = facts(power={'on': True, 'due': 2_000_000_000})
+        f['open'] = 'REPORT.md'
+        m = menu.build('.', f)
+        self.assertEqual(row(m, 'Open REPORT.md').do, 'open')
+        self.assertEqual(row(m, 'Cancel PC shutdown').do, 'power/off')
+        self.assertNotIn('Cancel PC shutdown', labels(menu.build('.', facts(power={'on': True, 'due': None}))))
+
+    def test_paste_is_dimmed_where_nothing_can_be_typed(self):
+        self.assertTrue(row(menu.build('.', facts(kind='directory')), 'Paste').dim)
+        self.assertFalse(row(menu.build('.', facts()), 'Paste').dim)
+
+
+class EveryPath(unittest.TestCase):
+    SCENARIOS = {'no agents': facts(0, kind='shell'), 'one': facts(1), 'two': facts(2), 'four': facts(4),
+                 'five': facts(5), 'eight': facts(8), 'busy agent': facts(4, busy=True), 'windows': facts(4, windows=3),
+                 'pair member': facts(4, relay={'shape': 'pair', 'legacy': False, 'number': 1, 'dir': '/x',
+                                                'status': {'mode': 'running'}, 'config': {}, 'joined': True,
+                                                'position': 'bottom', 'notes': False}),
+                 # A four-agent relay run by agent-pair (the shared contract: question {"text": ...}).
+                 'four member': facts(4, relay={'shape': 'four', 'legacy': False, 'number': 2, 'dir': '/f',
+                                                'status': {'mode': 'running', 'question': {'text': 'Which GPU?'}},
+                                                'config': {'shape': 'four'}, 'joined': True, 'position': 'left',
+                                                'notes': True}),
+                 # One started by agent-chain before the merge: no number, a plain-string question.
+                 'legacy four member': facts(4, relay={'shape': 'four', 'legacy': True, 'number': '', 'dir': '/c',
+                                                       'status': {'mode': 'running', 'question': 'Which GPU?'},
+                                                       'config': {}, 'joined': True, 'position': 'bottom',
+                                                       'notes': False}),
+                 'countdown': facts(4, power={'on': True, 'due': 2_000_000_000})}
+
+    def test_every_menu_builds_has_back_fits_and_uses_safe_tokens(self):
+        for name, f in self.SCENARIOS.items():
+            for path in menu.paths(f):
+                with self.subTest(scenario=name, path=path):
+                    m = menu.build(path, f)
+                    width, height = menu.size(m)
+                    self.assertLessEqual(width, 44, f'{path} is too wide: {labels(m)}')
+                    self.assertLessEqual(height, 18, f'{path} is too tall')
+                    if path != '.':
+                        self.assertEqual(labels(m)[-1], 'Back')
+                        menu.build(m.back, f)  # Back leads somewhere real.
+                    for r in m.all_rows():
+                        if r is menu.SEP:
+                            continue
+                        for target in (r.go, r.do):
+                            if target:
+                                self.assertRegex(target, r'^[A-Za-z0-9%@~._:/+-]+$')
+                        self.assertFalse(r.label.endswith('…'), 'no "…" on labels')
+
+    def test_no_arrows_on_any_row(self):
+        """No '›' half-arrow on rows that lead on; the words say where they lead. No arrows
+        of any kind in labels or titles."""
+        for name, f in self.SCENARIOS.items():
+            for path in menu.paths(f):
+                m = menu.build(path, f)
+                for text in [m.title] + [r.label for r in m.all_rows() if r is not menu.SEP]:
+                    for mark in ('›', '→', '←', '->', '»'):
+                        self.assertNotIn(mark, text, f'{name} {path}')
+
+    def test_no_chain_anywhere_one_relay_for_two_or_four(self):
+        """2026-12-09: the four-agent relay is the same relay with a longer route; nothing says "Chain"."""
+        with mock.patch.object(menu, 'FOUR_AGENTS_ON', True):
+            for name, f in self.SCENARIOS.items():
+                for path in menu.paths(f):
+                    m = menu.build(path, f)
+                    for text in [m.title] + [r.label for r in m.all_rows() if r is not menu.SEP]:
+                        self.assertNotIn('chain', text.lower(), f'{name} {path}')
+
+    def test_the_four_agent_steps_fit_and_go_back_when_switched_on(self):
+        with mock.patch.object(menu, 'FOUR_AGENTS_ON', True):
+            for name in ('four', 'five', 'eight', 'two'):
+                f = self.SCENARIOS[name]
+                found = menu.paths(f)
+                self.assertIn('pairing/four', found)
+                for path in found:
+                    m = menu.build(path, f)
+                    self.assertLessEqual(menu.size(m)[0], 44, f'{path} is too wide: {labels(m)}')
+                    if path != '.':
+                        menu.build(m.back, f)
+
+
+class Pairing(unittest.TestCase):
+    def test_pair_asks_the_orchestrator_then_the_coder_without_the_chosen_one(self):
+        f = facts(4)
+        first = menu.build('pairing/pair', f)
+        self.assertEqual(first.title, 'Pair · Orchestrator')
+        self.assertEqual(labels(first)[:5], ['Agent 1 · Claude', 'Agent 2 · Codex', 'Agent 3 · Claude',
+                                             'Agent 4 · Codex', 'New agent'])
+        second = menu.build(row(first, 'Agent 3 · Claude').go, f)
+        self.assertEqual(second.title, 'Pair · Coder')
+        self.assertNotIn('Agent 3 · Claude', ' '.join(labels(second)))
+        self.assertEqual(row(second, 'Agent 2 · Codex').do, 'pair-start/%3/%2')
+        self.assertEqual(second.back, 'pairing/pair')
+
+    def test_pair_with_a_new_agent_asks_only_claude_or_codex(self):
+        """Never ask model or effort; /model in the agent does that."""
+        f = facts(1)
+        first = menu.build('pairing/pair', f)
+        coder_step = menu.build(row(first, 'Agent 1 · Claude').go, f)
+        kinds = menu.build(row(coder_step, 'New agent').go, f)
+        self.assertEqual(kinds.title, 'Pair · New coder')
+        self.assertEqual(labels(kinds), ['Claude', 'Codex', 'Back'])
+        self.assertEqual(row(kinds, 'Codex').do, 'pair-start/%1/n~codex~default~default')
+        self.assertEqual(menu.build(kinds.back, f).title, 'Pair · Coder')  # Back is one step.
+        new = menu.build('agents/new', f)
+        self.assertEqual([(r.label, r.do) for r in new.rows],
+                         [('Claude', 'start/claude/default/default'), ('Codex', 'start/codex/default/default')])
+
+    def test_four_agents_asks_three_roles_and_gives_the_last_agent_the_last_role(self):
+        f = facts(4)
+        top = menu.build('pairing/four', f)
+        self.assertEqual((top.title, len(labels(top)) - 1), ('Four agents · Orchestrator', 4))
+        researcher = menu.build(row(top, 'Agent 4 · Codex').go, f)
+        self.assertEqual((researcher.title, len(labels(researcher)) - 1), ('Four agents · Researcher', 3))
+        auditor = menu.build(row(researcher, 'Agent 2 · Codex').go, f)
+        self.assertEqual((auditor.title, len(labels(auditor)) - 1), ('Four agents · Auditor', 2))
+        # Choosing the auditor starts the relay: the one agent left is the coder.
+        self.assertEqual(row(auditor, 'Agent 1 · Claude').do, 'four-start/%4/%2/%1/%3')
+
+    def test_four_agents_with_five_free_asks_the_coder_too(self):
+        f = facts(5)
+        auditor = menu.build('pairing/four/%1/%2', f)
+        coder = menu.build(row(auditor, 'Agent 3 · Claude').go, f)
+        self.assertEqual((coder.title, labels(coder)[:2]), ('Four agents · Coder', ['Agent 4 · Codex', 'Agent 5 · Claude']))
+        self.assertEqual(row(coder, 'Agent 5 · Claude').do, 'four-start/%1/%2/%3/%5')
+
+    def test_four_agents_with_too_few_says_so_and_offers_to_start_one(self):
+        m = menu.build('pairing/four', facts(2))
+        self.assertEqual(labels(m)[:2], ['2 free agents; four are needed', 'Start an agent'])
+        self.assertTrue(row(m, '2 free agents; four are needed').dim)
+
+    def test_pair_four_agents_is_switched_by_one_line(self):
+        """On since 2026-12-10 (every gate and live run passed); the switch still dims it in one line."""
+        on = row(menu.build('pairing', facts(4)), 'Pair four agents')
+        self.assertEqual((on.go, on.dim), ('pairing/four', False))
+        with mock.patch.object(menu, 'FOUR_AGENTS_ON', False):
+            dimmed = row(menu.build('pairing', facts(4)), 'Pair four agents (being merged)')
+            self.assertTrue(dimmed.dim)
+            self.assertIsNone(dimmed.go)
+
+    def test_relay_controls_come_first_for_a_member(self):
+        f = EveryPath.SCENARIOS['pair member']
+        self.assertEqual(labels(menu.build('pairing', f))[0], 'Relay 1 controls')
+        self.assertEqual(labels(menu.build('pairing', EveryPath.SCENARIOS['four member']))[0], 'Relay 2 controls')
+        self.assertEqual(labels(menu.build('pairing', EveryPath.SCENARIOS['legacy four member']))[0], 'Relay controls')
+        self.assertEqual(labels(menu.build('pairing', facts(4)))[0], 'Pair two agents')
+
+
+class PcPower(unittest.TestCase):
+    def test_the_current_setting_is_ticked_and_each_row_does_what_it_says(self):
+        off = menu.build('power', facts())
+        self.assertEqual(labels(off)[:2], ['✓ Keep PC on', '  Shut down the PC'])
+        self.assertEqual((row(off, 'Keep PC on').do, row(off, 'Shut down the PC').do), ('power/off', 'power/on'))
+        on = menu.build('power', facts(power={'on': True, 'due': None}))
+        self.assertEqual(labels(on)[:2], ['  Keep PC on', '✓ Shut down the PC'])
+        self.assertEqual(menu.build('power/r', facts()).back, 'resources')
+        self.assertEqual(menu.build('power', facts()).back, 'pairing')
+
+
+class Relays(unittest.TestCase):
+    def test_pair_and_four_agent_controls(self):
+        pair = EveryPath.SCENARIOS['pair member']
+        self.assertEqual(labels(menu.build('relay', pair)), ['Status', 'Pause relay', 'Read', 'Strip', 'End', 'Back'])
+        self.assertEqual(menu.build('relay', pair).title, 'Relay 1')
+        self.assertEqual(labels(menu.build('relay/end', pair))[0], 'Unpair (both chats stay)')
+        four = EveryPath.SCENARIOS['four member']
+        self.assertEqual(menu.build('relay', four).title, 'Relay 2')
+        self.assertEqual(labels(menu.build('relay', four)), ['Status', 'Pause relay', 'Answer question', 'Read', 'Strip',
+                                                             'End', 'Back'])
+        self.assertEqual(labels(menu.build('relay/strip', four))[:4], ['  Top', '  Bottom', '✓ Left', '  Right'])
+        self.assertEqual(labels(menu.build('relay/end', four))[0], 'Unpair (all four chats stay)')
+        legacy = EveryPath.SCENARIOS['legacy four member']
+        self.assertEqual(labels(menu.build('relay', legacy))[:3], ['Status', 'Pause relay', 'Answer question'])
+        self.assertEqual(labels(menu.build('relay/end', legacy))[0], 'Unpair (all four chats stay)')
+
+    def test_skip_is_only_for_a_pair_report(self):
+        status = {'mode': 'running', 'ball': 'coder', 'open_round': 3}
+        for shape, expected in (('pair', True), ('four', False)):
+            f = facts(4, relay={'shape': shape, 'legacy': False, 'number': 1, 'dir': '/x', 'status': status,
+                                'config': {}, 'joined': True, 'position': 'bottom', 'notes': False})
+            self.assertEqual('Skip coder report' in labels(menu.build('relay', f)), expected, shape)
+
+    def test_resume_only_when_the_relay_can_resume(self):
+        for shape in ('pair', 'four'):
+            for mode, expected in (('paused', True), ('waiting', True), ('stopped', False)):
+                f = facts(4, relay={'shape': shape, 'legacy': False, 'number': 2, 'dir': '/x', 'status': {'mode': mode},
+                                    'config': {}, 'joined': False, 'position': 'bottom', 'notes': False})
+                self.assertEqual('Resume relay' in labels(menu.build('relay', f)), expected, (shape, mode))
+                if mode == 'stopped':
+                    self.assertIn('Close relay strip', labels(menu.build('relay', f)))
+        self.assertEqual(labels(menu.build('relay/end', f))[0], 'Stop all four agents')
+
+    def test_closing_a_relay_member_offers_its_controls_first(self):
+        m = menu.build('close', EveryPath.SCENARIOS['pair member'])
+        self.assertEqual(labels(m)[:2], ['Relay 1 controls', 'Close it anyway'])
+        self.assertEqual(labels(menu.build('close', facts()))[0], 'Close it')
+
+
+class RelayFolders(unittest.TestCase):
+    """The relay's shape comes from its config (the shared contract), not from the folder's name; a chains/ folder
+    is a legacy four-agent relay. The controls call the same agent-pair commands for both shapes."""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='menu-relays-'))
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def folder(self, parent, name, config, status):
+        path = self.tmp / parent / name
+        path.mkdir(parents=True)
+        (path / 'config.json').write_text(json.dumps(config))
+        (path / 'status.json').write_text(json.dumps(status))
+        return path
+
+    def test_shape_from_config_and_legacy_chain_folders_translated(self):
+        pair = menu.relay_facts(self.folder('pairs', 'p', {'number': 1, 'joined': True}, {'mode': 'running'}))
+        self.assertEqual((pair['shape'], pair['legacy'], pair['number']), ('pair', False, 1))
+        four = menu.relay_facts(self.folder('pairs', 'f', {'shape': 'four', 'number': 3, 'joined': True,
+                                                           'order': ['orchestrator', 'researcher', 'auditor', 'coder']},
+                                            {'mode': 'paused', 'question': {'text': 'Which GPU?'}}))
+        self.assertEqual((four['shape'], four['legacy'], four['number']), ('four', False, 3))
+        self.assertEqual(menu.question_text(four['status']), 'Which GPU?')
+        legacy = menu.relay_facts(self.folder('chains', 'c', {'members': {'top': {'pane': '%1'}}},
+                                              {'mode': 'running', 'paused': True, 'question': 'Plain text?'}))
+        self.assertEqual((legacy['shape'], legacy['legacy'], legacy['joined']), ('four', True, True))
+        self.assertEqual(legacy['status']['mode'], 'paused')  # agent-chain's 'paused' flag reads as the contract's mode.
+        self.assertEqual(menu.question_text(legacy['status']), 'Plain text?')
+        self.assertEqual(menu.question_text({'question': None}), '')
+
+    def calls(self, relay, what, answer='Use the 3090'):
+        made = []
+
+        class Ws:
+            @staticmethod
+            def run(args, **kwargs):
+                return mock.Mock(returncode=0, stdout=answer + '\n')
+
+            markup = staticmethod(lambda text: text)
+            themed = staticmethod(lambda: {})
+            dialog = staticmethod(lambda *args: None)
+
+        def tool(args, **kwargs):
+            args = [str(a) for a in args]
+            if '--text-file' in args:
+                args.append(Path(args[args.index('--text-file') + 1]).read_text())
+            made.append(args)
+            return 'status\n'
+        with mock.patch.object(menu, 'run_tool', tool):
+            menu.relay_action(Ws, {'relay': relay}, what)
+        return made
+
+    def test_both_shapes_call_the_same_agent_pair_commands(self):
+        p, c = str(menu.PAIR_BIN), str(menu.CHAIN_BIN)
+        for name in ('pair', 'four'):
+            directory = self.folder('pairs', name, {'shape': name, 'number': 1}, {'mode': 'running',
+                                                                                  'question': {'text': 'Q?'}})
+            relay = menu.relay_facts(directory)
+            for what in ('pause', 'resume', 'end', 'status'):
+                self.assertEqual(self.calls(relay, what), [[p, what, str(directory)]], (name, what))
+            answer = self.calls(relay, 'answer')
+            self.assertEqual(answer[0][:4], [p, 'control', str(directory), 'answer'])
+            self.assertEqual(answer[0][-1], 'Use the 3090')
+        legacy = menu.relay_facts(self.folder('chains', 'c', {'members': {}}, {'mode': 'running', 'question': 'Q?'}))
+        for what in ('pause', 'resume', 'end', 'status'):
+            self.assertEqual(self.calls(legacy, what), [[c, what, legacy['dir']]], what)
+        self.assertEqual(self.calls(legacy, 'answer'), [[c, 'answer', legacy['dir'], 'Use the 3090']])
+
+    def test_starting_four_agents_joins_them_through_agent_pair(self):
+        made = []
+        f = facts(4)
+        with mock.patch.object(menu, 'run_tool', lambda args, **kw: made.append([str(a) for a in args])), \
+                mock.patch.object(menu, 'task_box', lambda ws, title, text, required: made.append([title, required])
+                                  or 'Do the thing'):
+            menu.start_relay(None, f, 'four', ['%4', '%2', '%1', '%3'])
+            menu.start_relay(None, f, 'pair', ['%1', 'n~codex~gpt-5.6-luna~low'])
+        self.assertEqual(made[0], ['Four agents · Task', True])
+        self.assertEqual(made[1], [str(menu.PAIR_BIN), 'join', '--task', 'Do the thing', '--orchestrator-pane', '%4',
+                                   '--researcher-pane', '%2', '--auditor-pane', '%1', '--coder-pane', '%3'])
+        self.assertEqual(made[2], ['Pair · Task', False])
+        self.assertEqual(made[3], [str(menu.PAIR_BIN), 'join', '--task', 'Do the thing', '--orchestrator-pane', '%1',
+                                   '--coder', 'codex:gpt-5.6-luna:low'])
+
+
+class RelayStripFirstList(unittest.TestCase):
+    """Right-click on a relay strip shows only relay things, the PC row in one place, and the
+    rest under Others (as dialog steps)."""
+    RELAY = {'kind': 'pair', 'number': 1, 'dir': '/x', 'status': {'mode': 'running'}, 'config': {}, 'joined': True,
+             'position': 'bottom', 'notes': False}
+
+    def strip(self, **status):
+        relay = dict(self.RELAY, status=dict({'mode': 'running'}, **status))
+        return relay
+
+    def test_only_relay_rows_in_one_list(self):
+        m = menu.build('.', facts(kind='relay', relay=self.strip()))
+        self.assertEqual(m.title, 'Relay 1')
+        self.assertEqual(labels(m), ['Pause relay', 'Position', 'Relay log', 'Conversation',
+                                     'Shut down the PC when relays finish', 'Unpair relay'])
+        for gone in ('Open', 'Paste', 'Copy everything', 'Agents', 'Split', 'Status', 'Others'):
+            self.assertNotIn(gone, labels(m))
+        self.assertEqual(row(m, 'Unpair relay').do, 'relay/end')  # Unpair keeps the chats: no confirm step.
+
+    def test_the_pc_row_says_what_a_click_does_in_every_state(self):
+        on = menu.build('.', facts(kind='relay', relay=self.strip(), power={'on': True, 'due': None}))
+        self.assertEqual(row(on, 'Keep PC on when relays finish').do, 'power/off')
+        due = menu.build('.', facts(kind='relay', relay=self.strip(), power={'on': True, 'due': 2_000_000_000}))
+        cancel = [r for r in due.rows if r is not menu.SEP and r.label.startswith('Cancel PC shutdown (')]
+        self.assertEqual(cancel[0].do, 'power/off')
+        off = menu.build('.', facts(kind='relay', relay=self.strip()))
+        self.assertEqual(row(off, 'Shut down the PC when relays finish').do, 'power/on')
+
+    def test_questions_and_notes_come_first_with_a_count_then_resume(self):
+        relay = dict(self.strip(mode='paused', question={'text': 'Which GPU?'}), notes=True, notes_count=3)
+        paused = menu.build('.', facts(kind='relay', relay=relay))
+        self.assertEqual(labels(paused)[:3], ['Question for you (1)', 'Notes for you (3)', 'Resume relay'])
+        self.assertEqual(row(paused, 'Question for you (1)').do, 'relay/answer')
+        self.assertEqual(row(paused, 'Notes for you (3)').do, 'relay/read/notes')
+        done = menu.build('.', facts(kind='relay', relay=self.strip(mode='stopped')))
+        self.assertIn('Close relay strip', labels(done))
+        self.assertNotIn('Unpair relay', labels(done))
+        launched = menu.build('.', facts(kind='relay', relay=dict(self.strip(), joined=False)))
+        self.assertIn('End relay', labels(launched))
+
+    def test_others_holds_every_other_group_and_back_returns_to_the_strip_list(self):
+        m = menu.build('others', facts(kind='relay', relay=self.strip()))
+        self.assertEqual(labels(m), ['Agents', 'Pairing agents', 'Split', 'Window view', 'Output', 'Files',
+                                     'Resources', 'Workspace', 'Back'])
+        self.assertEqual(m.back, '.')
+
+    def test_agent_panes_keep_the_full_first_list(self):
+        self.assertIn('Copy everything', labels(menu.build('.', facts(relay=self.strip()))))
+
+
+class Panes(unittest.TestCase):
+    def test_split_asks_the_side_and_move_dims_sides_without_a_neighbour(self):
+        self.assertEqual(labels(menu.build('split', facts()))[:4], ['Left', 'Right', 'Up', 'Down'])
+        move = menu.build('view/move', facts())
+        self.assertEqual([r.dim for r in move.rows], [True, False, True, True])
+        self.assertTrue(row(menu.build('view', facts(neighbours={d: None for d in menu.DIRECTIONS})), 'Move pane').dim)
+
+    def test_window_view_names_follow_the_state(self):
+        self.assertEqual(labels(menu.build('view', facts(zoomed=True)))[0], 'Restore size')
+        self.assertTrue(row(menu.build('view', facts()), 'Switch window').dim)
+        self.assertFalse(row(menu.build('view', facts(windows=2)), 'Switch window').dim)
+
+    def test_this_agent_interrupt_only_while_it_works(self):
+        self.assertTrue(row(menu.build('agents/this', facts()), 'Interrupt turn').dim)
+        self.assertFalse(row(menu.build('agents/this', facts(busy=True)), 'Interrupt turn').dim)
+        self.assertTrue(row(menu.build('agents', facts(kind='shell')), 'This agent').dim)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=1)

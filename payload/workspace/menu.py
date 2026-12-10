@@ -1,0 +1,944 @@
+"""The Workspace's right-click menu (redesigned 2026-12-09).
+
+The rule: a short first list whose rows say at once where they lead;
+every next step narrows down and decides ONE thing; you always know where you are and can go Back; choices already
+made drop out; nothing is cut off.
+
+How it works: `workspace-control menu PANE CTX PATH` shows the menu at PATH ('.' is the first list); CTX is
+"client,x,y", the client and the screen position of the right-click. Only the first list is a tmux menu at the
+pointer (display-menu -O -M, started without waiting: one from outside tmux blocks until it closes); every step after
+it is a dialog in the middle of the screen, all in one process (submenus beside the list
+moved with the layout and vanished when the mouse moved). PATH holds the choices so far (pane ids, roles, agent
+kinds; safe tokens only); `workspace-control menu-do PANE CTX PATH` runs an action.
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import tempfile
+import time
+
+HOME = Path.home()
+PAIR_BIN = Path(os.environ.get('WORKSPACE_AGENT_PAIR', HOME / '.local/bin/agent-pair'))
+# Only for four-agent relays started by agent-chain before it was merged into agent-pair (folders under chains/).
+CHAIN_BIN = Path(os.environ.get('WORKSPACE_AGENT_CHAIN', HOME / '.local/bin/agent-chain'))
+# The program the first list's rows run (a test points it at a copy).
+CONTROL_BIN = Path(os.environ.get('WORKSPACE_CONTROL', HOME / '.local/bin/workspace-control'))
+BUDGET_BIN = HOME / '.local/bin/agent-budget'
+PAIR_STATE = Path(os.environ.get('AGENT_PAIR_STATE', HOME / '.local/state/agent-pair'))
+SHELLS = {'bash', 'sh', 'zsh', 'fish', 'dash'}
+VIEWERS = {'Directory', 'Preview', 'Logs', 'Changes', 'History', 'GPU'}
+EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
+MORE = ''  # No mark on rows that lead on (a half-arrow '›' read as clutter).
+SAFE = re.compile(r'[A-Za-z0-9%@~._:/+,-]*')
+# One relay, two routes: a pair, or four agents. The lead is the
+# Orchestrator in both; the roles go top of the hierarchy first.
+PAIR_ROLES = (('orchestrator', 'Orchestrator'), ('coder', 'Coder'))
+FOUR_ROLES = (('orchestrator', 'Orchestrator'), ('researcher', 'Researcher'), ('auditor', 'Auditor'), ('coder', 'Coder'))
+SHAPES = {'pair': (PAIR_ROLES, 'Pair'), 'four': (FOUR_ROLES, 'Four agents')}
+# Pair four agents: False dims the row (it stayed dimmed until agent-pair ran four-agent relays).
+FOUR_AGENTS_ON = True  # Switched on 2026-12-10 after every gate and live run passed.
+DIRECTIONS = ('left', 'right', 'up', 'down')
+
+
+class Row:
+    def __init__(self, label, go=None, do=None, dim=False):
+        self.label, self.go, self.do, self.dim = label, go, do, dim or (go is None and do is None)
+
+    def __repr__(self):
+        return f'Row({self.label!r}, go={self.go!r}, do={self.do!r}, dim={self.dim})'
+
+
+SEP = None
+
+
+class Menu:
+    def __init__(self, title, rows, back=None):
+        self.title, self.rows, self.back = title, list(rows), back
+
+    def all_rows(self):
+        """The rows as drawn: Back (below a line) on every menu but the first."""
+        return self.rows + ([SEP, Row('Back', go=self.back)] if self.back is not None else [])
+
+
+def more(label):
+    return label + MORE
+
+
+def parent(path):
+    return '.' if '/' not in path else path.rsplit('/', 1)[0]
+
+
+def agent_title(agent):
+    return {'claude': 'Claude', 'codex': 'Codex'}.get(agent, agent.title())
+
+
+def agent_label(a):
+    return f'{a["name"]} · {agent_title(a["agent"])}'
+
+
+# --- the menus (pure: facts in, Menu out; unit-tested in tests/test_menu.py) -----------------------------------------
+def build(path, facts):
+    path = path or '.'
+    head, _, rest = path.partition('/')
+    if path == '.':
+        return master(facts)
+    builder = {'agents': agents_menu, 'pairing': pairing_menu, 'relay': relay_menu, 'power': power_menu,
+               'split': split_menu, 'view': view_menu, 'output': output_menu, 'files': files_menu,
+               'resources': resources_menu, 'workspace': workspace_menu, 'close': close_menu,
+               'others': others_menu}.get(head)
+    if builder is None:
+        raise ValueError('Unknown menu: ' + path)
+    return builder(path, rest, facts)
+
+
+def pc_row(facts):
+    """The PC row, always in the same place, saying what a click does now."""
+    power = facts['power']
+    if power.get('due'):
+        return Row('Cancel PC shutdown (' + time.strftime('%H:%M', time.localtime(power['due'])) + ')', do='power/off')
+    if power.get('on'):
+        return Row('Keep PC on when relays finish', do='power/off')
+    return Row('Shut down the PC when relays finish', do='power/on')
+
+
+def relay_master(facts):
+    """Right-click on a relay strip: only relay things, all in this one list: a question or
+    notes for you when there are some (with how many), Pause or Resume, Position, Relay log, Conversation, the PC row
+    in the same place in every state, and Unpair or End. No Open, Paste, Copy everything, Status or other groups."""
+    relay = facts['relay']
+    status = relay.get('status') or {}
+    mode = status.get('mode', 'running')
+    rows = []
+    if question_text(status):
+        rows.append(Row('Question for you (1)', do='relay/answer'))
+    if relay.get('notes'):
+        count = relay.get('notes_count') or 0
+        rows.append(Row(f'Notes for you ({count})' if count else 'Notes for you', do='relay/read/notes'))
+    if rows:
+        rows.append(SEP)
+    if mode == 'running':
+        rows.append(Row('Pause relay', do='relay/pause'))
+    elif mode in ('paused', 'waiting'):
+        rows.append(Row('Resume relay', do='relay/resume'))
+    rows += [Row('Position', go='relay/strip'), Row('Relay log', do='relay/read/log'),
+             Row('Conversation', do='relay/read/conversation'), SEP, pc_row(facts), SEP]
+    if mode == 'stopped':
+        rows.append(Row('Close relay strip', do='relay/close-strip'))
+    elif relay.get('joined'):
+        rows.append(Row('Unpair relay', do='relay/end'))  # The agents keep running as plain chats: no confirm.
+    else:
+        rows.append(Row('End relay', go='relay/end'))  # Stops the agents: asks first.
+    return Menu(relay_label(relay), rows)
+
+
+def others_menu(path, rest, facts):
+    """Everything a relay strip's first list leaves out, as a dialog step."""
+    return Menu('Others', [Row('Agents', go='agents'), Row('Pairing agents', go='pairing'), Row('Split', go='split'),
+                           Row('Window view', go='view'), Row('Output', go='output'), Row('Files', go='files'),
+                           Row('Resources', go='resources'), Row('Workspace', go='workspace')], back='.')
+
+
+def master(facts):
+    kind = facts['kind']
+    if kind == 'relay' and facts.get('relay'):
+        return relay_master(facts)
+    opening = facts.get('open') or ''
+    rows = [Row('Open ' + opening if opening else 'Open', do='open' if opening else None),
+            Row('Paste', do='paste', dim=kind in ('directory', 'viewer', 'relay')),
+            Row('Copy everything', do='copy-all'),
+            SEP,
+            Row(more('Agents'), go='agents'),
+            Row(more('Pairing agents'), go='pairing'),
+            Row(more('Split'), go='split'),
+            Row(more('Window view'), go='view'),
+            Row(more('Output'), go='output'),
+            Row(more('Files'), go='files'),
+            Row(more('Resources'), go='resources'),
+            Row(more('Workspace'), go='workspace'),
+            SEP]
+    if facts['power'].get('due'):
+        rows.append(Row('Cancel PC shutdown', do='power/off'))
+    rows.append(Row('Close pane', go='close'))
+    return Menu(facts['name'], rows)
+
+
+def agents_menu(path, rest, facts):
+    parts = rest.split('/') if rest else []
+    if not parts:
+        this = facts['kind'] == 'agent'
+        return Menu('Agents', [Row(more('New conversation'), go='agents/new'),
+                               Row(more('Resume latest'), go='agents/latest'),
+                               Row(more('Choose conversation'), go='agents/choose'),
+                               Row(more('Go to agent'), go='agents/goto' if facts['all_agents'] else None),
+                               Row(more('This agent'), go='agents/this' if this else None)], back='.')
+    what = parts[0]
+    if what == 'new':
+        # Claude or Codex only: no model or effort step ("/model" does that in the agent).
+        return Menu('New conversation', [Row('Claude', do='start/claude/default/default'),
+                                         Row('Codex', do='start/codex/default/default')], back='agents')
+    if what in ('latest', 'choose'):
+        mode = 'continue' if what == 'latest' else 'resume'
+        return Menu('Resume latest' if what == 'latest' else 'Choose conversation',
+                    [Row('Claude', do=f'{mode}/claude'), Row('Codex', do=f'{mode}/codex')], back='agents')
+    if what == 'goto':
+        rows = [Row(agent_label(a) + (f' · {a["window_name"]}' if a['window'] != facts['window'] else '')
+                    + (' · working' if a.get('busy') else ''), do='goto/' + a['pane'])
+                for a in facts['all_agents']]
+        return Menu('Go to agent', rows, back='agents')
+    if what == 'this':
+        name = facts['name']
+        if len(parts) == 1:
+            return Menu(name, [Row(more('Interrupt turn'), go='agents/this/interrupt' if facts.get('busy') else None),
+                               Row(more('Quit to shell'), go='agents/this/quit'),
+                               Row('Rename', do='rename')], back='agents')
+        if parts[1] == 'interrupt':
+            return Menu(f'Interrupt {name}?', [Row('Interrupt', do='interrupt')], back='agents/this')
+        if parts[1] == 'quit':
+            return Menu(f'Quit {name} to a shell?', [Row('Quit to shell', do='quit-agent')], back='agents/this')
+    raise ValueError('Unknown menu: ' + path)
+
+
+def relay_label(relay):
+    """'Relay 2': every relay, a pair or four agents, by its number (no number known: 'Relay')."""
+    return f'Relay {relay.get("number") or ""}'.strip()
+
+
+def pairing_menu(path, rest, facts):
+    parts = rest.split('/') if rest else []
+    if not parts:
+        rows = []
+        relay = facts.get('relay')
+        if relay:
+            rows += [Row(more(relay_label(relay) + ' controls'), go='relay'), SEP]
+        rows += [Row(more('Pair two agents'), go='pairing/pair'),
+                 Row(more('Pair four agents'), go='pairing/four') if FOUR_AGENTS_ON else
+                 Row('Pair four agents (being merged)'),
+                 Row('New pair window', do='new-pair-window'),
+                 SEP,
+                 Row(more('When all relays finish'), go='power')]
+        return Menu('Pairing agents', rows, back='.')
+    if parts[0] in SHAPES:
+        return role_menu(parts[0], parts[1:], facts)
+    raise ValueError('Unknown menu: ' + path)
+
+
+def complete(token):
+    return token.startswith('%') or (token.startswith('n~') and len(token.split('~')) == 4)
+
+
+def token_label(token, facts):
+    if token.startswith('%'):
+        found = next((a for a in facts['free'] if a['pane'] == token), None)
+        return agent_label(found) if found else token
+    parts = token.split('~')
+    return 'new ' + agent_title(parts[1]) if len(parts) > 1 else 'new agent'
+
+
+def role_menu(kind, tokens, facts):
+    """One role at a time: Orchestrator, then Coder (a pair); Orchestrator, Researcher, Auditor, Coder (four agents).
+    Agents already chosen drop out; with four, the last role is not asked when one agent is left."""
+    roles, name = SHAPES[kind]
+    base = f'pairing/{kind}'
+    here = '/'.join([base, *tokens])
+    back = parent(here) if tokens else 'pairing'
+    chosen = [t for t in tokens if complete(t)]
+    partial = tokens[-1] if tokens and not complete(tokens[-1]) else None
+    role_key, role_title = roles[len(chosen)]
+    if partial:  # A new agent for this role: Claude or Codex, nothing else (/model does the rest).
+        prefix = '/'.join([base, *tokens[:-1]])
+        rows = []
+        for agent in ('claude', 'codex'):
+            token = f'n~{agent}~default~default'
+            rows.append(next_step(kind, roles, chosen + [token], prefix + '/' + token, facts, agent_title(agent)))
+        return Menu(f'{name} · New {role_title.lower()}', rows, back=prefix)
+    taken = {t for t in chosen if t.startswith('%')}
+    candidates = [a for a in facts['free'] if a['pane'] not in taken]
+    rows = [next_step(kind, roles, chosen + [a['pane']], here + '/' + a['pane'], facts, agent_label(a))
+            for a in candidates]
+    left = len(roles) - len(chosen)
+    if kind == 'pair':
+        rows.append(Row(more('New agent'), go=here + '/n'))
+    elif len(candidates) < left:
+        rows = [Row(f'{len(facts["free"])} free agents; four are needed'), Row(more('Start an agent'), go='agents/new')]
+    return Menu(f'{name} · {role_title}', rows, back=back)
+
+
+def next_step(kind, roles, chosen, path, facts, label):
+    """The row for choosing this: the next role's menu, or the final action when every role has an agent."""
+    if kind == 'four' and len(chosen) == len(roles) - 1:
+        rest = [a['pane'] for a in facts['free'] if a['pane'] not in chosen]
+        if len(rest) == 1:  # The last role takes the last agent without asking.
+            return Row(label, do='four-start/' + '/'.join(chosen + rest))
+    if len(chosen) == len(roles):
+        return Row(label, do=f'{kind}-start/' + '/'.join(chosen))
+    return Row(more(label), go=path)
+
+
+def power_menu(path, rest, facts):
+    on = bool(facts['power'].get('on'))
+    rows = [Row(('✓ ' if not on else '  ') + 'Keep PC on', do='power/off'),
+            Row(('✓ ' if on else '  ') + 'Shut down the PC', do='power/on')]
+    if facts['power'].get('due'):
+        rows = [Row('Cancel the shutdown at ' + time.strftime('%H:%M', time.localtime(facts['power']['due'])),
+                    do='power/off')]
+    return Menu('When all relays finish', rows, back='resources' if rest == 'r' else 'pairing')
+
+
+def relay_menu(path, rest, facts):
+    relay = facts.get('relay')
+    if not relay:
+        return Menu('Not in a relay', [Row('This pane is not in a relay')], back='pairing')
+    title = relay_label(relay)
+    status, four = relay.get('status') or {}, relay.get('shape') == 'four'
+    mode = status.get('mode', 'running')
+    parts = rest.split('/') if rest else []
+    if not parts:
+        rows = [Row('Status', do='relay/status')]
+        if mode == 'running':
+            rows.append(Row('Pause relay', do='relay/pause'))
+        elif mode in ('paused', 'waiting'):
+            rows.append(Row('Resume relay', do='relay/resume'))
+        if question_text(status):
+            rows.append(Row('Answer question', do='relay/answer'))
+        # Skip only for a pair's outstanding coder report (Codex's review: four agents have no rounds to skip).
+        if not four and status.get('ball') == 'coder' and status.get('open_round'):
+            rows.append(Row(more('Skip coder report'), go='relay/skip'))
+        rows += [Row(more('Read'), go='relay/read'), Row(more('Strip'), go='relay/strip')]
+        if mode == 'stopped':
+            rows.append(Row('Close relay strip', do='relay/close-strip'))
+        else:
+            rows.append(Row(more('End'), go='relay/end'))
+        return Menu(title, rows, back='pairing')
+    what = parts[0]
+    if what == 'read':
+        return Menu(title + ' · Read', [Row('Conversation', do='relay/read/conversation'),
+                                        Row('Notes for you', do='relay/read/notes' if relay.get('notes') else None),
+                                        Row('Relay log', do='relay/read/log')], back='relay')
+    if what == 'strip':
+        where = relay.get('position', 'bottom')
+        return Menu(title + ' · Position', [Row(('✓ ' if where == side else '  ') + side.title(), do='relay/strip/' + side)
+                                            for side in ('top', 'bottom', 'left', 'right')], back='.')
+    if what == 'skip':
+        return Menu(title + ' · Skip', [Row(f'Skip the report of round {status.get("open_round")}', do='relay/skip')],
+                    back='relay')
+    if what == 'end':
+        if relay.get('joined'):
+            label = 'Unpair (all four chats stay)' if four else 'Unpair (both chats stay)'
+        else:
+            label = 'Stop all four agents' if four else 'Stop both agents'
+        return Menu(title + ' · End', [Row(label, do='relay/end')], back='relay')
+    raise ValueError('Unknown menu: ' + path)
+
+
+def question_text(status):
+    """The relay's open question for the human: {"text": ...} (the shared contract); a plain string from an
+    agent-chain relay before the merge."""
+    question = status.get('question')
+    if isinstance(question, dict):
+        return str(question.get('text') or '')
+    return str(question or '')
+
+
+def split_menu(path, rest, facts):
+    return Menu('Split', [Row(d.title(), do='split/' + d) for d in DIRECTIONS], back='.')
+
+
+def view_menu(path, rest, facts):
+    parts = rest.split('/') if rest else []
+    if not parts:
+        many = facts['window_panes'] > 1
+        return Menu('Window view', [
+            Row('Restore size' if facts['zoomed'] else 'Enlarge pane', do='zoom' if many or facts['zoomed'] else None),
+            Row('Equalize panes', do='equalize' if many else None),
+            Row(more('Arrange'), go='view/arrange' if facts['work_panes'] > 1 else None),
+            Row(more('Move pane'), go='view/move' if any(facts['neighbours'].values()) else None),
+            Row('Go to Directory' if facts['directory_open'] else 'Show Directory', do='directory'),
+            Row(more('Switch window'), go='view/windows' if len(facts['windows']) > 1 else None)], back='.')
+    if parts[0] == 'arrange':
+        return Menu('Arrange', [Row('Columns', do='arrange/columns'), Row('Rows', do='arrange/rows'),
+                                Row('Grid', do='arrange/grid')], back='view')
+    if parts[0] == 'move':
+        return Menu('Move pane', [Row(d.title(), do='move/' + d if facts['neighbours'].get(d) else None)
+                                  for d in DIRECTIONS], back='view')
+    if parts[0] == 'windows':
+        return Menu('Switch window', [Row(('✓ ' if w['id'] == facts['window'] else '  ') + w['label'],
+                                          do='window/' + w['id']) for w in facts['windows']], back='view')
+    raise ValueError('Unknown menu: ' + path)
+
+
+def output_menu(path, rest, facts):
+    return Menu('Output', [Row('Read in Text Editor', do='output'), Row('Search output', do='search-output'),
+                           Row('Save output', do='export-output'),
+                           Row('Command history', do='history' if facts['kind'] == 'shell' else None)], back='.')
+
+
+def files_menu(path, rest, facts):
+    if rest == 'git':
+        return Menu('Git', [Row('Review changes', do='review'), Row('New working folder', do='worktree')], back='files')
+    return Menu('Files', [Row('Find file', do='find'), Row('Search inside files', do='search'),
+                          Row(more('Git'), go='files/git' if facts['git'] else None),
+                          Row('Follow a log', do='follow-log'), Row('Open folder in Files', do='open-folder')], back='.')
+
+
+def resources_menu(path, rest, facts):
+    return Menu('Resources', [Row('System usage', do='usage'), Row('Agent jobs', do='jobs'),
+                              Row(more('When all relays finish'), go='power/r')], back='.')
+
+
+def workspace_menu(path, rest, facts):
+    if rest == 'quit':
+        return Menu('Quit this workspace?', [Row('Quit (it is saved)', do='quit')], back='workspace')
+    return Menu('Workspace', [Row('Open workspace', do='projects'), Row('New workspace', do='new-workspace'),
+                              Row(more('Quit'), go='workspace/quit')], back='.')
+
+
+def close_menu(path, rest, facts):
+    relay, name = facts.get('relay'), facts['name']
+    if relay and relay.get('status', {}).get('mode') != 'stopped':
+        label = relay_label(relay)
+        return Menu(f'{name} is in {label}', [Row(more(label + ' controls'), go='relay'),
+                                             Row('Close it anyway', do='close')], back='.')
+    return Menu(f'Close {name}?', [Row('Close it', do='close')], back='.')
+
+
+def paths(facts, start='.', seen=None):
+    """Every menu path reachable from start (for the tests)."""
+    seen = set() if seen is None else seen
+    if start in seen:
+        return seen
+    seen.add(start)
+    for row in build(start, facts).all_rows():
+        if row is not SEP and row.go and not row.dim:
+            paths(facts, row.go, seen)
+    return seen
+
+
+# --- facts about the click -------------------------------------------------------------------------------------------
+def load_pair():
+    """agent-pair's code, for its model lists (always the installed program: PAIR_BIN may be a test's stand-in)."""
+    loader = importlib.machinery.SourceFileLoader('agent_pair_for_menu', str(HOME / '.local/bin/agent-pair'))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def read_json(path, default=None):
+    try:
+        return json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return default
+
+
+def detect_agent(ws, info):
+    command = info.get('pane_current_command', '')
+    if command in ('claude', 'codex'):
+        return command
+    if command in SHELLS or not info.get('pane_pid'):
+        return ''
+    todo, visited = [info['pane_pid']], 0
+    while todo and visited < 60:
+        pid, visited = todo.pop(), visited + 1
+        try:
+            name = Path(os.fsdecode(Path('/proc', pid, 'cmdline').read_bytes().split(b'\0')[0])).name
+            if name in ('claude', 'codex'):
+                return name
+            for task in Path('/proc', pid, 'task').iterdir():
+                todo += (task / 'children').read_text().split()
+        except OSError:
+            continue
+    return ws.private_agent(info['pane_pid']) or ''
+
+
+FIELDS = ['pane_id', 'pane_pid', 'pane_current_command', 'pane_current_path', 'pane_left', 'pane_top', 'pane_width',
+          'pane_height', 'window_id', 'window_index', 'window_name', 'window_width', 'window_height',
+          'window_zoomed_flag', 'session_id', 'session_path', '@name', '@pair_dir', '@pair_role', '@relay_no',
+          '@relay_title', '@workspace_status', '@clicked', '@clicked_line', '@clicked_x']
+
+
+def relay_facts(directory):
+    """The clicked pane's relay, read from its folder (the pane's @pair_dir): its shape from config 'shape' ('pair'
+    when missing), its status as the shared contract has it. A folder under chains/ is a four-agent relay started by
+    agent-chain before the merge (legacy: its controls stay agent-chain's); its status is translated here."""
+    directory = Path(directory)
+    config = read_json(directory / 'config.json', {}) or {}
+    status = dict(read_json(directory / 'status.json', {}) or {})
+    legacy = directory.parent.name == 'chains'
+    shape = 'four' if legacy else config.get('shape') or 'pair'
+    joined = config.get('joined')
+    if legacy:
+        joined = True  # agent-chain only joined four running agents.
+        if status.get('paused') and status.get('mode', 'running') == 'running':
+            status['mode'] = 'paused'
+    count = status.get('notes') if isinstance(status.get('notes'), int) and not isinstance(status.get('notes'), bool) \
+        else 0
+    if not count and (directory / 'notes.md').exists():
+        try:
+            count = sum(1 for line in (directory / 'notes.md').read_text().splitlines() if line.startswith('- '))
+        except OSError:
+            count = 0
+    notes = count or bool(status.get('notes')) or (directory / 'notes.md').exists()
+    return {'notes_count': count, 'dir': str(directory), 'shape': shape, 'legacy': legacy, 'status': status, 'config': config,
+            'joined': joined, 'number': config.get('number'), 'position': config.get('relay_position', 'bottom'),
+            'notes': notes}
+
+
+def gather(ws, pane_id, models=True):
+    rows = ws.records('list-panes', FIELDS, '-s', '-t', pane_id)
+    me = next((r for r in rows if r['pane_id'] == pane_id), None)
+    if me is None:
+        raise ValueError('This pane has closed.')
+    window = [r for r in rows if r['window_id'] == me['window_id']]
+    for r in rows:
+        r['agent'] = detect_agent(ws, r) if r['@name'] not in VIEWERS and not r['@relay_title'] else ''
+    name = me['@name'] or me['pane_current_command']
+    if me['@relay_title'] or (me['@pair_dir'] and me['@name'] == 'Relay'):
+        kind = 'relay'
+    elif me['@name'] == 'Directory':
+        kind = 'directory'
+    elif me['@name'] in VIEWERS:
+        kind = 'viewer'
+    elif me['agent']:
+        kind = 'agent'
+    else:
+        kind = 'shell'
+    busy_words = ('Working', 'Starting', 'Active')
+    all_agents = [{'pane': r['pane_id'], 'name': r['@name'] or r['pane_id'], 'agent': r['agent'],
+                   'window': r['window_id'], 'window_name': r['window_name'], 'in_relay': bool(r['@pair_dir']),
+                   'busy': r['@workspace_status'].startswith(busy_words)} for r in rows if r['agent']]
+    # Free for pairing: agents in this window that are in no relay.
+    free = [a for a in all_agents if a['window'] == me['window_id'] and not a['in_relay']]
+    special = lambda r: r['@name'] in ('Directory', 'Relay') or r['@relay_title']  # noqa: E731
+    windows, seen = [], set()
+    for r in rows:
+        if r['window_id'] not in seen:
+            seen.add(r['window_id'])
+            count = sum(1 for p in rows if p['window_id'] == r['window_id'] and p['agent'])
+            windows.append({'id': r['window_id'], 'label': f'{r["window_index"]} · {r["window_name"] or "window"}'
+                            + (f' · {count} agent{"s" if count != 1 else ""}' if count else '')})
+    plan = read_json(PAIR_STATE / 'shutdown.json', {}) or {}
+    boot = boot_time()
+    on = bool(plan.get('on')) and (plan.get('since') or 0) >= boot
+    relay = relay_facts(me['@pair_dir']) if me['@pair_dir'] else None
+    if relay and not relay['number']:
+        relay['number'] = me['@relay_no'] or ''
+    facts = {'pane': pane_id, 'name': name, 'kind': kind, 'agent': me['agent'], 'command': me['pane_current_command'],
+             'busy': me['@workspace_status'].startswith(busy_words), 'cwd': me['pane_current_path'],
+             'root': me['session_path'], 'window': me['window_id'], 'session': me['session_id'],
+             'zoomed': me['window_zoomed_flag'] == '1', 'window_panes': len(window),
+             'work_panes': sum(1 for r in window if not special(r)), 'free': free, 'all_agents': all_agents,
+             'windows': windows, 'relay': relay, 'power': {'on': on, 'due': plan.get('due') if on else None},
+             'directory_open': any(r['@name'] == 'Directory' for r in window),
+             'neighbours': neighbours(me, [r for r in window if not special(r)]),
+             'git': git_root(me['pane_current_path']) is not None, 'me': me}
+    facts['open'] = open_label(ws, me) if kind in ('agent', 'shell', 'viewer', 'directory') else ''
+    if models:
+        facts['models'] = model_lists()
+    return facts
+
+
+def boot_time():
+    try:
+        for line in Path('/proc/stat').read_text().splitlines():
+            if line.startswith('btime '):
+                return float(line.split()[1])
+    except OSError:
+        pass
+    return 0.0
+
+
+def git_root(folder):
+    path = Path(folder or '/')
+    for candidate in (path, *path.parents):
+        if (candidate / '.git').exists():
+            return candidate
+    return None
+
+
+def neighbours(me, others):
+    """Which sides of the pane have another working pane (Move pane swaps with it)."""
+    left, top = int(me['pane_left']), int(me['pane_top'])
+    right, bottom = left + int(me['pane_width']), top + int(me['pane_height'])
+    found = {d: None for d in DIRECTIONS}
+    for o in others:
+        if o['pane_id'] == me['pane_id']:
+            continue
+        ol, ot = int(o['pane_left']), int(o['pane_top'])
+        orr, ob = ol + int(o['pane_width']), ot + int(o['pane_height'])
+        across = min(bottom, ob) - max(top, ot)  # Rows shared (left/right neighbours).
+        along = min(right, orr) - max(left, ol)   # Columns shared (up/down neighbours).
+        if orr + 1 == left and across > 0:
+            found['left'] = found['left'] or o['pane_id']
+        elif ol == right + 1 and across > 0:
+            found['right'] = found['right'] or o['pane_id']
+        elif ob + 1 == top and along > 0:
+            found['up'] = found['up'] or o['pane_id']
+        elif ot == bottom + 1 and along > 0:
+            found['down'] = found['down'] or o['pane_id']
+    return found
+
+
+def open_label(ws, me):
+    word = me.get('@clicked') or ''
+    if not word or not re.search(r'[/.][^ ]*[A-Za-z0-9]', word):
+        return ''
+    try:
+        path, _, _ = ws.clicked_reference(word, me.get('@clicked_line') or '', me.get('@clicked_x') or '',
+                                          me['pane_current_path'])
+    except (OSError, ValueError):
+        return ''
+    if not path.exists():
+        return ''
+    name = path.name or str(path)
+    return name if len(name) <= 30 else name[:14] + '…' + name[-15:]
+
+
+def model_lists():
+    try:
+        pair = load_pair()
+        return {'claude': list(pair.CLAUDE_MODELS), 'codex': list(pair.codex_models())}
+    except Exception:  # noqa: BLE001  The model steps still work with the defaults.
+        return {'claude': [('claude-opus-5-5', 'Opus 5.5'), ('claude-sonnet-5-5', 'Sonnet 5.5')],
+                'codex': [('gpt-6-astra', 'GPT-6-Astra')]}
+
+
+# --- drawing ---------------------------------------------------------------------------------------------------------
+def tmux_text(text):
+    return str(text).replace('#', '##')
+
+
+def item_command(kind, pane, ctx, path):
+    for value in (pane, ctx, path):
+        if not SAFE.fullmatch(value):
+            raise ValueError('Unsafe menu token: ' + value)
+    return f"run-shell -b '{CONTROL_BIN} {kind} {pane} {ctx} {path}'"
+
+
+def size(menu):
+    rows = menu.all_rows()
+    width = max([len(menu.title) + 4] + [len(r.label) + 4 for r in rows if r is not SEP])
+    return width, len(rows) + 2
+
+
+def needs_models(path):
+    return path.startswith('agents/new') or '/n' in path
+
+
+def show(ws, pane_id, ctx, path):
+    """The first list as a tmux menu at the click; every step after it in one centred dialog (tmux submenus
+    beside the first one moved with the window layout and vanished when the mouse moved; a dialog in the middle
+    of the screen keeps its place)."""
+    if path != '.':
+        return dialogs(ws, pane_id, ctx, path)
+    facts = gather(ws, pane_id, models=False)
+    facts['models'] = {'claude': [], 'codex': []}
+    menu = build(path, facts)
+    client, x, y = (ctx.split(',') + ['', '0', '0'])[:3]
+    found = ws.tmux('display-message', '-p', '-c', client, '#{client_width},#{client_height}', check=False).stdout.strip()
+    try:
+        cw, ch = (int(v) for v in found.split(','))
+    except ValueError:
+        cw, ch = 200, 60
+    width, height = size(menu)
+    if height > ch or width > cw:
+        return dialogs(ws, pane_id, ctx, path)
+    left = max(0, min(int(x), cw - width))
+    top = max(0, min(int(y), ch - height))
+    # tmux reads a number given to -y as the line below the menu's bottom border (tested 2026-12-09). -O: the right
+    # button's release (on the title line) does not close it; -M: it takes clicks though tmux did not open it on a
+    # mouse event; '--': a dimmed first row starts with '-', which tmux would read as an option.
+    args = ['display-menu', '-O', '-M', '-c', client, '-t', pane_id, '-x', str(left), '-y', str(top + height),
+            '-T', '#[align=centre] ' + tmux_text(menu.title) + ' ', '--']
+    for row in menu.all_rows():
+        if row is SEP:
+            args.append('')
+            continue
+        label = tmux_text(row.label)
+        if row.dim:
+            args += ['-' + label, '', '']
+        elif row.go:
+            args += [label, '', item_command('menu', pane_id, ctx, row.go)]
+        else:
+            args += [label, '', item_command('menu-do', pane_id, ctx, row.do)]
+    selector = ['-S', ws.SOCKET] if '/' in ws.SOCKET else ['-L', ws.SOCKET]
+    # Not waited for: a display-menu started from outside tmux returns only when the menu closes.
+    subprocess.Popen(['tmux', *selector, *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def dialogs(ws, pane_id, ctx, path):
+    """Every step in a dialog in the middle of the screen, one after another in this one process: the steps so far
+    on top (where you came from), the choices, Choose and Back. Back on the first step brings back the first list."""
+    trail = []
+    while True:
+        facts = gather(ws, pane_id, models=needs_models(path))
+        facts.setdefault('models', {'claude': [], 'codex': []})
+        menu = build(path, facts)
+        rows = [r for r in menu.rows if r is not SEP]
+        usable = {str(i): r for i, r in enumerate(rows) if not r.dim}
+        unavailable = [r.label for r in rows if r.dim]
+        where = ' / '.join(trail + [menu.title])  # Like a folder path.
+        text = ws.markup(where) if path != '.' else ''
+        if unavailable:
+            text += ('\n' if text else '') + ws.grey('Not here: ' + ', '.join(unavailable))
+        extra = () if path == '.' else ('--extra-button=Back',)
+        chosen = ws.choose(menu.title, [(key, row.label) for key, row in usable.items()], extra=extra,
+                           ok_label='Choose', text=text, width=520)
+        if chosen is None:
+            return
+        if chosen == 'Back':
+            if menu.back in (None, '.'):
+                return show(ws, pane_id, ctx, '.')
+            path = menu.back
+            if trail:
+                trail.pop()
+            continue
+        row = usable.get(chosen)
+        if row is None:
+            return
+        if row.go:
+            trail.append(menu.title)
+            path = row.go
+            continue
+        return do(ws, pane_id, ctx, row.do)
+
+
+# --- actions ---------------------------------------------------------------------------------------------------------
+def run_tool(args, **kwargs):
+    result = subprocess.run([str(a) for a in args], capture_output=True, text=True, stdin=subprocess.DEVNULL, **kwargs)
+    if result.returncode:
+        raise ValueError((result.stderr or result.stdout).strip().splitlines()[-1] if (result.stderr or result.stdout).strip()
+                         else f'{Path(str(args[0])).name} failed')
+    return result.stdout
+
+
+def place_agent(ws, facts, command):
+    """An agent starts in the clicked pane when it is an idle shell (Codex's review: it used to pick any idle shell in
+    the window), else in a new pane beside it."""
+    me = facts['me']
+    if facts['kind'] == 'shell' and ws.shell_idle(int(me['pane_pid'])):
+        ws.tmux('respawn-pane', '-k', '-t', facts['pane'], '-c', facts['cwd'], shlex.join(map(str, command)))
+        target = facts['pane']
+    else:
+        target = ws.new_agent_pane(facts['pane'], command)
+    ws.option(target, 'allow-passthrough', 'on')
+    ws.tmux('select-pane', '-t', target)
+
+
+def task_box(ws, title, text, required):
+    """The task, typed in a box; None = cancelled, '' = no task (only where it is optional)."""
+    while True:
+        result = ws.run(['zenity', '--forms', '--title=' + title, '--width=640',
+                         '--text=' + ws.markup(text), '--add-multiline-entry=Task' + ('' if required else ' (optional)'),
+                         '--ok-label=Start'], check=False, env=ws.themed())
+        if result.returncode != 0:
+            return None
+        task = result.stdout.strip()
+        if task or not required:
+            return task
+        ws.info('Four agents need their task: write what they should do.')
+
+
+def split(ws, facts, direction):
+    with ws.agent_name_lock():
+        name = ws.next_agent_name(facts['pane'])
+        args = ['split-window', '-P', '-F', '#{pane_id}', '-t', facts['pane'], '-c', facts['cwd'],
+                '-h' if direction in ('left', 'right') else '-v']
+        if direction in ('left', 'up'):
+            args.append('-b')
+        identifier = ws.tmux(*args).stdout.strip()
+        ws.option(identifier, '@name', name)
+    ws.option(identifier, 'allow-passthrough', 'on')
+    ws.tmux('select-pane', '-t', identifier)
+
+
+def arrange(ws, facts, how):
+    """Columns, rows, grid or equal sizes for the working panes; the Directory column and relay strips are set
+    aside first and put back along the full height / width (tmux's own layouts would make them equal columns)."""
+    rows = ws.records('list-panes', FIELDS, '-t', facts['window'])
+    specials = [r for r in rows if r['@name'] in ('Directory', 'Relay') or r['@relay_title']]
+    work = [r for r in rows if r not in specials]
+    if not work:
+        return
+    zoomed = ws.tmux('display-message', '-p', '-t', facts['pane'], '#{window_zoomed_flag}').stdout.strip() == '1'
+    if zoomed:
+        ws.tmux('resize-pane', '-Z', '-t', facts['pane'])
+    parked = []
+    for r in specials:
+        ws.tmux('break-pane', '-d', '-s', r['pane_id'])
+        parked.append(r)
+    anchor = work[0]['pane_id']
+    if how == 'equal':
+        for r in work:
+            ws.tmux('select-layout', '-E', '-t', r['pane_id'], check=False)
+    else:
+        ws.tmux('select-layout', '-t', anchor, {'columns': 'even-horizontal', 'rows': 'even-vertical',
+                                               'grid': 'tiled'}[how])
+    for r in parked:
+        if r['@name'] == 'Directory':
+            ws.tmux('join-pane', '-d', '-h', '-b', '-f', '-l', '24%', '-s', r['pane_id'], '-t', anchor)
+        else:
+            ws.tmux('join-pane', '-d', '-v', '-f', '-l', '3', '-s', r['pane_id'], '-t', anchor)
+    ws.tmux('select-pane', '-t', facts['pane'], check=False)
+
+
+def own_window(ws, title, command):
+    ws.spawn(['ghostty', '--title=' + title, '-e', *command])
+
+
+def relay_action(ws, facts, what):
+    relay = facts['relay']
+    if not relay:
+        raise ValueError('This pane is not in a relay any more.')
+    # The same agent-pair commands for a pair and four agents (the shared contract); a relay started by agent-chain
+    # before the merge (legacy) is still run by agent-chain, so its controls go there.
+    directory, legacy = relay['dir'], relay.get('legacy')
+    tool = CHAIN_BIN if legacy else PAIR_BIN
+    parts = what.split('/')
+    if parts[0] == 'status':
+        text = run_tool([tool, 'status', directory])
+        ws.dialog('info', relay_label(relay) + ' · Status', text.strip(), '--width=560')
+    elif parts[0] in ('pause', 'resume'):
+        run_tool([tool, parts[0], directory])
+    elif parts[0] == 'skip':
+        run_tool([PAIR_BIN, 'skip', directory])
+    elif parts[0] == 'answer':
+        question = question_text(relay['status'])
+        shown = question if len(question) <= 1500 else question[:1500] + '…'
+        result = ws.run(['zenity', '--forms', '--title=' + relay_label(relay) + ' · The orchestrator asks', '--width=640',
+                         '--text=' + ws.markup(shown), '--add-multiline-entry=Your answer', '--ok-label=Send answer'],
+                        check=False, env=ws.themed())
+        answer = result.stdout.strip() if result.returncode == 0 else ''
+        if answer:
+            if legacy:
+                run_tool([CHAIN_BIN, 'answer', directory, answer])
+            else:
+                with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as file:
+                    file.write(answer)
+                try:
+                    run_tool([PAIR_BIN, 'control', directory, 'answer', '--text-file', file.name])
+                finally:
+                    os.unlink(file.name)
+    elif parts[0] == 'read':
+        name = {'conversation': 'conversation.md', 'notes': 'notes.md', 'log': 'relay.log'}[parts[1]]
+        ws.spawn(['gnome-text-editor', Path(directory) / name])
+    elif parts[0] == 'strip':
+        run_tool([PAIR_BIN, 'move-relay', directory, parts[1]])
+    elif parts[0] == 'end':
+        run_tool([tool, 'end', directory])
+    elif parts[0] == 'close-strip':
+        strip = relay['config'].get('relay_pane')
+        if strip:
+            ws.tmux('kill-pane', '-t', strip, check=False)
+
+
+def start_relay(ws, facts, kind, tokens):
+    """agent-pair join for both shapes, one --ROLE-pane (or --ROLE agent:model:effort) per role:
+        agent-pair join --task T --orchestrator-pane P --coder-pane P                (a pair, as today)
+        agent-pair join --task T --orchestrator-pane P --researcher-pane P --auditor-pane P --coder-pane P
+    The second is what agent-pair accepts once four-agent relays are merged into it; four agents need a
+    task and are always running panes (the steps offer no new agent)."""
+    roles, name = SHAPES[kind]
+    lines = [f'{title}: {token_label(t, facts)}' for (_, title), t in zip(roles, tokens)]
+    task = task_box(ws, name + ' · Task', '\n'.join(lines), required=kind == 'four')
+    if task is None:
+        return
+    args = [PAIR_BIN, 'join', '--task', task]
+    for (role, _), token in zip(roles, tokens):
+        if token.startswith('%'):
+            args += ['--' + role + '-pane', token]
+        else:
+            _, agent, model, effort = token.split('~')
+            if model == 'default':
+                args += ['--' + role, agent]  # Its own default model (agent-pair accepts 'claude' / 'codex' alone).
+            else:
+                args += ['--' + role, f'{agent}:{model}' + ('' if effort == 'default' else ':' + effort)]
+    run_tool(args)
+
+
+def do(ws, pane_id, ctx, path):
+    facts = gather(ws, pane_id, models=False)
+    facts['models'] = {'claude': [], 'codex': []}
+    head, _, rest = path.partition('/')
+    pane = facts['pane']
+    plain = {'paste', 'copy-all', 'output', 'search-output', 'export-output', 'history', 'find', 'search', 'review',
+             'worktree', 'directory', 'projects'}
+    if head in plain:
+        ws.action(pane, head)
+    elif head == 'open':
+        ws.spawn([HOME / '.local/bin/open-path', pane])
+    elif head == 'start':
+        agent, model, effort = rest.split('/')
+        command = [ws.SELF, 'run-agent', agent, 'new']
+        command += ['--model', model] if model != 'default' else []
+        command += ['--effort', effort] if effort != 'default' else []
+        place_agent(ws, facts, command)
+    elif head in ('continue', 'resume'):
+        place_agent(ws, facts, [ws.SELF, 'run-agent', rest, head])
+    elif head == 'goto':
+        ws.tmux('select-window', '-t', rest)
+        ws.tmux('select-pane', '-t', rest)
+    elif head == 'interrupt':
+        ws.tmux('send-keys', '-t', pane, 'Escape')
+    elif head == 'quit-agent':
+        ws.tmux('respawn-pane', '-k', '-t', pane, '-c', facts['cwd'], '/bin/bash -l')
+        ws.option(pane, '@workspace_agent', '')
+        ws.option(pane, '@workspace_status', '')
+    elif head == 'rename':
+        name = ws.dialog('entry', 'Rename', 'New name for this pane:', '--entry-text=' + facts['name'])
+        if name and name.strip():
+            ws.option(pane, '@name', name.strip()[:40])
+    elif head == 'new-pair-window':
+        run_tool([PAIR_BIN, 'new-pair-window', pane])
+    elif head == 'power':
+        run_tool([PAIR_BIN, 'shutdown', rest])
+    elif head in ('pair-start', 'four-start'):
+        start_relay(ws, facts, head.split('-')[0], rest.split('/'))
+    elif head == 'relay':
+        relay_action(ws, facts, rest)
+    elif head == 'split':
+        split(ws, facts, rest)
+    elif head == 'zoom':
+        ws.tmux('resize-pane', '-Z', '-t', pane)
+    elif head == 'equalize':
+        arrange(ws, facts, 'equal')
+    elif head == 'arrange':
+        arrange(ws, facts, rest)
+    elif head == 'move':
+        target = facts['neighbours'].get(rest)
+        if target:
+            ws.tmux('swap-pane', '-s', pane, '-t', target)
+            ws.tmux('select-pane', '-t', pane)
+    elif head == 'window':
+        ws.tmux('select-window', '-t', rest)
+    elif head == 'follow-log':
+        ws.layout(pane, 'logs')
+    elif head == 'open-folder':
+        ws.spawn(['xdg-open', git_root(facts['cwd']) or facts['root'] or facts['cwd']])
+    elif head == 'usage':
+        # Its own window (Resources used to take over the whole workspace); closing it ends it.
+        monitor = 'watch -n 2 nvidia-smi' if shutil.which('nvidia-smi') else shlex.join(
+            ['bash', '-c', "printf '%s\\n' 'NVIDIA telemetry is unavailable on this computer.' 'Press Enter to close this panel.'; read -r"])
+        own_window(ws, 'Resources', ['tmux', '-L', 'workspace-resources', '-f', '/dev/null', 'new-session', 'htop', ';',
+                                     'split-window', '-v', '-l', '45%', monitor, ';',
+                                     'set', 'status', 'off', ';', 'set', 'mouse', 'on', ';',
+                                     'set', 'destroy-unattached', 'on'])
+    elif head == 'jobs':
+        own_window(ws, 'Agent jobs', ['watch', '-n', '5', str(BUDGET_BIN)])
+    elif head == 'new-workspace':
+        folder = ws.new_folder()
+        if folder:
+            env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE')}
+            ws.spawn(ws.workspace_args({'folder': folder, 'new': True}), env=env)
+    elif head == 'quit':
+        ws.close_session(facts['session'])
+    elif head == 'close':
+        ws.tmux('kill-pane', '-t', pane)
+    else:
+        raise ValueError('Unknown menu action: ' + path)

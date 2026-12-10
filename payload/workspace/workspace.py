@@ -272,6 +272,10 @@ def pick_folder(title='Choose a workspace folder'):
 # the records current every few seconds, so closing the window with X, or the PC going off, loses nothing.
 
 AGENTS = ('claude', 'codex')
+# A pane's role in a relay of two agents (a pair) or four; 'top' is the lead of a four-agent relay started by the
+# separate agent-chain before it was merged into agent-pair, read as 'orchestrator'.
+PAIR_ROLES = ('orchestrator', 'coder', 'top', 'researcher', 'auditor')
+PAIR_ORDER = ('orchestrator', 'coder')  # A pair's members when its config names no 'order' (every pair before 2026-12-09).
 VIEWERS = {'Preview', 'Logs', 'Changes'}  # Read-only panes whose command runs again; History is not reopened.
 # A pane being built for a reopened workspace waits on this until it gets its own command.
 PLACEHOLDER = 'sleep infinity'
@@ -422,6 +426,69 @@ def agent_process(pid):
     return '', []
 
 
+def process_name(pid):
+    with contextlib.suppress(OSError, IndexError):
+        argv0 = Path('/proc', str(pid), 'cmdline').read_bytes().split(b'\0')[0]
+        return Path(os.fsdecode(argv0)).name
+    return ''
+
+
+def pane_agent_pid(pane_pid):
+    """The pane's own agent: the shallowest Claude or Codex process under the pane's shell or wrapper."""
+    todo, seen = [str(pane_pid)], 0
+    while todo and seen < 80:
+        current, seen = todo.pop(0), seen + 1
+        if process_name(current) in AGENTS:
+            return int(current)
+        with contextlib.suppress(OSError):
+            for task in Path('/proc', current, 'task').iterdir():
+                todo += (task / 'children').read_text().split()
+    return None
+
+
+def calling_agent_pid():
+    """The Claude or Codex that runs this hook: the nearest agent among this process's ancestors."""
+    pid = os.getppid()
+    for _ in range(40):
+        if pid <= 1:
+            return None
+        if process_name(pid) in AGENTS:
+            return pid
+        try:
+            pid = int(Path('/proc', str(pid), 'stat').read_text().rsplit(')', 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            return None
+    return None
+
+
+def foreign_agent(target):
+    """The pid of an agent reporting through this pane that is not the pane's own agent, else None.
+
+    Seen in a real pair: the coder (Codex) started `ghostty -e claude --model opus` from inside its pane. That
+    Claude inherited the pane's TMUX_PANE, so its hooks labelled the pane and reported to the pair as the coder: its
+    start-up prompt was logged as the human writing to the coder, the real coder's report was filed as an answer to
+    the human, and 14 of its progress lines reached the orchestrator as the coder's. Only the pane's own agent (the
+    shallowest one under the pane) may speak for it; when either side cannot be found, nothing is blocked."""
+    pane_pid = tmux('display-message', '-p', '-t', target, '#{pane_pid}', check=False).stdout.strip()
+    own = pane_agent_pid(pane_pid) if pane_pid.isdigit() else None
+    mine = calling_agent_pid()
+    return mine if own and mine and own != mine else None
+
+
+def note_foreign(target, pid):
+    """Tell the pane's pair (if any) once per process that a foreign agent tried to speak for its member."""
+    values = tmux('display-message', '-p', '-t', target, '#{@pair_dir}' + SEP + '#{@pair_role}',
+                  check=False).stdout.rstrip('\n').split(SEP)
+    if len(values) != 2 or values[1] not in PAIR_ROLES or not Path(values[0], 'events').is_dir():
+        return
+    marker = Path(values[0], f'foreign-{values[1]}-{pid}.json')
+    if not marker.exists():
+        with contextlib.suppress(OSError):
+            marker.write_text(json.dumps({'pid': pid, 'role': values[1], 'time': time.time(),
+                                          'command': ' '.join(Path('/proc', str(pid), 'cmdline').read_bytes()
+                                                              .decode(errors='replace').split('\0'))[:400]}))
+
+
 def launch_options(argv):
     """The model and effort an agent was started with, from its command line ('' when it used the defaults)."""
     model = effort = ''
@@ -480,8 +547,39 @@ def conversation_of(p, agent, argv):
     return started if SESSION_ID.fullmatch(started) else ''
 
 
+def legacy_relay(directory, config):
+    """A four-agent relay started by agent-chain before the merge: its folder is under chains/ and its config lists
+    'members' {role: {'pane', 'agent', ...}} with the lead as 'top', no 'panes' or 'order' and no saved conversations.
+    agent-pair cannot bring one back, so a reopened workspace gives its agents back as plain chats."""
+    return Path(directory).parent.name == 'chains' or ('members' in config and 'panes' not in config)
+
+
+def relay_members(config):
+    """A relay's members, top of the hierarchy first: {role: pane}. agent-pair's config gives 'order' and 'panes' for
+    both shapes (the shared contract, one-relay-plan-2026-12-09.md); a pair from before 'order' is orchestrator, coder;
+    an agent-chain relay lists 'members', its 'top' read as 'orchestrator'."""
+    if config.get('panes'):
+        panes = {('orchestrator' if r == 'top' else r): p for r, p in config['panes'].items()}
+    else:
+        panes = {('orchestrator' if r == 'top' else r): (m or {}).get('pane', '')
+                 for r, m in (config.get('members') or {}).items() if isinstance(m, dict)}
+    order = [('orchestrator' if r == 'top' else r)
+             for r in config.get('order') or (PAIR_ORDER if config.get('panes') else list(panes) or PAIR_ORDER)]
+    # Every role in 'order' (no pane: ''), then any the panes have that it does not, so a member is never lost.
+    return {role: panes.get(role, '') for role in [*order, *(r for r in panes if r not in order)]}
+
+
+def member_agent(config, role):
+    """Which agent (claude or codex) a relay launched for this role, from its config."""
+    for key in (role, 'top') if role == 'orchestrator' else (role,):
+        found = (config.get('roles') or {}).get(key) or (config.get('members') or {}).get(key) or {}
+        if isinstance(found, dict) and found.get('agent'):
+            return found['agent']
+    return ''
+
+
 def pair_part(directory, pane_id, cache):
-    """A pane's part in an agent pair that is still going: {'dir', 'role', 'session'}, or None."""
+    """A pane's part in a relay (a pair or four agents) that is still going: {'dir', 'role', 'session'}, or None."""
     if directory not in cache:
         folder = Path(directory)
         with contextlib.suppress(OSError, ValueError):
@@ -491,7 +589,7 @@ def pair_part(directory, pane_id, cache):
     if not config or status.get('mode') == 'stopped':
         return None
     role = 'relay' if config.get('relay_pane') == pane_id else \
-        next((r for r, p in (config.get('panes') or {}).items() if p == pane_id), '')
+        next((r for r, p in relay_members(config).items() if p and p == pane_id), '')
     return {'dir': directory, 'role': role, 'session': (status.get('sessions') or {}).get(role, '')} if role else None
 
 
@@ -509,9 +607,9 @@ def starting_agent(pid, part, cache):
 
         if rest[:1] and rest[0] in AGENTS:
             kind, conversation = rest[0], value('--id')
-        elif part and part['role'] in ('orchestrator', 'coder'):
+        elif part and part['role'] != 'relay':
             config = (cache.get(part['dir']) or ({}, {}))[0]
-            kind, conversation = config.get('roles', {}).get(part['role'], {}).get('agent', ''), value('--resume')
+            kind, conversation = member_agent(config, part['role']), value('--resume')
         else:
             return {}
         if kind in AGENTS:
@@ -658,7 +756,8 @@ def run_command(item):
 
 def restore_workspace(key):
     """Open a closed workspace as it was: its windows and splits, each agent back in its pane on its own
-    conversation, Directory, viewers and shells in their folders. A pair comes back paused."""
+    conversation, Directory, viewers and shells in their folders. A relay (a pair or four agents) comes back paused,
+    or, when it cannot come back whole, as plain chats with a notification."""
     record = read_record(saved_folder() / (key + '.json'))
     if not record:
         raise ValueError('That workspace is no longer saved. Choose New to start one in its folder.')
@@ -734,13 +833,17 @@ def build(record, name, folder):
     if session is None:
         raise ValueError('That workspace has nothing saved to bring back.')
     for directory, parts in pairs.items():
-        if {'orchestrator', 'coder', 'relay'} <= parts.keys() and revive_pair(directory, parts):
+        problem = revive_pair(directory, parts)
+        if not problem:
             continue
+        # The relay cannot come back whole: every one of its agents comes back as a plain chat on its conversation,
+        # never some of them paired (Codex's review, 2026-12-09: a four-agent relay must not come back as two).
         for role, (pane_id, item, cwd) in parts.items():
             if role == 'relay':
-                tmux('kill-pane', '-t', pane_id, check=False)  # The pair cannot come back: just its agents do.
+                tmux('kill-pane', '-t', pane_id, check=False)
             else:
                 starts.append((pane_id, item, cwd))
+        tell_relay_not_back(directory, problem)
     for pane_id, item, cwd in starts:
         command = run_command(item)
         if command or item['kind'] == 'shell':
@@ -756,16 +859,63 @@ def build(record, name, folder):
 
 
 def revive_pair(directory, parts):
-    """A pair that was still going: agent-pair restarts both agents on their conversations and its relay, paused."""
+    """A relay that was still going (a pair or four agents): agent-pair restarts every member on its conversation
+    and the relay, paused. parts: {role or 'relay': (pane, item, cwd)} as saved. Only the exact member set of the
+    relay's config comes back paired; '' when it did, else what kept it from coming back."""
+    config = {}
+    with contextlib.suppress(OSError, ValueError):
+        config = json.loads((Path(directory) / 'config.json').read_text())
+    if not isinstance(config, dict) or not config:
+        return 'its relay folder is gone'
+    if legacy_relay(directory, config):
+        return 'it was started before four-agent relays could be reopened'
+    order = list(relay_members(config))
+    saved = [role for role in parts if role != 'relay']
+    if 'relay' not in parts or set(saved) != set(order) or len(saved) != len(order):
+        missing = [role for role in order if role not in parts] + (['relay strip'] if 'relay' not in parts else [])
+        extra = [role for role in saved if role not in order]
+        return ('not all of it was saved' + (': no ' + ', '.join(missing) if missing else '')
+                + ('; unknown ' + ', '.join(extra) if extra else ''))
     args = [os.environ.get('WORKSPACE_AGENT_PAIR', HOME / '.local/bin/agent-pair'), 'revive', directory,
             '--relay', parts['relay'][0]]
-    for role in ('orchestrator', 'coder'):
-        pane_id, item, _ = parts[role]
-        args += ['--' + role, pane_id]
-        if item.get('conversation'):
-            args += ['--' + role + '-session', item['conversation']]
+    if tuple(order) == PAIR_ORDER:
+        # A pair: the flags every agent-pair understands (unchanged since 2026-10-30):
+        #   agent-pair revive DIR --relay PANE --orchestrator PANE [--orchestrator-session ID] --coder PANE [--coder-session ID]
+        for role in PAIR_ORDER:
+            pane_id, item, _ = parts[role]
+            args += ['--' + role, pane_id]
+            if item.get('conversation'):
+                args += ['--' + role + '-session', item['conversation']]
+    else:
+        # Four agents (or any other route): the generic form agent-pair's revive accepts since the one-relay merge,
+        # one --member per role in the
+        # config's 'order', top of the hierarchy first:
+        #   agent-pair revive DIR --relay PANE --member ROLE=PANE ... [--member-session ROLE=ID ...]
+        # An agent-pair from before the merge refuses it (unknown flag), and the agents come back as plain chats.
+        for role in order:
+            args += ['--member', f'{role}={parts[role][0]}']
+        for role in order:
+            if parts[role][1].get('conversation'):
+                args += ['--member-session', f'{role}={parts[role][1]["conversation"]}']
     result = run(args, check=False, timeout=60)
-    return result.returncode == 0
+    if result.returncode == 0:
+        return ''
+    said = (result.stderr or result.stdout or '').strip().splitlines()
+    return 'agent-pair could not bring it back' + (': ' + said[-1] if said else '')
+
+
+def tell_relay_not_back(directory, problem):
+    """A notification, so a relay that came back as plain chats is never a surprise."""
+    config = {}
+    with contextlib.suppress(OSError, ValueError):
+        config = json.loads((Path(directory) / 'config.json').read_text())
+    config = config if isinstance(config, dict) else {}
+    name = f'Relay {config["number"]}' if config.get('number') else 'A relay'
+    roles = list(relay_members(config)) if config else []
+    who = ', '.join(role.title() for role in roles) if roles else 'Its agents'
+    spawn(['notify-send', '-a', 'Workspace', '-i', 'utilities-terminal', '-t', '15000',
+           f'{name} came back as plain chats',
+           f'{who} are back on their conversations, not paired: {problem}. Pair them again from Pairing agents.'])
 
 
 def ago(moment):
@@ -1118,6 +1268,10 @@ def set_status(target, status, *, attention=False):
     option(target, '@workspace_status', status)
     refresh_titles()
     if attention and status in ('Finished', 'Error', *ASKING) and previous in ('Working', *ASKING):
+        # An agent in a relay finishes a turn every few seconds (a live four-agent run sent 21 "Finished" notices in
+        # 90 s, 2026-12-10); the relay itself notifies when the whole job is done. Errors and questions still notify.
+        if status == 'Finished' and tmux('show-option', '-p', '-v', '-t', target, '@pair_dir', check=False).stdout.strip():
+            return
         notify(target, status)
 
 
@@ -1127,7 +1281,7 @@ TOOL_PANES = {'Directory', 'Preview', 'Logs', 'Changes', 'History', 'GPU', 'Rela
 TITLE_STATES = {'Working': '🔵 Working', 'Starting': '🔵 Starting', 'Finished': '🟢 Finished',
                 'Permission required': '🔴 Permission required', 'Clarification requested': '🔴 Clarification requested',
                 'Needs input': '🔴 Needs you', 'Error': '🔴 Error', 'Ready': '⚪ Ready', 'Running': '⚪ Running',
-                'Stopped': '⚪ Stopped'}
+                'Stopped': '⚪ Stopped', 'Paused': '🟡 Paused'}
 
 
 def home_path(path):
@@ -1264,6 +1418,12 @@ def hook():
         if private and socket_name not in private_sockets():
             return
         with server(socket_name if private else SOCKET):
+            stranger = foreign_agent(target)
+            if stranger:
+                # Another agent started inside this pane (it inherited TMUX_PANE): it must not label the pane or
+                # speak for it to a pair. Checked before anything is changed.
+                note_foreign(target, stranger)
+                return
             option(target, '@workspace_agent', 'claude')
             # A background helper (subagent) reports its tool calls through these same hooks, marked
             # with agent_id. They keep the pane's label honest (work is going on) but say nothing about
@@ -1310,7 +1470,7 @@ def forward_to_pair(target, event):
         return  # A background helper's turn is not the agent's own; its tool calls still count as signs of life.
     values = tmux('display-message', '-p', '-t', target, '#{@pair_dir}' + SEP + '#{@pair_role}',
                   check=False).stdout.rstrip('\n').split(SEP)
-    if len(values) != 2 or values[1] not in ('orchestrator', 'coder') or not Path(values[0], 'events').is_dir():
+    if len(values) != 2 or values[1] not in PAIR_ROLES or not Path(values[0], 'events').is_dir():
         return
     if name == 'PreToolUse':
         Path(values[0], 'heartbeat-' + values[1]).touch()
@@ -1450,6 +1610,38 @@ def parse_reference(word, folder):
             value = value[:match.start()]
         value = value.rstrip(':')
     return Path(folder, os.path.expanduser(value)).resolve(), line, column
+
+
+def clicked_reference(word, text_line, x, folder):
+    """The file a right-click points at, also when its path has spaces. tmux gives only the space-separated word
+    under the mouse, so a path like `~/Project notes/REPORT.md` was split and never opened. The word alone is tried first, as
+    before; otherwise every stretch of the clicked line that covers the word, starts like a path and ends at a word
+    boundary is tried, longest first, and the first that exists wins."""
+    first = parse_reference(word, folder)
+    if first[0].exists() or not text_line or not word:
+        return first
+    spots = [m.start() for m in re.finditer(re.escape(word), text_line)]
+    if not spots:
+        return first
+    try:
+        click = int(x)
+    except (TypeError, ValueError):
+        click = spots[0]
+    at = min(spots, key=lambda s: abs(s + len(word) / 2 - click))
+    end_of_word = at + len(word)
+    # A path starts at /, ~ or ./ after a space, a quote or a bracket (or at the line start).
+    starts = [i for i in range(0, at + 1) if text_line[i] in '/~.' and (i == 0 or text_line[i - 1] in ' \t\'"`(<[{')]
+    ends = [j for j in range(end_of_word, len(text_line) + 1)
+            if j == len(text_line) or text_line[j] in ' \t\'"`)>]}']
+    found = []
+    for i in starts:
+        for j in ends:
+            if j - i > 4096:
+                break
+            path, line, column = parse_reference(text_line[i:j], folder)
+            if path.exists():
+                found.append((j - i, (path, line, column)))
+    return max(found, key=lambda f: f[0])[1] if found else first
 
 
 def find_file(target, content=False):
@@ -2163,6 +2355,11 @@ def main():
     ending.add_argument('code', type=int)
     history = sub.add_parser('show-history')
     history.add_argument('pane')
+    for name in ('menu', 'menu-do'):  # The right-click menu (menu.py, 2026-12-09).
+        menu_parser = sub.add_parser(name)
+        menu_parser.add_argument('pane')
+        menu_parser.add_argument('ctx', help='client,x,y of the right-click')
+        menu_parser.add_argument('path', nargs='?', default='.')
     args = parser.parse_args()
     try:
         if args.command == 'open':
@@ -2181,6 +2378,11 @@ def main():
             shell_done(args.pane, args.code)
         elif args.command == 'show-history':
             show_history(args.pane)
+        elif args.command in ('menu', 'menu-do'):
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import menu
+            this = sys.modules[__name__]
+            (menu.show if args.command == 'menu' else menu.do)(this, args.pane, args.ctx, args.path)
         elif args.command == 'status-once':
             api = None if args.offline else AppServer()
             try:

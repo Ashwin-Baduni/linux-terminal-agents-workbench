@@ -2,6 +2,7 @@
 """Tests for the staged agent-budget. Uses an isolated state folder, a fake nvidia-smi and a fake
 memory-pressure file, so it never touches the real claims or the GPU. It briefly holds about 1.5 GB
 of memory. Run: tests/run.py budget (or run this file directly)"""
+import json
 import os
 import shutil
 import signal
@@ -119,6 +120,18 @@ try:
     big.terminate()
     big.wait(timeout=10)
     check("3 claim removed after the job is stopped by SIGTERM", claim_files() == [], str(claim_files()))
+
+    # 2026-12-09: a claim names the tmux pane (and server) the job was started from, so an agent pair counts only
+    # its own panes' jobs and two pairs in one folder are never asked about each other's jobs
+    paned = subprocess.Popen([TOOL, "run", "--agent", "gamma", "--ram", "1", "--threads", "1", "--", "sleep", "20"],
+                             env=dict(ENV, TMUX="/tmp/tmux-test/workspace,123,0", TMUX_PANE="%42"),
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    procs.append(paned)
+    check("3c claim appears", wait_for(lambda: len(claim_files()) == 1), str(claim_files()))
+    data = json.loads(claim_files()[0].read_text()) if claim_files() else {}
+    check("3c claim records the pane and the tmux server", (data.get("pane"), data.get("tmux")) == ("%42", "/tmp/tmux-test/workspace"), str(data))
+    paned.terminate()
+    paned.wait(timeout=10)
 
     # two starts at the same moment: only one may win
     a = start("run", "--agent", "a", "--ram", "12", "--threads", "2", "--", "sleep", "6")

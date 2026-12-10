@@ -481,6 +481,197 @@ class Reopen(unittest.TestCase):
         wait_for(lambda: status().get('reports', 0) > reports, timeout=40, what='the pair carrying on after Resume')
         print('PASS: a pair comes back paused, both agents on their conversations; Resume carries on', flush=True)
 
+    # --- relays of four (2026-12-09, one relay for two or four agents) ---------------------------------------------
+    FOUR = ('orchestrator', 'researcher', 'auditor', 'coder')
+
+    def fake_relay(self, roles=FOUR, legacy=False, number=2):
+        """A running relay of these roles in a new workspace, as agent-pair (or, legacy, agent-chain) leaves one:
+        each member an agent in its pane on a conversation, and the relay strip. Its folder and panes, by role."""
+        w = self.w
+        session = w.ensure_session(self.project)
+        first = self.by_name(session)['Agent 1']['pane_id']
+        while len([p for p in w.panes(session) if p['@name'].startswith('Agent ')]) < len(roles):
+            w.action(first, 'split-right')
+        agents = sorted((p for p in w.panes(session) if p['@name'].startswith('Agent ')), key=lambda p: p['@name'])
+        panes = {role: p['pane_id'] for role, p in zip(roles, agents)}
+        kinds = {role: ('claude', 'codex')[i % 2] for i, role in enumerate(roles)}
+        conversations, paths = {}, {}
+        for role, pane in panes.items():
+            conversations[role], paths[role] = self.conversation(kinds[role])
+            self.run_in(pane, w.SELF, 'run-agent', kinds[role], 'new')
+        wait_for(lambda: all(self.agent_argv(p) for p in panes.values()), what='the members to start')
+        pids = {p['pane_id']: p['pane_pid'] for p in w.panes(session)}
+        wait_for(lambda: all(w.agent_process(pids[p])[0] == kinds[r] for r, p in panes.items()), what='agent processes')
+        for role, pane in panes.items():
+            # What the agents' own reports set (a legacy relay saved no conversations: these are all there is).
+            w.option(pane, '@workspace_transcript' if kinds[role] == 'claude' else '@workspace_thread',
+                     str(paths[role]) if kinds[role] == 'claude' else conversations[role])
+        relay = w.new_pane(first, 'Relay', ['sleep', '100000'], vertical=True)
+        identifier = '20261209-230000-abcdef'
+        folder = self.tmp / 'pair-state' / ('chains' if legacy else 'pairs') / identifier
+        (folder / 'events' / 'done').mkdir(parents=True)
+        lead = 'top' if legacy else 'orchestrator'
+        named = {(lead if r == 'orchestrator' else r): r for r in roles}
+        if legacy:  # agent-chain's own config: 'members', the lead as 'top', no conversations in its status.
+            config = {'id': identifier, 'folder': str(self.project), 'task': 'Build it.', 'relay_pane': relay,
+                      'members': {key: {'pane': panes[r], 'agent': kinds[r], 'name': r, 'token': f'{identifier}:{key}'}
+                                  for key, r in named.items()}}
+            status = {'mode': 'running', 'phase': 'execution'}
+        else:
+            config = {'id': identifier, 'folder': str(self.project), 'task': 'Build it.', 'joined': True,
+                      'shape': 'pair' if len(roles) == 2 else 'four', 'order': list(roles), 'panes': panes,
+                      'roles': {r: {'agent': kinds[r], 'label': r.title(), 'token': f'{identifier}:{r}'} for r in roles},
+                      'number': number, 'relay_pane': relay, 'session': session}
+            if len(roles) == 2:  # A pair from before 'shape' and 'order'.
+                config.pop('shape')
+                config.pop('order')
+            status = {'mode': 'running', 'sessions': dict(conversations)}
+        (folder / 'config.json').write_text(json.dumps(config))
+        (folder / 'status.json').write_text(json.dumps(status))
+        for key, role in named.items():
+            w.option(panes[role], '@pair_dir', str(folder))
+            w.option(panes[role], '@pair_role', key)
+        w.option(relay, '@pair_dir', str(folder))
+        return session, folder, panes, relay, conversations
+
+    def stand_in_pair(self, exit_code=0):
+        """agent-pair as a stand-in that records each call; exit_code 2 answers like an agent-pair without --member."""
+        calls = self.tmp / 'agent-pair-calls.jsonl'
+        fake = self.tmp / 'agent-pair-stand-in'
+        fake.write_text(f'#!{sys.executable}\nimport json, sys\nwith open({str(calls)!r}, "a") as f:\n'
+                        f'    f.write(json.dumps(sys.argv[1:]) + "\\n")\n'
+                        f'if {exit_code}:\n    print("agent-pair: error: unrecognized arguments: --member", file=sys.stderr)\n'
+                        f'sys.exit({exit_code})\n')
+        fake.chmod(0o755)
+        notes = self.tmp / 'notifications.jsonl'
+        notifier = self.home / '.local/bin/notify-send'
+        notifier.write_text(f'#!{sys.executable}\nimport json, sys\nwith open({str(notes)!r}, "a") as f:\n'
+                            f'    f.write(json.dumps(sys.argv[1:]) + "\\n")\n')
+        read = lambda path: [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []  # noqa: E731
+        return fake, lambda: read(calls), lambda: read(notes)
+
+    def save_close_reopen(self, session, fake):
+        w = self.w
+        w.tmux('set-option', '-t', session, '@workspace_key', 'b' * 32)
+        w.save_records()
+        record = w.read_record(w.saved_folder() / ('b' * 32 + '.json'))
+        w.tmux('kill-session', '-t', session)
+        w.save_records()
+        self.starts.write_text('')
+        with mock.patch.dict(os.environ, {'WORKSPACE_AGENT_PAIR': str(fake)}):
+            reopened = w.restore_workspace('b' * 32)
+        return record, reopened
+
+    def test_a_relay_of_four_is_saved_by_role_and_revived_whole(self):
+        w = self.w
+        session, folder, panes, relay, conversations = self.fake_relay()
+        fake, calls, notes = self.stand_in_pair()
+        record, reopened = self.save_close_reopen(session, fake)
+        items = record['windows'][0]['panes']
+        saved = {i.get('role'): i for i in items if i.get('pair') == str(folder)}
+        self.assertEqual(set(saved), {*self.FOUR, None})
+        self.assertEqual(saved[None]['kind'], 'relay')
+        for role in self.FOUR:  # Each member on the conversation its relay knows.
+            self.assertEqual(saved[role]['conversation'], conversations[role], role)
+        names = {role: saved[role]['name'] for role in self.FOUR}
+        by_name = self.by_name(reopened)
+        new = {role: by_name[names[role]]['pane_id'] for role in self.FOUR}
+        self.assertEqual(calls(), [['revive', str(folder), '--relay', by_name['Relay']['pane_id'],
+                                    *sum((['--member', f'{r}={new[r]}'] for r in self.FOUR), []),
+                                    *sum((['--member-session', f'{r}={conversations[r]}'] for r in self.FOUR), [])]])
+        time.sleep(1)
+        self.assertEqual([s for s in self.started() if s['pane'] in new.values()], [], 'agent-pair starts the members')
+        self.assertEqual(notes(), [])
+        print('PASS: a relay of four is saved member by member and handed whole to agent-pair revive (--member)',
+              flush=True)
+
+    def test_a_pair_still_uses_the_old_revive_flags(self):
+        session, folder, panes, relay, conversations = self.fake_relay(roles=('orchestrator', 'coder'), number=1)
+        fake, calls, notes = self.stand_in_pair()
+        record, reopened = self.save_close_reopen(session, fake)
+        by_name = self.by_name(reopened)
+        saved = {i.get('role'): i['name'] for i in record['windows'][0]['panes'] if i.get('pair')}
+        o, c = by_name[saved['orchestrator']]['pane_id'], by_name[saved['coder']]['pane_id']
+        self.assertEqual(calls(), [['revive', str(folder), '--relay', by_name['Relay']['pane_id'],
+                                    '--orchestrator', o, '--orchestrator-session', conversations['orchestrator'],
+                                    '--coder', c, '--coder-session', conversations['coder']]])
+        print('PASS: a pair (no shape or order in its config) is revived with the flags agent-pair has always taken',
+              flush=True)
+
+    def assert_plain_chats(self, reopened, record, folder, conversations, notes, why):
+        names = {i['name']: i for i in record['windows'][0]['panes'] if i['kind'] in self.w.AGENTS}
+        by_name = self.by_name(reopened)
+        self.assertNotIn('Relay', by_name, 'the strip of a relay that cannot come back is closed')
+        for name, item in names.items():
+            pane = by_name[name]['pane_id']
+            argv = wait_for(lambda: self.agent_argv(pane), what=name + ' as a plain chat')
+            self.assertIn(item['conversation'], argv, name)
+        self.assertEqual(sorted(i['conversation'] for i in names.values()), sorted(conversations.values()))
+        sent = wait_for(notes, what='the notification')
+        self.assertEqual(len(sent), 1)
+        self.assertIn('came back as plain chats', ' '.join(sent[0]))
+        self.assertIn(why, ' '.join(sent[0]))
+
+    def test_a_relay_of_four_agent_pair_cannot_revive_comes_back_as_four_plain_chats(self):
+        session, folder, panes, relay, conversations = self.fake_relay()
+        fake, calls, notes = self.stand_in_pair(exit_code=2)
+        record, reopened = self.save_close_reopen(session, fake)
+        self.assertEqual(len(calls()), 1)
+        self.assert_plain_chats(reopened, record, folder, conversations, notes, 'unrecognized arguments')
+        self.assertIn('Relay 2', ' '.join(notes()[0]))
+        print('PASS: when agent-pair cannot revive a relay of four, all four come back as plain chats, with a message',
+              flush=True)
+
+    def test_a_relay_of_four_missing_a_member_is_never_half_paired(self):
+        w = self.w
+        session, folder, panes, relay, conversations = self.fake_relay()
+        # The auditor left the relay before the save (its pane no longer names the relay): three are found.
+        w.tmux('set-option', '-p', '-u', '-t', panes['auditor'], '@pair_dir')
+        config = json.loads((folder / 'config.json').read_text())
+        config['panes']['auditor'] = '%999'
+        (folder / 'config.json').write_text(json.dumps(config))
+        fake, calls, notes = self.stand_in_pair()
+        record, reopened = self.save_close_reopen(session, fake)
+        self.assertEqual(sorted(i.get('role') or '' for i in record['windows'][0]['panes'] if i.get('pair')),
+                         ['', 'coder', 'orchestrator', 'researcher'])
+        self.assertEqual(calls(), [], 'agent-pair is not asked to revive three of four')
+        self.assert_plain_chats(reopened, record, folder, conversations, notes, 'no auditor')
+        print('PASS: a relay of four with a member missing comes back as plain chats, never three paired', flush=True)
+
+    def test_relay_members_read_every_config_form(self):
+        w = self.w
+        pair = {'panes': {'coder': '%2', 'orchestrator': '%1'}, 'roles': {'orchestrator': {'agent': 'claude'}}}
+        self.assertEqual(list(w.relay_members(pair).items()), [('orchestrator', '%1'), ('coder', '%2')])
+        four = {'shape': 'four', 'order': list(self.FOUR), 'panes': {'coder': '%4', 'orchestrator': '%1',
+                                                                     'auditor': '%3', 'researcher': '%2'},
+                'roles': {'researcher': {'agent': 'codex'}}}
+        self.assertEqual(list(w.relay_members(four).items()),
+                         [('orchestrator', '%1'), ('researcher', '%2'), ('auditor', '%3'), ('coder', '%4')])
+        self.assertEqual(w.member_agent(four, 'researcher'), 'codex')
+        legacy = {'members': {'top': {'pane': '%1', 'agent': 'claude'}, 'researcher': {'pane': '%2', 'agent': 'codex'},
+                              'auditor': {'pane': '%3', 'agent': 'claude'}, 'coder': {'pane': '%4', 'agent': 'codex'}}}
+        self.assertEqual(list(w.relay_members(legacy)), list(self.FOUR))
+        self.assertEqual(w.relay_members(legacy)['orchestrator'], '%1')
+        self.assertEqual(w.member_agent(legacy, 'orchestrator'), 'claude')
+        self.assertTrue(w.legacy_relay('/s/chains/x', {}))
+        self.assertTrue(w.legacy_relay('/s/pairs/x', legacy))
+        self.assertFalse(w.legacy_relay('/s/pairs/x', four))
+        # An order naming a role with no pane keeps it, so a restore sees that member is missing.
+        self.assertEqual(w.relay_members({**four, 'panes': {'orchestrator': '%1'}})['auditor'], '')
+        print('PASS: relay members read from order + panes, an old pair, and an agent-chain config (top = orchestrator)',
+              flush=True)
+
+    def test_a_legacy_four_agent_relay_comes_back_as_plain_chats(self):
+        session, folder, panes, relay, conversations = self.fake_relay(legacy=True)
+        fake, calls, notes = self.stand_in_pair()
+        record, reopened = self.save_close_reopen(session, fake)
+        roles = sorted(i.get('role') or '' for i in record['windows'][0]['panes'] if i.get('pair'))
+        self.assertEqual(roles, ['', 'auditor', 'coder', 'orchestrator', 'researcher'])  # 'top' reads as orchestrator.
+        self.assertEqual(calls(), [])
+        self.assert_plain_chats(reopened, record, folder, conversations, notes, 'before four-agent relays')
+        print('PASS: a four-agent relay from agent-chain is saved by role and comes back as plain chats, with a message',
+              flush=True)
+
 
 class CodexServerSocket(unittest.TestCase):
     """Codex's daemon folder gained its update loop's socket next to the app server's. The first one

@@ -1,39 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="330" viewBox="0 0 900 330" xml:space="preserve" role="img" aria-label="The colour key: one meaning for each colour">
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="378" viewBox="0 0 900 378" xml:space="preserve" role="img" aria-label="The colour key: one meaning for each colour">
 <title>The colour key: one meaning for each colour</title>
 <style>
 text{font-weight:700;white-space:pre}
 
-@media (prefers-reduced-motion: reduce){*{animation:none!important}}
 </style>
-<rect x="0.5" y="0.5" width="899" height="329" rx="12" fill="#000000" stroke="#2f2f2f"/>
+<rect x="0.5" y="0.5" width="899" height="377" rx="12" fill="#000000" stroke="#2f2f2f"/>
 <rect x="24" y="26" width="34" height="34" rx="6" fill="#cba6f7"/>
 <text x="72" y="41" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#cba6f7">Orchestrator<tspan fill="#6c7086" font-weight="400" font-size="12">  #cba6f7</tspan></text>
-<text x="72" y="58" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="400" fill="#9698a8" style="font-weight:400">the orchestrating agent, wherever it is named</text>
+<text x="72" y="58" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">the orchestrating agent, wherever it is named</text>
 <rect x="464" y="26" width="34" height="34" rx="6" fill="#ffa891"/>
 <text x="512" y="41" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#ffa891">Coder<tspan fill="#6c7086" font-weight="400" font-size="12">  #ffa891</tspan></text>
-<text x="512" y="58" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="400" fill="#9698a8" style="font-weight:400">the coding agent, and copies older than an hour</text>
-<rect x="24" y="84" width="34" height="34" rx="6" fill="#ff91c8"/>
-<text x="72" y="99" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#ff91c8">You<tspan fill="#6c7086" font-weight="400" font-size="12">  #ff91c8</tspan></text>
-<text x="72" y="116" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="400" fill="#9698a8" style="font-weight:400">you, the selected row and the main button</text>
-<rect x="464" y="84" width="34" height="34" rx="6" fill="#89b4fa"/>
-<text x="512" y="99" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#89b4fa">Working · time<tspan fill="#6c7086" font-weight="400" font-size="12">  #89b4fa</tspan></text>
-<text x="512" y="116" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="400" fill="#9698a8" style="font-weight:400">running with nothing needed, and every time</text>
-<rect x="24" y="142" width="34" height="34" rx="6" fill="#a6e3a1"/>
-<text x="72" y="157" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#a6e3a1">Finished<tspan fill="#6c7086" font-weight="400" font-size="12">  #a6e3a1</tspan></text>
-<text x="72" y="174" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="400" fill="#9698a8" style="font-weight:400">done, and copies from the last 15 minutes</text>
-<rect x="464" y="142" width="34" height="34" rx="6" fill="#ff5555"/>
-<text x="512" y="157" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#ff5555">Needs you<tspan fill="#6c7086" font-weight="400" font-size="12">  #ff5555</tspan></text>
-<text x="512" y="174" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="400" fill="#9698a8" style="font-weight:400">says what it waits on you for</text>
-<rect x="24" y="200" width="34" height="34" rx="6" fill="#f9e2af"/>
-<text x="72" y="215" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#f9e2af">Shutdown<tspan fill="#6c7086" font-weight="400" font-size="12">  #f9e2af</tspan></text>
-<text x="72" y="232" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="400" fill="#9698a8" style="font-weight:400">anything about turning the PC off</text>
-<rect x="464" y="200" width="34" height="34" rx="6" fill="#e4e4e4"/>
-<text x="512" y="215" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#e4e4e4">White<tspan fill="#6c7086" font-weight="400" font-size="12">  #e4e4e4</tspan></text>
-<text x="512" y="232" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="400" fill="#9698a8" style="font-weight:400">what is happening, and names</text>
-<rect x="24" y="258" width="34" height="34" rx="6" fill="#9698a8"/>
-<text x="72" y="273" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#9698a8">Grey<tspan fill="#6c7086" font-weight="400" font-size="12">  #9698a8</tspan></text>
-<text x="72" y="290" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="400" fill="#9698a8" style="font-weight:400">the particulars, and Ready</text>
-<rect x="464" y="258" width="34" height="34" rx="6" fill="#6c7086"/>
-<text x="512" y="273" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#6c7086">Dark grey<tspan fill="#6c7086" font-weight="400" font-size="12">  #6c7086</tspan></text>
-<text x="512" y="290" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="400" fill="#9698a8" style="font-weight:400">the message passed on, and hints</text>
+<text x="512" y="58" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">the coding agent, and copies older than an hour</text>
+<rect x="24" y="84" width="34" height="34" rx="6" fill="#6cf3dc"/>
+<text x="72" y="99" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#6cf3dc">Researcher<tspan fill="#6c7086" font-weight="400" font-size="12">  #6cf3dc</tspan></text>
+<text x="72" y="116" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">the researcher, in a relay of four</text>
+<rect x="464" y="84" width="34" height="34" rx="6" fill="#f5c451"/>
+<text x="512" y="99" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#f5c451">Auditor<tspan fill="#6c7086" font-weight="400" font-size="12">  #f5c451</tspan></text>
+<text x="512" y="116" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">the auditor, in a relay of four</text>
+<rect x="24" y="142" width="34" height="34" rx="6" fill="#ff91c8"/>
+<text x="72" y="157" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#ff91c8">You<tspan fill="#6c7086" font-weight="400" font-size="12">  #ff91c8</tspan></text>
+<text x="72" y="174" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">you, the selected row and the main button</text>
+<rect x="464" y="142" width="34" height="34" rx="6" fill="#89b4fa"/>
+<text x="512" y="157" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#89b4fa">Working · time<tspan fill="#6c7086" font-weight="400" font-size="12">  #89b4fa</tspan></text>
+<text x="512" y="174" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">running with nothing needed, and every time</text>
+<rect x="24" y="200" width="34" height="34" rx="6" fill="#a6e3a1"/>
+<text x="72" y="215" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#a6e3a1">Finished<tspan fill="#6c7086" font-weight="400" font-size="12">  #a6e3a1</tspan></text>
+<text x="72" y="232" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">done, and copies from the last 15 minutes</text>
+<rect x="464" y="200" width="34" height="34" rx="6" fill="#ff5555"/>
+<text x="512" y="215" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#ff5555">Needs you<tspan fill="#6c7086" font-weight="400" font-size="12">  #ff5555</tspan></text>
+<text x="512" y="232" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">says what it waits on you for</text>
+<rect x="24" y="258" width="34" height="34" rx="6" fill="#f9e2af"/>
+<text x="72" y="273" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#f9e2af">Shutdown · Paused<tspan fill="#6c7086" font-weight="400" font-size="12">  #f9e2af</tspan></text>
+<text x="72" y="290" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">turning the PC off, and a paused relay</text>
+<rect x="464" y="258" width="34" height="34" rx="6" fill="#e4e4e4"/>
+<text x="512" y="273" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#e4e4e4">White<tspan fill="#6c7086" font-weight="400" font-size="12">  #e4e4e4</tspan></text>
+<text x="512" y="290" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">what is happening, and names</text>
+<rect x="24" y="316" width="34" height="34" rx="6" fill="#9698a8"/>
+<text x="72" y="331" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#9698a8">Grey<tspan fill="#6c7086" font-weight="400" font-size="12">  #9698a8</tspan></text>
+<text x="72" y="348" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">the particulars, and Ready</text>
+<rect x="464" y="316" width="34" height="34" rx="6" fill="#6c7086"/>
+<text x="512" y="331" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#6c7086">Dark grey<tspan fill="#6c7086" font-weight="400" font-size="12">  #6c7086</tspan></text>
+<text x="512" y="348" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">the message passed on, and hints</text>
 </svg>

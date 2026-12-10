@@ -9,7 +9,9 @@
 The runner stages every component, the optional ones too, into a new folder under the
 system temporary directory and runs each suite with HOME pointing there, so nothing
 reads or changes the real home. The suites need tmux, git, bash and Python 3.11+; the
-workspace check also needs Yazi, and the OpenCode sandbox tests bubblewrap.
+workspace check also needs Yazi, and the OpenCode sandbox tests bubblewrap. The menu-live
+suite right-clicks in a real tmux client and reads its screen with pyte, which uv supplies;
+without uv or pyte it is reported as skipped.
 """
 import argparse
 from pathlib import Path
@@ -28,12 +30,31 @@ SUITES = {
     'installer': ['installer/test_installer.py'],
     'memory': ['memory/test_ai_memory.py'],
     'copy': ['workspace/test_copy_everything.py'],
-    'workspace': ['workspace/check_workspace.py', 'workspace/test_reopen.py', 'workspace/test_agent_names.py'],
+    'workspace': ['workspace/check_workspace.py', 'workspace/test_reopen.py', 'workspace/test_agent_names.py',
+                  'workspace/test_open_path.py', 'workspace/test_foreign_agent.py'],
+    'menu': ['workspace/test_menu.py'],
+    'menu-live': ['workspace/test_menu_live.py'],
+    'four': ['agents/test_four_policy.py', 'agents/test_four_fake.py'],
     'opencode': ['agents/test_opencode.py'],
     'budget': ['agents/test_agent_budget.py'],
     'relay': ['agents/test_offline.py'],
 }
 SLOW = {'relay'}
+# Scripts that need pyte (a terminal emulator) to read a real tmux client's screen.
+NEEDS_PYTE = {'workspace/test_menu_live.py'}
+
+
+def command(script):
+    """How to run a script: with uv supplying pyte where it is needed, else plain Python; None when pyte is missing."""
+    if script not in NEEDS_PYTE:
+        return [sys.executable, str(HERE / script)]
+    if shutil.which('uv'):
+        return ['uv', 'run', '--quiet', '--no-project', '--with', 'pyte', 'python', str(HERE / script)]
+    try:
+        import pyte  # noqa: F401
+    except ImportError:
+        return None
+    return [sys.executable, str(HERE / script)]
 
 
 def main():
@@ -59,7 +80,12 @@ def main():
             for script in SUITES[name]:
                 print(f'\n=== {name}: {script}', flush=True)
                 started = time.monotonic()
-                code = subprocess.run([sys.executable, str(HERE / script)], cwd=scratch, env=env).returncode
+                argv = command(script)
+                if argv is None:
+                    print('SKIP: needs uv or the pyte module', flush=True)
+                    results.append((name, script, None, 0.0))
+                    continue
+                code = subprocess.run(argv, cwd=scratch, env=env).returncode
                 results.append((name, script, code, time.monotonic() - started))
     finally:
         if args.keep:
@@ -68,7 +94,7 @@ def main():
             shutil.rmtree(scratch, ignore_errors=True)
     print('\nSummary')
     for name, script, code, seconds in results:
-        print(f'  {"PASS" if code == 0 else "FAIL"}  {name:<10} {script}  ({seconds:.1f} s)')
+        print(f'  {"SKIP" if code is None else "PASS" if code == 0 else "FAIL"}  {name:<10} {script}  ({seconds:.1f} s)')
     return 1 if any(code for *_, code, _ in results) else 0
 
 
