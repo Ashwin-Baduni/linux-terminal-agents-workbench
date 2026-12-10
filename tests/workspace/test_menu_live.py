@@ -235,7 +235,7 @@ print(match)
         self.assertEqual([a for a in dialogs[0] if not a.startswith('--')][1::2], ['Relay 2 controls', 'Close it anyway'])
         self.assertIn('--text=Agent 1 is in Relay 2 / Relay 2', dialogs[1])
         self.assertEqual([a for a in dialogs[1] if not a.startswith('--')][1::2],
-                         ['Status', 'Pause relay', 'Answer question', 'Read', 'Strip', 'End'])
+                         ['Status', 'Pause relay', "Answer the orchestrator's question", 'Read', 'Strip', 'End'])
         for dialog in dialogs:
             self.assertNotIn('chain', ' '.join(dialog).lower())
             for mark in ('›', '→'):

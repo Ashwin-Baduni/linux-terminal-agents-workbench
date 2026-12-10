@@ -24,10 +24,12 @@ Every step after the first list is one dialog in the middle of the screen. It sh
 | **Window view** | Enlarge pane or Restore size · Equalize panes · Arrange in columns, rows or a grid · Move pane · Show Directory · Switch window |
 | **Output** | Read in Text Editor · Search output · Save output · Command history |
 | **Files** | Find file · Search inside files · Git: Review changes, New working folder · Follow a log · Open folder in Files |
-| **Resources** | System usage and Agent jobs, each in its own window · When all relays finish |
+| **Resources** | System usage and Agent jobs, each as a tab of the workspace · When all relays finish |
 | **Workspace** | Open workspace · New workspace · Quit (it is saved) |
 
 A new agent is only ever Claude or Codex: the menu asks no model or effort, since `/model` inside the agent does that.
+
+**Tabs.** System usage (htop over `nvidia-smi`), Agent jobs (`agent-budget`) and a relay's log and conversation open as tabs of the same workspace instead of windows on top. A strip of tabs shows along the top only while a workspace has more than one; click **Agents** to go back. `q` in htop or Ctrl+C in the others closes a tab, and picking the same row again goes to the tab already open. These tool tabs are not saved with the workspace. Ghostty cannot open one of its own tabs running a chosen program, so a tab is a tmux window.
 
 ## Agent relays
 
@@ -35,22 +37,40 @@ Sign in to Claude Code and Codex before starting a relay. A relay joins two or f
 
 **Two agents.** Pairing connects an orchestrator and a coder. The orchestrator's reply to your task, and its replies to the coder's reports, become the coder's instructions. The coder's replies return to the orchestrator. Once the work is under way you can talk with either agent, and its answers stay with you. The relay keeps one message in flight. It ends when the orchestrator finishes a reply with a line that says only `PAIR-DONE`; the coder cannot end it. Unpair before starting a different Codex conversation with `/new` or `/resume`.
 
-**Four agents.** **Pair four agents** asks for an orchestrator, a researcher and an auditor, and the last agent becomes the coder. The orchestrator agrees a plan with the researcher and hands it on with `PAIR-HANDOFF`. The auditor gives the coder one step at a time and sends the result up with `PAIR-DONE`, or a question with `PAIR-BLOCKED`, which the orchestrator may first take to the researcher with `PAIR-CONSULT`. The panes read `Orchestrator 1 · Agent 1`, `Researcher 1 · Agent 2` in teal, `Auditor 1 · Agent 3` in gold and `Coder 1 · Agent 4`. Typing to a member is private. A message that ends with `PAIR-PAUSE`, or **Pause relay**, lets the agent at work finish, and its checkpoint goes up the relay. **Resume** tells the lead of the current phase to carry on. The orchestrator and the auditor never write project files themselves. Every decision is kept in a small SQLite journal in the relay's folder, so after a crash the relay knows who owes what. `agent-pair join --task T --orchestrator-pane P --researcher-pane P --auditor-pane P --coder-pane P` starts one from a shell.
+**Four agents.** **Pair four agents** asks for an orchestrator, a researcher and an auditor, and the last agent becomes the coder. The panes read `Orchestrator 1 · Agent 1`, `Researcher 1 · Agent 2` in teal, `Auditor 1 · Agent 3` in gold and `Coder 1 · Agent 4`. `agent-pair join --task T --orchestrator-pane P --researcher-pane P --auditor-pane P --coder-pane P` starts one from a shell.
+
+A new relay of four runs version 3 of its rules, which works like a person copying parts of each reply into the other chats. A reply is cut into addressed parts, each a header on its own line with its text under it, and a line holding only `---` before each further part. Each part goes only to the agent it names, under a bracket that says who sent it to whom and what it is, for example `[auditor · Agent 3 → coder · Agent 4 · request #41 · a reply is expected]`. The links are orchestrator ↔ researcher, orchestrator ↔ auditor and auditor ↔ coder, and a part across a missing link is refused with the way round. The relay keeps a list of numbered requests, so no agent sets a timer to wait for another, and any number of them may work at once.
+
+| Word | Who | What it does |
+|---|---|---|
+| `PAIR-REQUEST <role>` | everyone | asks a direct partner for work or an answer; it gets a number and stays open until answered |
+| `PAIR-REPLY [#id]` | whoever was asked | answers a request and closes it |
+| `PAIR-FYI <role>` | everyone | informs a partner; nothing opens or closes |
+| `PAIR-HANDOFF` | orchestrator | gives the auditor a complete plan |
+| `PAIR-RESULT` | auditor | the checked result of the plan; only this closes a plan |
+| `PAIR-CANCEL #id` | whoever asked | withdraws a request |
+| `PAIR-NOTE` and `PAIR-ASK` | everyone | a note for you, or a real question for you; the answer goes back to the agent that asked |
+| `PAIR-STUCK` and `PAIR-DONE` | orchestrator | cannot go on without you; the whole job is finished |
+| `PAIR-WAIT 20m` | everyone | only for a job the agent started itself |
+
+A reply with one malformed part sends nothing, and the agent gets a repair note at once. The coder's and the researcher's plain text goes to their lead. An agent that holds an open request and stays quiet is asked at 5 and 10 minutes, its lead is told at 15, and the next level at 20. The orchestrator is the last backup: when even it cannot go on, the relay stops, what was still open goes into Notes for you, and with PC shutdown on, the PC goes off. **Pause relay**, or a message to any member ending with `PAIR-PAUSE`, asks each busy agent for its own checkpoint. **Resume** writes only to an agent that has nothing else coming and tells the others with their next message. Typing to a member is otherwise private.
+
+Each agent's brief points to a folder of reference files for its role, so an agent that forgets a rule in a long job can read it again: who it is, its words, examples, and what the relay's notes mean. The relay writes them when a version-3 relay starts, into `~/.local/share/agent-pair/relay-controls/` unless `AGENT_PAIR_CONTROLS` names another folder; `python3 ~/.local/share/agent-pair/v3/controls.py FOLDER` writes them by hand. Every decision is kept in one SQLite journal in the relay's folder, so after a crash the relay knows who owes what. A relay of four started before version 3 keeps its own rules (version 2: `PAIR-HANDOFF`, `PAIR-BLOCKED`, `PAIR-CONSULT`, one turn at a time), and `AGENT_PAIR_FOUR_PROTOCOL=2` starts a new one under them.
 
 **Right-click on a relay strip** for one flat list of that relay's things and nothing else:
 
-- **Question for you (1)** and **Notes for you (n)**, first, when there are some.
+- **Question for you (1) · from the orchestrator** and **Notes for you (n)**, first, when there are some. The answer box opens with who asks and when, `Orchestrator · Agent 1 asks you · 13:47`, or says that the relay cannot go on without you, then shows the question in white, wrapped so the box stays narrow. The notes box lists the notes newest first, each with its time and writer, and one row opens the notes file itself.
 - **Pause relay** or **Resume relay**.
 - **Position**: Top, Bottom, Left or Right.
-- **Relay log** and **Conversation**.
+- **Relay log** and **Conversation**, each as a tab of the workspace that keeps following what is added (`agent-pair view RELAY log|conversation --follow` prints the same).
 - The PC row, always in the same place: **Shut down the PC when relays finish**, **Keep PC on when relays finish**, or **Cancel PC shutdown** with its time during the countdown.
 - **Unpair relay**, which leaves the agents running as plain chats, or **End relay**, which stops them and asks first. Once a relay has finished, **Close relay strip** takes their place.
 
 The same rows are under **Pairing agents → Relay N controls** in an agent's pane. Desktop notices from a relay are titled "Agent relay —", and relay members send no notice each time a turn finishes.
 
-A few more words, each alone on the last line of a reply, let a relay run on its own for hours:
+A few more words, each alone on the last line of a reply, let a pair run on its own for hours:
 
-- `PAIR-WAIT` (or `PAIR-WAIT 20m`) sends nothing and checks in later, when the agent's own work is still running. In a relay of four, a `PAIR-WAIT` with nothing written above it is answered at once, telling the agent where its message goes.
+- `PAIR-WAIT` (or `PAIR-WAIT 20m`) sends nothing and checks in later, when the agent's own work is still running.
 - `PAIR-ASK` puts a question to you. Answer it with **Question for you** on the relay strip, or by typing in the orchestrator's pane. If no answer comes within fifteen minutes, the orchestrator picks the most sensible option itself and notes it.
 - `PAIR-STUCK` says it truly cannot go on without you.
 - `PAIR-NOW` gets an urgent message to a coder that is busy.
@@ -58,6 +78,8 @@ A few more words, each alone on the last line of a reply, let a relay run on its
 - A line starting `PAIR-NOTE:` goes only to you. A note from the orchestrator that asks you something counts as a question too, but one that answers itself ("Is it verified? Only half.") does not.
 
 You can also choose to shut the PC down when the relays finish, from the strip's PC row or **When all relays finish**. It is one choice for the whole PC: switch it on or off in any relay and every relay follows, and a new relay starts with it. The PC goes off only once every relay is done and nothing else is still working. A relay of four counts as done only after its agents' own `PAIR-DONE`, never after **End relay**. A fifteen-minute countdown first gives you time to keep it on, and each Relay label shows the choice in amber. When a relay ends, each agent still running hears that the relay is off. An agent that crashes is restarted on its own conversation, a few times an hour at most. A turn the pair depends on that stops on an error is tried again, even one you started, once you have left that agent alone for five minutes. When the coder's background work finishes after it has reported, the result goes straight to the orchestrator.
+
+**Nothing you click is lost.** The relay reads two kinds of input file, the agents' hook events and your clicks in the menu, and it removes or archives each one only after it has been applied, so a crash in between can no longer lose it. An input whose handling fails is set aside in a `failed/` folder, never applied twice, and the strip and a notification say which one, for a click which click did not take. A file that cannot be read, for example one left empty by a power cut, is set aside after five seconds. When a workspace reopens, inputs the old relay never applied are kept apart, and the new relay says how many events and which of your clicks to give again. With four agents an input read again after a crash is applied once.
 
 **Known limitations.** These turned up in live runs and are not fixed yet. None of them stops a relay from working:
 
@@ -70,7 +92,7 @@ You can also choose to shut the PC down when the relays finish, from the strip's
 
 With the optional opencode component, OpenCode can be one of the two agents. OpenCode sends your prompts and code to a third-party model gateway, so it runs only in folders you list as public in `~/ai-memory/repo-visibility.md`. It always runs inside a sandbox that sees only that folder, has no sudo and reaches only the hosts in `~/.config/opencode-sandbox/allowed-hosts`. A sandboxed agent asks its partner for anything outside with a `NEED:` line. [Installing](install.md#opencode-optional) explains the setup.
 
-**Copy everything** copies the available conversation or terminal history. Ordinary agent tabs get the mouse menu too when started through the installed shell wrappers. The Workspace's own dialogs are pure black with bold text, in the same colours.
+**Copy everything** copies the available conversation or terminal history. Ordinary agent tabs get the mouse menu too when started through the installed shell wrappers. The Workspace's own dialogs are pure black with bold text, in the same colours. One palette holds everywhere, in the dialogs, the relay strip and the log tabs: a time is blue, who wrote something is in its role's colour, words meant for you are pure white, and grey is kept for side remarks.
 
 ## Closing and reopening
 

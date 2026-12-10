@@ -652,7 +652,7 @@ def capture(session):
     windows, cache = [], {}
     for window in records('list-windows', ['window_id', 'window_name', 'window_layout', 'window_active'],
                           '-t', session['session_id']):
-        if window['window_name'] == 'Resources':
+        if tool_window(window['window_name']):
             continue
         try:
             tree = parse_layout(window['window_layout'])
@@ -1277,6 +1277,13 @@ def set_status(target, status, *, attention=False):
 
 # Panes showing tools rather than an agent or terminal stay out of the window title.
 TOOL_PANES = {'Directory', 'Preview', 'Logs', 'Changes', 'History', 'GPU', 'Relay'}
+# Tabs that show tools: never saved with the workspace, and out of the window title.
+TOOL_WINDOWS = {'Resources', 'Agent jobs'}
+
+
+def tool_window(name):
+    """Whether a tab shows a tool (usage, jobs, a relay's log or conversation) rather than agents."""
+    return name in TOOL_WINDOWS or name.startswith(('Relay log', 'Conversation'))
 # Window titles cannot be coloured, so each state gets a coloured dot in the pane labels' colours.
 TITLE_STATES = {'Working': '🔵 Working', 'Starting': '🔵 Starting', 'Finished': '🟢 Finished',
                 'Permission required': '🔴 Permission required', 'Clarification requested': '🔴 Clarification requested',
@@ -1296,7 +1303,7 @@ def refresh_titles():
     for identifier in dict.fromkeys(r['session_id'] for r in rows):
         own = [r for r in rows if r['session_id'] == identifier]
         states = [TITLE_STATES.get(r['@workspace_status'], r['@workspace_status']) for r in own
-                  if r['@workspace_status'] and r['@name'] not in TOOL_PANES and r['window_name'] != 'Resources']
+                  if r['@workspace_status'] and r['@name'] not in TOOL_PANES and not tool_window(r['window_name'])]
         name = own[0]['@workspace_label'] or own[0]['@workspace_agent'].title() or 'Workspace'
         title = clean(' — '.join(filter(None, (name, home_path(own[0]['session_path']), ' · '.join(states)))))
         if title != own[0]['@workspace_title']:
@@ -2103,22 +2110,51 @@ def copy_everything(target):
     tmux('display-message', '-d', '4000', '-t', target, note, check=False)
 
 
-def resources(target):
+def resources(target, what='usage'):
+    """System usage (htop over nvidia-smi) or the agents' jobs, as a tab of this workspace: a window of its own in the
+    same session, named in the tab strip (workspace.conf shows the strip while there is more than one tab). Picking it
+    again goes to the tab that is open. q in htop, or Ctrl+C in the jobs list, closes the tab."""
     source = pane(target)
+    name = {'usage': 'Resources', 'jobs': 'Agent jobs'}[what]
     existing = tmux('list-windows', '-t', source['session'], '-F', '#{window_id}' + SEP + '#{window_name}').stdout
     for row in existing.splitlines():
-        identifier, name = row.split(SEP, 1)
-        if name == 'Resources':
+        identifier, found = row.split(SEP, 1)
+        if found == name:
             tmux('select-window', '-t', identifier)
             return
-    identifier = tmux('new-window', '-P', '-F', '#{window_id}', '-t', source['session'], '-n', 'Resources',
-                      '-c', source['root'], 'htop').stdout.strip()
+    if what == 'jobs':
+        tmux('new-window', '-t', source['session'] + ':', '-n', name, '-c', source['root'],
+             'watch -n 5 ' + shlex.quote(str(HOME / '.local/bin/agent-budget')))
+        tmux('display-message', '-d', '5000', 'Agent jobs is a tab: click another tab above to go back; Ctrl+C closes it')
+        return
+    # htop's own q closes the whole tab, wherever the view is by then.
+    identifier = tmux('new-window', '-P', '-F', '#{window_id}', '-t', source['session'] + ':', '-n', name,
+                      '-c', source['root'], 'htop; tmux kill-window -t "$TMUX_PANE"').stdout.strip()
     monitor = 'watch -n 2 nvidia-smi' if shutil.which('nvidia-smi') else shlex.join(
         ['bash', '-c', "printf '%s\\n' 'NVIDIA telemetry is unavailable on this computer.' 'Press Enter to close this panel.'; read -r"])
-    gpu = tmux('split-window', '-v', '-t', identifier, '-l', '45%',
+    gpu = tmux('split-window', '-d', '-v', '-t', identifier, '-l', '45%',
                '-P', '-F', '#{pane_id}', monitor).stdout.strip()
     option(gpu, '@name', 'GPU')
-    tmux('display-message', 'Resources: right-click → Return to agents')
+    tmux('display-message', '-d', '5000', 'System usage is a tab: click another tab above to go back; q closes it')
+
+
+def relay_view(target, directory, what, number=None):
+    """A relay's log or conversation as a tab of this workspace, in the Workspace palette (the
+    same colours in every terminal-like view; the text editor showed them plain). The tab follows what is added;
+    picking it again goes to the open tab; Ctrl+C closes it."""
+    source = pane(target)
+    name = ('Relay log' if what == 'log' else 'Conversation') + (f' {number}' if number else '')
+    existing = tmux('list-windows', '-t', source['session'], '-F', '#{window_id}' + SEP + '#{window_name}').stdout
+    for row in existing.splitlines():
+        identifier, found = row.split(SEP, 1)
+        if found == name:
+            tmux('select-window', '-t', identifier)
+            return
+    command = shlex.join([str(HOME / '.local/bin/agent-pair'), 'view', str(directory), what, '--follow'])
+    identifier = tmux('new-window', '-P', '-F', '#{window_id}', '-t', source['session'] + ':', '-n', name,
+                      '-c', source['root'], command).stdout.strip()
+    tmux('set-option', '-w', '-t', identifier, 'history-limit', '50000', check=False)
+    tmux('display-message', '-d', '5000', name + ' is a tab: click another tab above to go back; Ctrl+C closes it')
 
 
 def layout(target, kind):
@@ -2260,7 +2296,7 @@ def action(target, name):
         resources(target)
     elif name == 'agents-window':
         windows = records('list-windows', ['window_id', 'window_name'], '-t', source['session'])
-        candidates = [w for w in windows if w['window_name'] != 'Resources']
+        candidates = [w for w in windows if not tool_window(w['window_name'])]
         if candidates:
             tmux('select-window', '-t', candidates[0]['window_id'])
     elif name == 'layouts':

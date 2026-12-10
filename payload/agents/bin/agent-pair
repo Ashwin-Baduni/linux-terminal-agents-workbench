@@ -369,6 +369,7 @@ RESTARTED_NOTE = {
 }
 # Timers for waiting, questions, reminders, restarts and the shutdown; tests shorten them all.
 TIME_SCALE = float(os.environ.get('AGENT_PAIR_TIME_SCALE', 1))
+UNREADABLE_AFTER = 5  # Seconds an event or control file that cannot be read may wait before it is set aside.
 # Claude's prompt cache lasts an hour and its idle compaction runs at 54 minutes, so a check-in by 45 minutes still
 # reads the cache: one at an hour came just after the compaction (18 of 46 idle compactions in real
 # transcripts were agents woken at 54–59 minutes, wasted work and lost detail). So: 45 minutes. A wait asked
@@ -423,6 +424,7 @@ TONES = {'': WHITE, 'quiet': GREY, 'problem': (255, 85, 85), 'done': (166, 227, 
 # Inside the strip blue always means a time: each line's clock, a wait's length, a check-in time.
 # The pane labels use the same blue for Working and Round N, which never appears inside the strip.
 BLUE = (137, 180, 250)
+FOR_YOU = (255, 255, 255)  # Words the human is meant to read (a note, a question): pure white, never grey.
 TIMES = re.compile(r'\b\d{1,2}:\d{2}\b|\b\d+(?:\.\d+)? ?(?:seconds?|minutes?|hours?)\b')
 WHO = re.compile(r"\b(?:((?i:orchestrator))|((?i:coder))|((?i:you|your|yours))|(Relay)|((?i:researcher))|((?i:auditor)))"
                  r"(?:'s)?\b")
@@ -463,19 +465,21 @@ def colour(text, base, names=True):
     return ''.join(parts)
 
 
-def strip_lines(text, tone='', detail='', message='', columns=None):
+def strip_lines(text, tone='', detail='', message='', columns=None, for_you=False):
     """A relay strip line: the clock in blue, what is happening in white (or its tone), then after a dot the
-    particulars in grey (times in blue), then a passed-on message in dark grey, its words never coloured."""
+    particulars in grey (times in blue), then a passed-on message in dark grey, its words never coloured. Words
+    meant for the human to read (a note, a question: for_you) are white instead."""
     stamp = time.strftime('%H:%M')
     columns = columns or shutil.get_terminal_size().columns
-    parts = [(part, plain) for part, plain in ((detail, False), (' '.join(message.split()), True)) if part]
+    ordered = ((' '.join(message.split()), True), (detail, False)) if for_you else ((detail, False), (' '.join(message.split()), True))
+    parts = [(part, plain) for part, plain in ordered if part]  # Words for the human come first, so they are not cut.
     room = columns - len(stamp) - len(text) - 3 if columns >= 100 else max(20, columns - 9)
     tail = ''
     for part, plain in parts:
         if room <= 4:
             break
         shown = part if len(part) <= room - 3 else part[:max(room - 4, 0)] + '…'
-        tail += paint(' · ', WHITE) + (paint(shown, DIM) if plain else colour(shown, GREY, names=False))
+        tail += paint(' · ', WHITE) + (paint(shown, FOR_YOU if for_you else DIM) if plain else colour(shown, GREY, names=False))
         room -= len(shown) + 3
     line = paint(stamp, BLUE) + '  ' + colour(text, TONES[tone])
     if columns >= 100:
@@ -1146,8 +1150,8 @@ def join_four_locked(panes, task, shutdown=None):
     (directory / 'events').mkdir(parents=True)
     if shutdown is not None:
         set_shutdown(shutdown, by=identifier, reason='chosen when starting four agents')
-    config = {'id': identifier, 'shape': 'four', 'order': list(order), 'folder': folder, 'task': task, 'joined': True,
-              'shutdown': shutdown_plan()['on'], 'session': session, 'roles': {}, 'setup': {}}
+    config = {'id': identifier, 'shape': 'four', 'protocol': FOUR_PROTOCOL, 'order': list(order), 'folder': folder, 'task': task,
+              'joined': True, 'shutdown': shutdown_plan()['on'], 'session': session, 'roles': {}, 'setup': {}}
     for role in order:
         agent, name = running_agent(infos[role]), infos[role]['@name'] or infos[role]['pane_id']
         config['roles'][role] = {'agent': agent, 'model': '', 'effort': '', 'label': agent.title() + ' · ' + name,
@@ -1376,15 +1380,25 @@ def revive(directory, panes, relay, sessions=None):
     old = config.get('relay_pane')
     if old and tmux('display-message', '-p', '-t', old, '#{@pair_dir}', check=False).stdout.strip() == str(directory):
         raise ValueError('That pair is still running in another window.')  # Never two relays on one pair.
-    # What the closed window's agents and relay wrote as they were stopped is not news to the new relay.
+    # What the closed window's agents and relay wrote as they were stopped is not news to the new relay: it comes back
+    # paused and every agent is told what it holds. But inputs the old relay never applied are not filed with the
+    # applied ones any more: they are kept apart, and the new relay says how many, and which of your
+    # clicks never took, so nothing is lost without a trace.
     events = directory / 'events'
     (events / 'done').mkdir(parents=True, exist_ok=True)
+    waiting = {'events': 0, 'controls': []}
     for path in events.glob('*.json'):
-        path.replace(events / 'done' / path.name)
+        (events / 'unapplied').mkdir(exist_ok=True)
+        path.replace(events / 'unapplied' / path.name)
+        waiting['events'] += 1
     for path in (directory / 'control').glob('*.json'):
-        path.unlink(missing_ok=True)
+        (directory / 'control' / 'unapplied').mkdir(exist_ok=True)
+        waiting['controls'].append(str((read_json(path, {}) or {}).get('command') or 'unknown'))
+        path.replace(directory / 'control' / 'unapplied' / path.name)
     known = {**(sessions or {}), **{role: s for role, s in (status.get('sessions') or {}).items() if s}}
     status.update(mode='paused', reason='by you', shutdown=False, restored=time.time(), sessions=known)
+    if waiting['events'] or waiting['controls']:
+        status['unapplied'] = waiting
     for key in ('shutdown_due', 'alerted', 'paused_at'):
         status.pop(key, None)
     status['footnotes'] = [note for note in status.get('footnotes', []) if note != AWAY_NOTE]
@@ -1627,6 +1641,86 @@ def heartbeat(directory, role):
 def conversation(directory, heading, text):
     with (Path(directory) / 'conversation.md').open('a') as file:
         file.write('### ' + time.strftime('%H:%M:%S') + ' · ' + heading + '\n\n' + text.strip() + '\n\n')
+
+
+LOG_STAMP = re.compile(r'(\d\d:\d\d)(?::\d\d)?  (.*)')
+LOG_FOR_YOU = re.compile(r'Note for you|asks you|cannot go on without you|needs you')
+LOG_TONES = (('problem', re.compile(r'asks you|cannot go on|did not take|stalled|stuck|Parked|problem|failed|crash', re.I)),
+             ('done', re.compile(r'^✓')), ('paused', re.compile(r'^Paused|Paused by')),
+             ('shutdown', re.compile(r'shuts? down|PC ')))
+TALK_HEAD = re.compile(r'### (\d\d:\d\d)(?::\d\d)? · (.*)')
+
+
+def log_row(row):
+    """A plain relay.log line in the palette, for a relay that began before the coloured copy existed: the clock
+    blue, agents in their colours, particulars grey, words for the human white."""
+    match = LOG_STAMP.fullmatch(row)
+    if not match:
+        return paint(row, GREY)
+    text, _, rest = match[2].partition(' · ')
+    tone = next((name for name, pattern in LOG_TONES if pattern.search(text)), '')
+    line = paint(match[1], BLUE) + '  ' + colour(text, TONES[tone])
+    if rest:
+        line += paint(' · ', WHITE) + (paint(rest, FOR_YOU) if LOG_FOR_YOU.search(text) else colour(rest, GREY, names=False))
+    return line
+
+
+def talk_row(row):
+    """A conversation.md line in the palette: a heading's clock blue and its agents in their colours, a control
+    word's line bold, the words themselves white."""
+    match = TALK_HEAD.fullmatch(row)
+    if match:
+        return '\n' + paint(match[1], BLUE) + '  ' + colour(match[2], WHITE)
+    if re.match(r'\s*\[(?:relay|orchestrator|researcher|auditor|coder|human)\b[^\]]*\]\s*$', row):
+        return colour(row, GREY)  # The bracket the relay put on top of a message.
+    if re.match(r'\s*(?:PAIR[-_ ][A-Z]+\b|READY\b|---\s*$)', row):
+        return paint(row, WHITE)
+    return paint(row, FOR_YOU, bold=False)
+
+
+def view(directory, what, follow=False):
+    """The relay log or the conversation, printed in the Workspace palette (the same colours
+    in every terminal-like view): times blue, each agent in its colour, words to read white. follow: keep printing
+    what is added, for the tab the menu opens."""
+    directory = Path(directory)
+    config = read_json(directory / 'config.json', {}) or {}
+    name = f"Relay {config.get('number')}" if config.get('number') else 'Relay'
+    if what == 'log':
+        path = directory / 'relay.ansi'
+        render = (lambda row: row)
+        if not path.exists():
+            path, render = directory / 'relay.log', log_row
+    else:
+        path, render = directory / 'conversation.md', talk_row
+    print(paint(f'{name} · {"Relay log" if what == "log" else "Conversation"}', WHITE) + paint(
+        '  ·  scroll with the mouse wheel' + (' · Ctrl+C closes this tab' if follow else ''), GREY), flush=True)
+    if not path.exists():
+        print(paint('Nothing yet.', GREY), flush=True)
+        if not follow:
+            return
+    while not path.exists():
+        time.sleep(1)
+    blank = False
+    with path.open() as file:
+        while True:
+            row = file.readline()
+            if row.endswith('\n'):
+                if not row.strip():
+                    if not blank and what != 'log':
+                        print(flush=True)
+                    blank = True
+                    continue
+                shown = render(row.rstrip('\n'))
+                print(shown.lstrip('\n') if blank else shown, flush=True)  # One empty line between parts, never two.
+                blank = False
+            elif not follow:
+                if row:
+                    print(render(row), flush=True)
+                return
+            else:
+                if row:
+                    file.seek(file.tell() - len(row.encode()))  # A line still being written: read it again whole.
+                time.sleep(0.5)
 
 
 def last_line(text):
@@ -2382,12 +2476,14 @@ class Relay:
         return getattr(policy, name)
 
     # display and bookkeeping
-    def say(self, text, tone='', detail='', message=''):
-        for row in strip_lines(text, tone, detail, message):
+    def say(self, text, tone='', detail='', message='', for_you=False):
+        for row in strip_lines(text, tone, detail, message, for_you=for_you):
             print(row, flush=True)
         parts = [part for part in (detail, ' '.join(message.split())) if part]
         with (self.dir / 'relay.log').open('a') as file:
             file.write(time.strftime('%H:%M:%S') + '  ' + text + ''.join(' · ' + part for part in parts) + '\n')
+        with (self.dir / 'relay.ansi').open('a') as file:  # The same line in its colours: `agent-pair view … log`.
+            file.write(strip_lines(text, tone, detail, message, columns=10 ** 6, for_you=for_you)[0] + '\n')
 
     def save(self):
         self.status['held'] = sum(len(q) for q in self.queue.values()) if self.status['mode'] != 'running' else 0
@@ -2486,7 +2582,7 @@ class Relay:
                 file.write(f'- {time.strftime("%Y-%m-%d %H:%M")} · {role.title()}: {body}\n')
         self.status['notes'] = self.status.get('notes', 0) + len(notes)
         for text in notes:
-            self.say(f'Note for you from the {role}', message=text[:300])
+            self.say(f'Note for you from the {role}', message=text[:300], for_you=True)
 
     def park(self, why, pending=''):
         """The pair cannot go on without the human. With the shutdown chosen it stops, so the PC can go off and the
@@ -2999,26 +3095,40 @@ class Relay:
 
     def control(self):
         folder = self.dir / 'control'
+        # A control (your click in the menu) is removed only once it has been applied. Before 2026-12-10 it was removed
+        # first, so a crash or an error between the two lost the click without a trace (Codex's review). One whose
+        # handling raises is set aside (control/failed/) and you are told which click did not take.
         for path in sorted(folder.glob('*.json')) if folder.is_dir() else []:
-            data = read_json(path, {}) or {}
-            command = data.get('command')
-            path.unlink(missing_ok=True)
+            data = read_json(path)
+            if not isinstance(data, dict) or not data.get('command'):
+                if self.unreadable(path):
+                    self.set_aside(path, 'A control', 'its file could not be read')
+                continue
+            command = data['command']
             self.event_id = 'control:' + path.name
-            if command in self.policy.OWN_CONTROLS:
-                self.policy.control(command, data)  # A shape that pauses, resumes and ends its own way (four agents).
-            elif command in ('shutdown-on', 'shutdown-off', 'shutdown-cancel'):
-                set_shutdown(command == 'shutdown-on', by=self.config.get('id', ''), reason='by you')
-                self.sync_shutdown(here=True)
-            elif command == 'pause' and self.status['mode'] == 'running':
-                self.status['mode'], self.status['reason'] = 'paused', 'by you'
-                self.say('Paused. Replies are held until you resume; you can talk to either agent.', 'paused')
-            elif command == 'resume' and self.status['mode'] in ('paused', 'waiting'):
-                self.resume()
-            elif command == 'stop':
-                self.status['mode'], self.status['reason'] = 'stopped', 'by you'
-                self.say('Relay stopped. Both agents keep running as normal chats.')
-            else:
-                self.policy.control(command, data)  # The shape's own: answering its question, skipping a report.
+            try:
+                self.apply_control(command, data)
+            except Exception as exc:
+                self.set_aside(path, f'Your "{command}"', f'{type(exc).__name__}: {exc}')
+                raise
+            path.unlink(missing_ok=True)
+
+    def apply_control(self, command, data):
+        if command in self.policy.OWN_CONTROLS:
+            self.policy.control(command, data)  # A shape that pauses, resumes and ends its own way (four agents).
+        elif command in ('shutdown-on', 'shutdown-off', 'shutdown-cancel'):
+            set_shutdown(command == 'shutdown-on', by=self.config.get('id', ''), reason='by you')
+            self.sync_shutdown(here=True)
+        elif command == 'pause' and self.status['mode'] == 'running':
+            self.status['mode'], self.status['reason'] = 'paused', 'by you'
+            self.say('Paused. Replies are held until you resume; you can talk to either agent.', 'paused')
+        elif command == 'resume' and self.status['mode'] in ('paused', 'waiting'):
+            self.resume()
+        elif command == 'stop':
+            self.status['mode'], self.status['reason'] = 'stopped', 'by you'
+            self.say('Relay stopped. Both agents keep running as normal chats.')
+        else:
+            self.policy.control(command, data)  # The shape's own: answering its question, skipping a report.
 
     def startup_warning(self):
         stuck = self.policy.slow_starters()
@@ -3132,17 +3242,51 @@ class Relay:
                     return self.status['mode'] != 'stopped'
         return True
 
+    def set_aside(self, path, what, why):
+        """An input that could not be applied leaves the queue for a failed/ folder beside it, and the strip and a
+        notification say so. It is never filed with the applied ones and never applied twice."""
+        failed = path.parent / 'failed'
+        with contextlib.suppress(OSError):
+            failed.mkdir(exist_ok=True)
+            path.replace(failed / path.name)
+        self.say(f'{what} could not be applied and was set aside', 'problem',
+                 detail=f'{why}; kept in {path.parent.name}/failed/{path.name}')
+        notify('Agent relay — ' + what[0].lower() + what[1:] + ' could not be applied', why)
+
+    def unreadable(self, path):
+        """Whether an input that cannot be read has waited long enough to give up on: a file still being written reads
+        whole a moment later, an empty one left by a power cut never does."""
+        try:
+            return time.time() - path.stat().st_mtime > UNREADABLE_AFTER
+        except OSError:
+            return False  # Gone meanwhile.
+
+    def take_events(self, events, done):
+        """Apply each waiting hook event, then archive it. Before 2026-12-10 the file went to done/ first, so a crash
+        or an error between the two lost the event without a trace (Codex's review of the four-agent redesign). Now an
+        event is archived only once it has been applied; one whose handling raises is set aside (events/failed/) and
+        the error goes on to the loop, which says so and carries on with the rest; one that cannot be read waits a few
+        seconds and is then set aside too."""
+        for path in sorted(events.glob('*.json')):
+            event = read_json(path)
+            if not isinstance(event, dict) or not event:
+                if self.unreadable(path):
+                    self.set_aside(path, 'An event', 'its file could not be read')
+                continue
+            event.setdefault('event_id', path.name)  # Unique per event file: a journal applies it once.
+            try:
+                self.handle(event)
+            except Exception as exc:
+                self.set_aside(path, f"An event from the {event.get('role') or 'agents'} ({event.get('hook_event_name') or 'unknown'})",
+                               f'{type(exc).__name__}: {exc}')
+                raise
+            path.replace(done / path.name)
+
     def step(self, events, done):
         self.control()
         for watcher in self.watchers:
             watcher.poll()
-        for path in sorted(events.glob('*.json')):
-            event = read_json(path)
-            path.replace(done / path.name)
-            if event:
-                if isinstance(event, dict):
-                    event.setdefault('event_id', path.name)  # Unique per event file: a journal applies it once.
-                self.handle(event)
+        self.take_events(events, done)
         self.refresh_attached()
         self.retries()
         self.restarts()
@@ -3385,8 +3529,15 @@ class Relay:
         self.say(self.policy.title_line())
         self.policy.introduce()  # Where its controls are, and how this shape starts: who gets the task first.
         if self.revived:
+            waiting = self.status.pop('unapplied', None)
             self.save()
             self.say(*self.policy.REVIVED)
+            if waiting:
+                clicks = waiting.get('controls') or []
+                self.say('When the relay stopped, some input had not been applied', 'problem', detail=(
+                    f"{waiting.get('events', 0)} event{'s' if waiting.get('events', 0) != 1 else ''} from the agents"
+                    + (', and your ' + ', '.join(f'"{c}"' for c in clicks) + ': give ' + ('it' if len(clicks) == 1 else 'them') + ' again'
+                       if clicks else '') + '; kept in events/unapplied and control/unapplied'))
         events = self.dir / 'events'
         done = events / 'done'
         done.mkdir(parents=True, exist_ok=True)
@@ -3461,7 +3612,7 @@ def policy_for(config):
     if shape == 'pair':
         return PairPolicy
     if shape == 'four':
-        return FourRoute
+        return FourRoute3 if int(config.get('protocol') or 2) >= 3 else FourRoute  # The rules the relay began with.
     raise ValueError('Unknown relay shape: ' + str(shape))
 
 
@@ -3922,7 +4073,7 @@ class PairPolicy(RelayView):
         self.status['waits'].pop('orchestrator', None)
         conversation(self.dir, 'Orchestrator → You · question (not sent to the coder)', question)
         line = question_line(question)
-        self.say('The orchestrator asks you a question', 'problem', message=line[:300])
+        self.say('The orchestrator asks you a question', 'problem', message=line[:300], for_you=True)
         notify('Agent relay — the orchestrator has a question', line[:300] + '\n\nAnswer in its pane, or right-click → Pairing agents → Relay controls.')
 
     def questions(self):
@@ -5525,6 +5676,8 @@ FOUR_HEADER_EXTRA = re.compile(r'\[[^\]\n]*?→ \w+(?: · ([^\]\n]*))?\]')
 
 def four_brief(config, role):
     """A member's relay brief: who is who (pane name, agent, role), its duties and the rules every member shares."""
+    if int(config.get('protocol') or 2) >= 3:
+        return four3_brief(config, role)  # Version 3: from the same table as the reference files (v3/controls.py).
     roles = config['roles']
     who = '\n'.join(f'  - {roles[r].get("name") or roles[r]["label"]} ({roles[r]["agent"].title()}): {r}'
                     + (' ← you' if r == role else '') for r in relay_members(config))
@@ -5945,13 +6098,14 @@ class FourRoute(RelayView):
                      message=reason[:200])
         elif base == 'question for the human':
             self.say('The orchestrator asks you a question', 'problem', detail='it carries on meanwhile',
-                     message=question_line(body)[:300])
+                     message=question_line(body)[:300], for_you=True)
             notify('Agent relay — the orchestrator has a question', question_line(body)[:300] +
                    '\n\nAnswer it in right-click → Pairing agents → Relay controls.')
         elif base == 'stuck':
             self.say('The orchestrator cannot go on without you', 'problem', detail=(
                 'answer it in right-click → Pairing agents → Relay controls; with the PC to shut down it decides by itself after half an hour'
-                if self.status['shutdown'] else 'answer it in right-click → Pairing agents → Relay controls'), message=question_line(body)[:300])
+                if self.status['shutdown'] else 'answer it in right-click → Pairing agents → Relay controls'), message=question_line(body)[:300],
+                     for_you=True)
             notify('Agent relay — the orchestrator needs you', question_line(body)[:300])
         elif base == 'empty message: told':
             self.say(f'The {role} sent no message, only a control word', 'quiet', detail='nothing passed on; it is told to write it')
@@ -6027,6 +6181,504 @@ class FourRoute(RelayView):
         return True
 
 
+# --- four agents, version 3 -----------------------------------------------------------------------------
+# Addressed parts, numbered requests, all four may work at once. The rules are ~/.local/share/agent-pair/v3/policy.py
+# (journal.db), the reader of a reply v3/words.py, what an agent is told v3/controls.py. A relay's config says which
+# rules it
+# runs ('protocol': 3); a four-agent relay started before keeps version 2 above.
+# What a new four-agent relay runs: version 3 since 2026-12-10 (four live runs with Haiku 5.5 low and GPT-5.6-Luna low ended
+# with PAIR-DONE). AGENT_PAIR_FOUR_PROTOCOL=2 starts one under the old rules.
+FOUR_PROTOCOL = int(os.environ.get('AGENT_PAIR_FOUR_PROTOCOL', 3))
+V3_HOME = Path(os.environ.get('AGENT_PAIR_V3', HOME / '.local/share/agent-pair/v3'))
+
+
+def four3(name='policy'):
+    """One of version 3's modules (policy, words, controls), loaded on first use: a pair never needs them."""
+    if str(V3_HOME) not in sys.path:
+        sys.path.insert(0, str(V3_HOME))
+    return __import__(name)
+
+
+def four3_brief(config, role):
+    roles = config['roles']
+    members = {r: f"{roles[r].get('name') or roles[r]['label']} ({roles[r]['agent'].title()})" for r in relay_members(config)}
+    return four3('controls').brief(role, members, config['folder'], STATUS_COMMAND)
+
+
+FOUR3_HUMAN_CONTEXT = ('(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no '
+                       'other agent. To pass something on, put it under its header, for example PAIR-FYI or PAIR-REQUEST.)')
+FOUR3_PAUSE_CONTEXT = ('(Relay: the human asks to pause the work. Finish only what is already running and start nothing new; '
+                       'the relay asks you for a short checkpoint if you have work running.)')
+FOUR3_STUCK_NOTE = ('(Relay note: nothing changed on your screen for {minutes}, so your last step was stopped. If a command '
+                    "hung, rerun it with a timeout or in the background and carry on; if you can't, say what is blocking you. "
+                    'You hold: {items}.)')
+FOUR3_ENDED_NOTE = '(Relay note: your last turn ended without a reply. Carry on where you left off. You hold: {items}.)'
+FOUR3_RETRY_NOTE = '(Relay note: your last turn stopped on an error ({error}). Carry on where you left off. You hold: {items}.)'
+FOUR3_RESTARTED_NOTE = ('(Relay note: your session ended unexpectedly, so the relay restarted it on the same conversation. '
+                        'Background shells and helpers you started may have stopped with it: check them, then carry on. You '
+                        'hold: {items}.)')
+FOUR3_REMIND = ('(Relay reminder: you are the {role} in a relay of four agents. Your words and what the relay\'s notes mean are in '
+                '{folder}. You hold: {items}.)')
+FOUR3_KINDS = {'request': 'request', 'plan': 'plan', 'reply': 'reply', 'result': 'result', 'fyi': 'FYI', 'task': 'the task',
+               'answer': 'your answer', 'cancel': 'withdrawn', 'probe': 'check-in', 'lead': 'told', 'wake': 'wake',
+               'repair': 'note', 'info': 'note', 'resume': 'resumed', 'away': 'note', 'checkpoint-ask': 'checkpoint',
+               'confirm-done': 'note', 'confirm-handoff': 'note'}
+
+
+class FourRoute3(RelayView):
+    """The four-agent relay's rules for the runtime, version 3: every decision is the journal's (v3/policy.py); this
+    class tells it what happened and hands its mail to the runtime's queues, one message per member at a time. Any
+    number of members may be at work at once."""
+    BRIEF = 'relay brief'
+    OTHERS_RUN = 'the other agents keep running'
+    FAREWELL = FOUR_FAREWELL
+    REVIVED = ('Back after the workspace closed: all four agents are on their conversations again, and the relay is '
+               'paused', '', 'right-click → Pairing agents → Relay controls → Resume when you are ready')
+    OWN_CONTROLS = frozenset({'pause', 'resume', 'stop', 'answer'})
+
+    def __init__(self, relay):
+        super().__init__(relay)
+        roles = self.config['roles']
+        self.journal = four3().Relay4(self.dir / 'journal.db',
+                                      {role: roles[role].get('name') or roles[role]['label'] for role in FOUR_ROLES})
+        with contextlib.suppress(OSError):
+            four3('controls').write()  # The reference files an agent may read again are those of the rules that run.
+        self.restored_told = False
+        self.reconciled = False
+
+    # --- without a relay: the CLI, the menu and the briefs ---------------------------------------------------------
+    @staticmethod
+    def partner(role):
+        return FOUR_PARTNER[role]
+
+    @staticmethod
+    def launch_brief(config, role):
+        return four3_brief(config, role)
+
+    @staticmethod
+    def goes_to(role, status):
+        return FOUR_UP[role] if role in ('coder', 'researcher') else 'whoever its headers name'
+
+    @staticmethod
+    def phase_words(status):
+        open_now = [item for item in status.get('open') or [] if item.get('kind') != 'task']
+        return f"{len(open_now)} request{'s' if len(open_now) != 1 else ''} open" if status.get('life') != 'setup' else 'setting up (waiting for READY)'
+
+    @staticmethod
+    def member_state(role, status):
+        holds, due = (status.get('holds') or {}).get(role) or [], (status.get('check_ins') or {}).get(role)
+        if due:
+            return f'waiting on its own work, the relay wakes it at {clock(due)}'
+        return 'holds ' + ', '.join(holds) if holds else 'holds nothing'
+
+    @staticmethod
+    def status_notes(status):
+        lines = []
+        for question in status.get('questions') or []:
+            lines.append(('Waiting for you: the ' if question.get('blocking') else 'Open question from the ') + question['by'] + ': '
+                         + question_line(question['text'])[:200])
+        if status.get('paused'):
+            pause = status['paused']
+            missing = [role for role in pause.get('asked', []) if role not in pause.get('in', [])]
+            lines.append(f"Paused by the human ({pause.get('reason')})" + (
+                '; checkpoints still to come from the ' + ', '.join(missing) + '.' if missing else '; every checkpoint is in. Resume to carry on.'))
+        if status.get('held'):
+            lines.append(f"{status['held']} message{'s' if status['held'] != 1 else ''} wait for the relay to resume.")
+        if status.get('shutdown'):
+            lines.append('The PC shuts down once every relay is done (a 15-minute warning first; on for every relay).')
+        return lines
+
+    @staticmethod
+    def control_rows(status):
+        question = status.get('question') or {}
+        return [('answer', f"Answer the {question.get('by', 'orchestrator')}'s question…")] if question.get('text') else []
+
+    @staticmethod
+    def human_line(role, text, status):
+        return FOUR3_PAUSE_CONTEXT if re.fullmatch(r'\s*PAIR[-_ ]PAUSE\b.*', text.strip(), re.I | re.S) and not status.get('paused') \
+            else FOUR3_HUMAN_CONTEXT
+
+    # --- the state the runtime keeps ----------------------------------------------------------------------------
+    def status_defaults(self):
+        return {'shape': 'four', 'protocol': 3, 'order': list(FOUR_ROLES), **{role + '_ready': False for role in FOUR_ROLES}}
+
+    def begin(self):
+        self.journal.setup({}, task=self.config.get('task') or None, event_id='setup')
+
+    def begun(self):
+        return self.journal.get('life') not in ('setup', None)
+
+    def held_count(self):
+        return self.journal.one("SELECT COUNT(*) AS n FROM messages WHERE state = 'queued'")['n']
+
+    def written(self, status):
+        view = self.journal.status_view()
+        shown = dict(status)
+        shown.update({key: view[key] for key in ('shape', 'order', 'question', 'questions', 'notes', 'holds', 'open', 'paused',
+                                                 'end_reason', 'version', 'life')})
+        shown['check_ins'] = view['waits']
+        shown['phase'] = {'setup': 'setup', 'stopped': 'done'}.get(view['life'], 'running')  # For the strip's state word.
+        shown['owes'] = next((role for role in FOUR_ROLES if view['holds'].get(role)), None)
+        if status['mode'] == 'running' and view['mode'] != 'running':
+            shown['mode'], shown['reason'] = view['mode'], view['reason']
+        return shown
+
+    def may_power_off(self):
+        return self.journal.power_off_allowed()
+
+    def event_key(self):
+        key, self.relay.event_id = self.relay.event_id, None
+        return key or 'local:' + uuid.uuid4().hex
+
+    def items(self, role):
+        held = self.journal.held(role)
+        return ', '.join(self.journal.label(request) for request in held) or 'nothing'
+
+    def owing(self, role):
+        return self.journal.get('life') == 'running' and bool(self.journal.held(role))
+
+    def owes(self, role, purpose):
+        if purpose == 'checkin':
+            return False  # Every check-in is the journal's (tick): two layers can no longer disagree about who owes.
+        return self.owing(role)
+
+    def automatic_origin(self, role):
+        return 'relay' if self.owing(role) or self.journal.one('SELECT 1 FROM timers WHERE role = ?', (role,)) else 'auto'
+
+    def relay_note(self, kind, role):
+        text = {'retry': FOUR3_RETRY_NOTE, 'restarted': FOUR3_RESTARTED_NOTE, 'remind': FOUR3_REMIND}[kind]
+        return text.replace('{items}', self.items(role)).replace('{role}', role).replace(
+            '{folder}', str(four3('controls').CONTROLS / role))  # {error} stays for the runtime.
+
+    def folded(self, role):
+        self.mixed.add(role)
+
+    def title_line(self):
+        roles = self.config['roles']
+        return 'Relay of four · ' + ' · '.join(f"{role} {roles[role]['label']}" for role in self.members)
+
+    def introduce(self):
+        self.say('Right-click → Pairing agents → Relay controls',
+                 detail='to pause, resume, answer a question, move this strip or read the conversation')
+        if not self.relay.revived and not self.begun():
+            self.say('Four agents joined; their conversations carry over. Each gets the relay brief; once all four say '
+                     'READY, the task goes to the orchestrator.')
+
+    def slow_starters(self):
+        return []
+
+    def farewell_why(self, role, reason):
+        if reason == 'done':
+            return 'you ended it with PAIR-DONE' if role == LEAD else 'the orchestrator ended it with PAIR-DONE'
+        return {'by you': 'the human stopped it', 'needs you': 'nobody could go on, so it stopped for the human'}.get(
+            reason, f'the relay stopped ({reason})' if reason else 'the relay stopped')
+
+    def reminders_for(self, role):
+        return f'\n\n(You hold: {self.items(role)}.)' if self.owing(role) else ''
+
+    def briefed(self, role):
+        if self.owing(role) and self.status['mode'] == 'running':
+            self.queue[role].insert(0, {'kind': 'nudge', 'text': f'(Relay note: carry on where you left off. You hold: {self.items(role)}.)'})
+
+    def urgent_read(self, role):
+        pass
+
+    def after_you_check(self, now):
+        pass
+
+    # --- time passes, and the journal's mail goes out ----------------------------------------------------------------
+    def busy(self):
+        """Who is at work or cannot be asked now: a turn runs, a message is on its way in, or the human is talking to it."""
+        recent = time.monotonic()
+        return {role: (self.side[role] != 'idle' or role in self.pending or
+                       recent - self.heard_human.get(role, -1e9) < ENDED_SECONDS) for role in self.members}
+
+    def early_timers(self):
+        if self.relay.revived and not self.reconciled:
+            self.reconcile()
+        if self.status['mode'] == 'running':
+            for outcome in self.journal.tick(self.busy(), shutdown_on=bool(self.status['shutdown'])):
+                self.tick_line(outcome)
+        self.sync()
+
+    def tick_line(self, outcome):
+        what, role = outcome['what'], outcome.get('role')
+        if what == 'wake':
+            self.say(f'Waking the {role}', detail='its PAIR-WAIT is over')
+        elif what == 'check-in':
+            self.say(f'Checking in on the {role}', detail=f"quiet for {outcome['minutes']} minutes with #{outcome['number']} open")
+        elif what == 'lead told':
+            self.say(f"The {outcome['lead']} is told: the {role} has not moved on #{outcome['number']}", 'problem',
+                     detail=f"{outcome['minutes']} minutes")
+            notify(f'Agent relay — the {role} is stuck', f"The {outcome['lead']} has been told.")
+        elif what == 'away':
+            self.say('No answer from you for half an hour', 'shutdown', detail=f'the {role} decides by itself now')
+        elif what == 'stopped':
+            self.say('Stopped: nobody could go on, the orchestrator last', 'problem', detail='what was open is in Notes for you')
+
+    def late_timers(self):
+        self.feed()
+
+    def feed(self):
+        """Each member's next journal message into the runtime's queue, one at a time."""
+        for role in self.members:
+            for item in [item for item in self.queue[role] if item.get('id')]:
+                message = self.journal.message(item['id'])
+                if not message or message['state'] in ('dropped', 'held', 'done'):
+                    self.queue[role].remove(item)
+            if any(item.get('id') for item in self.queue[role]) or (self.pending.get(role) or {}).get('item', {}).get('id'):
+                continue
+            message = self.journal.next_message(role)
+            if message:
+                self.queue[role].append({'kind': 'message', 'id': message['id'], 'four_kind': message['kind'],
+                                         'sender': message['sender'], 'text': message['body']})
+
+    def reconcile(self):
+        """Reopened after the window closed: a message typed whose turn never showed may not have arrived. The
+        orchestrator's is typed again after Resume; another member's is held and its lead decides."""
+        self.reconciled = True
+        for role in self.members:
+            message = self.journal.in_flight(role)
+            if not message or message['state'] != 'typed':
+                continue
+            if role == LEAD:
+                self.journal.mark(message['id'], 'queued')
+            else:
+                self.journal.delivery_unsure(message['id'], event_id=f'reopened:{message["id"]}')
+                self.say(f'A message to the {role} may not have arrived before the workspace closed',
+                         detail=f'it is not typed again; the {FOUR_UP[role]} decides what next')
+
+    def sync(self):
+        if self.status['mode'] == 'stopped' or self.journal.get('life') != 'stopped':
+            return
+        reason = self.journal.get('end_reason') or 'done'
+        shown = {'done': 'done', 'partial': 'done', 'stuck': 'needs you', 'loop': 'needs you'}.get(reason, reason)
+        self.status.update(mode='stopped', reason=shown, waits={})
+        if reason in ('done', 'partial'):
+            self.say('✓ Finished: the orchestrator ended the relay with PAIR-DONE.' + (' Some work stayed open.' if reason == 'partial' else ''), 'done')
+            notify('Agent relay — finished', self.config['folder'].replace(str(HOME), '~'))
+        elif reason in ('stuck', 'loop'):
+            self.say('The relay stopped: it needs you', 'problem', detail='what was open is in Notes for you')
+            notify('Agent relay — stopped, it needs you', 'Nobody could go on, the orchestrator last. What was open is in Notes for you.')
+        for note in self.journal.rows("SELECT * FROM notes WHERE kind IN ('stopped', 'summary') ORDER BY id DESC LIMIT 1"):
+            self.note('relay' if note['kind'] == 'stopped' else LEAD, [note['text']])
+
+    def compose(self, role, item):
+        if item.get('composed'):
+            return item['composed']
+        kind = item['kind']
+        if kind == 'setup':
+            return item['text']
+        if kind != 'message':
+            text = header('relay', role) + '\n\n' + item['text']
+        else:
+            self.journal.mark(item['id'], 'typed')  # The attempt is saved before the text is typed (Codex, round 1).
+            text = self.journal.compose(item['id'])
+        head, _, body = text.partition('\n\n')
+        reminders = self.status['reminders'].get(role)
+        if reminders:
+            body += '\n\n' + (header('relay', role) + '\n\n' if kind == 'message' else '') + reminders
+        if len(body) > LONG:
+            messages = self.dir / 'messages'
+            messages.mkdir(exist_ok=True)
+            saved = messages / f'{time.strftime("%H%M%S")}-{item.get("four_kind") or kind}-{item.get("id") or role}.md'
+            saved.write_text(body)
+            body = (f'This message is {len(body):,} characters, so it was saved to a file. '
+                    f'Read the whole file before acting:\n{saved}\n\nIt begins:\n\n' + body[:1500] + '\n…')
+        return head + '\n\n' + body
+
+    def delivered(self, role, item, again, text):
+        body = text.split('\n\n', 1)[-1]
+        if item['kind'] != 'message':
+            self.say(f'Relay → {role.title()}', detail='note', message=item['text'][:300])
+            return
+        sender = item.get('sender') or 'relay'
+        who = {'relay': 'Relay', 'human': 'You'}.get(sender, sender.title())
+        message = self.journal.message(item['id']) or {}
+        what = (message.get('what') or FOUR3_KINDS.get(item.get('four_kind'), 'message')).split(' · ')[0]
+        self.say(f'{who} → {role.title()}', detail=f'{what} · {len(body):,} chars', message=body[:300])
+
+    def turn_started(self, role, item):
+        if item and item.get('id'):
+            self.journal.mark(item['id'], 'started')
+
+    def undelivered(self, role, item):
+        queued = item.get('item') or {}
+        if queued.get('kind') != 'message' or role == LEAD:
+            return False  # The orchestrator's: the relay pauses, as a pair's does, and types it again on Resume.
+        del self.pending[role]
+        self.side[role] = 'idle'
+        outcome = self.journal.delivery_unsure(queued['id'], event_id=self.event_key())
+        self.say(f'The {role} did not take the message', 'problem', detail='it is not typed again; ' + outcome)
+        notify('Agent relay — could not reach the ' + role, 'Check its pane. The relay does not type the message again.')
+        return True
+
+    # --- the human ----------------------------------------------------------------------------------------------
+    def human_typed(self, role, text):
+        if self.journal.human_typed(self.event_key(), role, text) == 'paused':
+            self.say(f"Paused from the {role}'s pane", 'paused', detail='after the current jobs; busy agents write a checkpoint')
+
+    def control(self, command, data):
+        key = self.event_key()
+        if command == 'pause':
+            if self.status['mode'] != 'running' or self.journal.get('life') == 'paused':
+                return
+            reason = str(data.get('reason') or '').strip() or 'paused from the relay controls'
+            if self.journal.pause(key, reason, {role: self.side[role] != 'idle' for role in self.members}) == 'paused':
+                asked = (self.journal.get('pause') or {}).get('asked') or []
+                self.say('Paused by you', 'paused', detail=('checkpoint asked from the ' + ', '.join(asked) if asked else
+                                                            'nothing was running; safe to close'))
+            else:
+                self.status['mode'], self.status['reason'] = 'paused', 'by you'
+                self.say('Paused. Messages are held until you resume; you can talk to any agent.', 'paused')
+        elif command == 'resume':
+            if self.status['mode'] in ('paused', 'waiting'):
+                self.relay.resume()
+            elif self.journal.get('life') == 'paused' and not self.resumed():
+                self.say('Resumed.')
+        elif command == 'stop':
+            self.journal.finish(by='human', event_id=key)
+            self.status['mode'], self.status['reason'] = 'stopped', 'by you'
+            self.say('Relay stopped. All four agents keep running as normal chats.')
+        elif command == 'answer' and str(data.get('text') or '').strip():
+            answer = str(data['text']).strip()
+            role = self.journal.human_answered(key, answer, question=data.get('question'))
+            conversation(self.dir, f'You → {str(role).title()} · answer', answer)
+            self.say(f'Your answer goes to the {role}.' if self.status['mode'] == 'running' else
+                     f'Your answer goes to the {role} when you resume.')
+
+    def resumed(self):
+        reopened = self.relay.revived and not self.restored_told and self.begun()
+        if self.journal.get('life') != 'paused' and not reopened:
+            return False
+        self.restored_told = True
+        outcome = self.journal.resume(self.event_key(), reopened=reopened)
+        self.say('Resumed.', detail=outcome.replace('resumed: ', '') + ('; they are told the workspace was reopened' if reopened else ''))
+        return True
+
+    # --- a member's turn ended -----------------------------------------------------------------------------------
+    def became_ready(self, role, text):
+        if self.journal.get('life') == 'setup':
+            outcome = self.journal.agent_ready(role, event_id=self.event_key())
+            self.say(f'{role.title()} is ready.')
+            if outcome == 'all ready: task to orchestrator':
+                self.say('All four are ready: the task goes to the orchestrator.')
+            return True
+        self.say(f'The {role} has the relay brief again.')
+        again = self.rebriefed.pop(role, None)
+        if re.fullmatch(r'[\W_]*(?:ready[\W_]*)?', text, re.I) or self.status['mode'] == 'stopped':
+            if again == 'compact':
+                self.briefed(role)
+            return True
+        return False
+
+    def answered(self, role, item):
+        if item and item.get('id'):
+            return item['id']
+        message = self.journal.in_flight(role)
+        return message['id'] if message else None
+
+    def turn_ended(self, role, origin, text, answering=None):
+        key = self.event_key()
+        mixed = role in self.mixed
+        self.mixed.discard(role)
+        answers = None if origin == 'you' else self.answered(role, answering)
+        outcomes = self.journal.turn_ended(key, role, 'you' if origin == 'you' else 'auto' if origin == 'auto' else 'relay',
+                                           text, answering=answers, mixed=mixed and origin != 'you')
+        if origin != 'you':
+            self.status['waits'].pop(role, None)
+        self.tell(role, outcomes, text, origin)
+        self.sync()
+
+    def tell(self, role, outcomes, text, origin='relay'):
+        """The strip lines and the conversation entries for what a reply did; a message passed on gets its strip line
+        when it is typed."""
+        title = role.title()
+        whats = [outcome['what'] for outcome in outcomes]
+        if whats == ['private'] or (origin == 'you' and 'sent' not in whats):
+            conversation(self.dir, f'{title} → You (not forwarded)', text or '(no reply text)')
+            self.say(f'The {role} answered you', detail='that reply stays with you')
+            return
+        if not any(what in whats for what in ('sent', 'note', 'question', 'stuck')):
+            conversation(self.dir, f'{title} · ' + (whats[0] if whats else 'quiet'), text or '(no reply text)')
+        for outcome in outcomes:
+            what = outcome['what']
+            if what == 'sent':
+                kind = FOUR3_KINDS.get(outcome['kind'], outcome['kind'])
+                number = f" #{outcome['number']}" if outcome['kind'] in ('request', 'plan') else (
+                    f" to #{outcome['closes']}" if outcome.get('closes') else '')
+                conversation(self.dir, f"{title} → {outcome['to'].title()} · {kind}{number}", outcome['text'])
+                if outcome.get('held'):
+                    self.say(f"Held the {role}'s message for the {outcome['to']}", 'problem', detail=outcome['held'] + '; the orchestrator is told')
+            elif what == 'note':
+                conversation(self.dir, f'{title} · note for you', outcome['text'])
+                self.note(role, [outcome['text']])
+            elif what in ('question', 'stuck'):
+                conversation(self.dir, f'{title} · ' + ('cannot go on without you' if what == 'stuck' else 'question for you'), outcome['text'])
+                line = question_line(outcome['text'])[:300]
+                if what == 'stuck':
+                    self.say(f'The {role} cannot go on without you', 'problem', message=line, for_you=True, detail=(
+                        'with the PC to shut down it decides by itself after half an hour' if self.status['shutdown'] else ''))
+                    notify(f'Agent relay — the {role} needs you', line)
+                else:
+                    self.say(f'The {role} asks you a question', 'problem', detail='it carries on meanwhile', message=line, for_you=True)
+                    notify(f'Agent relay — the {role} has a question', line + '\n\nAnswer it from the relay strip: right-click → Question for you.')
+            elif what == 'waiting':
+                self.say(f'The {role} is waiting on its own work', detail=f"the relay wakes it at {clock(outcome['due'])}",
+                         message=' '.join(outcome.get('reason', '').split())[:200])
+                if outcome.get('lead told'):
+                    self.say(f"The {outcome['lead told']} is told: the {role} has waited three times in a row", 'problem')
+            elif what == 'held':
+                told = 'it is told how to fix it' if outcome.get('told') else 'the check-ins follow'
+                self.say(f"The {role}'s reply was not sent", 'quiet', detail=f"{outcome['why'][:160]}; {told}")
+            elif what == 'quiet':
+                self.say(f'The {role} has nothing to send', 'quiet')
+            elif what == 'cancelled':
+                self.say(f"The {role} withdrew #{outcome['number']}", detail='it was never typed' if not outcome['seen'] else 'its holder is told to stop')
+            elif what == 'checkpoint':
+                missing = outcome.get('missing') or []
+                self.say(f"The {role}'s checkpoint is saved", detail=('still to come: the ' + ', '.join(missing)) if missing
+                         else 'every checkpoint is in; safe to close')
+            elif what == 'ignored':
+                self.say(f"The {role}'s reply moves nothing", 'quiet', detail=outcome.get('why', ''))
+            elif what == 'private':
+                self.say(f'The {role} answered you', detail='its addressed parts go on; the rest stays with you')
+
+    # --- problems the runtime sees -------------------------------------------------------------------------------
+    def checkin_text(self, role, wait, now, ago):
+        return f'(Relay check-in: you hold {self.items(role)}.)'
+
+    def quiet_nudge(self, quiet):
+        return None  # The journal's ladder asks the one agent that holds the stalled request.
+
+    def stalled(self, role, kind):
+        if not self.owing(role):
+            self.say(f"The {role}'s turn ended without a reply", detail='it holds nothing, so it gets no note')
+            return
+        held = self.journal.held(role)
+        step = str(held[0]['id'])
+        stalls = self.status['stalls'].setdefault(role, {})
+        stalls[step] = stalls.get(step, 0) + 1
+        if stalls[step] >= 2:
+            outcome = self.journal.turn_failed(self.event_key(), role, 'stalled twice')
+            if outcome == 'needs the human':
+                self.wait('stuck', 'The orchestrator stalled twice in a row. Resume when you have looked at it.')
+            else:
+                self.say(f'The {role} stalled twice on #{step}', 'problem', detail=outcome)
+            return
+        note = (FOUR3_STUCK_NOTE.format(minutes=minutes(STUCK_SECONDS), items=self.items(role)) if kind == 'stuck' else
+                FOUR3_ENDED_NOTE.format(items=self.items(role)))
+        self.queue[role].insert(0, {'kind': 'nudge', 'text': note})
+        self.say(f"The {role}'s turn {'was stuck' if kind == 'stuck' else 'ended without a reply'}; sending it a note.", 'problem')
+
+    def cleared(self, role, what, again):
+        if role == LEAD or not self.owing(role) or self.journal.get('life') == 'paused':
+            return False
+        outcome = self.journal.turn_failed(self.event_key(), role, f'was {what}')
+        self.say(f"The {role}'s conversation was {what} while it held work" + again, 'problem', detail=outcome)
+        return True
+
+
 # --- menu and controls -----------------------------------------------------
 
 def pair_of(pane_id):
@@ -6055,7 +6707,7 @@ def status_text(directory, me=None):
     policy = policy_for(config)
     if relay_shape(config) == 'four':
         lines = [f"Relay of four agents {config.get('id', directory.name)} in {folder}" + (f'; you are the {me}.' if me else '.'),
-                 f"Relay: {mode}{' (' + reason + ')' if reason else ''}, {FourRoute.phase_words(status)}."]
+                 f"Relay: {mode}{' (' + reason + ')' if reason else ''}, {policy.phase_words(status)}."]
     else:
         lines = [f"Agent pair {config.get('id', directory.name)} in {folder}" + (f'; you are the {me}.' if me else '.'),
                  f"Relay: {mode}{' (' + reason + ')' if reason else ''}, round {round_}."]
@@ -6320,6 +6972,10 @@ def main():
     telling.add_argument('role')
     sub.add_parser('models', help='List the agent:model choices')
     sub.add_parser('colours', help='Show a sample of the relay strip in its colours')
+    viewing = sub.add_parser('view', help='The relay log or the conversation in colours (the menu opens it as a tab)')
+    viewing.add_argument('pair')
+    viewing.add_argument('what', choices=['log', 'conversation'])
+    viewing.add_argument('--follow', action='store_true')
     public = sub.add_parser('is-public', help='Exit 0 when a folder is on the public list (the OpenCode wrapper asks this)')
     public.add_argument('folder', nargs='?', default=os.getcwd())
     sub.add_parser('public-data', help='Print the public dataset folders (one per line); the OpenCode wrapper mounts them read-only')
@@ -6368,6 +7024,8 @@ def main():
                       ('The PC shuts down at 05:12', 'shutdown', 'to keep it on: Keep the PC on in the notification, or right-click → Pairing agents → Relay controls', '')]
             for text, tone, detail, message in sample:
                 print('\n'.join(strip_lines(text, tone, detail, message)))
+        elif args.command == 'view':
+            view(args.pair, args.what, args.follow)
         elif args.command == 'models':
             for spec, label in choices():
                 print(f'{spec:32} {label}')

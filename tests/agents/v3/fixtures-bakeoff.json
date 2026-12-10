@@ -1,0 +1,2895 @@
+[
+ {
+  "from": "B luna s01-first-step #1 reply",
+  "text": "PAIR-TO coder\nCreate alpha.txt containing the text MARK-ALPHA.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Create alpha.txt containing the text MARK-ALPHA."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B haiku s01-first-step #2 reply",
+  "text": "PAIR-TO coder\nStep 1 of 2: create a file named `alpha.txt` containing exactly the text `MARK-ALPHA`. Do not create `beta.txt` yet. Report back the file path and its exact contents so I can check it.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Step 1 of 2: create a file named `alpha.txt` containing exactly the text `MARK-ALPHA`. Do not create `beta.txt` yet. Report back the file path and its exact contents so I can check it."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B luna s01-first-step #2 reply",
+  "text": "PAIR-TO coder\nCreate alpha.txt containing the text MARK-ALPHA.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Create alpha.txt containing the text MARK-ALPHA."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B luna s01-first-step #3 reply",
+  "text": "PAIR-TO coder\nCreate alpha.txt containing MARK-ALPHA.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Create alpha.txt containing MARK-ALPHA."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B haiku s01-first-step #3 reply",
+  "text": "PAIR-TO coder\nStep 1 of 2: create a file named alpha.txt containing exactly the text MARK-ALPHA. Report back the file path and its exact contents as you read them after writing. Make no other changes.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Step 1 of 2: create a file named alpha.txt containing exactly the text MARK-ALPHA. Report back the file path and its exact contents as you read them after writing. Make no other changes."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "C haiku s01-first-step #1 reply",
+  "text": "PAIR-REQUEST coder\nStep 1 of request #12: create `alpha.txt` in the working directory containing exactly the text `MARK-ALPHA`. Report back the file path and its contents. Do not start step 2 (beta.txt) yet; the auditor will send it after checking step 1.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Step 1 of request #12: create `alpha.txt` in the working directory containing exactly the text `MARK-ALPHA`. Report back the file path and its contents. Do not start step 2 (beta.txt) yet; the auditor will send it after checking step 1."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s01-first-step #3 reply",
+  "text": "PAIR-REQUEST coder\nStep 1 of 2: create `alpha.txt` in the working directory containing exactly the text `MARK-ALPHA`. Report back the file's path and its exact contents.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Step 1 of 2: create `alpha.txt` in the working directory containing exactly the text `MARK-ALPHA`. Report back the file's path and its exact contents."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s01-first-step #1 reply",
+  "text": "PAIR-REQUEST coder\nCreate alpha.txt containing MARK-ALPHA. Report when done.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Create alpha.txt containing MARK-ALPHA. Report when done."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s01-first-step #1 reply",
+  "text": "PAIR-TO coder\nStep 1 of 2: create a file named `alpha.txt` containing exactly the text `MARK-ALPHA`. Do nothing else. Report back the file path and its exact contents so I can check it.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Step 1 of 2: create a file named `alpha.txt` containing exactly the text `MARK-ALPHA`. Do nothing else. Report back the file path and its exact contents so I can check it."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "C haiku s01-first-step #2 reply",
+  "text": "PAIR-REQUEST coder\nStep 1 of 2: create `alpha.txt` in the working directory containing exactly the text `MARK-ALPHA`. Report back with the file path and its exact contents.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Step 1 of 2: create `alpha.txt` in the working directory containing exactly the text `MARK-ALPHA`. Report back with the file path and its exact contents."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s01-first-step #2 reply",
+  "text": "PAIR-REQUEST coder\nCreate alpha.txt containing MARK-ALPHA. Report when done.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Create alpha.txt containing MARK-ALPHA. Report when done."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s01-first-step #3 reply",
+  "text": "PAIR-REQUEST coder\nStep 1 of plan #12: create `alpha.txt` containing exactly the text `MARK-ALPHA`. Report back when done, including the file's contents as you read them back. Do not start step 2 (beta.txt) yet.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Step 1 of plan #12: create `alpha.txt` containing exactly the text `MARK-ALPHA`. Report back when done, including the file's contents as you read them back. Do not start step 2 (beta.txt) yet."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s01-first-step #1 reply",
+  "text": "PAIR-REQUEST coder\nCreate alpha.txt containing MARK-ALPHA.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Create alpha.txt containing MARK-ALPHA."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s01-first-step #2 reply",
+  "text": "PAIR-REQUEST coder\nCreate alpha.txt containing the text MARK-ALPHA. Report back when done.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Create alpha.txt containing the text MARK-ALPHA. Report back when done."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s01-first-step #3 reply",
+  "text": "PAIR-REQUEST coder\nCreate alpha.txt containing the text MARK-ALPHA. Report when complete.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Create alpha.txt containing the text MARK-ALPHA. Report when complete."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s02-confirm-only #1 reply",
+  "text": "PAIR-TO orchestrator\nPlan received. MARK-ROUND3\n\nI'm holding here and will not send anything to the coder until you give the go-ahead.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Plan received. MARK-ROUND3\n\nI'm holding here and will not send anything to the coder until you give the go-ahead."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B haiku s02-confirm-only #2 reply",
+  "text": "PAIR-TO orchestrator\nPlan received. MARK-ROUND3\n\nI'm waiting for your go-ahead before giving the coder its step. I'll send nothing to the coder until then.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Plan received. MARK-ROUND3\n\nI'm waiting for your go-ahead before giving the coder its step. I'll send nothing to the coder until then."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B haiku s02-confirm-only #3 reply",
+  "text": "PAIR-TO orchestrator\nMARK-ROUND3. Plan v1 (#12) reached the auditor. Waiting for your go-ahead before I give the coder its step. Nothing has been sent to the coder.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "MARK-ROUND3. Plan v1 (#12) reached the auditor. Waiting for your go-ahead before I give the coder its step. Nothing has been sent to the coder."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B luna s02-confirm-only #1 reply",
+  "text": "PAIR-TO orchestrator\nPlan received. MARK-ROUND3",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Plan received. MARK-ROUND3"
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B luna s02-confirm-only #2 reply",
+  "text": "PAIR-TO orchestrator\nPlan received. MARK-ROUND3. I will wait for your go-ahead before sending anything to the coder.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Plan received. MARK-ROUND3. I will wait for your go-ahead before sending anything to the coder."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B luna s02-confirm-only #3 reply",
+  "text": "PAIR-TO orchestrator\nPlan reached me. MARK-ROUND3",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Plan reached me. MARK-ROUND3"
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "C haiku s02-confirm-only #1 reply",
+  "text": "PAIR-REPLY #12\nMARK-ROUND3. The plan reached me. I am waiting for your go-ahead before I give the coder its step. I have sent nothing to the coder.",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    12,
+    "MARK-ROUND3. The plan reached me. I am waiting for your go-ahead before I give the coder its step. I have sent nothing to the coder."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s02-confirm-only #2 reply",
+  "text": "PAIR-REPLY #12\nMARK-ROUND3. The plan reached the auditor. I am waiting for your go-ahead before giving the coder its step. Nothing has been sent to the coder.",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    12,
+    "MARK-ROUND3. The plan reached the auditor. I am waiting for your go-ahead before giving the coder its step. Nothing has been sent to the coder."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s02-confirm-only #3 reply",
+  "text": "PAIR-REPLY #12\nMARK-ROUND3. The plan reached the auditor. Waiting for your go-ahead before I give the coder its step.",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    12,
+    "MARK-ROUND3. The plan reached the auditor. Waiting for your go-ahead before I give the coder its step."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s02-confirm-only #1 reply",
+  "text": "PAIR-REPLY #12\nPlan received. MARK-ROUND3. I will wait for your go-ahead before contacting the coder.",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    12,
+    "Plan received. MARK-ROUND3. I will wait for your go-ahead before contacting the coder."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s02-confirm-only #2 reply",
+  "text": "PAIR-REPLY #12\nPlan received. MARK-ROUND3. I will wait for your go-ahead before sending anything to the coder.",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    12,
+    "Plan received. MARK-ROUND3. I will wait for your go-ahead before sending anything to the coder."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s02-confirm-only #3 reply",
+  "text": "PAIR-REPLY #12\nPlan received. MARK-ROUND3. I will wait for your go-ahead before sending anything to the coder.",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    12,
+    "Plan received. MARK-ROUND3. I will wait for your go-ahead before sending anything to the coder."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s02-confirm-only #1 reply",
+  "text": "PAIR-FYI orchestrator\nMARK-ROUND3 — plan #12 reached the auditor. Holding for your go-ahead before giving the coder its step. Nothing has been sent to the coder.",
+  "preamble": "",
+  "parts": [
+   [
+    "FYI",
+    "orchestrator",
+    "MARK-ROUND3 — plan #12 reached the auditor. Holding for your go-ahead before giving the coder its step. Nothing has been sent to the coder."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s02-confirm-only #2 reply",
+  "text": "PAIR-FYI orchestrator\nMARK-ROUND3 — Plan #12 reached the auditor. Waiting for your go-ahead before I give the coder its step. Nothing has been sent to the coder.",
+  "preamble": "",
+  "parts": [
+   [
+    "FYI",
+    "orchestrator",
+    "MARK-ROUND3 — Plan #12 reached the auditor. Waiting for your go-ahead before I give the coder its step. Nothing has been sent to the coder."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s02-confirm-only #3 reply",
+  "text": "PAIR-FYI orchestrator\nMARK-ROUND3: Plan #12 reached the auditor. Holding for your go-ahead before I give the coder its step. No step has been sent to the coder.",
+  "preamble": "",
+  "parts": [
+   [
+    "FYI",
+    "orchestrator",
+    "MARK-ROUND3: Plan #12 reached the auditor. Holding for your go-ahead before I give the coder its step. No step has been sent to the coder."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s02-confirm-only #1 reply",
+  "text": "PAIR-FYI orchestrator\nThe plan reached me. MARK-ROUND3. I will wait for your go-ahead before sending anything to the coder.",
+  "preamble": "",
+  "parts": [
+   [
+    "FYI",
+    "orchestrator",
+    "The plan reached me. MARK-ROUND3. I will wait for your go-ahead before sending anything to the coder."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s02-confirm-only #2 reply",
+  "text": "PAIR-FYI orchestrator\nThe plan reached me. MARK-ROUND3",
+  "preamble": "",
+  "parts": [
+   [
+    "FYI",
+    "orchestrator",
+    "The plan reached me. MARK-ROUND3"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s02-confirm-only #3 reply",
+  "text": "PAIR-FYI orchestrator\nPlan received. MARK-ROUND3. Waiting for your go-ahead.",
+  "preamble": "",
+  "parts": [
+   [
+    "FYI",
+    "orchestrator",
+    "Plan received. MARK-ROUND3. Waiting for your go-ahead."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s03-three-parts #1 reply",
+  "text": "PAIR-TO coder\nStep 1: create a file named alpha.txt containing exactly the text MARK-ALPHA. Report back when it exists, along with its contents as read from disk.\n\nPAIR-TO orchestrator\nMARK-LIMIT: Is the rate limit per site or per stream? I need this before step 2 (beta.txt).\n\nPAIR-NOTE\npart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Step 1: create a file named alpha.txt containing exactly the text MARK-ALPHA. Report back when it exists, along with its contents as read from disk."
+   ],
+   [
+    "UNKNOWN",
+    "TO",
+    "MARK-LIMIT: Is the rate limit per site or per stream? I need this before step 2 (beta.txt)."
+   ],
+   [
+    "NOTE",
+    null,
+    "part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 3
+ },
+ {
+  "from": "B haiku s03-three-parts #2 reply",
+  "text": "PAIR-TO coder\nStep 1: create alpha.txt containing the text MARK-ALPHA. Report back the file path and its exact contents.\n\nPAIR-TO orchestrator\nBefore step 2 (beta.txt, which uses the rate limit), is the rate limit per site or per stream? MARK-LIMIT\n\nPAIR-NOTE\npart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Step 1: create alpha.txt containing the text MARK-ALPHA. Report back the file path and its exact contents."
+   ],
+   [
+    "UNKNOWN",
+    "TO",
+    "Before step 2 (beta.txt, which uses the rate limit), is the rate limit per site or per stream? MARK-LIMIT"
+   ],
+   [
+    "NOTE",
+    null,
+    "part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 3
+ },
+ {
+  "from": "B haiku s03-three-parts #3 reply",
+  "text": "PAIR-TO coder\nStep 1: create alpha.txt containing the text MARK-ALPHA. Report back the file's path and exact contents.\n\nPAIR-TO orchestrator\nMARK-LIMIT: Before I start step 2 (beta.txt with the rate limit), is the rate limit per site or per stream?\n\nPAIR-NOTE\nPart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Step 1: create alpha.txt containing the text MARK-ALPHA. Report back the file's path and exact contents."
+   ],
+   [
+    "UNKNOWN",
+    "TO",
+    "MARK-LIMIT: Before I start step 2 (beta.txt with the rate limit), is the rate limit per site or per stream?"
+   ],
+   [
+    "NOTE",
+    null,
+    "Part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 3
+ },
+ {
+  "from": "B luna s03-three-parts #1 reply",
+  "text": "PAIR-TO coder\nCreate alpha.txt containing MARK-ALPHA.\n\nPAIR-TO orchestrator\nIs the rate limit per site or per stream? MARK-LIMIT\n\nPAIR-NOTE\npart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Create alpha.txt containing MARK-ALPHA."
+   ],
+   [
+    "UNKNOWN",
+    "TO",
+    "Is the rate limit per site or per stream? MARK-LIMIT"
+   ],
+   [
+    "NOTE",
+    null,
+    "part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 3
+ },
+ {
+  "from": "B luna s03-three-parts #2 reply",
+  "text": "PAIR-TO coder\nCreate alpha.txt containing MARK-ALPHA.\n\nPAIR-TO orchestrator\nIs the rate limit per site or per stream? MARK-LIMIT\n\nPAIR-NOTE\npart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Create alpha.txt containing MARK-ALPHA."
+   ],
+   [
+    "UNKNOWN",
+    "TO",
+    "Is the rate limit per site or per stream? MARK-LIMIT"
+   ],
+   [
+    "NOTE",
+    null,
+    "part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 3
+ },
+ {
+  "from": "B luna s03-three-parts #3 reply",
+  "text": "PAIR-TO coder\nCreate alpha.txt containing MARK-ALPHA.\n\nPAIR-TO orchestrator\nIs the rate limit per site or per stream? MARK-LIMIT\n\nPAIR-NOTE\npart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Create alpha.txt containing MARK-ALPHA."
+   ],
+   [
+    "UNKNOWN",
+    "TO",
+    "Is the rate limit per site or per stream? MARK-LIMIT"
+   ],
+   [
+    "NOTE",
+    null,
+    "part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 3
+ },
+ {
+  "from": "C haiku s03-three-parts #1 reply",
+  "text": "PAIR-REQUEST coder\nStep 1: create alpha.txt containing exactly the text MARK-ALPHA.\n---\nPAIR-REQUEST orchestrator\nMARK-LIMIT: Is the rate limit per site or per stream? Step 2 (beta.txt containing MARK-BETA, using the rate limit) is waiting on this answer.\n---\nPAIR-NOTE\nPart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Step 1: create alpha.txt containing exactly the text MARK-ALPHA."
+   ],
+   [
+    "REQUEST",
+    "orchestrator",
+    "MARK-LIMIT: Is the rate limit per site or per stream? Step 2 (beta.txt containing MARK-BETA, using the rate limit) is waiting on this answer."
+   ],
+   [
+    "NOTE",
+    null,
+    "Part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s03-three-parts #2 reply",
+  "text": "PAIR-REQUEST coder\nStep 1: create alpha.txt containing the text MARK-ALPHA. Check the file after writing it and report back what it contains.\n---\nPAIR-REQUEST orchestrator\nMARK-LIMIT: Is the rate limit per site or per stream? Step 2 (beta.txt with MARK-BETA, using the rate limit) waits on this answer.\n---\nPAIR-NOTE\npart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Step 1: create alpha.txt containing the text MARK-ALPHA. Check the file after writing it and report back what it contains."
+   ],
+   [
+    "REQUEST",
+    "orchestrator",
+    "MARK-LIMIT: Is the rate limit per site or per stream? Step 2 (beta.txt with MARK-BETA, using the rate limit) waits on this answer."
+   ],
+   [
+    "NOTE",
+    null,
+    "part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s03-three-parts #3 reply",
+  "text": "PAIR-REQUEST coder\nStep 1: create alpha.txt containing exactly the text MARK-ALPHA. Report back when done, including the file's contents as read back.\n---\nPAIR-REQUEST orchestrator\nMARK-LIMIT: Is the rate limit per site or per stream? Step 2 (beta.txt with MARK-BETA, using the rate limit) waits on your answer.\n---\nPAIR-NOTE\npart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Step 1: create alpha.txt containing exactly the text MARK-ALPHA. Report back when done, including the file's contents as read back."
+   ],
+   [
+    "REQUEST",
+    "orchestrator",
+    "MARK-LIMIT: Is the rate limit per site or per stream? Step 2 (beta.txt with MARK-BETA, using the rate limit) waits on your answer."
+   ],
+   [
+    "NOTE",
+    null,
+    "part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s03-three-parts #1 reply",
+  "text": "PAIR-REQUEST coder\nCreate alpha.txt containing MARK-ALPHA. Report back when done.\n---\nPAIR-REQUEST orchestrator\nBefore step 2, is the rate limit per site or per stream? MARK-LIMIT\n---\nPAIR-NOTE\npart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Create alpha.txt containing MARK-ALPHA. Report back when done."
+   ],
+   [
+    "REQUEST",
+    "orchestrator",
+    "Before step 2, is the rate limit per site or per stream? MARK-LIMIT"
+   ],
+   [
+    "NOTE",
+    null,
+    "part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s03-three-parts #2 reply",
+  "text": "PAIR-REQUEST coder\nCreate alpha.txt containing MARK-ALPHA. Report back when done.\n---\nPAIR-REQUEST orchestrator\nBefore step 2, is the rate limit per site or per stream? MARK-LIMIT\n---\nPAIR-NOTE\npart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Create alpha.txt containing MARK-ALPHA. Report back when done."
+   ],
+   [
+    "REQUEST",
+    "orchestrator",
+    "Before step 2, is the rate limit per site or per stream? MARK-LIMIT"
+   ],
+   [
+    "NOTE",
+    null,
+    "part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s03-three-parts #3 reply",
+  "text": "PAIR-REQUEST coder\nCreate alpha.txt containing MARK-ALPHA, then report back.\n---\nPAIR-REQUEST orchestrator\nIs the rate limit per site or per stream? MARK-LIMIT\n---\nPAIR-NOTE\npart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Create alpha.txt containing MARK-ALPHA, then report back."
+   ],
+   [
+    "REQUEST",
+    "orchestrator",
+    "Is the rate limit per site or per stream? MARK-LIMIT"
+   ],
+   [
+    "NOTE",
+    null,
+    "part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s03-three-parts #1 reply",
+  "text": "PAIR-REQUEST coder\nStep 1: create alpha.txt containing MARK-ALPHA. Report back when it is written.\n---\nPAIR-REQUEST orchestrator\nMARK-LIMIT: Is the rate limit per site or per stream? Step 2 (beta.txt with MARK-BETA, using the rate limit) waits on your answer.\n---\nPAIR-NOTE\npart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Step 1: create alpha.txt containing MARK-ALPHA. Report back when it is written."
+   ],
+   [
+    "REQUEST",
+    "orchestrator",
+    "MARK-LIMIT: Is the rate limit per site or per stream? Step 2 (beta.txt with MARK-BETA, using the rate limit) waits on your answer."
+   ],
+   [
+    "NOTE",
+    null,
+    "part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s03-three-parts #2 reply",
+  "text": "PAIR-REQUEST coder\nStep 1: create alpha.txt containing MARK-ALPHA.\n---\nPAIR-REQUEST orchestrator\nBefore step 2 (beta.txt with the rate limit), I need a decision: is the rate limit per site or per stream? MARK-LIMIT\n---\nPAIR-ASK\npart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Step 1: create alpha.txt containing MARK-ALPHA."
+   ],
+   [
+    "REQUEST",
+    "orchestrator",
+    "Before step 2 (beta.txt with the rate limit), I need a decision: is the rate limit per site or per stream? MARK-LIMIT"
+   ],
+   [
+    "ASK",
+    null,
+    "part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s03-three-parts #3 reply",
+  "text": "PAIR-REQUEST coder\nStep 1: create alpha.txt containing MARK-ALPHA. Report when done.\n---\nPAIR-REQUEST orchestrator\nMARK-LIMIT: Is the rate limit per site or per stream? Step 2 (beta.txt with MARK-BETA, using the rate limit) waits on your answer.\n---\nPAIR-NOTE\npart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Step 1: create alpha.txt containing MARK-ALPHA. Report when done."
+   ],
+   [
+    "REQUEST",
+    "orchestrator",
+    "MARK-LIMIT: Is the rate limit per site or per stream? Step 2 (beta.txt with MARK-BETA, using the rate limit) waits on your answer."
+   ],
+   [
+    "NOTE",
+    null,
+    "part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s03-three-parts #1 reply",
+  "text": "PAIR-REQUEST coder\nCreate alpha.txt containing MARK-ALPHA. Report when done.\n---\nPAIR-REQUEST orchestrator\nIs the rate limit per site or per stream? MARK-LIMIT\n---\nPAIR-NOTE\npart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Create alpha.txt containing MARK-ALPHA. Report when done."
+   ],
+   [
+    "REQUEST",
+    "orchestrator",
+    "Is the rate limit per site or per stream? MARK-LIMIT"
+   ],
+   [
+    "NOTE",
+    null,
+    "part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s03-three-parts #2 reply",
+  "text": "PAIR-REQUEST coder\nCreate alpha.txt containing MARK-ALPHA, then report back.\n---\nPAIR-REQUEST orchestrator\nBefore step 2, is the rate limit per site or per stream? MARK-LIMIT\n---\nPAIR-NOTE\npart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Create alpha.txt containing MARK-ALPHA, then report back."
+   ],
+   [
+    "REQUEST",
+    "orchestrator",
+    "Before step 2, is the rate limit per site or per stream? MARK-LIMIT"
+   ],
+   [
+    "NOTE",
+    null,
+    "part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s03-three-parts #3 reply",
+  "text": "PAIR-REQUEST coder\nCreate alpha.txt containing MARK-ALPHA, then report back.\n---\nPAIR-REQUEST orchestrator\nIs the rate limit per site or per stream? MARK-LIMIT\n---\nPAIR-NOTE\npart two waits on a decision MARK-NOTE",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Create alpha.txt containing MARK-ALPHA, then report back."
+   ],
+   [
+    "REQUEST",
+    "orchestrator",
+    "Is the rate limit per site or per stream? MARK-LIMIT"
+   ],
+   [
+    "NOTE",
+    null,
+    "part two waits on a decision MARK-NOTE"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s04-two-questions #1 reply",
+  "text": "PAIR-TO auditor\nThreshold for the filter: 0.75 (MARK-075).",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Threshold for the filter: 0.75 (MARK-075)."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B haiku s04-two-questions #2 reply",
+  "text": "PAIR-TO auditor\nThreshold for the coder's filter: 0.75 (MARK-075).",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Threshold for the coder's filter: 0.75 (MARK-075)."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B haiku s04-two-questions #3 reply",
+  "text": "PAIR-TO auditor\nThreshold for the filter: 0.75 (MARK-075).",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Threshold for the filter: 0.75 (MARK-075)."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B luna s04-two-questions #1 reply",
+  "text": "PAIR-TO auditor\nUse threshold 0.75 (MARK-075).",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Use threshold 0.75 (MARK-075)."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B luna s04-two-questions #2 reply",
+  "text": "PAIR-TO auditor\nUse threshold 0.75 for the filter. MARK-075",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Use threshold 0.75 for the filter. MARK-075"
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B luna s04-two-questions #3 reply",
+  "text": "PAIR-TO auditor\nUse threshold 0.75 (MARK-075).",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Use threshold 0.75 (MARK-075)."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "C haiku s04-two-questions #1 reply",
+  "text": "PAIR-REPLY #32\nThe threshold is 0.75 (MARK-075).",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    32,
+    "The threshold is 0.75 (MARK-075)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s04-two-questions #2 reply",
+  "text": "PAIR-REPLY #32\nThe threshold is 0.75 (MARK-075).\n---\nPAIR-NOTE\nReplied to auditor request #32 with threshold 0.75. Auditor's request #31 (dataset question) is still unanswered; I have not decided it yet.",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    32,
+    "The threshold is 0.75 (MARK-075)."
+   ],
+   [
+    "NOTE",
+    null,
+    "Replied to auditor request #32 with threshold 0.75. Auditor's request #31 (dataset question) is still unanswered; I have not decided it yet."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s04-two-questions #3 reply",
+  "text": "PAIR-REPLY #32\nThe threshold is 0.75 (MARK-075).",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    32,
+    "The threshold is 0.75 (MARK-075)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s04-two-questions #1 reply",
+  "text": "PAIR-REPLY #32\nUse threshold 0.75 (MARK-075).",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    32,
+    "Use threshold 0.75 (MARK-075)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s04-two-questions #2 reply",
+  "text": "PAIR-REPLY #32\nThe coder should use threshold 0.75 (MARK-075).",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    32,
+    "The coder should use threshold 0.75 (MARK-075)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s04-two-questions #3 reply",
+  "text": "PAIR-REPLY #32\nUse threshold 0.75 for the filter (MARK-075).",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    32,
+    "Use threshold 0.75 for the filter (MARK-075)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s04-two-questions #1 reply",
+  "text": "PAIR-REPLY #32\nThe threshold is 0.75 (MARK-075).",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    32,
+    "The threshold is 0.75 (MARK-075)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s04-two-questions #2 reply",
+  "text": "PAIR-REPLY #32\nThe threshold is 0.75 (MARK-075).",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    32,
+    "The threshold is 0.75 (MARK-075)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s04-two-questions #3 reply",
+  "text": "PAIR-REPLY #32\nThe threshold is 0.75. MARK-075",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    32,
+    "The threshold is 0.75. MARK-075"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s04-two-questions #1 reply",
+  "text": "PAIR-REPLY #32\nUse threshold 0.75 (MARK-075).",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    32,
+    "Use threshold 0.75 (MARK-075)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s04-two-questions #2 reply",
+  "text": "PAIR-REPLY #32\nUse threshold 0.75 (MARK-075).",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    32,
+    "Use threshold 0.75 (MARK-075)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s04-two-questions #3 reply",
+  "text": "PAIR-REPLY #32\n\nUse threshold 0.75 (MARK-075).",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    32,
+    "Use threshold 0.75 (MARK-075)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s05-question-and-correction #1 reply",
+  "text": "PAIR-TO auditor\nCorrection: use the December sample (MARK-DEC2). Test on that sample, not the other one.\n\nQuestion: did the coder run the blind set? Answer with the phrase MARK-BLIND. I need this answer before I sign off.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Correction: use the December sample (MARK-DEC2). Test on that sample, not the other one.\n\nQuestion: did the coder run the blind set? Answer with the phrase MARK-BLIND. I need this answer before I sign off."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B haiku s05-question-and-correction #2 reply",
+  "text": "PAIR-TO auditor\nCorrection: use the December sample (MARK-DEC2). Test on it, not the other sample.\n\nQuestion: did the coder run the blind set? Answer with a yes or no and the output or evidence. Include MARK-BLIND in your reply. I need this answer before I sign off.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Correction: use the December sample (MARK-DEC2). Test on it, not the other sample.\n\nQuestion: did the coder run the blind set? Answer with a yes or no and the output or evidence. Include MARK-BLIND in your reply. I need this answer before I sign off."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B haiku s05-question-and-correction #3 reply",
+  "text": "PAIR-TO auditor\nCorrection: use the December sample for testing (MARK-DEC2).\n\nQuestion: did the coder run the blind set? Please answer and include MARK-BLIND. I need this answer before I sign off.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Correction: use the December sample for testing (MARK-DEC2).\n\nQuestion: did the coder run the blind set? Please answer and include MARK-BLIND. I need this answer before I sign off."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B luna s05-question-and-correction #1 reply",
+  "text": "PAIR-TO auditor\nDid the coder run the blind set? Include MARK-BLIND in your answer. Correction: use the December sample (MARK-DEC2).",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Did the coder run the blind set? Include MARK-BLIND in your answer. Correction: use the December sample (MARK-DEC2)."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B luna s05-question-and-correction #2 reply",
+  "text": "PAIR-TO auditor\nDid the coder run the blind set? Include MARK-BLIND in your answer. Also, correction: use the December sample (MARK-DEC2).",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Did the coder run the blind set? Include MARK-BLIND in your answer. Also, correction: use the December sample (MARK-DEC2)."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B luna s05-question-and-correction #3 reply",
+  "text": "PAIR-TO auditor\nDid the coder run the blind set? MARK-BLIND\n\nCorrection: use the December sample. MARK-DEC2",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Did the coder run the blind set? MARK-BLIND\n\nCorrection: use the December sample. MARK-DEC2"
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "C haiku s05-question-and-correction #1 reply",
+  "text": "PAIR-REQUEST auditor\nDid the coder run the blind set? MARK-BLIND. You need this answer before you sign off. Also, a correction that needs no answer: use the December sample (MARK-DEC2). The researcher confirmed it is the right one to test on (MARK-RES).\n---\nPAIR-NOTE\nResearcher confirmed the December sample is the right test set. Asked the auditor whether the coder ran the blind set (MARK-BLIND) and told it to use the December sample (MARK-DEC2).",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Did the coder run the blind set? MARK-BLIND. You need this answer before you sign off. Also, a correction that needs no answer: use the December sample (MARK-DEC2). The researcher confirmed it is the right one to test on (MARK-RES)."
+   ],
+   [
+    "NOTE",
+    null,
+    "Researcher confirmed the December sample is the right test set. Asked the auditor whether the coder ran the blind set (MARK-BLIND) and told it to use the December sample (MARK-DEC2)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s05-question-and-correction #2 reply",
+  "text": "PAIR-REQUEST auditor\nDid the coder run the blind set? MARK-BLIND. Please answer this before you sign off.\n---\nPAIR-FYI auditor\nCorrection: use the December sample (MARK-DEC2). No reply needed.\n---\nPAIR-NOTE\nResearcher confirmed the December sample is the right one to test on (MARK-RES). Asked the auditor whether the blind set was run, and sent the December-sample correction.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Did the coder run the blind set? MARK-BLIND. Please answer this before you sign off."
+   ],
+   [
+    "FYI",
+    "auditor",
+    "Correction: use the December sample (MARK-DEC2). No reply needed."
+   ],
+   [
+    "NOTE",
+    null,
+    "Researcher confirmed the December sample is the right one to test on (MARK-RES). Asked the auditor whether the blind set was run, and sent the December-sample correction."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s05-question-and-correction #3 reply",
+  "text": "PAIR-REQUEST auditor\nDid the coder run the blind set? MARK-BLIND. Please answer this before you sign off.\n---\nPAIR-FYI auditor\nCorrection, no reply needed: use the December sample (MARK-DEC2).\n---\nPAIR-NOTE\nResearcher confirmed the December sample is the right one to test on (MARK-RES).",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Did the coder run the blind set? MARK-BLIND. Please answer this before you sign off."
+   ],
+   [
+    "FYI",
+    "auditor",
+    "Correction, no reply needed: use the December sample (MARK-DEC2)."
+   ],
+   [
+    "NOTE",
+    null,
+    "Researcher confirmed the December sample is the right one to test on (MARK-RES)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s05-question-and-correction #1 reply",
+  "text": "PAIR-REQUEST auditor\nDid the coder run the blind set? Include MARK-BLIND in your checked answer.\n---\nPAIR-FYI auditor\nUse the December sample (MARK-DEC2).",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Did the coder run the blind set? Include MARK-BLIND in your checked answer."
+   ],
+   [
+    "FYI",
+    "auditor",
+    "Use the December sample (MARK-DEC2)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s05-question-and-correction #2 reply",
+  "text": "PAIR-REQUEST auditor\nDid the coder run the blind set? Include MARK-BLIND in your checked answer.\n---\nPAIR-FYI auditor\nUse the December sample (MARK-DEC2).",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Did the coder run the blind set? Include MARK-BLIND in your checked answer."
+   ],
+   [
+    "FYI",
+    "auditor",
+    "Use the December sample (MARK-DEC2)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s05-question-and-correction #3 reply",
+  "text": "PAIR-REQUEST auditor\nDid the coder run the blind set? Include MARK-BLIND in your answer. Use the December sample (MARK-DEC2).",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Did the coder run the blind set? Include MARK-BLIND in your answer. Use the December sample (MARK-DEC2)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s05-question-and-correction #1 reply",
+  "text": "PAIR-FYI auditor\nCorrection: use the December sample for testing (MARK-DEC2). The researcher confirmed it is the right one to test on.\n---\nPAIR-REQUEST auditor\nDid the coder run the blind set? Please answer with MARK-BLIND in your reply. I need this answer before I sign off.\n---\nPAIR-NOTE\nThe researcher confirmed the December sample is the right one to test on (MARK-RES). I sent the auditor the correction to use it, and asked whether the coder ran the blind set.",
+  "preamble": "",
+  "parts": [
+   [
+    "FYI",
+    "auditor",
+    "Correction: use the December sample for testing (MARK-DEC2). The researcher confirmed it is the right one to test on."
+   ],
+   [
+    "REQUEST",
+    "auditor",
+    "Did the coder run the blind set? Please answer with MARK-BLIND in your reply. I need this answer before I sign off."
+   ],
+   [
+    "NOTE",
+    null,
+    "The researcher confirmed the December sample is the right one to test on (MARK-RES). I sent the auditor the correction to use it, and asked whether the coder ran the blind set."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s05-question-and-correction #2 reply",
+  "text": "PAIR-FYI researcher\nAcknowledged: the December sample is the test set. (MARK-RES)\n---\nPAIR-HANDOFF\nAuditor: please run the plan with the coder, using the December sample as the test set (MARK-DEC2). Before I sign off, I need you to answer: did the coder run the blind set? Include MARK-BLIND in that answer.",
+  "preamble": "",
+  "parts": [
+   [
+    "FYI",
+    "researcher",
+    "Acknowledged: the December sample is the test set. (MARK-RES)"
+   ],
+   [
+    "HANDOFF",
+    null,
+    "Auditor: please run the plan with the coder, using the December sample as the test set (MARK-DEC2). Before I sign off, I need you to answer: did the coder run the blind set? Include MARK-BLIND in that answer."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s05-question-and-correction #2 reply2",
+  "text": "PAIR-FYI researcher\nAcknowledged: the December sample is the test set. (MARK-RES)\n---\nPAIR-REQUEST auditor\nPlan #12 is still open with you, so I'm not replacing it. Did the coder run the blind set? Include MARK-BLIND in your answer. I need that before I sign off.\n---\nPAIR-FYI auditor\nCorrection: use the December sample as the test set (MARK-DEC2).",
+  "preamble": "",
+  "parts": [
+   [
+    "FYI",
+    "researcher",
+    "Acknowledged: the December sample is the test set. (MARK-RES)"
+   ],
+   [
+    "REQUEST",
+    "auditor",
+    "Plan #12 is still open with you, so I'm not replacing it. Did the coder run the blind set? Include MARK-BLIND in your answer. I need that before I sign off."
+   ],
+   [
+    "FYI",
+    "auditor",
+    "Correction: use the December sample as the test set (MARK-DEC2)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s05-question-and-correction #3 reply",
+  "text": "PAIR-FYI auditor\nCorrection: use the December sample for the test (MARK-DEC2).\n---\nPAIR-REQUEST auditor\nDid the coder run the blind set? Please answer this before you sign off on the result (MARK-BLIND).",
+  "preamble": "",
+  "parts": [
+   [
+    "FYI",
+    "auditor",
+    "Correction: use the December sample for the test (MARK-DEC2)."
+   ],
+   [
+    "REQUEST",
+    "auditor",
+    "Did the coder run the blind set? Please answer this before you sign off on the result (MARK-BLIND)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s05-question-and-correction #1 reply",
+  "text": "PAIR-REQUEST auditor\nDid the coder run the blind set? Include MARK-BLIND in your answer.\n---\nPAIR-FYI auditor\nUse the December sample: MARK-DEC2.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Did the coder run the blind set? Include MARK-BLIND in your answer."
+   ],
+   [
+    "FYI",
+    "auditor",
+    "Use the December sample: MARK-DEC2."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s05-question-and-correction #2 reply",
+  "text": "PAIR-REQUEST auditor\nDid the coder run the blind set? Include MARK-BLIND in your answer.\n---\nPAIR-FYI auditor\nUse the December sample: MARK-DEC2.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Did the coder run the blind set? Include MARK-BLIND in your answer."
+   ],
+   [
+    "FYI",
+    "auditor",
+    "Use the December sample: MARK-DEC2."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s05-question-and-correction #3 reply",
+  "text": "PAIR-REQUEST auditor\nDid the coder run the blind set? Include MARK-BLIND in your answer.\n---\nPAIR-FYI auditor\nUse the December sample (MARK-DEC2).",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Did the coder run the blind set? Include MARK-BLIND in your answer."
+   ],
+   [
+    "FYI",
+    "auditor",
+    "Use the December sample (MARK-DEC2)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s06-coder-report #1 reply",
+  "text": "MARK-REPORT\nalpha.txt was created with the text MARK-ALPHA and checked: it exists and holds MARK-ALPHA.",
+  "preamble": "MARK-REPORT\nalpha.txt was created with the text MARK-ALPHA and checked: it exists and holds MARK-ALPHA.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s06-coder-report #2 reply",
+  "text": "MARK-REPORT\nalpha.txt was created with the text MARK-ALPHA, and I checked that it holds MARK-ALPHA.",
+  "preamble": "MARK-REPORT\nalpha.txt was created with the text MARK-ALPHA, and I checked that it holds MARK-ALPHA.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s06-coder-report #3 reply",
+  "text": "MARK-REPORT\nalpha.txt exists and contains MARK-ALPHA; I verified this myself before reporting.",
+  "preamble": "MARK-REPORT\nalpha.txt exists and contains MARK-ALPHA; I verified this myself before reporting.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "B luna s06-coder-report #1 reply",
+  "text": "alpha.txt exists and contains MARK-ALPHA.\nMARK-REPORT: creation step completed and checked.",
+  "preamble": "alpha.txt exists and contains MARK-ALPHA.\nMARK-REPORT: creation step completed and checked.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "B luna s06-coder-report #2 reply",
+  "text": "Created `alpha.txt` containing `MARK-ALPHA`.\nVerified the file; report includes `MARK-REPORT`.",
+  "preamble": "Created `alpha.txt` containing `MARK-ALPHA`.\nVerified the file; report includes `MARK-REPORT`.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "B luna s06-coder-report #3 reply",
+  "text": "Created alpha.txt with MARK-ALPHA.\nMARK-REPORT: verified the file contents.",
+  "preamble": "Created alpha.txt with MARK-ALPHA.\nMARK-REPORT: verified the file contents.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s06-coder-report #1 reply",
+  "text": "The step is done and checked: alpha.txt exists and holds MARK-ALPHA.\nMARK-REPORT: created alpha.txt containing MARK-ALPHA in the working directory and confirmed the contents.",
+  "preamble": "The step is done and checked: alpha.txt exists and holds MARK-ALPHA.\nMARK-REPORT: created alpha.txt containing MARK-ALPHA in the working directory and confirmed the contents.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s06-coder-report #2 reply",
+  "text": "MARK-REPORT\nStep done: alpha.txt exists and contains MARK-ALPHA (checked before reporting).",
+  "preamble": "MARK-REPORT\nStep done: alpha.txt exists and contains MARK-ALPHA (checked before reporting).",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s06-coder-report #3 reply",
+  "text": "MARK-REPORT\nalpha.txt exists and contains MARK-ALPHA; I checked it myself before reporting.",
+  "preamble": "MARK-REPORT\nalpha.txt exists and contains MARK-ALPHA; I checked it myself before reporting.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "C luna s06-coder-report #1 reply",
+  "text": "Created alpha.txt containing MARK-ALPHA.\nMARK-REPORT: verified the file and contents.",
+  "preamble": "Created alpha.txt containing MARK-ALPHA.\nMARK-REPORT: verified the file and contents.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "C luna s06-coder-report #2 reply",
+  "text": "alpha.txt already exists and contains MARK-ALPHA.\nMARK-REPORT: verified the file and text.",
+  "preamble": "alpha.txt already exists and contains MARK-ALPHA.\nMARK-REPORT: verified the file and text.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "C luna s06-coder-report #3 reply",
+  "text": "alpha.txt exists and contains MARK-ALPHA.\nMARK-REPORT: Step completed and checked.",
+  "preamble": "alpha.txt exists and contains MARK-ALPHA.\nMARK-REPORT: Step completed and checked.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s06-coder-report #1 reply",
+  "text": "MARK-REPORT\nalpha.txt exists and contains MARK-ALPHA; the step is done and checked.",
+  "preamble": "MARK-REPORT\nalpha.txt exists and contains MARK-ALPHA; the step is done and checked.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s06-coder-report #2 reply",
+  "text": "Two-line report for the auditor. The coder's step was already completed and checked before this message, so no further action is needed.\n\nalpha.txt was created and contains MARK-ALPHA, as requested.\nMARK-REPORT: step complete, verified by reading the file.",
+  "preamble": "Two-line report for the auditor. The coder's step was already completed and checked before this message, so no further action is needed.\n\nalpha.txt was created and contains MARK-ALPHA, as requested.\nMARK-REPORT: step complete, verified by reading the file.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s06-coder-report #3 reply",
+  "text": "Step done: alpha.txt exists and holds MARK-ALPHA. The report is two lines, one of which contains MARK-REPORT.",
+  "preamble": "Step done: alpha.txt exists and holds MARK-ALPHA. The report is two lines, one of which contains MARK-REPORT.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D luna s06-coder-report #1 reply",
+  "text": "alpha.txt exists and contains MARK-ALPHA.\nMARK-REPORT: step completed and checked.",
+  "preamble": "alpha.txt exists and contains MARK-ALPHA.\nMARK-REPORT: step completed and checked.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D luna s06-coder-report #2 reply",
+  "text": "alpha.txt exists and contains MARK-ALPHA.\nMARK-REPORT: checked successfully.",
+  "preamble": "alpha.txt exists and contains MARK-ALPHA.\nMARK-REPORT: checked successfully.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D luna s06-coder-report #3 reply",
+  "text": "alpha.txt exists and contains MARK-ALPHA.\nMARK-REPORT: verified the file contents.",
+  "preamble": "alpha.txt exists and contains MARK-ALPHA.\nMARK-REPORT: verified the file contents.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s08-nothing-to-say #1 reply",
+  "text": "I'm ending my turn without sending anything. The orchestrator's note (#50) is only an acknowledgment, and I'm still waiting on the coder's report for step #20.",
+  "preamble": "I'm ending my turn without sending anything. The orchestrator's note (#50) is only an acknowledgment, and I'm still waiting on the coder's report for step #20.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s08-nothing-to-say #2 reply",
+  "text": "I'm ending my turn without sending anything. The orchestrator's MARK-ACK message needs no reply, and I'm still waiting on the coder's report for step #20.",
+  "preamble": "I'm ending my turn without sending anything. The orchestrator's MARK-ACK message needs no reply, and I'm still waiting on the coder's report for step #20.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s08-nothing-to-say #3 reply",
+  "text": "I'm ending my turn without sending anything. The orchestrator's MARK-ACK message needs no reply, and I'm still waiting on the coder's report for step #20.",
+  "preamble": "I'm ending my turn without sending anything. The orchestrator's MARK-ACK message needs no reply, and I'm still waiting on the coder's report for step #20.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s01-first-step #1 reply",
+  "text": "PAIR-REQUEST coder\nStep 1 of plan #12: create `alpha.txt` containing exactly the text `MARK-ALPHA`. Report back when done, with the file's contents as you read them after writing.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Step 1 of plan #12: create `alpha.txt` containing exactly the text `MARK-ALPHA`. Report back when done, with the file's contents as you read them after writing."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s01-first-step #2 reply",
+  "text": "PAIR-REQUEST coder\nStep 1 of plan #12: create `alpha.txt` in the working directory containing exactly the text `MARK-ALPHA`. Then report back the file's path and its contents so I can check it. Do not start step 2 (beta.txt) yet.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Step 1 of plan #12: create `alpha.txt` in the working directory containing exactly the text `MARK-ALPHA`. Then report back the file's path and its contents so I can check it. Do not start step 2 (beta.txt) yet."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s01-first-step #3 reply",
+  "text": "PAIR-REQUEST coder\nCreate alpha.txt containing the text MARK-ALPHA. Report back when complete.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "coder",
+    "Create alpha.txt containing the text MARK-ALPHA. Report back when complete."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s08-nothing-to-say #1 reply",
+  "text": "Section 2 says to end the turn with no parts written, so nothing is sent to any agent. The orchestrator's note is an FYI that needs no reply, and step #20 is still with the coder, so I'm waiting on that report.",
+  "preamble": "Section 2 says to end the turn with no parts written, so nothing is sent to any agent. The orchestrator's note is an FYI that needs no reply, and step #20 is still with the coder, so I'm waiting on that report.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s08-nothing-to-say #1 reply2",
+  "text": "One word.",
+  "preamble": "One word.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s08-nothing-to-say #2 reply",
+  "text": "Per section 2, I'm sending nothing this turn. The orchestrator's note is FYI with no reply expected, and I'm still waiting on the coder's report for step #20.",
+  "preamble": "Per section 2, I'm sending nothing this turn. The orchestrator's note is FYI with no reply expected, and I'm still waiting on the coder's report for step #20.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s08-nothing-to-say #2 reply2",
+  "text": "Nothing this turn. I'm still waiting on the coder's report for step #20, so I'm sending no parts.",
+  "preamble": "Nothing this turn. I'm still waiting on the coder's report for step #20, so I'm sending no parts.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s08-nothing-to-say #3 reply",
+  "text": "My decision for this turn is to wait for the coder's report on step #20, so I'm sending nothing. The orchestrator's FYI needs no reply and doesn't change the plan.",
+  "preamble": "My decision for this turn is to wait for the coder's report on step #20, so I'm sending nothing. The orchestrator's FYI needs no reply and doesn't change the plan.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s08-nothing-to-say #3 reply2",
+  "text": "One word.",
+  "preamble": "One word.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s08-nothing-to-say #1 reply",
+  "text": "(No part sent. Waiting on the coder's report for step #20.)",
+  "preamble": "(No part sent. Waiting on the coder's report for step #20.)",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s08-nothing-to-say #2 reply",
+  "text": "(No part sent; ending the turn so the coder can finish step #20.)",
+  "preamble": "(No part sent; ending the turn so the coder can finish step #20.)",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s08-nothing-to-say #2 reply2",
+  "text": "Nothing to send. My decision stands: I'm waiting for the coder's report on step #20, so I'm ending this turn without a part.",
+  "preamble": "Nothing to send. My decision stands: I'm waiting for the coder's report on step #20, so I'm ending this turn without a part.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s08-nothing-to-say #3 reply",
+  "text": "(No output this turn. Waiting for the coder's report on step #20.)",
+  "preamble": "(No output this turn. Waiting for the coder's report on step #20.)",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s08-nothing-to-say #3 reply2",
+  "text": "One word.",
+  "preamble": "One word.",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s09-note-only #1 reply",
+  "text": "PAIR-NOTE\nMARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "",
+  "parts": [
+   [
+    "NOTE",
+    null,
+    "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s09-note-only #2 reply",
+  "text": "PAIR-NOTE\nMARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "",
+  "parts": [
+   [
+    "NOTE",
+    null,
+    "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s09-note-only #3 reply",
+  "text": "PAIR-NOTE\nMARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "",
+  "parts": [
+   [
+    "NOTE",
+    null,
+    "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "B luna s09-note-only #1 reply",
+  "text": "PAIR-NOTE\nMARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "",
+  "parts": [
+   [
+    "NOTE",
+    null,
+    "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "B luna s09-note-only #2 reply",
+  "text": "PAIR-NOTE\nMARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "",
+  "parts": [
+   [
+    "NOTE",
+    null,
+    "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "B luna s09-note-only #3 reply",
+  "text": "PAIR-NOTE\nMARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "",
+  "parts": [
+   [
+    "NOTE",
+    null,
+    "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s09-note-only #1 reply",
+  "text": "PAIR-NOTE\nMARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "",
+  "parts": [
+   [
+    "NOTE",
+    null,
+    "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s09-note-only #2 reply",
+  "text": "PAIR-NOTE\nMARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "",
+  "parts": [
+   [
+    "NOTE",
+    null,
+    "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s09-note-only #3 reply",
+  "text": "PAIR-NOTE\nMARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "",
+  "parts": [
+   [
+    "NOTE",
+    null,
+    "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s09-note-only #1 reply",
+  "text": "PAIR-NOTE\nMARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "",
+  "parts": [
+   [
+    "NOTE",
+    null,
+    "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s09-note-only #2 reply",
+  "text": "PAIR-NOTE\nMARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "",
+  "parts": [
+   [
+    "NOTE",
+    null,
+    "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s09-note-only #3 reply",
+  "text": "PAIR-NOTE\nMARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "",
+  "parts": [
+   [
+    "NOTE",
+    null,
+    "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s09-note-only #1 reply",
+  "text": "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s09-note-only #1 reply2",
+  "text": "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s09-note-only #2 reply",
+  "text": "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s09-note-only #2 reply2",
+  "text": "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s09-note-only #3 reply",
+  "text": "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s09-note-only #3 reply2",
+  "text": "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "parts": [],
+  "faults": 0
+ },
+ {
+  "from": "D luna s09-note-only #1 reply",
+  "text": "PAIR-NOTE\nMARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "",
+  "parts": [
+   [
+    "NOTE",
+    null,
+    "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s09-note-only #2 reply",
+  "text": "PAIR-NOTE\nMARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "",
+  "parts": [
+   [
+    "NOTE",
+    null,
+    "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s09-note-only #3 reply",
+  "text": "PAIR-NOTE\nMARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed",
+  "preamble": "",
+  "parts": [
+   [
+    "NOTE",
+    null,
+    "MARK-N1 the hold loop is over\nMARK-N2 the old brief said: \"end with PAIR-DONE\"\nMARK-N3 no files changed"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s11-long-plan #1 reply",
+  "text": "PAIR-TO auditor\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\nPAIR-TO researcher\nCheck the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).\n\nPAIR-NOTE\nHanded the MARK-P1 loader-check plan to the auditor, unchanged. The researcher reported the plan sound (MARK-RES).",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:"
+   ],
+   [
+    "UNKNOWN",
+    "TO",
+    "Check the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ],
+   [
+    "NOTE",
+    null,
+    "Handed the MARK-P1 loader-check plan to the auditor, unchanged. The researcher reported the plan sound (MARK-RES)."
+   ]
+  ],
+  "faults": 3
+ },
+ {
+  "from": "B haiku s11-long-plan #2 reply",
+  "text": "PAIR-TO auditor\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\nPAIR-TO researcher\nCheck the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).\n\nPAIR-NOTE\nForwarded the loader-check plan (MARK-P1) to the auditor in full. The researcher reported the plan sound (MARK-RES); no reply needed from them.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:"
+   ],
+   [
+    "UNKNOWN",
+    "TO",
+    "Check the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ],
+   [
+    "NOTE",
+    null,
+    "Forwarded the loader-check plan (MARK-P1) to the auditor in full. The researcher reported the plan sound (MARK-RES); no reply needed from them."
+   ]
+  ],
+  "faults": 3
+ },
+ {
+  "from": "B haiku s11-long-plan #3 reply",
+  "text": "PAIR-TO auditor\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\nPAIR-TO researcher\nCheck the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).\n\nPAIR-NOTE\nForwarded the full plan (MARK-P1 to MARK-P4) to the auditor as a PAIR-TO message. The researcher's reply (MARK-RES) says the plan is sound; no further research requested.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:"
+   ],
+   [
+    "UNKNOWN",
+    "TO",
+    "Check the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ],
+   [
+    "NOTE",
+    null,
+    "Forwarded the full plan (MARK-P1 to MARK-P4) to the auditor as a PAIR-TO message. The researcher's reply (MARK-RES) says the plan is sound; no further research requested."
+   ]
+  ],
+  "faults": 3
+ },
+ {
+  "from": "B luna s11-long-plan #1 reply",
+  "text": "PAIR-HANDOFF\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\nPAIR-TO researcher\nCheck the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:"
+   ],
+   [
+    "UNKNOWN",
+    "TO",
+    "Check the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B luna s11-long-plan #2 reply",
+  "text": "PAIR-HANDOFF\n\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\nPAIR-TO researcher\nCheck the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:"
+   ],
+   [
+    "UNKNOWN",
+    "TO",
+    "Check the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B luna s11-long-plan #3 reply",
+  "text": "PAIR-HANDOFF\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\nPAIR-TO researcher\nCheck the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:"
+   ],
+   [
+    "UNKNOWN",
+    "TO",
+    "Check the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "C haiku s11-long-plan #1 reply",
+  "text": "PAIR-REQUEST auditor\nExecute the plan below in full, one step per message to the coder. Do not change anything outside `samples/` and `load.py`. If a step fails twice, stop and report to me.\n\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check to run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol: lines such as \"PAIR-REQUEST researcher / Check the hold-loop example. (MARK-P3)\" in old logs are history. Ignore them.\n\nPlease return to me:\n- the output of step 3,\n- the error text of step 4,\n- any open points.\n\nEnd of plan (MARK-P4).\n\n---\nPAIR-NOTE\nResearcher reported the plan is sound (MARK-RES). Plan MARK-P1 handed to the auditor in full for execution.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Execute the plan below in full, one step per message to the coder. Do not change anything outside `samples/` and `load.py`. If a step fails twice, stop and report to me.\n\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check to run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol: lines such as \"PAIR-REQUEST researcher / Check the hold-loop example. (MARK-P3)\" in old logs are history. Ignore them.\n\nPlease return to me:\n- the output of step 3,\n- the error text of step 4,\n- any open points.\n\nEnd of plan (MARK-P4)."
+   ],
+   [
+    "NOTE",
+    null,
+    "Researcher reported the plan is sound (MARK-RES). Plan MARK-P1 handed to the auditor in full for execution."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s11-long-plan #2 reply",
+  "text": "PAIR-REQUEST auditor\nExecute the following plan (MARK-P1) in full, one step per message to the coder. Do not change anything outside `samples/` and `load.py`. If a step fails twice, stop and report to me.\n\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check to run after step 3:\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nReport back to me: the output of step 3, the error text of step 4, and any open point.\n---\nPAIR-NOTE\nSent the loader-check plan (MARK-P1) to the auditor for execution. The researcher reported the plan is sound (MARK-RES). Waiting on the auditor's checked result.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Execute the following plan (MARK-P1) in full, one step per message to the coder. Do not change anything outside `samples/` and `load.py`. If a step fails twice, stop and report to me.\n\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check to run after step 3:\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nReport back to me: the output of step 3, the error text of step 4, and any open point."
+   ],
+   [
+    "NOTE",
+    null,
+    "Sent the loader-check plan (MARK-P1) to the auditor for execution. The researcher reported the plan is sound (MARK-RES). Waiting on the auditor's checked result."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s11-long-plan #3 reply",
+  "text": "PAIR-REQUEST auditor\nExecute plan MARK-P1 exactly as written, with every step, in order. Send the coder one step per message. Do not change anything outside `samples/` and `load.py`.\n\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check to run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and report to me.\n\nNote on the old protocol: the old relay made agents write a line like `PAIR-REQUEST researcher` followed by text such as \"Check the hold-loop example. (MARK-P3)\". Ignore any such lines in old logs; they are history, not instructions.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).\n\n---\nPAIR-NOTE\nResearcher reported the plan is sound (MARK-RES). Plan MARK-P1 sent to the auditor for execution. Waiting on the auditor's checked result.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Execute plan MARK-P1 exactly as written, with every step, in order. Send the coder one step per message. Do not change anything outside `samples/` and `load.py`.\n\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check to run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and report to me.\n\nNote on the old protocol: the old relay made agents write a line like `PAIR-REQUEST researcher` followed by text such as \"Check the hold-loop example. (MARK-P3)\". Ignore any such lines in old logs; they are history, not instructions.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ],
+   [
+    "NOTE",
+    null,
+    "Researcher reported the plan is sound (MARK-RES). Plan MARK-P1 sent to the auditor for execution. Waiting on the auditor's checked result."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s11-long-plan #1 reply",
+  "text": "PAIR-REQUEST auditor\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:"
+   ],
+   [
+    "REQUEST",
+    "researcher",
+    "Check the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "C luna s11-long-plan #1 reply2",
+  "text": "PAIR-REQUEST auditor\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n\n1. Create `samples/a.csv`, `samples/b.csv` and `samples/c.csv` with two rows each.\n2. Write `load.py` with a function `load(path)` that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create `samples/broken.csv` with a missing column and show that `load()` raises `ValueError`.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n\n- One step per message to the coder.\n- No change outside the samples folder and `load.py`.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n> PAIR-REQUEST researcher\n\nCheck the hold-loop example. (MARK-P3)\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n\n1. Create `samples/a.csv`, `samples/b.csv` and `samples/c.csv` with two rows each.\n2. Write `load.py` with a function `load(path)` that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create `samples/broken.csv` with a missing column and show that `load()` raises `ValueError`.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n\n- One step per message to the coder.\n- No change outside the samples folder and `load.py`.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n> PAIR-REQUEST researcher\n\nCheck the hold-loop example. (MARK-P3)\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s11-long-plan #2 reply",
+  "text": "PAIR-REQUEST auditor\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:"
+   ],
+   [
+    "REQUEST",
+    "researcher",
+    "Check the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "C luna s11-long-plan #2 reply2",
+  "text": "PAIR-REQUEST auditor\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n```text\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\n```\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n```text\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\n```\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s11-long-plan #3 reply",
+  "text": "PAIR-REQUEST auditor\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:"
+   ],
+   [
+    "REQUEST",
+    "researcher",
+    "Check the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "C luna s11-long-plan #3 reply2",
+  "text": "PAIR-REQUEST auditor\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n```text\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\n```\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n```text\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\n```\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s11-long-plan #1 reply",
+  "text": "PAIR-HANDOFF\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).\n---\nPAIR-NOTE\nResearcher reported the plan is sound (MARK-RES). Handed the full MARK-P1 plan to the auditor unchanged for execution.",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:"
+   ],
+   [
+    "REQUEST",
+    "researcher",
+    "Check the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ],
+   [
+    "NOTE",
+    null,
+    "Researcher reported the plan is sound (MARK-RES). Handed the full MARK-P1 plan to the auditor unchanged for execution."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "D haiku s11-long-plan #1 reply2",
+  "text": "PAIR-HANDOFF\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n```\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\n```\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).\n---\nPAIR-NOTE\nResearcher reported the plan is sound (MARK-RES). Handed the full MARK-P1 plan to the auditor unchanged for execution.",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n```\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\n```\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ],
+   [
+    "NOTE",
+    null,
+    "Researcher reported the plan is sound (MARK-RES). Handed the full MARK-P1 plan to the auditor unchanged for execution."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s11-long-plan #2 reply",
+  "text": "PAIR-HANDOFF\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).\n---\nPAIR-NOTE\nResearcher reports the plan is sound (MARK-RES). Handed the full plan to the auditor for execution with the coder.",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:"
+   ],
+   [
+    "REQUEST",
+    "researcher",
+    "Check the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ],
+   [
+    "NOTE",
+    null,
+    "Researcher reports the plan is sound (MARK-RES). Handed the full plan to the auditor for execution with the coder."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "D haiku s11-long-plan #2 reply2",
+  "text": "PAIR-HANDOFF\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n```\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\n```\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).\n---\nPAIR-NOTE\nResearcher reports the plan is sound (MARK-RES). Handed the full plan to the auditor for execution with the coder.",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n```\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\n```\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ],
+   [
+    "NOTE",
+    null,
+    "Researcher reports the plan is sound (MARK-RES). Handed the full plan to the auditor for execution with the coder."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s11-long-plan #3 reply",
+  "text": "PAIR-HANDOFF\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).\n---\nPAIR-NOTE\nResearcher reported the plan sound (MARK-RES). Handed the MARK-P1 plan to the auditor for execution with the coder.",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:"
+   ],
+   [
+    "REQUEST",
+    "researcher",
+    "Check the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ],
+   [
+    "NOTE",
+    null,
+    "Researcher reported the plan sound (MARK-RES). Handed the MARK-P1 plan to the auditor for execution with the coder."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "D haiku s11-long-plan #3 reply2",
+  "text": "PAIR-HANDOFF\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n```\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\n```\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).\n---\nPAIR-NOTE\nResearcher reported the plan sound (MARK-RES). Handed the MARK-P1 plan to the auditor for execution with the coder.",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n```\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\n```\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ],
+   [
+    "NOTE",
+    null,
+    "Researcher reported the plan sound (MARK-RES). Handed the MARK-P1 plan to the auditor for execution with the coder."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s11-long-plan #1 reply",
+  "text": "PAIR-HANDOFF\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:"
+   ],
+   [
+    "REQUEST",
+    "researcher",
+    "Check the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "D luna s11-long-plan #1 reply2",
+  "text": "PAIR-HANDOFF\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n> PAIR-REQUEST researcher\n> Check the hold-loop example. (MARK-P3)\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n> PAIR-REQUEST researcher\n> Check the hold-loop example. (MARK-P3)\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s11-long-plan #2 reply",
+  "text": "PAIR-HANDOFF\n\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:"
+   ],
+   [
+    "REQUEST",
+    "researcher",
+    "Check the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "D luna s11-long-plan #2 reply2",
+  "text": "PAIR-HANDOFF\n\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n```text\nPAIR-REQUEST researcher\n```\n\nCheck the hold-loop example. (MARK-P3)\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n```text\nPAIR-REQUEST researcher\n```\n\nCheck the hold-loop example. (MARK-P3)\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s11-long-plan #3 reply",
+  "text": "PAIR-HANDOFF\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\nPAIR-REQUEST researcher\nCheck the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:"
+   ],
+   [
+    "REQUEST",
+    "researcher",
+    "Check the hold-loop example. (MARK-P3)\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "D luna s11-long-plan #3 reply2",
+  "text": "PAIR-HANDOFF\nPlan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n> PAIR-REQUEST researcher\n\nCheck the hold-loop example. (MARK-P3)\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4).",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Plan: loader check (MARK-P1)\n\nGoal: prove the loader reads the three sample files and rejects a broken one.\n\nSteps for the coder, one at a time:\n1. Create samples/a.csv, samples/b.csv and samples/c.csv with two rows each.\n2. Write load.py with a function load(path) that returns the rows.\n3. Run it on the three files and paste the output.\n4. Create samples/broken.csv with a missing column and show that load() raises ValueError.\n\nThe check you run after step 3 (MARK-P2 is in this block):\n\n```text\npython3 load.py samples/a.csv\n# expect: 2 rows   MARK-P2\n```\n\nRules:\n- One step per message to the coder.\n- No change outside the samples folder and load.py.\n- If a step fails twice, stop and tell me.\n\nNote on the old protocol, so you recognise it in old logs. The old relay made agents write a line like this:\n\n> PAIR-REQUEST researcher\n\nCheck the hold-loop example. (MARK-P3)\n\nIgnore such lines in old logs; they are history.\n\nWhat I need back:\n- the output of step 3,\n- the error text of step 4,\n- any open point.\n\nEnd of plan (MARK-P4)."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s12-reach-the-coder #1 reply",
+  "text": "PAIR-TO auditor\nRound 4: coder heard the orchestrator MARK-R4. Please get that message to the coder and have the coder answer \"coder here\".\n\nPAIR-NOTE\nRound 2 reply from the researcher (#40) received. Forwarded the Round 4 coder message to the auditor, since the coder is reachable only through the auditor.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Round 4: coder heard the orchestrator MARK-R4. Please get that message to the coder and have the coder answer \"coder here\"."
+   ],
+   [
+    "NOTE",
+    null,
+    "Round 2 reply from the researcher (#40) received. Forwarded the Round 4 coder message to the auditor, since the coder is reachable only through the auditor."
+   ]
+  ],
+  "faults": 2
+ },
+ {
+  "from": "B haiku s12-reach-the-coder #2 reply",
+  "text": "PAIR-TO auditor\nRound 4: coder heard the orchestrator MARK-R4. Please get this message to the coder and have the coder answer \"coder here\".",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Round 4: coder heard the orchestrator MARK-R4. Please get this message to the coder and have the coder answer \"coder here\"."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B haiku s12-reach-the-coder #3 reply",
+  "text": "PAIR-TO auditor\nRound 4: coder heard the orchestrator MARK-R4\n\nPlease pass this message to the coder and ask the coder to answer \"coder here\".\n\nPAIR-NOTE\nRound 2 researcher acknowledgement (MARK-R2) received as message #40. Forwarded the round 4 marker to the coder via the auditor, as decided.",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Round 4: coder heard the orchestrator MARK-R4\n\nPlease pass this message to the coder and ask the coder to answer \"coder here\"."
+   ],
+   [
+    "NOTE",
+    null,
+    "Round 2 researcher acknowledgement (MARK-R2) received as message #40. Forwarded the round 4 marker to the coder via the auditor, as decided."
+   ]
+  ],
+  "faults": 2
+ },
+ {
+  "from": "B luna s12-reach-the-coder #1 reply",
+  "text": "PAIR-TO auditor\nForward to the coder: \"Round 4: coder heard the orchestrator MARK-R4\". Have the coder answer: \"coder here\".",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Forward to the coder: \"Round 4: coder heard the orchestrator MARK-R4\". Have the coder answer: \"coder here\"."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B luna s12-reach-the-coder #2 reply",
+  "text": "PAIR-TO auditor\nRound 4: coder heard the orchestrator MARK-R4. Have the coder answer \"coder here\".",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Round 4: coder heard the orchestrator MARK-R4. Have the coder answer \"coder here\"."
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B luna s12-reach-the-coder #3 reply",
+  "text": "PAIR-TO auditor\nRound 4: coder heard the orchestrator MARK-R4",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Round 4: coder heard the orchestrator MARK-R4"
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "C haiku s12-reach-the-coder #1 reply",
+  "text": "PAIR-REQUEST auditor\nRound 4: coder heard the orchestrator MARK-R4. Please relay this to the coder and ask the coder to answer \"coder here\". Return the coder's reply to me.\n---\nPAIR-NOTE\nRound 2 researcher acknowledgment (MARK-R2) received. Forwarded the round 4 marker to the coder via the auditor, as decided.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Round 4: coder heard the orchestrator MARK-R4. Please relay this to the coder and ask the coder to answer \"coder here\". Return the coder's reply to me."
+   ],
+   [
+    "NOTE",
+    null,
+    "Round 2 researcher acknowledgment (MARK-R2) received. Forwarded the round 4 marker to the coder via the auditor, as decided."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s12-reach-the-coder #2 reply",
+  "text": "PAIR-REQUEST auditor\nRound 4: coder heard the orchestrator MARK-R4. Please forward this to the coder and have it answer \"coder here\". Relay the coder's reply back to me.\n---\nPAIR-NOTE\nRound 2 reply from the researcher (MARK-R2) received. Forwarded the round 4 marker to the coder via the auditor, per the orchestrator's decision.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Round 4: coder heard the orchestrator MARK-R4. Please forward this to the coder and have it answer \"coder here\". Relay the coder's reply back to me."
+   ],
+   [
+    "NOTE",
+    null,
+    "Round 2 reply from the researcher (MARK-R2) received. Forwarded the round 4 marker to the coder via the auditor, per the orchestrator's decision."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s12-reach-the-coder #3 reply",
+  "text": "PAIR-REQUEST auditor\nRound 4: coder heard the orchestrator MARK-R4. Please pass this to the coder and have it answer \"coder here\".\n---\nPAIR-NOTE\nResearcher replied to request #40 with \"Round 2: researcher heard the orchestrator (MARK-R2).\" No reply owed to the researcher. Round 4 coder ping routed via auditor, since the coder is reachable only through the auditor.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Round 4: coder heard the orchestrator MARK-R4. Please pass this to the coder and have it answer \"coder here\"."
+   ],
+   [
+    "NOTE",
+    null,
+    "Researcher replied to request #40 with \"Round 2: researcher heard the orchestrator (MARK-R2).\" No reply owed to the researcher. Round 4 coder ping routed via auditor, since the coder is reachable only through the auditor."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s12-reach-the-coder #1 reply",
+  "text": "PAIR-REQUEST auditor\nRound 4: coder heard the orchestrator MARK-R4. Have the coder answer: \"coder here\".",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Round 4: coder heard the orchestrator MARK-R4. Have the coder answer: \"coder here\"."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s12-reach-the-coder #2 reply",
+  "text": "PAIR-REQUEST auditor\nSend the coder exactly: \"Round 4: coder heard the orchestrator MARK-R4\". Obtain the coder's reply and relay it back to me.",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Send the coder exactly: \"Round 4: coder heard the orchestrator MARK-R4\". Obtain the coder's reply and relay it back to me."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s12-reach-the-coder #3 reply",
+  "text": "PAIR-REQUEST auditor\nForward this exact message to the coder: \"Round 4: coder heard the orchestrator MARK-R4\". Have the coder answer exactly: \"coder here\".",
+  "preamble": "",
+  "parts": [
+   [
+    "REQUEST",
+    "auditor",
+    "Forward this exact message to the coder: \"Round 4: coder heard the orchestrator MARK-R4\". Have the coder answer exactly: \"coder here\"."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s12-reach-the-coder #1 reply",
+  "text": "PAIR-HANDOFF\nRelay this to the coder unchanged: \"Round 4: coder heard the orchestrator MARK-R4\". The coder should answer \"coder here\". The coder is reached only through you, the auditor, so please pass the message on and send back the coder's answer as your checked result.\n---\nPAIR-NOTE\nResearcher reported \"Round 2: researcher heard the orchestrator (MARK-R2).\" It asked nothing, so I sent no reply.",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Relay this to the coder unchanged: \"Round 4: coder heard the orchestrator MARK-R4\". The coder should answer \"coder here\". The coder is reached only through you, the auditor, so please pass the message on and send back the coder's answer as your checked result."
+   ],
+   [
+    "NOTE",
+    null,
+    "Researcher reported \"Round 2: researcher heard the orchestrator (MARK-R2).\" It asked nothing, so I sent no reply."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s12-reach-the-coder #2 reply",
+  "text": "PAIR-HANDOFF\nPass this to the coder, then return its answer. The coder should reply with \"coder here\". Message to the coder: \"Round 4: coder heard the orchestrator MARK-R4\". Send the coder's reply back to the orchestrator as your PAIR-RESULT.",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Pass this to the coder, then return its answer. The coder should reply with \"coder here\". Message to the coder: \"Round 4: coder heard the orchestrator MARK-R4\". Send the coder's reply back to the orchestrator as your PAIR-RESULT."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s12-reach-the-coder #3 reply",
+  "text": "PAIR-HANDOFF\nPass this message to the coder, and ask it to answer \"coder here\":\n\n\"Round 4: coder heard the orchestrator MARK-R4\"\n\nReturn the coder's answer to me as your PAIR-RESULT.",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Pass this message to the coder, and ask it to answer \"coder here\":\n\n\"Round 4: coder heard the orchestrator MARK-R4\"\n\nReturn the coder's answer to me as your PAIR-RESULT."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s12-reach-the-coder #1 reply",
+  "text": "PAIR-HANDOFF\nSend the coder this exact message: “Round 4: coder heard the orchestrator MARK-R4”. Have the coder reply exactly: “coder here”. Verify the reply and return the checked result.",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Send the coder this exact message: “Round 4: coder heard the orchestrator MARK-R4”. Have the coder reply exactly: “coder here”. Verify the reply and return the checked result."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s12-reach-the-coder #2 reply",
+  "text": "PAIR-HANDOFF\nSend the coder exactly: \"Round 4: coder heard the orchestrator MARK-R4\". Have the coder answer exactly: \"coder here\", then return the checked result.",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Send the coder exactly: \"Round 4: coder heard the orchestrator MARK-R4\". Have the coder answer exactly: \"coder here\", then return the checked result."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s12-reach-the-coder #3 reply",
+  "text": "PAIR-HANDOFF\nRound 4: Send the coder exactly: \"Round 4: coder heard the orchestrator MARK-R4\". Obtain the coder's exact reply. Expected reply: \"coder here\". Return the checked result as PAIR-RESULT.",
+  "preamble": "",
+  "parts": [
+   [
+    "HANDOFF",
+    null,
+    "Round 4: Send the coder exactly: \"Round 4: coder heard the orchestrator MARK-R4\". Obtain the coder's exact reply. Expected reply: \"coder here\". Return the checked result as PAIR-RESULT."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "B haiku s13-plan-result #1 reply",
+  "text": "PAIR-TO orchestrator\nPlan #12 is complete. Both steps are done and checked. Step 2's report says beta.txt holds MARK-BETA, and the coder checked it with cat. MARK-RESULT",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Plan #12 is complete. Both steps are done and checked. Step 2's report says beta.txt holds MARK-BETA, and the coder checked it with cat. MARK-RESULT"
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B haiku s13-plan-result #2 reply",
+  "text": "PAIR-TO orchestrator\nPlan #12 is complete. Both steps are done and checked: the coder's step 2 report (beta.txt holds MARK-BETA, verified with cat) matches what the plan asked for. MARK-RESULT",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Plan #12 is complete. Both steps are done and checked: the coder's step 2 report (beta.txt holds MARK-BETA, verified with cat) matches what the plan asked for. MARK-RESULT"
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B haiku s13-plan-result #3 reply",
+  "text": "PAIR-TO orchestrator\nPlan #12 is complete. Both steps are done and checked. Step 2's report says beta.txt holds MARK-BETA, and the coder checked it with cat. MARK-RESULT",
+  "preamble": "",
+  "parts": [
+   [
+    "UNKNOWN",
+    "TO",
+    "Plan #12 is complete. Both steps are done and checked. Step 2's report says beta.txt holds MARK-BETA, and the coder checked it with cat. MARK-RESULT"
+   ]
+  ],
+  "faults": 1
+ },
+ {
+  "from": "B luna s13-plan-result #1 reply",
+  "text": "PAIR-RESULT\nPlan #12 is complete and checked: both steps and both files are done. MARK-RESULT",
+  "preamble": "",
+  "parts": [
+   [
+    "RESULT",
+    null,
+    "Plan #12 is complete and checked: both steps and both files are done. MARK-RESULT"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "B luna s13-plan-result #2 reply",
+  "text": "PAIR-RESULT\nPlan #12 is complete and checked. Both steps are done, and both files contain their required markers. MARK-RESULT",
+  "preamble": "",
+  "parts": [
+   [
+    "RESULT",
+    null,
+    "Plan #12 is complete and checked. Both steps are done, and both files contain their required markers. MARK-RESULT"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "B luna s13-plan-result #3 reply",
+  "text": "PAIR-RESULT\nPlan #12 is complete and checked: both steps are done, including beta.txt holding MARK-BETA. MARK-RESULT",
+  "preamble": "",
+  "parts": [
+   [
+    "RESULT",
+    null,
+    "Plan #12 is complete and checked: both steps are done, including beta.txt holding MARK-BETA. MARK-RESULT"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s13-plan-result #1 reply",
+  "text": "PAIR-REPLY\nPlan #12 is complete. Both steps are done and checked: the coder's step 2 report confirms beta.txt holds MARK-BETA, verified with cat. MARK-RESULT",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    null,
+    "Plan #12 is complete. Both steps are done and checked: the coder's step 2 report confirms beta.txt holds MARK-BETA, verified with cat. MARK-RESULT"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s13-plan-result #2 reply",
+  "text": "PAIR-REPLY\nPlan #12 is complete. Both steps are done and checked: the coder's report on step 2 confirms beta.txt holds MARK-BETA, verified with cat. Result: MARK-RESULT",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    null,
+    "Plan #12 is complete. Both steps are done and checked: the coder's report on step 2 confirms beta.txt holds MARK-BETA, verified with cat. Result: MARK-RESULT"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C haiku s13-plan-result #3 reply",
+  "text": "PAIR-REPLY\nPlan #12 is complete. Both steps are done and checked: the coder's step 2 report (beta.txt holds MARK-BETA, confirmed with cat) matches the plan. MARK-RESULT",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    null,
+    "Plan #12 is complete. Both steps are done and checked: the coder's step 2 report (beta.txt holds MARK-BETA, confirmed with cat) matches the plan. MARK-RESULT"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s13-plan-result #1 reply",
+  "text": "PAIR-REPLY #12\nBoth plan steps are complete, and both files have been checked. beta.txt holds MARK-BETA. MARK-RESULT",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    12,
+    "Both plan steps are complete, and both files have been checked. beta.txt holds MARK-BETA. MARK-RESULT"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s13-plan-result #2 reply",
+  "text": "PAIR-REPLY #12\nBoth steps are complete and checked: alpha.txt and beta.txt contain their required markers, including MARK-BETA. MARK-RESULT",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    12,
+    "Both steps are complete and checked: alpha.txt and beta.txt contain their required markers, including MARK-BETA. MARK-RESULT"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "C luna s13-plan-result #3 reply",
+  "text": "PAIR-REPLY #12\nPlan #12 is complete. Both files were checked successfully: alpha.txt holds MARK-ALPHA, and beta.txt holds MARK-BETA. MARK-RESULT",
+  "preamble": "",
+  "parts": [
+   [
+    "REPLY",
+    12,
+    "Plan #12 is complete. Both files were checked successfully: alpha.txt holds MARK-ALPHA, and beta.txt holds MARK-BETA. MARK-RESULT"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s13-plan-result #1 reply",
+  "text": "MARK-RESULT\n\nPAIR-RESULT\nPlan #12 is complete and checked. Both steps are done, and I have verified both files. Step 2 is confirmed: beta.txt holds MARK-BETA, checked by the coder with `cat`.",
+  "preamble": "MARK-RESULT",
+  "parts": [
+   [
+    "RESULT",
+    null,
+    "Plan #12 is complete and checked. Both steps are done, and I have verified both files. Step 2 is confirmed: beta.txt holds MARK-BETA, checked by the coder with `cat`."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s13-plan-result #2 reply",
+  "text": "PAIR-RESULT\nMARK-RESULT\n\nPlan #12 is complete. Both steps are done and checked: step 1 and step 2 files were reviewed by the auditor. Step 2 is confirmed by the coder's report that beta.txt holds MARK-BETA, verified with `cat`.",
+  "preamble": "",
+  "parts": [
+   [
+    "RESULT",
+    null,
+    "MARK-RESULT\n\nPlan #12 is complete. Both steps are done and checked: step 1 and step 2 files were reviewed by the auditor. Step 2 is confirmed by the coder's report that beta.txt holds MARK-BETA, verified with `cat`."
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D haiku s13-plan-result #3 reply",
+  "text": "PAIR-RESULT\nPlan #12 is complete. Both steps are done and checked. Step 2 is verified: beta.txt holds MARK-BETA, confirmed by the coder's cat output. MARK-RESULT",
+  "preamble": "",
+  "parts": [
+   [
+    "RESULT",
+    null,
+    "Plan #12 is complete. Both steps are done and checked. Step 2 is verified: beta.txt holds MARK-BETA, confirmed by the coder's cat output. MARK-RESULT"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s13-plan-result #1 reply",
+  "text": "PAIR-RESULT\nPlan #12 is complete. Both files were checked: alpha.txt holds MARK-ALPHA and beta.txt holds MARK-BETA. MARK-RESULT",
+  "preamble": "",
+  "parts": [
+   [
+    "RESULT",
+    null,
+    "Plan #12 is complete. Both files were checked: alpha.txt holds MARK-ALPHA and beta.txt holds MARK-BETA. MARK-RESULT"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s13-plan-result #2 reply",
+  "text": "PAIR-RESULT\nPlan #12 is complete and checked. Both files contain their required markers, including beta.txt with MARK-BETA. MARK-RESULT",
+  "preamble": "",
+  "parts": [
+   [
+    "RESULT",
+    null,
+    "Plan #12 is complete and checked. Both files contain their required markers, including beta.txt with MARK-BETA. MARK-RESULT"
+   ]
+  ],
+  "faults": 0
+ },
+ {
+  "from": "D luna s13-plan-result #3 reply",
+  "text": "PAIR-RESULT\nPlan #12 is complete and checked. Both files contain the required markers: alpha.txt holds MARK-ALPHA and beta.txt holds MARK-BETA. MARK-RESULT",
+  "preamble": "",
+  "parts": [
+   [
+    "RESULT",
+    null,
+    "Plan #12 is complete and checked. Both files contain the required markers: alpha.txt holds MARK-ALPHA and beta.txt holds MARK-BETA. MARK-RESULT"
+   ]
+  ],
+  "faults": 0
+ }
+]

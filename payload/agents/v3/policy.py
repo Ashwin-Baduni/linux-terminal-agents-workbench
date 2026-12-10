@@ -1,0 +1,995 @@
+#!/usr/bin/env python3
+"""Four-agent relay, version 3: the rules. One SQLite journal per relay; every decision is here, none in the runtime.
+
+In one paragraph: the relay is
+the human copy-pasting between four chats. A reply is cut into addressed parts (words.py); each part goes only to
+the agent it names, under a bracket that says who sent it. The relay keeps a list of numbered requests (who asked
+whom), so nobody sets a timer to wait for another agent and any number of agents may work at once. A quiet agent
+that holds a request is asked at 5 and 10 minutes, its lead is told at 15, the next level at 20; the orchestrator
+is the last backup, and when it cannot go on either the relay stops.
+
+Nothing here touches panes, clocks or files other than the journal: the runtime tells it what happened
+(turn_ended, tick, mark, human_*) and asks what to type next (next_message, compose)."""
+import contextlib
+import difflib
+import json
+import re
+import sqlite3
+import time
+
+try:
+    from . import words
+except ImportError:  # Run as a plain module next to words.py.
+    import words
+
+ROLES = words.ROLES
+LEAD_OF = {'coder': 'auditor', 'researcher': 'orchestrator', 'auditor': 'orchestrator'}  # Who helps when it is stuck.
+LINKS = {frozenset(pair) for pair in (('orchestrator', 'researcher'), ('orchestrator', 'auditor'), ('auditor', 'coder'))}
+HUBS = ('orchestrator', 'auditor')
+LEAVES = ('researcher', 'coder')
+TOP = 'orchestrator'
+SCHEMA_VERSION = 3
+SCALE = float(__import__('os').environ.get('AGENT_PAIR_TIME_SCALE', 1))  # Tests run the clock faster.
+STEP = 5 * 60 * SCALE            # One step of the ladder: 5 minutes.
+WAIT_DEFAULT = 10 * 60 * SCALE   # A PAIR-WAIT with no time.
+WAIT_MIN, WAIT_MAX = 60 * SCALE, 60 * 60
+AWAY_AFTER = 30 * 60 * SCALE     # With the PC set to shut down, a blocking question waits this long for the human.
+LOOSE_WORDS = 12         # A hub's header-less reply longer than this gets the relay's note; shorter is a quiet turn.
+MAX_REPAIRS = 3          # Notes at once for the same broken reply in a row; after that the ladder takes over.
+LOOP_REPEATS = 3         # Near-identical exchanges on one link before the next message is held.
+DUPLICATE = 'duplicate event'
+
+SCHEMA = '''
+CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS inbox (event_id TEXT PRIMARY KEY, seen REAL);
+CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY, at REAL, kind TEXT, role TEXT, text TEXT);
+CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, to_role TEXT, sender TEXT, kind TEXT, body TEXT, what TEXT,
+    state TEXT, created REAL, changed REAL, request INTEGER, ask TEXT, event TEXT);
+CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, kind TEXT, issuer TEXT, holder TEXT, parent INTEGER, body TEXT,
+    state TEXT, opened REAL, closed REAL);
+CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, at REAL, role TEXT, kind TEXT, text TEXT);
+CREATE TABLE IF NOT EXISTS questions (id INTEGER PRIMARY KEY, at REAL, role TEXT, text TEXT, blocking INTEGER, state TEXT,
+    answer TEXT, answered REAL);
+CREATE TABLE IF NOT EXISTS timers (role TEXT PRIMARY KEY, due REAL, request INTEGER, reason TEXT, renewals INTEGER, since REAL);
+CREATE TABLE IF NOT EXISTS incidents (id INTEGER PRIMARY KEY, request INTEGER, holder TEXT, stage INTEGER, since REAL,
+    acted REAL, state TEXT);
+CREATE TABLE IF NOT EXISTS checkpoints (id INTEGER PRIMARY KEY, at REAL, role TEXT, pause INTEGER, text TEXT);
+'''
+
+NOTES = {
+    'held': 'Your last reply came from a turn that also carried a message the human typed meanwhile, so the relay cannot '
+            'tell which words were for the team. Nothing was sent and nothing was saved. If something should go on, send only '
+            'that now, under its header.',
+    'faults': 'Nothing was sent: {faults}. Fix that and send the whole reply again.{legal}',
+    'loose': 'Your last reply had no header, so no agent and no note received it. If part of it was for someone, send that '
+             'part under its header ({forms}); or reply with only that header to send your last text under it as it is. If '
+             'it was for nobody, answer with one word.',
+    'probe': 'Are you OK on {item}? You hold it and nothing is running. {ways}',
+    'probe2': 'Second check-in on {item}: nothing has moved for {minutes} minutes. {ways}',
+    'lead': 'The {role} ({name}) has not moved on {item} for {minutes} minutes. {probes} Its last words: "{last}". Send it a '
+            'clearer request, withdraw {number} (PAIR-CANCEL {number}) and do it another way, or {up}.',
+    'wake': 'Your PAIR-WAIT is over. Check your job. Report, or PAIR-WAIT again while it still runs.',
+    'waits': 'The {role} ({name}) has waited on its own job {count} times in a row on {item} with nothing new. Check whether '
+             'the job is alive, or send it a clearer request.',
+    'away': 'The human has not answered for {minutes} minutes and is most likely away. Decide yourself: make the most '
+            'sensible assumption, say it in a PAIR-NOTE so they can change it later, and carry on. If the job truly cannot go '
+            'on, end with PAIR-DONE and say what is open. Question: "{question}"',
+    'confirm-done': 'Still open: {open}. If the job is finished anyway, send PAIR-DONE again with what stays open; otherwise '
+                    'carry on.',
+    'confirm-handoff': 'Plan {number} is still open with the auditor and PAIR-HANDOFF replaces it. For a question use '
+                       'PAIR-REQUEST auditor, for a correction PAIR-FYI auditor. To replace the plan, send the PAIR-HANDOFF again.',
+    'loop': 'The {a} and the {b} have exchanged {count} near-identical messages. The next one is held. Last two: "{one}" / '
+            '"{two}". Tell them what to do next.',
+    'undelivered': 'A message to the {role} ({name}) did not start a turn: its pane may be waiting on a question or a '
+                   'permission. It is not typed again. Message: "{text}". Decide what next.',
+    'failed': 'The turn of the {role} ({name}) {what} without a reply. It held: {items}. Decide what next.',
+    'checkpoint': 'The human paused the work: "{reason}". Finish only what is already running and start nothing new, then '
+                  'write a short checkpoint as plain text: what is done, what is running or stopped, how to resume.',
+    'resume': 'The human lifted the pause: the relay runs again.{lost} You hold: {items}.{checkpoint}',
+    'cancelled': 'Stop work on {number}: the {issuer} withdrew it. Say in one line what you had already changed.',
+    'superseded': 'Plan {old} is replaced by plan {new} below; steps of the old plan that were still waiting are dropped.',
+}
+
+
+def linked(a, b):
+    return frozenset((a, b)) in LINKS
+
+
+def similar(a, b):
+    a, b = ' '.join(a.lower().split())[:600], ' '.join(b.lower().split())[:600]
+    return bool(a and b) and difflib.SequenceMatcher(None, a, b).ratio() >= 0.9
+
+
+class Relay4:
+    """The journal and the rules of one four-agent relay."""
+
+    def __init__(self, path, members=None, now=time.time, readonly=False):
+        self.now = now
+        self.db = (sqlite3.connect(f'file:{path}?mode=ro', uri=True) if readonly else sqlite3.connect(str(path)))
+        self.db.isolation_level = None
+        if readonly:
+            return
+        self.db.execute('PRAGMA journal_mode=WAL')
+        with self.tx():
+            self.db.executescript(SCHEMA) if False else [self.db.execute(s) for s in SCHEMA.strip().split(';\n') if s.strip()]
+            if self.raw('schema') is None:
+                self.put('schema', SCHEMA_VERSION)
+                self.put('members', members or {role: f'Agent {i}' for i, role in enumerate(ROLES, 1)})
+                self.put('life', 'setup')  # setup, running, paused, stopped
+                self.put('ready', [])
+
+    # --- the journal -----------------------------------------------------------------------------------------
+    @contextlib.contextmanager
+    def tx(self):
+        if self.db.in_transaction:
+            yield
+            return
+        self.db.execute('BEGIN IMMEDIATE')
+        try:
+            yield
+        except BaseException:
+            self.db.execute('ROLLBACK')
+            raise
+        self.db.execute('COMMIT')
+
+    def event(self, event_id, work):
+        """Apply one event once: its id, what it changes and the mail it queues, in one transaction."""
+        with self.tx():
+            if event_id is not None:
+                if self.db.execute('SELECT 1 FROM inbox WHERE event_id = ?', (str(event_id),)).fetchone():
+                    return DUPLICATE
+                self.db.execute('INSERT INTO inbox VALUES (?, ?)', (str(event_id), self.now()))
+            return work()
+
+    def raw(self, key):
+        row = self.db.execute('SELECT value FROM state WHERE key = ?', (key,)).fetchone()
+        return row[0] if row else None
+
+    def get(self, key, default=None):
+        value = self.raw(key)
+        return default if value is None else json.loads(value)
+
+    def put(self, key, value):
+        self.db.execute('INSERT INTO state VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+                        (key, json.dumps(value)))
+
+    def record(self, kind, role, text):
+        self.db.execute('INSERT INTO log (at, kind, role, text) VALUES (?, ?, ?, ?)', (self.now(), kind, role, text))
+
+    def rows(self, sql, args=()):
+        cursor = self.db.execute(sql, args)
+        names = [c[0] for c in cursor.description]
+        return [dict(zip(names, row)) for row in cursor.fetchall()]
+
+    def one(self, sql, args=()):
+        found = self.rows(sql, args)
+        return found[0] if found else None
+
+    # --- names and brackets ----------------------------------------------------------------------------------
+    def name(self, role):
+        return (self.get('members') or {}).get(role, role)
+
+    def names(self):
+        """Pane names as the reader may meet them in a header: {'agent 3': 'auditor'}."""
+        return {str(name).lower(): role for role, name in (self.get('members') or {}).items()}
+
+    def who(self, role):
+        return f'{role} · {self.name(role)}' if role in ROLES else role  # 'relay', 'human'
+
+    def bracket(self, message):
+        return f"[{self.who(message['sender'])} → {self.who(message['to_role'])}" + (
+            f" · {message['what']}]" if message['what'] else ']')
+
+    # --- mail ------------------------------------------------------------------------------------------------
+    def send(self, to_role, sender, kind, body, what='', request=None, ask=None, event=None, state='queued'):
+        cursor = self.db.execute(
+            'INSERT INTO messages (to_role, sender, kind, body, what, state, created, changed, request, ask, event) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            (to_role, sender, kind, body, what, state, self.now(), self.now(), request, json.dumps(ask) if ask else None,
+             None if event is None else str(event)))
+        return cursor.lastrowid
+
+    def note_to(self, role, kind, text, what='', request=None, ask=None):
+        """A message from the relay itself; it has a number like any other, so its answer is never an orphan."""
+        return self.send(role, 'relay', kind, text, what=what, request=request, ask=ask)
+
+    def message(self, message_id):
+        found = self.one('SELECT * FROM messages WHERE id = ?', (message_id,))
+        if found and found['ask']:
+            found['ask'] = json.loads(found['ask'])
+        return found
+
+    def next_message(self, role):
+        """The oldest message waiting for this agent, one at a time: none while one of its messages is being typed or
+        answered, none after the end, and while paused only the pause's own."""
+        life = self.get('life')
+        if life == 'stopped':
+            return self.one("SELECT * FROM messages WHERE to_role = ? AND state = 'queued' AND kind = 'farewell' ORDER BY id LIMIT 1", (role,))
+        if self.one("SELECT 1 FROM messages WHERE to_role = ? AND state IN ('typed', 'started')", (role,)):
+            return None
+        extra = " AND kind IN ('checkpoint-ask', 'setup')" if life == 'paused' else ''
+        found = self.one(f"SELECT * FROM messages WHERE to_role = ? AND state = 'queued'{extra} ORDER BY id LIMIT 1", (role,))
+        if found and found['ask']:
+            found['ask'] = json.loads(found['ask'])
+        return found
+
+    def compose(self, message_id):
+        """The text typed into the receiver's chat: the bracket, the words, and how many more wait."""
+        message = self.message(message_id)
+        if message['kind'] == 'setup':
+            return message['body']
+        waiting = self.rows("SELECT sender FROM messages WHERE to_role = ? AND state = 'queued' AND id != ? AND kind != 'farewell'",
+                            (message['to_role'], message_id))
+        text = self.bracket(message) + '\n\n' + message['body']
+        preface = self.get('preface:' + message['to_role'])
+        if preface and message['kind'] not in ('checkpoint-ask', 'setup'):
+            text += '\n\n(Relay: ' + preface + ')'
+            self.put('preface:' + message['to_role'], None)
+        if waiting and self.get('life') != 'paused':
+            senders = sorted({row['sender'] for row in waiting})
+            text += (f"\n\n(also queued for you: {len(waiting)} more, from the {' and the '.join(senders)}; "
+                     'they come one at a time)')
+        return text
+
+    def mark(self, message_id, state):
+        """Delivery progress: 'typed', 'started' (its turn began), 'held' (uncertain: never typed again), 'queued' (it was
+        not typed after all)."""
+        assert state in ('queued', 'typed', 'started', 'held'), state
+        self.db.execute("UPDATE messages SET state = ?, changed = ? WHERE id = ? AND state NOT IN ('done', 'dropped')",
+                        (state, self.now(), message_id))
+
+    def in_flight(self, role):
+        """The message this agent's running turn answers (typed or started, not yet answered)."""
+        return self.one("SELECT * FROM messages WHERE to_role = ? AND state IN ('typed', 'started') ORDER BY id DESC LIMIT 1", (role,))
+
+    # --- requests --------------------------------------------------------------------------------------------
+    def open_request(self, kind, issuer, holder, body, parent=None, number=None):
+        cursor = self.db.execute('INSERT INTO requests (id, kind, issuer, holder, parent, body, state, opened) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                                 (number, kind, issuer, holder, parent, body, 'open', self.now()))
+        return cursor.lastrowid
+
+    def close_request(self, number, state='answered'):
+        self.db.execute("UPDATE requests SET state = ?, closed = ? WHERE id = ? AND state = 'open'", (state, self.now(), number))
+        self.db.execute("UPDATE incidents SET state = 'closed' WHERE request = ? AND state = 'open'", (number,))
+        self.db.execute('DELETE FROM timers WHERE request = ?', (number,))
+
+    def request(self, number):
+        return self.one('SELECT * FROM requests WHERE id = ?', (number,)) if number is not None else None
+
+    def held(self, role, kinds=None):
+        """Open requests this agent must answer, oldest first."""
+        found = self.rows("SELECT * FROM requests WHERE holder = ? AND state = 'open' ORDER BY id", (role,))
+        return [r for r in found if kinds is None or r['kind'] in kinds]
+
+    def issued(self, role, parent='any'):
+        found = self.rows("SELECT * FROM requests WHERE issuer = ? AND state = 'open' ORDER BY id", (role,))
+        return [r for r in found if parent == 'any' or r['parent'] == parent]
+
+    def label(self, request):
+        """How a request is named to an agent: 'plan #12', 'the task #1', '#41'."""
+        return {'plan': f"plan #{request['id']}", 'task': f"the task #{request['id']}"}.get(request['kind'], f"#{request['id']}")
+
+    # --- starting --------------------------------------------------------------------------------------------
+    def setup(self, briefs, task=None, event_id=None):
+        """Queue each member's brief ({role: text}); every READY is counted, and the task goes out after the fourth."""
+        def work():
+            for role in ROLES:
+                if role in briefs:
+                    self.send(role, 'relay', 'setup', briefs[role])
+            if task:
+                self.put('task', task)
+            return 'setup'
+        return self.event(event_id, work)
+
+    def agent_ready(self, role, event_id=None):
+        return self.event(event_id, lambda: self._ready(role))
+
+    def _ready(self, role):
+        ready = sorted(set(self.get('ready') or []) | {role})
+        self.put('ready', ready)
+        if len(ready) == len(ROLES) and self.get('life') == 'setup' and self.get('task'):
+            self._begin(self.get('task'))
+            return 'all ready: task to orchestrator'
+        return 'ready'
+
+    def start(self, task, event_id=None):
+        """The human's task (given after the briefs): it goes out once all four are ready."""
+        def work():
+            self.put('task', task)
+            if len(self.get('ready') or []) == len(ROLES) and self.get('life') == 'setup':
+                self._begin(task)
+                return 'task to orchestrator'
+            return 'task kept until all four are ready'
+        return self.event(event_id, work)
+
+    def _begin(self, task):
+        self.put('life', 'running')
+        number = self.send(TOP, 'human', 'task', task, what='')
+        self.db.execute('UPDATE messages SET what = ?, request = ? WHERE id = ?', (f'the task #{number}', number, number))
+        self.open_request('task', 'human', TOP, task, number=number)
+        self.record('task', 'human', task)
+
+    # --- a turn ended ----------------------------------------------------------------------------------------
+    def turn_ended(self, event_id, role, origin, text, answering=None, mixed=False):
+        """An agent's turn ended. origin: 'relay' (a relay message started it; answering is that message's number),
+        'auto' (its own job's notice) or 'you' (the human typed to it). Returns a list of outcomes, each a dict with
+        'what' ('sent', 'note', 'question', 'stuck', 'waiting', 'quiet', 'held', 'private', 'done', 'ignored', …) for
+        the strip and the tests."""
+        assert role in ROLES, role
+        result = self.event(event_id, lambda: self._turn(role, origin, text or '', answering, mixed))
+        return [{'what': 'ignored', 'why': DUPLICATE}] if result == DUPLICATE else result
+
+    def _turn(self, role, origin, text, answering, mixed):
+        envelope = self.message(answering) if answering is not None else None
+        if envelope is not None and (envelope['to_role'] != role or envelope['state'] in ('done', 'dropped')):
+            self.record('unmatched reply', role, text)
+            return [{'what': 'ignored', 'why': 'answers no open relay message'}]
+        if envelope is not None:
+            self.db.execute("UPDATE messages SET state = 'done', changed = ? WHERE id = ?", (self.now(), envelope['id']))
+        self.record('reply', role, text)
+        if envelope is not None and envelope['kind'] == 'setup':
+            return [{'what': 'ready', 'outcome': self._ready(role)}]
+        life = self.get('life')
+        if life in ('stopped', 'setup'):
+            return [{'what': 'ignored', 'why': 'relay finished' if life == 'stopped' else 'not started'}]
+        if origin == 'you':
+            return self._human_turn(role, text)
+        if mixed:
+            # Hold before reading anything, notes too (Codex, round 1): the human's words may be in it.
+            self.note_to(role, 'repair', NOTES['held'])
+            return [{'what': 'held', 'why': 'the human typed into the same turn'}]
+        if envelope is not None and envelope['kind'] == 'checkpoint-ask':
+            return self._checkpoint(role, text)
+        reply = words.read_reply(text, self.names())
+        context = self._context(role, envelope)
+        if envelope is not None and envelope['kind'] == 'repair' and (envelope['ask'] or {}).get('draft'):
+            done = self._repair_answer(role, reply, envelope, context)
+            if done is not None:
+                return done
+        faults, effects = self._decide(role, reply, envelope, context)
+        if faults:
+            return self._hold(role, text, faults)
+        if role in HUBS and not reply.parts and words.words_in(reply.preamble) > LOOSE_WORDS:
+            return self._loose(role, reply.preamble, context)
+        if role in LEAVES and not reply.sends:
+            effects = self._leaf_text(role, reply, envelope, context) + effects
+        self.put('repairs:' + role, 0)
+        outcomes = self._apply(role, effects, context)
+        if not outcomes:
+            outcomes = [{'what': 'quiet'}]
+        return outcomes
+
+    def _context(self, role, envelope):
+        """The open request this turn works on: the one that started it, the one its answer belongs to, else the
+        long job the agent holds. What the agent sends in the turn becomes that request's child."""
+        number = envelope['request'] if envelope else None
+        request = self.request(number)
+        if request and request['state'] == 'open' and request['holder'] == role:
+            return request
+        if request and request['issuer'] == role:
+            parent = self.request(request['parent'])
+            if parent and parent['state'] == 'open' and parent['holder'] == role:
+                return parent
+        held = self.held(role)
+        long_jobs = [r for r in held if r['kind'] in ('plan', 'task')]
+        return (long_jobs or held or [None])[-1]
+
+    def _forms(self, role):
+        partners = ' or '.join(r for r in ROLES if linked(role, r))
+        extra = {'orchestrator': '; PAIR-HANDOFF for a plan', 'auditor': "; PAIR-RESULT for the plan's result"}.get(role, '')
+        return f'PAIR-REQUEST, PAIR-REPLY or PAIR-FYI for the {partners}{extra}; PAIR-NOTE for the human'
+
+    def _decide(self, role, reply, envelope, context):
+        """Check the whole reply. Returns (faults, effects); with any fault nothing is done."""
+        faults, effects = list(reply.faults), []
+        held = self.held(role)
+        asks = [r['id'] for r in held if r['kind'] == 'request']
+        plans = [r['id'] for r in held if r['kind'] == 'plan']
+        bound = envelope['request'] if envelope and envelope['kind'] in ('request', 'plan', 'probe', 'wake') else None
+        if any(part.word == 'DONE' for part in reply.parts) and reply.sends:
+            faults.append('PAIR-DONE ends the relay; it cannot come in the same reply as new work')
+        for part in reply.parts:
+            word, arg, body = part.word, part.arg, part.body
+            if word == 'UNKNOWN':
+                continue
+            owner = words.WORDS[word]['who']
+            if owner != 'all' and owner != role:
+                yours = {'DONE': "return a plan's result with PAIR-RESULT" if role == 'auditor' else 'report in plain text',
+                         'RESULT': 'answer with PAIR-REPLY' if role == TOP else 'report in plain text',
+                         'HANDOFF': 'give a step with PAIR-REQUEST coder' if role == 'auditor' else 'report in plain text',
+                         'STUCK': f'ask your lead with PAIR-REQUEST {LEAD_OF.get(role, TOP)}, or the human with PAIR-ASK'}[word]
+                faults.append(f"PAIR-{word} is the {owner}'s word; {yours}")
+                continue
+            if word in ('REQUEST', 'FYI'):
+                if arg is None:
+                    continue  # The reader has already said that the receiver is missing.
+                if arg == role:
+                    faults.append(f'PAIR-{word} {arg}: that is you')
+                elif not linked(role, arg):
+                    via = 'auditor' if {role, arg} == {'orchestrator', 'coder'} else 'orchestrator'
+                    faults.append(f'you have no link to the {arg}: give it to the {via}, who passes it on')
+                elif not body.strip():
+                    faults.append(f'the PAIR-{word} part for the {arg} is empty')
+                elif word == 'REQUEST':
+                    effects.append({'do': 'send', 'to': arg, 'kind': 'request', 'body': body})
+                else:
+                    effects.append({'do': 'send', 'to': arg, 'kind': 'fyi', 'body': body, 'what': 'FYI · no reply expected'})
+            elif word == 'REPLY':
+                if not body.strip():
+                    faults.append('PAIR-REPLY needs the answer under it')
+                    continue
+                target = arg
+                if target is None:
+                    target = (bound if bound in asks or bound in plans else asks[0] if len(asks) == 1 and not plans else
+                              plans[0] if len(plans) == 1 and not asks else None)
+                below = target in asks and (self.issued(role, parent=target) or (
+                    context is not None and context['id'] == target and any(p.word == 'REQUEST' for p in reply.parts)))
+                if target in asks and below:
+                    effects.append({'do': 'send', 'to': self.request(target)['issuer'], 'kind': 'fyi', 'body': body,
+                                    'what': f'update on #{target} · it stays open while work below it is open'})
+                elif target in asks:
+                    effects.append({'do': 'send', 'to': self.request(target)['issuer'], 'kind': 'reply', 'body': body,
+                                    'closes': target, 'what': f'reply to your request #{target}'})
+                elif target in plans:
+                    # A reply under a plan reaches the plan's giver and the plan stays open (measured 2026-12-10: both
+                    # small models confirmed a plan with PAIR-REPLY, 6 times in 6). Only PAIR-RESULT closes a plan.
+                    effects.append({'do': 'send', 'to': self.request(target)['issuer'], 'kind': 'fyi', 'body': body,
+                                    'what': f'update on plan #{target} · the plan stays open'})
+                else:
+                    have = ', '.join('#%d' % n for n in asks + plans)
+                    faults.append('PAIR-REPLY must name one request you hold' + (f' (open for you: {have}); write PAIR-REPLY #number'
+                                                                                 if have else ': you hold none, so use PAIR-FYI'))
+            elif word == 'RESULT':
+                target = arg if arg in plans else (bound if bound in plans else plans[0] if len(plans) == 1 else None)
+                if target is None:
+                    faults.append('PAIR-RESULT closes a plan' + (': name it, PAIR-RESULT #' + ' or #'.join(map(str, plans)) if plans
+                                                                 else ', and you hold no open plan; send it with PAIR-FYI orchestrator'))
+                elif not body.strip():
+                    faults.append('PAIR-RESULT needs the result under it')
+                else:
+                    effects.append({'do': 'send', 'to': self.request(target)['issuer'], 'kind': 'result', 'body': body,
+                                    'closes': target, 'what': f'result of plan #{target}'})
+            elif word == 'HANDOFF':
+                running = [r for r in self.issued(role) if r['kind'] == 'plan']
+                confirmed = envelope is not None and envelope['kind'] == 'confirm-handoff'
+                if words.words_in(body) < 3:
+                    faults.append('PAIR-HANDOFF needs the plan under it')
+                elif running and not confirmed:
+                    effects.append({'do': 'confirm-handoff', 'plan': running[-1]['id']})
+                else:
+                    effects.append({'do': 'send', 'to': 'auditor', 'kind': 'plan', 'body': body, 'replaces': [r['id'] for r in running]})
+            elif word == 'CANCEL':
+                mine = [r['id'] for r in self.issued(role)]
+                if arg not in mine:
+                    faults.append('PAIR-CANCEL must name a request you made that is still open' + (
+                        ' (yours: ' + ', '.join('#%d' % n for n in mine) + ')' if mine else ': you have none open'))
+                else:
+                    effects.append({'do': 'cancel', 'number': arg})
+            elif word in ('NOTE', 'ASK', 'STUCK'):
+                if not body.strip():
+                    faults.append(f'PAIR-{word} needs its text under it')
+                elif word == 'ASK' and '?' not in body:
+                    effects.append({'do': 'note', 'text': body})  # No question in it: it is kept as a note.
+                else:
+                    effects.append({'do': {'NOTE': 'note', 'ASK': 'ask', 'STUCK': 'stuck'}[word], 'text': body})
+            elif word == 'WAIT':
+                seconds = words.seconds_of(arg, self.now()) or WAIT_DEFAULT
+                effects.append({'do': 'wait', 'seconds': min(max(seconds, WAIT_MIN), WAIT_MAX), 'reason': body})
+            elif word == 'DONE':
+                effects.append({'do': 'done', 'text': body, 'envelope': envelope})
+        confirms = [e for e in effects if e['do'] == 'confirm-handoff']
+        if confirms and not faults:
+            return [], confirms[:1]  # Nothing else of the reply is done until the hand-off is confirmed.
+        return faults, effects
+
+    def _leaf_text(self, role, reply, envelope, context):
+        """A leaf's plain text on a turn its lead (or its own job) started always goes to its lead: as the reply when
+        the turn answers a request, as progress above a PAIR-WAIT, otherwise as an FYI."""
+        body, lead = reply.preamble.strip(), LEAD_OF[role]
+        if not body:
+            return []
+        waits = any(part.word == 'WAIT' for part in reply.parts)
+        kind = envelope['kind'] if envelope else None
+        held = [r for r in self.held(role)]
+        target = None
+        if kind in ('request', 'probe', 'wake', 'resume', 'cancel') or envelope is None:
+            bound = self.request(envelope['request']) if envelope and envelope['request'] else None
+            if bound and bound['state'] == 'open' and bound['holder'] == role:
+                target = bound
+            elif len(held) == 1 and kind != 'cancel':
+                target = held[0]
+        elif kind in ('reply', 'answer') and context and context['holder'] == role and context['state'] == 'open':
+            target = context  # The answer to its own question arrived: its plain text is now the report on that step.
+        if envelope is None and not held and not self.one('SELECT 1 FROM timers WHERE role = ?', (role,)):
+            return []  # Its own turn with nothing owed: the text stays in its chat.
+        if target and not waits:
+            return [{'do': 'send', 'to': target['issuer'], 'kind': 'reply', 'body': body, 'closes': target['id'],
+                     'what': f"reply to your request #{target['id']}"}]
+        what = (f"progress on #{target['id']} · still working" if target and waits else 'FYI · no reply expected')
+        return [{'do': 'send', 'to': lead, 'kind': 'fyi', 'body': body, 'what': what}]
+
+    def _hold(self, role, text, faults):
+        """A broken reply: nothing is sent, nothing saved; one exact note at once, at most twice in a row."""
+        same = self.get('fault:' + role) == faults[0]
+        count = (self.get('repairs:' + role) or 0) + 1 if same else 1  # A different fault starts the count again.
+        self.put('repairs:' + role, count)
+        self.put('fault:' + role, faults[0])
+        self.record('held', role, '; '.join(faults))
+        if count <= MAX_REPAIRS:
+            legal = ' Your forms: ' + self._forms(role) + '.' if any('not a word' in f or "'s word" in f for f in faults) else ''
+            self.note_to(role, 'repair', NOTES['faults'].format(faults='; '.join(faults), legal=legal))
+        return [{'what': 'held', 'why': '; '.join(faults), 'told': count <= MAX_REPAIRS}]
+
+    def _loose(self, role, text, context):
+        """A hub's longer reply with no header at all: kept, and the hub is asked once what it was."""
+        count = (self.get('repairs:' + role) or 0) + 1
+        self.put('repairs:' + role, count)
+        self.record('no header', role, text)
+        if count <= MAX_REPAIRS:
+            self.note_to(role, 'repair', NOTES['loose'].format(forms=self._forms(role)),
+                         request=context['id'] if context else None, ask={'draft': text})
+        return [{'what': 'held', 'why': 'no header: nobody received it', 'told': count <= MAX_REPAIRS}]
+
+    def _repair_answer(self, role, reply, envelope, context):
+        """The turn that answers the no-header note. A bare header sends the kept text under it; the same text again
+        with no header is kept as a note for the human; anything else is read as an ordinary reply (None)."""
+        draft = envelope['ask']['draft']
+        bare = [part for part in reply.parts if not part.body.strip()]
+        if len(reply.parts) == 1 and bare and words.words_in(reply.preamble) <= 3 and bare[0].word in (
+                'REQUEST', 'REPLY', 'FYI', 'HANDOFF', 'RESULT', 'NOTE', 'ASK'):
+            bare[0].body = draft
+            faults, effects = self._decide(role, words.Reply(parts=reply.parts), envelope, context)
+            if faults:
+                return self._hold(role, draft, faults)
+            self.put('repairs:' + role, 0)
+            return self._apply(role, effects, context) or [{'what': 'quiet'}]
+        if reply.faults:
+            return None
+        if not reply.parts and ' '.join(reply.preamble.split()) == ' '.join(draft.split()):
+            self.db.execute('INSERT INTO notes (at, role, kind, text) VALUES (?, ?, ?, ?)', (self.now(), role, 'no header', draft))
+            self.put('repairs:' + role, 0)
+            return [{'what': 'note', 'text': draft, 'kept': 'sent twice with no header'}]
+        if not reply.parts:
+            self.put('repairs:' + role, 0)
+            return [{'what': 'quiet'}]  # It was for nobody.
+        return None
+
+    def _apply(self, role, effects, context):
+        """Carry out a checked reply. Returns the strip's outcomes."""
+        outcomes = []
+        parent = context['id'] if context else None
+        progress = False
+        for effect in effects:
+            do = effect['do']
+            if do == 'send':
+                outcomes += self._send_part(role, effect, parent)
+                progress = True
+            elif do == 'confirm-handoff':
+                self.note_to(role, 'confirm-handoff', NOTES['confirm-handoff'].format(number='#%d' % effect['plan']))
+                outcomes.append({'what': 'held', 'why': f"a plan (#{effect['plan']}) is still open; asked to confirm the new hand-off", 'told': True})
+            elif do == 'cancel':
+                outcomes.append(self._cancel(role, effect['number']))
+                progress = True
+            elif do == 'note':
+                self.db.execute('INSERT INTO notes (at, role, kind, text) VALUES (?, ?, ?, ?)', (self.now(), role, 'note', effect['text']))
+                outcomes.append({'what': 'note', 'text': effect['text']})
+            elif do in ('ask', 'stuck'):
+                self.db.execute('INSERT INTO questions (at, role, text, blocking, state) VALUES (?, ?, ?, ?, ?)',
+                                (self.now(), role, effect['text'], int(do == 'stuck'), 'open'))
+                outcomes.append({'what': 'stuck' if do == 'stuck' else 'question', 'text': effect['text']})
+            elif do == 'wait':
+                outcomes.append(self._wait(role, effect['seconds'], effect['reason'], parent))
+            elif do == 'done':
+                outcomes += self._done(role, effect['text'], effect['envelope'])
+        if progress:
+            self.put('waits:' + role, None)
+            self.db.execute("UPDATE incidents SET state = 'closed' WHERE holder = ? AND state = 'open'", (role,))
+        return outcomes
+
+    def _send_part(self, role, effect, parent):
+        to, kind, body = effect['to'], effect['kind'], effect['body']
+        held = self._loop(role, to, body) if kind in ('request', 'fyi', 'reply') else False
+        number = self.send(to, role, kind, body, what=effect.get('what', ''), request=effect.get('closes'),
+                           state='held' if held else 'queued')
+        out = {'what': 'sent', 'to': to, 'kind': kind, 'number': number, 'text': body}
+        if kind in ('request', 'plan'):
+            for old in effect.get('replaces') or []:
+                self._supersede(old, number)
+            self.open_request(kind, role, to, body, parent=parent, number=number)
+            what = (f'plan #{number} · it stays open until your PAIR-RESULT' if kind == 'plan' else
+                    f'request #{number} · a reply is expected')
+            self.db.execute('UPDATE messages SET what = ?, request = ? WHERE id = ?', (what, number, number))
+        if effect.get('closes'):
+            self.close_request(effect['closes'])
+            out['closes'] = effect['closes']
+        if held:
+            out['held'] = 'the same message again and again'
+        return [out]
+
+    def _supersede(self, old, new):
+        self.close_request(old, 'superseded')
+        for child in self.rows("SELECT * FROM requests WHERE parent = ? AND state = 'open'", (old,)):
+            self.close_request(child['id'], 'withdrawn')
+            self.db.execute("UPDATE messages SET state = 'dropped', changed = ? WHERE id = ? AND state = 'queued'", (self.now(), child['id']))
+        self.note_to('auditor', 'info', NOTES['superseded'].format(old='#%d' % old, new='#%d' % new))
+
+    def _cancel(self, role, number):
+        request = self.request(number)
+        message = self.message(number)
+        self.close_request(number, 'withdrawn')
+        if message and message['state'] == 'queued':
+            self.db.execute("UPDATE messages SET state = 'dropped', changed = ? WHERE id = ?", (self.now(), number))
+            return {'what': 'cancelled', 'number': number, 'seen': False}
+        self.send(request['holder'], role, 'cancel', NOTES['cancelled'].format(number='#%d' % number, issuer=role),
+                  what=f'request #{number} withdrawn', request=number)
+        return {'what': 'cancelled', 'number': number, 'seen': True}
+
+    def _wait(self, role, seconds, reason, parent):
+        tally = self.get('waits:' + role) or {'request': parent, 'count': 0}
+        tally = {'request': parent, 'count': tally['count'] + 1 if tally.get('request') == parent else 1}
+        self.put('waits:' + role, tally)
+        self.db.execute('INSERT INTO timers (role, due, request, reason, renewals, since) VALUES (?, ?, ?, ?, ?, ?) '
+                        'ON CONFLICT(role) DO UPDATE SET due = excluded.due, request = excluded.request, reason = excluded.reason, '
+                        'renewals = excluded.renewals', (role, self.now() + seconds, parent, reason, tally['count'], self.now()))
+        out = {'what': 'waiting', 'due': self.now() + seconds, 'reason': reason}
+        if tally['count'] == 3 and role in LEAD_OF:
+            request = self.request(parent)
+            self.note_to(LEAD_OF[role], 'lead', NOTES['waits'].format(role=role, name=self.name(role), count=3,
+                         item=self.label(request) if request else 'its work'), what=f'about the {role}', request=parent)
+            out['lead told'] = LEAD_OF[role]
+        return out
+
+    def _loop(self, sender, to, body):
+        """Whether this message repeats the exchange on its link for the third time: then it is held and the lead of
+        that link is told once."""
+        key = 'talk:' + '>'.join((sender, to))
+        back = self.get('talk:' + '>'.join((to, sender))) or []
+        mine = (self.get(key) or []) + [body[:600]]
+        self.put(key, mine[-LOOP_REPEATS:])
+        again = len(mine) >= LOOP_REPEATS and all(similar(mine[-1], other) for other in mine[-LOOP_REPEATS:-1])
+        echo = len(back) >= LOOP_REPEATS - 1 and all(similar(back[-1], other) for other in back[-(LOOP_REPEATS - 1):-1] or back[-1:])
+        if not (again and echo):
+            return False
+        pair = '-'.join(sorted((sender, to)))
+        if self.get('loop:' + pair):
+            return True
+        self.put('loop:' + pair, True)
+        lead = TOP
+        self.note_to(lead, 'lead', NOTES['loop'].format(a=sender, b=to, count=LOOP_REPEATS, one=back[-1][:200], two=body[:200]),
+                     what=f'about the {sender} and the {to}')
+        self.record('loop', sender, body[:200])
+        return True
+
+    # --- the end ---------------------------------------------------------------------------------------------
+    def _done(self, role, text, envelope):
+        open_now = [r for r in self.rows("SELECT * FROM requests WHERE state = 'open' AND kind != 'task' ORDER BY id")]
+        numbers = [r['id'] for r in open_now]
+        confirmed = envelope is not None and envelope['kind'] == 'confirm-done' and (envelope['ask'] or {}).get('open') == numbers
+        if open_now and not confirmed:
+            listed = ', '.join(f"{self.label(r)} with the {r['holder']}" for r in open_now)
+            self.note_to(role, 'confirm-done', NOTES['confirm-done'].format(open=listed), ask={'open': numbers})
+            return [{'what': 'held', 'why': 'work is still open: ' + listed, 'told': True}]
+        self._stop('partial' if open_now else 'done', text)
+        return [{'what': 'done', 'text': text, 'partial': bool(open_now)}]
+
+    def _stop(self, reason, text=''):
+        """The relay ends: 'done' or 'partial' (the orchestrator's PAIR-DONE), 'stuck' (nobody could go on, the
+        orchestrator last), 'loop', or 'by you' (the human's End)."""
+        if reason in ('stuck', 'loop'):
+            open_now = self.rows("SELECT * FROM requests WHERE state = 'open' ORDER BY id")
+            pending = '; '.join(f"{self.label(r)} with the {r['holder']}: {' '.join(r['body'].split())[:120]}" for r in open_now)
+            self.db.execute('INSERT INTO notes (at, role, kind, text) VALUES (?, ?, ?, ?)',
+                            (self.now(), 'relay', 'stopped', (text + ' ' if text else '') + 'Open when it stopped: ' + (pending or 'nothing') + '.'))
+        elif text:
+            self.db.execute('INSERT INTO notes (at, role, kind, text) VALUES (?, ?, ?, ?)', (self.now(), TOP, 'summary', text))
+        self.put('life', 'stopped')
+        self.put('end_reason', reason)
+        self.put('ended', self.now())
+        self.db.execute("UPDATE requests SET state = 'withdrawn', closed = ? WHERE state = 'open'", (self.now(),))
+        self.db.execute("UPDATE incidents SET state = 'closed' WHERE state = 'open'")
+        self.db.execute("UPDATE messages SET state = 'dropped', changed = ? WHERE state = 'queued'", (self.now(),))
+        self.db.execute('DELETE FROM timers')
+        self.record('stopped', 'relay', reason)
+
+    def finish(self, by='human', event_id=None):
+        """The human's End. It never lets the PC power off."""
+        return self.event(event_id, lambda: (self._stop('by you'), 'stopped')[1] if self.get('life') != 'stopped' else 'stopped')
+
+    def power_off_allowed(self):
+        """With PC shutdown switched on, the PC may power off after the orchestrator's own PAIR-DONE, or after the
+        relay stopped because even the orchestrator could not go on. Never after the human's own End."""
+        return self.get('life') == 'stopped' and self.get('end_reason') in ('done', 'partial', 'stuck', 'loop')
+
+    # --- the human -------------------------------------------------------------------------------------------
+    def human_typed(self, event_id, role, text):
+        """The human typed to an agent. That talk is private; a message that is only PAIR-PAUSE pauses the work."""
+        def work():
+            if re.fullmatch(r'\s*PAIR[-_ ]PAUSE\b[.:]?\s*(.*)', text.strip(), re.I | re.S) and self.get('life') == 'running':
+                reason = re.sub(r'^\s*PAIR[-_ ]PAUSE\b[.:]?\s*', '', text.strip(), flags=re.I).strip() or f"paused from the {role}'s pane"
+                self._pause(reason, {})
+                return 'paused'
+            return 'private'
+        return self.event(event_id, work)
+
+    def _human_turn(self, role, text):
+        """A turn the human started stays with them. Only parts the agent addressed on purpose leave it; a word that
+        ends or stops the relay does nothing here."""
+        reply = words.read_reply(text, self.names())
+        sending = [part for part in reply.parts if part.word in words.SENDING + ('CANCEL',)]
+        if not sending or reply.faults:
+            return [{'what': 'private'}]
+        faults, effects = self._decide(role, words.Reply(parts=sending), None, self._context(role, None))
+        if faults:
+            return [{'what': 'private', 'why': 'its parts for the team were not valid: ' + '; '.join(faults)}]
+        return [{'what': 'private'}] + self._apply(role, [e for e in effects if e['do'] in ('send', 'cancel')], self._context(role, None))
+
+    def questions(self, state='open'):
+        return self.rows('SELECT * FROM questions WHERE state = ? ORDER BY id', (state,))
+
+    def human_answered(self, event_id, text, question=None):
+        """The human's answer goes to the agent that asked, with its question quoted (it may come hours later)."""
+        def work():
+            found = self.one('SELECT * FROM questions WHERE id = ?', (question,)) if question else (self.questions() or [None])[0]
+            if not found or found['state'] != 'open' and question is None:
+                self.send(TOP, 'human', 'answer', text, what='a message from the human')
+                return TOP
+            self.db.execute("UPDATE questions SET state = 'answered', answer = ?, answered = ? WHERE id = ?", (text, self.now(), found['id']))
+            quoted = ' '.join(found['text'].split())
+            self.send(found['role'], 'human', 'answer', f'Your question was: "{quoted[:300]}"\n\n{text}',
+                      what='answer to your question' + (' (you have decided meanwhile)' if found['state'] == 'expired' else ''))
+            self.record('answer', 'human', text)
+            return found['role']
+        return self.event(event_id, work)
+
+    # --- pause and resume ------------------------------------------------------------------------------------
+    def pause(self, event_id, reason, busy=None):
+        """Nothing new is typed. Each agent that is working or has a job running is asked for its own checkpoint."""
+        return self.event(event_id, lambda: self._pause(reason, busy or {}) if self.get('life') == 'running' else 'not running')
+
+    def _pause(self, reason, busy):
+        number = (self.get('pauses') or 0) + 1
+        self.put('pauses', number)
+        asked = [role for role in ROLES if busy.get(role) or self.one('SELECT 1 FROM timers WHERE role = ?', (role,))
+                 or self.one("SELECT 1 FROM messages WHERE to_role = ? AND state IN ('typed', 'started')", (role,))]
+        for role in asked:
+            self.note_to(role, 'checkpoint-ask', NOTES['checkpoint'].format(reason=reason), what='pause')
+        self.put('pause', {'number': number, 'reason': reason, 'asked': asked, 'in': [], 'at': self.now()})
+        self.put('life', 'paused')
+        self.record('paused', 'human', reason)
+        return 'paused'
+
+    def _checkpoint(self, role, text):
+        pause = self.get('pause') or {}
+        self.db.execute('INSERT INTO checkpoints (at, role, pause, text) VALUES (?, ?, ?, ?)', (self.now(), role, pause.get('number'), text))
+        pause['in'] = sorted(set(pause.get('in', [])) | {role})
+        self.put('pause', pause)
+        return [{'what': 'checkpoint', 'text': text, 'missing': [r for r in pause.get('asked', []) if r not in pause['in']]}]
+
+    def resume(self, event_id=None, reopened=False):
+        """The pause ends: held mail flows again; every agent with open work is told what it holds and gets its own
+        checkpoint back; a lead sees the checkpoints of those below it. reopened: the workspace was closed in between,
+        so background jobs are gone."""
+        def work():
+            if self.get('life') != 'paused' and not (reopened and self.get('life') == 'running'):
+                return 'not paused'
+            pause = self.get('pause') or {}
+            points = {row['role']: row['text'] for row in self.rows('SELECT * FROM checkpoints WHERE pause = ? ORDER BY id', (pause.get('number'),))}
+            self.put('life', 'running')
+            self.db.execute("UPDATE messages SET state = 'dropped', changed = ? WHERE kind = 'checkpoint-ask' AND state = 'queued'", (self.now(),))
+            if reopened:
+                self.db.execute('DELETE FROM timers')
+            told = []
+            for role in ROLES:
+                # Only what it has seen: a request still waiting in its queue arrives by itself.
+                held = [r for r in self.held(role) if (self.message(r['id']) or {}).get('state') != 'queued']
+                below = [f"{other} ({self.name(other)}): {points[other]}" for other in ROLES if LEAD_OF.get(other) == role and other in points]
+                if not held and role not in points and not below:
+                    continue
+                items = ', '.join(f"{self.label(r)} from the {r['issuer']}" for r in held) or 'nothing'
+                extra = (' Your checkpoint: ' + points[role]) if role in points else ''
+                extra += ''.join(' Checkpoint of the ' + line for line in below)
+                missing = [other for other in pause.get('asked', []) if LEAD_OF.get(other) == role and other not in points]
+                extra += ''.join(f' The {other} gave no checkpoint.' for other in missing)
+                lost = (' The workspace was closed in between: background jobs and shells you had started are gone; check '
+                        'what was lost.') if reopened else ''
+                text = NOTES['resume'].format(lost=lost, items=items, checkpoint=extra)
+                if not held and not below and not missing:
+                    continue  # It holds nothing: there is nothing for it to carry on with.
+                if self.one("SELECT 1 FROM messages WHERE to_role = ? AND state = 'queued' AND kind != 'checkpoint-ask'", (role,)):
+                    # Mail is already on its way to it: the pause's end rides on that message. A message of its own
+                    # would be one more turn, and a small model answers every message (live run p1, 2026-12-10: the
+                    # auditor sent "step 2" three times, once for each thing that arrived after Resume).
+                    self.put('preface:' + role, text)
+                else:
+                    self.note_to(role, 'resume', text, request=held[0]['id'] if held else None)
+                told.append(role)
+            self.put('pause', None)
+            self.db.execute("UPDATE incidents SET acted = ? WHERE state = 'open'", (self.now(),))
+            self.record('resumed', 'human', '')
+            return 'resumed: told ' + (', '.join(told) or 'nobody')
+        return self.event(event_id, work)
+
+    # --- what the runtime reports ----------------------------------------------------------------------------
+    def delivery_unsure(self, message_id, event_id=None):
+        """A message that started no turn is never typed again: the receiver's lead decides (for the orchestrator, the
+        human)."""
+        def work():
+            message = self.message(message_id)
+            if not message or message['state'] in ('done', 'dropped', 'held'):
+                return 'nothing to do'
+            self.mark(message_id, 'held')
+            role = message['to_role']
+            if role == TOP:
+                return 'needs the human'
+            self.note_to(LEAD_OF[role], 'lead', NOTES['undelivered'].format(role=role, name=self.name(role),
+                         text=' '.join(message['body'].split())[:300]), what=f'about the {role}', request=message['request'])
+            return 'told the ' + LEAD_OF[role]
+        return self.event(event_id, work)
+
+    def turn_failed(self, event_id, role, what='ended'):
+        """A turn that ended without a reply (a crash, a stall twice over, a cleared conversation)."""
+        def work():
+            self.db.execute("UPDATE messages SET state = 'done', changed = ? WHERE to_role = ? AND state IN ('typed', 'started')",
+                            (self.now(), role))
+            held = self.held(role)
+            if not held:
+                return 'nothing owed'
+            if role == TOP:
+                return 'needs the human'
+            items = ', '.join(self.label(r) for r in held)
+            self.note_to(LEAD_OF[role], 'lead', NOTES['failed'].format(role=role, name=self.name(role), what=what, items=items),
+                         what=f'about the {role}', request=held[0]['id'])
+            return 'told the ' + LEAD_OF[role]
+        return self.event(event_id, work)
+
+    # --- time passes -----------------------------------------------------------------------------------------
+    def covered(self, request, busy):
+        """Whether something will move this request by itself: its holder is at work or has mail coming, waits on its
+        own job, has asked someone else for part of it, or waits for the human."""
+        holder = request['holder']
+        if busy.get(holder):
+            return True
+        if self.one("SELECT 1 FROM messages WHERE (to_role = ? AND state IN ('queued', 'typed', 'started')) "
+                    "OR (sender = ? AND state IN ('queued', 'typed'))", (holder, holder)):
+            return True  # Mail on its way to it, its turn running, or its own mail not yet started.
+        if self.one('SELECT 1 FROM timers WHERE role = ?', (holder,)):
+            return True
+        if self.issued(holder, parent=request['id']):
+            return True
+        if self.one("SELECT 1 FROM questions WHERE role = ? AND blocking = 1 AND state = 'open'", (holder,)):
+            return True
+        return False
+
+    @staticmethod
+    def levels(holder):
+        """Who is asked, step by step: the agent twice, then each lead above it once."""
+        chain, role = [holder, holder], holder
+        while role in LEAD_OF:
+            role = LEAD_OF[role]
+            chain.append(role)
+        return chain
+
+    def tick(self, busy=None, shutdown_on=False):
+        """Time passes. busy: {role: True} for agents whose turn is running. Returns the strip's outcomes: timers that
+        fell due, check-ins, leads told, and the stop when even the orchestrator could not go on."""
+        busy = busy or {}
+        if self.get('life') != 'running':
+            return []
+        with self.tx():
+            return self._tick(busy, shutdown_on)
+
+    def _tick(self, busy, shutdown_on):
+        now, outcomes = self.now(), []
+        since = self.get('shutdown_since')
+        if bool(shutdown_on) != (since is not None):
+            since = now if shutdown_on else None
+            self.put('shutdown_since', since)
+        for timer in self.rows('SELECT * FROM timers WHERE due <= ?', (now,)):
+            if busy.get(timer['role']):
+                continue
+            self.db.execute('DELETE FROM timers WHERE role = ?', (timer['role'],))
+            self.note_to(timer['role'], 'wake', NOTES['wake'], what='your PAIR-WAIT is over', request=timer['request'])
+            outcomes.append({'what': 'wake', 'role': timer['role']})
+        for question in self.rows("SELECT * FROM questions WHERE blocking = 1 AND state = 'open'"):
+            if shutdown_on and now - max(question['at'], since or now) >= AWAY_AFTER:
+                self.db.execute("UPDATE questions SET state = 'expired' WHERE id = ?", (question['id'],))
+                self.note_to(question['role'], 'away', NOTES['away'].format(minutes=int((now - question['at']) // 60),
+                             question=' '.join(question['text'].split())[:300]), what='the human is away')
+                outcomes.append({'what': 'away', 'role': question['role']})
+        handled = set()
+        for request in self.rows("SELECT * FROM requests WHERE state = 'open' ORDER BY id"):
+            holder = request['holder']
+            incident = self.one("SELECT * FROM incidents WHERE request = ? AND state = 'open'", (request['id'],))
+            if self.covered(request, busy):
+                if incident:
+                    self.db.execute('UPDATE incidents SET acted = ? WHERE id = ?', (now, incident['id']))
+                continue
+            if holder in handled:
+                continue  # One check-in per agent at a time: its oldest stalled request first.
+            handled.add(holder)
+            if not incident:
+                self.db.execute("INSERT INTO incidents (request, holder, stage, since, acted, state) VALUES (?, ?, 0, ?, ?, 'open')",
+                                (request['id'], holder, now, now))
+                continue
+            if now - incident['acted'] < STEP:
+                continue
+            outcome = self._climb(request, incident)
+            outcomes.append(outcome)
+            if outcome['what'] == 'stopped':
+                break
+        return outcomes
+
+    def _ways(self, role):
+        if role in LEAVES:
+            return (f'If it is finished, write your report now (plain text). If you need an answer, PAIR-REQUEST {LEAD_OF[role]}. '
+                    'If a job of your own is still running, PAIR-WAIT 10m.')
+        return ('Answer it (PAIR-REPLY' + (', or PAIR-RESULT for a finished plan' if role == 'auditor' else '') + '), ask for what '
+                'you need (PAIR-REQUEST), or PAIR-WAIT 10m while a job of your own runs.' + (
+                    ' If the whole job is finished, PAIR-DONE.' if role == TOP else ''))
+
+    def _climb(self, request, incident):
+        """One more step of the ladder for a request nobody is moving."""
+        holder, stage, now = request['holder'], incident['stage'], self.now()
+        chain = self.levels(holder)
+        minutes = int((now - incident['since']) // 60)
+        item = self.label(request)
+        if stage >= len(chain):
+            # Even the last one asked did not move it. The orchestrator is the final backup.
+            text = f"The relay stopped: nobody could move {item} after {minutes} minutes; the orchestrator was the last asked."
+            self._stop('stuck', text)
+            return {'what': 'stopped', 'why': text}
+        target = chain[stage]
+        self.db.execute('UPDATE incidents SET stage = ?, acted = ? WHERE id = ?', (stage + 1, now, incident['id']))
+        if target == holder:
+            also = [self.label(r) for r in self.held(holder) if r['id'] != request['id']]
+            text = NOTES['probe' if stage == 0 else 'probe2'].format(item=item, minutes=minutes, ways=self._ways(holder))
+            if also:
+                text += ' You also hold: ' + ', '.join(also) + '.'
+            self.note_to(holder, 'probe', text, what=f'check-in on {item}', request=request['id'])
+            return {'what': 'check-in', 'role': holder, 'number': request['id'], 'minutes': minutes, 'stage': stage + 1}
+        probes = self.rows("SELECT * FROM messages WHERE kind = 'probe' AND request = ? AND to_role = ? ORDER BY id", (request['id'], holder))
+        seen = [p for p in probes if p['state'] == 'done']
+        unseen = [p for p in probes if p['state'] in ('held', 'queued', 'typed')]
+        how = ('Two check-ins were answered without progress.' if len(seen) >= 2 else
+               'The check-ins could not be shown to it (its pane may be busy or waiting on a question).' if unseen and not seen else
+               f'{len(seen)} of {len(probes)} check-ins were answered, without progress.')
+        last = self.one("SELECT text FROM log WHERE role = ? AND kind = 'reply' ORDER BY id DESC LIMIT 1", (holder,))
+        up = ('ask the human with PAIR-ASK, or end with PAIR-DONE and say what is open' if target == TOP else
+              f'raise it with PAIR-REQUEST {LEAD_OF[target]}')
+        self.note_to(target, 'lead', NOTES['lead'].format(role=holder, name=self.name(holder), item=item, minutes=minutes, probes=how,
+                     last=' '.join((last or {}).get('text', '').split())[:200] or '(nothing)', number='#%d' % request['id'], up=up),
+                     what=f'about the {holder}', request=request['id'])
+        return {'what': 'lead told', 'role': holder, 'lead': target, 'number': request['id'], 'minutes': minutes, 'stage': stage + 1}
+
+    # --- views -----------------------------------------------------------------------------------------------
+    def notes(self):
+        return self.rows('SELECT * FROM notes ORDER BY id')
+
+    def status_view(self):
+        """What the strip, the menu and `agent-pair status` show."""
+        life, reason = self.get('life'), self.get('end_reason')
+        questions = self.questions()
+        blocking = [q for q in questions if q['blocking']]
+        if life == 'stopped':
+            mode, why = 'stopped', {'stuck': 'needs you', 'loop': 'needs you'}.get(reason, reason or 'done')
+        elif life == 'paused':
+            mode, why = 'paused', 'by you'
+        elif blocking:
+            mode, why = 'waiting', 'needs you'
+        else:
+            mode, why = 'running', ''
+        first = (blocking or questions or [None])[0]
+        ready = self.get('ready') or []
+        holds = {role: [self.label(r) for r in self.held(role)] for role in ROLES}
+        timers = {row['role']: row['due'] for row in self.rows('SELECT * FROM timers')}
+        view = {'shape': 'four', 'version': SCHEMA_VERSION, 'order': list(ROLES), 'mode': mode, 'reason': why, 'life': life,
+                'question': ({'text': first['text'], 'asked': first['at'], 'by': first['role'], 'id': first['id'],
+                              'blocking': bool(first['blocking'])} if first else None),
+                'questions': [{'text': q['text'], 'asked': q['at'], 'by': q['role'], 'id': q['id'], 'blocking': bool(q['blocking'])}
+                              for q in questions],
+                'notes': self.one('SELECT COUNT(*) AS n FROM notes')['n'], 'holds': holds, 'waits': timers, 'ready': ready,
+                'paused': self.get('pause'), 'end_reason': reason,
+                'open': [{'number': r['id'], 'kind': r['kind'], 'from': r['issuer'], 'holder': r['holder']} for r in
+                         self.rows("SELECT * FROM requests WHERE state = 'open' ORDER BY id")]}
+        view.update({role + '_ready': role in ready for role in ROLES})
+        return view

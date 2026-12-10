@@ -14,13 +14,14 @@ kinds; safe tokens only); `workspace-control menu-do PANE CTX PATH` runs an acti
 import importlib.machinery
 import importlib.util
 import json
+import contextlib
 import os
 from pathlib import Path
 import re
 import shlex
-import shutil
 import subprocess
 import tempfile
+import textwrap
 import time
 
 HOME = Path.home()
@@ -116,7 +117,7 @@ def relay_master(facts):
     mode = status.get('mode', 'running')
     rows = []
     if question_text(status):
-        rows.append(Row('Question for you (1)', do='relay/answer'))
+        rows.append(Row(f'Question for you (1) · from the {question_from(relay)[0]}', do='relay/answer'))
     if relay.get('notes'):
         count = relay.get('notes_count') or 0
         rows.append(Row(f'Notes for you ({count})' if count else 'Notes for you', do='relay/read/notes'))
@@ -305,7 +306,7 @@ def relay_menu(path, rest, facts):
         elif mode in ('paused', 'waiting'):
             rows.append(Row('Resume relay', do='relay/resume'))
         if question_text(status):
-            rows.append(Row('Answer question', do='relay/answer'))
+            rows.append(Row(f"Answer the {question_from(relay)[0]}'s question", do='relay/answer'))
         # Skip only for a pair's outstanding coder report (Codex's review: four agents have no rounds to skip).
         if not four and status.get('ball') == 'coder' and status.get('open_round'):
             rows.append(Row(more('Skip coder report'), go='relay/skip'))
@@ -343,6 +344,55 @@ def question_text(status):
     if isinstance(question, dict):
         return str(question.get('text') or '')
     return str(question or '')
+
+
+# The Workspace palette, as on the pane labels and the relay strip (a colour means one thing
+# everywhere and is reused in every terminal-like view): who wrote it in its role's colour, a time in blue, the words
+# to read in pure white; grey only for side remarks.
+ROLE_COLOURS = {'orchestrator': '#cba6f7', 'coder': '#ffa891', 'researcher': '#6cf3dc', 'auditor': '#f5c451',
+                'you': '#ff91c8', 'relay': '#e4e4e4'}
+TIME_COLOUR, TEXT_COLOUR, SIDE_COLOUR = '#89b4fa', '#ffffff', '#9698a8'
+
+
+def headed(ws, when, role, who, said=''):
+    """One heading line, the same in every box: the time (blue), who (its role's colour, bold), then what it did."""
+    line = f'<span foreground="{TIME_COLOUR}"><b>{ws.markup(when)}</b></span>   ' if when else ''
+    if who:
+        line += f'<span foreground="{ROLE_COLOURS.get(role, TEXT_COLOUR)}"><b>{ws.markup(who)}</b></span>'
+    if said:
+        line += f' <span foreground="{TEXT_COLOUR}">{ws.markup(said)}</span>'
+    return line
+
+
+def words(ws, text):
+    """The words to read, in pure white, line by line: the Workspace's markup() turns every control character,
+    line breaks too, into a space, which put a wrapped question back on one line as wide as the screen (seen on a
+    photograph of the real box, 2026-12-10; the tests' stand-in markup had hidden it)."""
+    return '\n'.join(f'<span foreground="{TEXT_COLOUR}">{ws.markup(line)}</span>' if line.strip() else ''
+                     for line in text.split('\n'))
+
+
+def question_from(relay):
+    """Who asked the relay's open question: (role, pane name, 'HH:MM' or ''). The status names the member in 'by';
+    without it the orchestrator asked (the only member that could, before 2026-12-10)."""
+    question = (relay.get('status') or {}).get('question')
+    question = question if isinstance(question, dict) else {}
+    role = str(question.get('by') or 'orchestrator')
+    name = (((relay.get('config') or {}).get('roles') or {}).get(role) or {}).get('name') or ''
+    asked = question.get('asked')
+    when = ''
+    if isinstance(asked, (int, float)) and not isinstance(asked, bool):
+        day = time.strftime('%Y-%m-%d', time.localtime(asked))
+        when = time.strftime('%H:%M' if day == time.strftime('%Y-%m-%d') else '%d %b %H:%M', time.localtime(asked))
+    return role, name, when
+
+
+def wrapped(text, width=88):
+    """Text for a dialog, wrapped line by line: zenity's form never wraps its label, so one long paragraph made the
+    answer box as wide as the screen (fixed in agent-pair 2026-12-08, missed here 2026-12-09). Lists keep their lines."""
+    lines = [textwrap.fill(' '.join(line.split()), width, subsequent_indent='  ' if line.lstrip()[:2] in ('- ', '* ') else '')
+             if line.strip() else '' for line in text.strip().splitlines()]
+    return '\n'.join(lines)
 
 
 def split_menu(path, rest, facts):
@@ -788,8 +838,70 @@ def arrange(ws, facts, how):
     ws.tmux('select-pane', '-t', facts['pane'], check=False)
 
 
-def own_window(ws, title, command):
-    ws.spawn(['ghostty', '--title=' + title, '-e', *command])
+NOTE_LINE = re.compile(r'- (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) · ([^:\n]+): ?(.*)')
+
+
+def read_notes(path):
+    """A relay's notes for the human, oldest first: [{'day', 'time', 'who', 'text'}]. agent-pair writes each as
+    '- 2026-12-10 13:46 · Auditor: text', a note's further lines indented under it."""
+    notes = []
+    try:
+        lines = Path(path).read_text().splitlines()
+    except OSError:
+        return notes
+    for line in lines:
+        match = NOTE_LINE.fullmatch(line)
+        if match:
+            notes.append({'day': match[1], 'time': match[2], 'who': match[3].strip(), 'text': match[4]})
+        elif line.strip() and notes:
+            notes[-1]['text'] += '\n' + line.strip()
+        elif line.strip():
+            notes.append({'day': '', 'time': '', 'who': '', 'text': line.strip()})
+    return notes
+
+
+def notes_markup(ws, relay, notes, budget=30):
+    """The notes as a dialog's text, newest first: the time in grey, who wrote it in its role's colour, then the note
+    (in the text file one had to read carefully for who said what and when). Only as many as
+    fit the box (budget, in lines); the rest are in the file. Returns (markup, lines)."""
+    roles = (relay.get('config') or {}).get('roles') or {}
+    today = time.strftime('%Y-%m-%d')
+    blocks, used = [], 0
+    for note in reversed(notes):
+        body = wrapped(note['text'])
+        lines = body.count('\n') + 3
+        if blocks and used + lines > budget:
+            break
+        role = note['who'].lower()
+        name = (roles.get(role) or {}).get('name') or ''
+        who = note['who'] + (' · ' + name if name else '')
+        when = note['time']
+        if note['day'] and note['day'] != today:
+            with contextlib.suppress(ValueError):
+                when = time.strftime('%d %b', time.strptime(note['day'], '%Y-%m-%d')) + ' ' + note['time']
+        head = headed(ws, when, role, who)
+        blocks.append((head + '\n' if head else '') + words(ws, body))
+        used += lines
+    older = len(notes) - len(blocks)
+    if older:
+        blocks.append(f'<span foreground="{SIDE_COLOUR}">{older} older note{"s" if older != 1 else ""} in the notes file.</span>')
+        used += 2
+    return '\n\n'.join(blocks), used
+
+
+def notes_box(ws, relay):
+    path = Path(relay['dir']) / 'notes.md'
+    notes = read_notes(path)
+    if not notes:
+        ws.spawn(['gnome-text-editor', path])  # Nothing this box can read: the file itself.
+        return
+    text, lines = notes_markup(ws, relay, notes)
+    result = ws.run(['zenity', '--list', '--title=' + relay_label(relay) + f' · Notes for you ({len(notes)})',
+                     '--width=700', f'--height={min(900, 190 + 21 * lines)}', '--text=' + text, '--column=ID',
+                     '--column=Action', '--hide-column=1', '--print-column=1', '--hide-header', '--ok-label=Open',
+                     '--cancel-label=Close', 'file', 'Open the notes file'], check=False, env=ws.themed())
+    if result.returncode == 0 and result.stdout.strip() == 'file':
+        ws.spawn(['gnome-text-editor', path])
 
 
 def relay_action(ws, facts, what):
@@ -811,9 +923,15 @@ def relay_action(ws, facts, what):
     elif parts[0] == 'answer':
         question = question_text(relay['status'])
         shown = question if len(question) <= 1500 else question[:1500] + '…'
-        result = ws.run(['zenity', '--forms', '--title=' + relay_label(relay) + ' · The orchestrator asks', '--width=640',
-                         '--text=' + ws.markup(shown), '--add-multiline-entry=Your answer', '--ok-label=Send answer'],
-                        check=False, env=ws.themed())
+        role, name, when = question_from(relay)
+        who = role.title() + (' · ' + name if name else '')
+        # The same heading as a note: time, who, then what it did. A relay that waits for the human says so.
+        stuck = relay['status'].get('mode') == 'waiting' and 'need' in str(relay['status'].get('reason') or '')
+        head = headed(ws, when, role, who, 'cannot go on without you' if stuck else 'asks you')
+        result = ws.run(['zenity', '--forms', '--title=' + relay_label(relay) + (f' · The {role} needs you' if stuck else
+                                                                                f' · The {role} asks'), '--width=640',
+                         '--text=' + head + '\n\n' + words(ws, wrapped(shown)), '--add-multiline-entry=Your answer',
+                         '--ok-label=Send answer'], check=False, env=ws.themed())
         answer = result.stdout.strip() if result.returncode == 0 else ''
         if answer:
             if legacy:
@@ -825,8 +943,13 @@ def relay_action(ws, facts, what):
                     run_tool([PAIR_BIN, 'control', directory, 'answer', '--text-file', file.name])
                 finally:
                     os.unlink(file.name)
+    elif parts[0] == 'read' and parts[1] == 'notes':
+        notes_box(ws, relay)
+    elif parts[0] == 'read' and facts.get('pane') and not legacy:
+        # In colours, as a tab of this workspace; the text editor showed them plain.
+        ws.relay_view(facts['pane'], directory, parts[1], relay.get('number'))
     elif parts[0] == 'read':
-        name = {'conversation': 'conversation.md', 'notes': 'notes.md', 'log': 'relay.log'}[parts[1]]
+        name = {'conversation': 'conversation.md', 'log': 'relay.log'}[parts[1]]
         ws.spawn(['gnome-text-editor', Path(directory) / name])
     elif parts[0] == 'strip':
         run_tool([PAIR_BIN, 'move-relay', directory, parts[1]])
@@ -922,15 +1045,11 @@ def do(ws, pane_id, ctx, path):
     elif head == 'open-folder':
         ws.spawn(['xdg-open', git_root(facts['cwd']) or facts['root'] or facts['cwd']])
     elif head == 'usage':
-        # Its own window (Resources used to take over the whole workspace); closing it ends it.
-        monitor = 'watch -n 2 nvidia-smi' if shutil.which('nvidia-smi') else shlex.join(
-            ['bash', '-c', "printf '%s\\n' 'NVIDIA telemetry is unavailable on this computer.' 'Press Enter to close this panel.'; read -r"])
-        own_window(ws, 'Resources', ['tmux', '-L', 'workspace-resources', '-f', '/dev/null', 'new-session', 'htop', ';',
-                                     'split-window', '-v', '-l', '45%', monitor, ';',
-                                     'set', 'status', 'off', ';', 'set', 'mouse', 'on', ';',
-                                     'set', 'destroy-unattached', 'on'])
+        # A tab of this workspace (its own window opened on top of the agents and had to be
+        # closed to get back). The tab strip shows while a workspace has more than one tab; a click switches.
+        ws.resources(pane, 'usage')
     elif head == 'jobs':
-        own_window(ws, 'Agent jobs', ['watch', '-n', '5', str(BUDGET_BIN)])
+        ws.resources(pane, 'jobs')
     elif head == 'new-workspace':
         folder = ws.new_folder()
         if folder:

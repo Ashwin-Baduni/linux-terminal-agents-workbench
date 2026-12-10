@@ -60,6 +60,7 @@ class FourWithFakes(unittest.TestCase):
         poweroff.write_text(f'#!/bin/sh\necho off >> {shlex.quote(str(self.marker))}\n')
         poweroff.chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE', 'DISPLAY', 'WAYLAND_DISPLAY')}
+        self.env.setdefault('AGENT_PAIR_FOUR_PROTOCOL', '2')  # These are the version-2 tests; version 3's are in v3/tests.
         self.env.update(WORKSPACE_TMUX_SOCKET=self.socket, AGENT_PAIR_STATE=str(self.tmp / 'state'),
                         AGENT_PAIR_CLAIMS=str(self.tmp / 'claims'), AGENT_PAIR_BIN=str(PAIR),
                         AGENT_PAIR_WORKSPACE_PY=str(WORKSPACE), WORKSPACE_AGENT_PAIR=str(PAIR),

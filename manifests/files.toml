@@ -241,6 +241,12 @@ target = ".config/tmux/workspace.conf"
 
 [[file]]
 component = "workspace"
+source = "payload/workspace/tmux/workspace-tabs.sh"
+target = ".config/tmux/workspace-tabs.sh"
+mode = "755"
+
+[[file]]
+component = "workspace"
 source = "payload/workspace/tmux/agent-terminal.conf"
 target = ".config/tmux/agent-terminal.conf"
 
@@ -341,6 +347,21 @@ component = "agents"
 source = "payload/agents/bin/agent-budget"
 target = ".local/bin/agent-budget"
 mode = "755"
+
+[[file]]
+component = "agents"
+source = "payload/agents/v3/words.py"
+target = ".local/share/agent-pair/v3/words.py"
+
+[[file]]
+component = "agents"
+source = "payload/agents/v3/policy.py"
+target = ".local/share/agent-pair/v3/policy.py"
+
+[[file]]
+component = "agents"
+source = "payload/agents/v3/controls.py"
+target = ".local/share/agent-pair/v3/controls.py"
 
 [[file]]
 component = "agents"

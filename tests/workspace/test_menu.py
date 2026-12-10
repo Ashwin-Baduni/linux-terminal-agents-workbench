@@ -6,6 +6,7 @@ Run: tests/run.py menu   (instant; or run this file directly)
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -224,12 +225,12 @@ class Relays(unittest.TestCase):
         self.assertEqual(labels(menu.build('relay/end', pair))[0], 'Unpair (both chats stay)')
         four = EveryPath.SCENARIOS['four member']
         self.assertEqual(menu.build('relay', four).title, 'Relay 2')
-        self.assertEqual(labels(menu.build('relay', four)), ['Status', 'Pause relay', 'Answer question', 'Read', 'Strip',
+        self.assertEqual(labels(menu.build('relay', four)), ['Status', 'Pause relay', "Answer the orchestrator's question", 'Read', 'Strip',
                                                              'End', 'Back'])
         self.assertEqual(labels(menu.build('relay/strip', four))[:4], ['  Top', '  Bottom', '✓ Left', '  Right'])
         self.assertEqual(labels(menu.build('relay/end', four))[0], 'Unpair (all four chats stay)')
         legacy = EveryPath.SCENARIOS['legacy four member']
-        self.assertEqual(labels(menu.build('relay', legacy))[:3], ['Status', 'Pause relay', 'Answer question'])
+        self.assertEqual(labels(menu.build('relay', legacy))[:3], ['Status', 'Pause relay', "Answer the orchestrator's question"])
         self.assertEqual(labels(menu.build('relay/end', legacy))[0], 'Unpair (all four chats stay)')
 
     def test_skip_is_only_for_a_pair_report(self):
@@ -295,7 +296,7 @@ class RelayFolders(unittest.TestCase):
             def run(args, **kwargs):
                 return mock.Mock(returncode=0, stdout=answer + '\n')
 
-            markup = staticmethod(lambda text: text)
+            markup = staticmethod(lambda text: re.sub(r'[\x00-\x1f\x7f]', ' ', str(text)))  # As the real one.
             themed = staticmethod(lambda: {})
             dialog = staticmethod(lambda *args: None)
 
@@ -324,6 +325,104 @@ class RelayFolders(unittest.TestCase):
         for what in ('pause', 'resume', 'end', 'status'):
             self.assertEqual(self.calls(legacy, what), [[c, what, legacy['dir']]], what)
         self.assertEqual(self.calls(legacy, 'answer'), [[c, 'answer', legacy['dir'], 'Use the 3090']])
+
+    def test_the_answer_box_names_who_asked_and_wraps_the_question(self):
+        # The box used to say not who asked, and one long paragraph made it as wide as the screen.
+        long = ('I cannot send to the coder directly. ' * 12).strip() + '\n\nResult so far:\n- Round 1 and round 2: ' \
+            + 'both confirmed. ' * 10 + '\n- Round 4: not delivered.'
+        directory = self.folder('pairs', 'ask', {'shape': 'four', 'number': 2, 'roles': {
+            'orchestrator': {'name': 'Agent 1'}, 'auditor': {'name': 'Agent 3'}}},
+            {'mode': 'running', 'question': {'text': long, 'asked': 1796890647.9}})
+        relay = menu.relay_facts(directory)
+        self.assertEqual(menu.question_from(relay)[:2], ('orchestrator', 'Agent 1'))
+        seen = []
+
+        class Ws:
+            @staticmethod
+            def run(args, **kwargs):
+                seen.append(args)
+                return mock.Mock(returncode=1, stdout='')
+
+            markup = staticmethod(lambda text: re.sub(r'[\x00-\x1f\x7f]', ' ', str(text)))  # As the real one.
+            themed = staticmethod(lambda: {})
+
+        menu.relay_action(Ws, {'relay': relay}, 'answer')
+        shown = next(a for a in seen[0] if a.startswith('--text='))[len('--text='):]
+        head, body = shown.split('\n\n', 1)
+        self.assertIn('Orchestrator · Agent 1', head)
+        self.assertIn('asks you', head)
+        # One palette: the time first and blue, who in its role's colour, the words pure white.
+        self.assertLess(head.index(menu.TIME_COLOUR), head.index(menu.ROLE_COLOURS['orchestrator']))
+        self.assertIn(menu.TEXT_COLOUR, body)
+        self.assertNotIn(menu.SIDE_COLOUR, shown)  # Nothing the human has to read is grey.
+        self.assertIn('The orchestrator asks', next(a for a in seen[0] if a.startswith('--title=')))
+        plain = re.sub(r'<[^>]+>', '', body)
+        self.assertLessEqual(max(len(line) for line in plain.splitlines()), 88)
+        self.assertIn('\n- Round 4: not delivered.', plain)  # A list keeps its lines.
+        # A question another member asked (the status names it in 'by') is headed with that member.
+        relay['status']['question']['by'] = 'auditor'
+        self.assertEqual(menu.question_from(relay)[:2], ('auditor', 'Agent 3'))
+        # A relay that waits for the human says so, in the same heading.
+        relay['status'].update(mode='waiting', reason='needs you')
+        seen.clear()
+        menu.relay_action(Ws, {'relay': relay}, 'answer')
+        stuck = next(a for a in seen[0] if a.startswith('--text='))
+        self.assertIn('cannot go on without you', stuck.split('\n\n', 1)[0])
+        self.assertIn(menu.ROLE_COLOURS['auditor'], stuck)
+        self.assertEqual(menu.wrapped('one\n\ntwo'), 'one\n\ntwo')
+
+    def test_notes_open_in_a_box_newest_first_with_who_and_when_in_colour(self):
+        # The text file had to be read carefully for who said what and when.
+        directory = self.folder('pairs', 'notes', {'shape': 'four', 'number': 2, 'roles': {
+            'auditor': {'name': 'Agent 3'}, 'coder': {'name': 'Agent 4'}}}, {'mode': 'running'})
+        (directory / 'notes.md').write_text(
+            '- 2026-12-09 23:10 · Coder: tests are slow\n'
+            '- 2026-12-10 13:46 · Auditor: The coder and I are stuck in a hold loop.\n  - no files changed\n')
+        notes = menu.read_notes(directory / 'notes.md')
+        self.assertEqual([(n['who'], n['time']) for n in notes], [('Coder', '23:10'), ('Auditor', '13:46')])
+        self.assertEqual(notes[1]['text'], 'The coder and I are stuck in a hold loop.\n- no files changed')
+        relay = menu.relay_facts(directory)
+        seen, opened = [], []
+
+        class Ws:
+            @staticmethod
+            def run(args, **kwargs):
+                seen.append(args)
+                return mock.Mock(returncode=1, stdout='')
+
+            markup = staticmethod(lambda text: re.sub(r'[\x00-\x1f\x7f]', ' ', str(text)))  # As the real one.
+            themed = staticmethod(lambda: {})
+            spawn = staticmethod(lambda args, **kwargs: opened.append(args))
+
+        menu.relay_action(Ws, {'relay': relay}, 'read/notes')
+        self.assertEqual(opened, [])  # A box, not the text editor.
+        title = next(a for a in seen[0] if a.startswith('--title='))
+        shown = next(a for a in seen[0] if a.startswith('--text='))
+        self.assertIn('Notes for you (2)', title)
+        self.assertLess(shown.index('Auditor · Agent 3'), shown.index('Coder · Agent 4'))  # Newest first.
+        self.assertIn(menu.ROLE_COLOURS['auditor'], shown)
+        self.assertIn(menu.ROLE_COLOURS['coder'], shown)
+        self.assertIn(menu.TIME_COLOUR, shown)  # Times are blue, as on the relay strip.
+        self.assertNotIn(menu.SIDE_COLOUR, shown)
+        self.assertIn('09 Dec 23:10', shown)  # Another day shows its date.
+        # Its one row opens the file itself; a relay folder with notes the box cannot read opens the file at once.
+        Ws.run = staticmethod(lambda args, **kwargs: mock.Mock(returncode=0, stdout='file\n'))
+        menu.relay_action(Ws, {'relay': relay}, 'read/notes')
+        self.assertEqual(opened, [['gnome-text-editor', directory / 'notes.md']])
+        many = [{'day': '2026-12-10', 'time': '10:00', 'who': 'Coder', 'text': 'x'}] * 40
+        markup, lines = menu.notes_markup(Ws, relay, many)
+        self.assertLessEqual(lines, 34)
+        self.assertIn('older notes in the notes file', markup)
+
+    def test_system_usage_and_agent_jobs_open_as_tabs_of_the_workspace(self):
+        calls = []
+        ws = mock.Mock()
+        ws.resources = lambda pane, what: calls.append((pane, what))
+        with mock.patch.object(menu, 'gather', lambda *a, **k: {'pane': '%7'}):
+            menu.do(ws, '%7', 'c,1,1', 'usage')
+            menu.do(ws, '%7', 'c,1,1', 'jobs')
+        self.assertEqual(calls, [('%7', 'usage'), ('%7', 'jobs')])
+        ws.spawn.assert_not_called()  # No window of its own on top of the agents.
 
     def test_starting_four_agents_joins_them_through_agent_pair(self):
         made = []
@@ -372,8 +471,8 @@ class RelayStripFirstList(unittest.TestCase):
     def test_questions_and_notes_come_first_with_a_count_then_resume(self):
         relay = dict(self.strip(mode='paused', question={'text': 'Which GPU?'}), notes=True, notes_count=3)
         paused = menu.build('.', facts(kind='relay', relay=relay))
-        self.assertEqual(labels(paused)[:3], ['Question for you (1)', 'Notes for you (3)', 'Resume relay'])
-        self.assertEqual(row(paused, 'Question for you (1)').do, 'relay/answer')
+        self.assertEqual(labels(paused)[:3], ['Question for you (1) · from the orchestrator', 'Notes for you (3)', 'Resume relay'])
+        self.assertEqual(row(paused, 'Question for you (1) · from the orchestrator').do, 'relay/answer')
         self.assertEqual(row(paused, 'Notes for you (3)').do, 'relay/read/notes')
         done = menu.build('.', facts(kind='relay', relay=self.strip(mode='stopped')))
         self.assertIn('Close relay strip', labels(done))

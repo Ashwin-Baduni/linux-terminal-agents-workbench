@@ -2,7 +2,7 @@
 
 ## Latest offline run — 2026-12-10
 
-These suites ran for "Workspace v12". Each installed that checkout into a scratch home with every component staged, the optional OpenCode one included.
+These suites ran for "Workspace v13". Each installed that checkout into a scratch home with every component staged, the optional OpenCode one included.
 
 | Suite | Result |
 |---|---|
@@ -16,12 +16,16 @@ These suites ran for "Workspace v12". Each installed that checkout into a scratc
 | Numbered agent panes | 7 passed |
 | Open on paths with spaces | 5 passed |
 | An agent started inside another agent's pane | 2 passed |
-| Right-click menus, every path | 30 passed |
+| Right-click menus, every path, the answer and notes boxes and the tool tabs | 33 passed |
 | Right-click menus in a real tmux client | 9 passed, 1 skipped (it applies only while Pair four agents is switched off) |
-| Four-agent routing policy | 36 passed |
-| Four stand-in agents end to end | 9 passed |
+| Four agents, version 3: the reply reader, with 207 real replies | 11 passed |
+| Four agents, version 3: the rules, with a fake clock | 38 passed |
+| Four agents, version 3: stand-in agents end to end | 7 passed |
+| Four agents, version 2: routing policy | 36 passed |
+| Four agents, version 2: stand-in agents end to end | 9 passed |
+| Relay inputs applied before they are consumed | 10 passed |
 | OpenCode wrapper and sandbox | 48 passed with the online proxy check, 1 skipped because OpenCode itself was not installed |
-| `agent-budget` | 32 of 32 checks passed |
+| `agent-budget` | skipped its checks because another program was running; unchanged since it passed 32 of 32 earlier the same day |
 | Offline relay | 169 passed |
 
 The installer and OpenCode suites were run a second time with `WORKBENCH_ONLINE=1` for their online checks. The desktop rehearsal was not repeated for this run, and no relay with real, signed-in agents is part of these tests.

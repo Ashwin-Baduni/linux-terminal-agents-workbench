@@ -247,29 +247,31 @@ def relay_svg():
         lines.extend(new)
         frames.append((seconds, relay_frame({**ready, **states}, relay_state, flag, list(lines))))
 
+    # Version 3 of the four-agent rules: what the strip names is the message's kind ('the task', 'request', 'plan')
+    # or the policy's own words for it ('reply to your request #12', 'result of plan #14').
     step(2.6, {'orchestrator': 'Working'},
-         passed('21:00', 'You', 'Orchestrator', 'message', '412', 'Add a CSV and a PDF export to the reports page.'))
+         passed('21:00', 'You', 'Orchestrator', 'the task', '412', 'Add a CSV and a PDF export to the reports page.'))
     step(2.6, {'orchestrator': 'Finished', 'researcher': 'Working'},
-         passed('21:04', 'Orchestrator', 'Researcher', 'message', '1,206',
+         passed('21:04', 'Orchestrator', 'Researcher', 'request', '1,206',
                 'Which export formats do people ask for, and which PDF library fits what we already use?'))
     step(2.6, {'orchestrator': 'Working', 'researcher': 'Finished'},
-         passed('21:19', 'Researcher', 'Orchestrator', 'message', '2,318',
+         passed('21:19', 'Researcher', 'Orchestrator', 'reply to your request #12', '2,318',
                 'CSV first, then PDF. The PDF library already in the project covers tables and page breaks.'))
     step(2.6, {'orchestrator': 'Finished', 'researcher': 'Finished', 'auditor': 'Working'},
-         passed('21:31', 'Orchestrator', 'Auditor', 'plan v1', '3,140',
-                'Plan v1: three steps, each with its own test. Step 1 is the CSV export.'))
+         passed('21:31', 'Orchestrator', 'Auditor', 'plan', '3,140',
+                'Three steps, each with its own test. Step 1 is the CSV export.'))
     step(2.6, {'orchestrator': 'Finished', 'researcher': 'Finished', 'auditor': 'Finished', 'coder': 'Working'},
-         passed('21:33', 'Auditor', 'Coder', 'step', '702', 'Step 1: add the CSV export and a test for each column.')
+         passed('21:33', 'Auditor', 'Coder', 'request', '702', 'Step 1: add the CSV export and a test for each column.')
          + said('21:35', 'The PC shuts down once every pair is done', AMBER,
                 'on for every pair; a 15-minute warning first, which you can cancel'),
          flag='⏻ PC off when done')
     step(3.0, {'orchestrator': 'Finished', 'researcher': 'Finished', 'auditor': 'Finished', 'coder': 'Working'},
-         said('22:40', 'Paused by you', AMBER, 'the coder finishes what is running; its checkpoint goes up the relay'),
+         said('22:40', 'Paused by you', AMBER, 'checkpoint asked from the coder'),
          relay_state='Paused', flag='⏻ PC off when done')
     step(2.4, {'orchestrator': 'Finished', 'researcher': 'Finished', 'auditor': 'Finished', 'coder': 'Working'},
          said('22:52', 'Resumed.'), flag='⏻ PC off when done')
     step(2.6, {'orchestrator': 'Working', 'researcher': 'Finished', 'auditor': 'Finished', 'coder': 'Finished'},
-         passed('02:10', 'Auditor', 'Orchestrator', 'result of plan v1', '2,060',
+         passed('02:10', 'Auditor', 'Orchestrator', 'result of plan #14', '2,060',
                 'All three steps pass review; both exports match the reports page.'), flag='⏻ PC off when done')
     step(5.0, {'orchestrator': 'Finished', 'researcher': 'Finished', 'auditor': 'Finished', 'coder': 'Finished'},
          said('02:14', '✓ Finished: the orchestrator ended the relay with PAIR-DONE.', GREEN)

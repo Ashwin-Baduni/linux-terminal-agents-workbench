@@ -41,8 +41,20 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest offline run, on 2026-12-10, passed the repository, publication, installer, memory, copy, OpenCode and `agent-budget` suites, all nine workspace scenarios, the reopen, numbered-pane, open-path and foreign-agent tests, the right-click menu tests (also in a real tmux client), the four-agent relay tests and 169 offline relay tests. The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
+The latest offline run, on 2026-12-10, passed the repository, publication, installer, memory, copy and OpenCode suites, all nine workspace scenarios, the reopen, numbered-pane, open-path and foreign-agent tests, the right-click menu tests (also in a real tmux client), the four-agent relay tests for versions 2 and 3, the relay input-safety tests and 169 offline relay tests. The `agent-budget` suite last ran in full that morning. The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
 
 Sign-ins and a pair of authenticated agents still need your accounts. Hardware-specific display and voice behavior were not tested in the VM. Only Ubuntu 26.04, GNOME 50, Wayland and amd64 are currently accepted for a real install.
 
 [Installation](docs/install.md) explains merges and recovery. [Appearance](docs/appearance.md), [workspace use](docs/workspace.md), [shared memory](docs/memory.md) and [maintenance](docs/maintenance.md) document the setup and how to keep it public-safe.
+
+## Known and left open
+
+These are known and not fixed yet:
+
+- Version 3 of the four-agent relay has not been run live through a killed agent or a real reboot.
+- When several questions are open at once, the answer box shows the oldest one, with no way to pick another.
+- `PAIR-NOW` exists only for pairs, not for a relay of four.
+- The version-2 four-agent code still ships in `agent-pair`, so a relay started under it keeps its rules (`protocol` in its `config.json`).
+- A pair's message that is queued but not yet typed into the agent lives in memory only, so it is lost if the relay process dies.
+
+The relay's other known limitations are listed in [using the workspace](docs/workspace.md).
