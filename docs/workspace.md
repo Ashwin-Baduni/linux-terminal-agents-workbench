@@ -43,15 +43,19 @@ A new relay of four runs version 3 of its rules, which works like a person copyi
 
 | Word | Who | What it does |
 |---|---|---|
-| `PAIR-REQUEST <role>` | everyone | asks a direct partner for work or an answer; it gets a number and stays open until answered |
-| `PAIR-REPLY [#id]` | whoever was asked | answers a request and closes it |
-| `PAIR-FYI <role>` | everyone | informs a partner; nothing opens or closes |
+| `PAIR-REQUEST <role> [40m]` | everyone | asks a direct partner for work or an answer, optionally with how long the job runs; it gets a number and stays open until answered |
+| `PAIR-REPLY #id` | whoever was asked | answers a request and closes it |
+| `PAIR-FYI <role> [#id]` | everyone | informs a partner, for example progress on a request; nothing opens or closes |
+| `PAIR-ACCEPT #id` | whoever asked, or an agent above both | closes a request whose work arrived without `PAIR-REPLY`, with one line saying what was checked |
+| `PAIR-NOTHING` | everyone | the turn has nothing for anyone; nothing is sent |
 | `PAIR-HANDOFF` | orchestrator | gives the auditor a complete plan |
 | `PAIR-RESULT` | auditor | the checked result of the plan; only this closes a plan |
 | `PAIR-CANCEL #id` | whoever asked | withdraws a request |
 | `PAIR-NOTE` and `PAIR-ASK` | everyone | a note for you, or a real question for you; the answer goes back to the agent that asked |
 | `PAIR-STUCK` and `PAIR-DONE` | orchestrator | cannot go on without you; the whole job is finished |
-| `PAIR-WAIT 20m` | everyone | only for a job the agent started itself |
+| `PAIR-WAIT [#id] 40m` | everyone | only for a job the agent started itself, sized to the job (30 minutes without a time); a partner's message still reaches it at once |
+
+Every message the relay delivers ends with one relay line that says what the receiver does next, for example "When finished, answer under PAIR-REPLY #41". Large models get the short sentence, and other models get a longer reminder of the words, since small models forget them long after their brief. A `PAIR-RESULT` sent while work below the plan is still open is held, and the auditor is shown the open list; the numbered `PAIR-RESULT #p` alone then releases it. Waits are kept per request. An agent that keeps renewing its wait on one request for an hour, after at least two real wake-ups and with no new report, makes the relay tell its lead once, and a report repeated word for word does not count as progress. What you type to a member stays private and is never quoted to another agent.
 
 A reply with one malformed part sends nothing, and the agent gets a repair note at once. The coder's and the researcher's plain text goes to their lead. An agent that holds an open request and stays quiet is asked at 5 and 10 minutes, its lead is told at 15, and the next level at 20. The orchestrator is the last backup: when even it cannot go on, the relay stops, what was still open goes into Notes for you, and with PC shutdown on, the PC goes off. **Pause relay**, or a message to any member ending with `PAIR-PAUSE`, asks each busy agent for its own checkpoint. **Resume** writes only to an agent that has nothing else coming and tells the others with their next message. Typing to a member is otherwise private.
 

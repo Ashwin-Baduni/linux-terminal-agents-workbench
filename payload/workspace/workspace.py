@@ -556,7 +556,7 @@ def legacy_relay(directory, config):
 
 def relay_members(config):
     """A relay's members, top of the hierarchy first: {role: pane}. agent-pair's config gives 'order' and 'panes' for
-    both shapes (the shared contract, one-relay-plan-2026-12-09.md); a pair from before 'order' is orchestrator, coder;
+    both shapes (the shared contract); a pair from before 'order' is orchestrator, coder;
     an agent-chain relay lists 'members', its 'top' read as 'orchestrator'."""
     if config.get('panes'):
         panes = {('orchestrator' if r == 'top' else r): p for r, p in config['panes'].items()}

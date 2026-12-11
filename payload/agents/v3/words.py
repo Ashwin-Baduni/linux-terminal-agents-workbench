@@ -13,16 +13,18 @@ from dataclasses import dataclass, field
 ROLES = ('orchestrator', 'researcher', 'auditor', 'coder')
 # word -> who may use it ('all' or a role), whether it names a receiver, a request number, or a time
 WORDS = {
-    'REQUEST': {'who': 'all', 'takes': 'role'},
+    'REQUEST': {'who': 'all', 'takes': 'role'},      # + an optional shortest runtime: PAIR-REQUEST coder 40m
     'REPLY': {'who': 'all', 'takes': 'number?'},
-    'FYI': {'who': 'all', 'takes': 'role'},
+    'FYI': {'who': 'all', 'takes': 'role'},          # + an optional request number: PAIR-FYI auditor #43
+    'ACCEPT': {'who': 'all', 'takes': 'number'},     # 2026-12-11: checked and accepted; closes another's request
+    'NOTHING': {'who': 'all', 'takes': None},        # 2026-12-11: this reply is for nobody
     'HANDOFF': {'who': 'orchestrator', 'takes': None},
     'RESULT': {'who': 'auditor', 'takes': 'number?'},
     'CANCEL': {'who': 'all', 'takes': 'number'},
     'NOTE': {'who': 'all', 'takes': None},
     'ASK': {'who': 'all', 'takes': None},
     'STUCK': {'who': 'orchestrator', 'takes': None},
-    'WAIT': {'who': 'all', 'takes': 'time?'},
+    'WAIT': {'who': 'all', 'takes': 'time?'},        # + an optional request number first: PAIR-WAIT #43 35m
     'DONE': {'who': 'orchestrator', 'takes': None},
 }
 RETIRED = {'TO': 'PAIR-REQUEST or PAIR-FYI', 'BLOCKED': 'PAIR-REQUEST orchestrator', 'CONSULT': 'PAIR-REQUEST researcher',
@@ -44,6 +46,8 @@ class Part:
     arg: object = None   # a role, a request number, a wait's words; '?' when a receiver is missing
     body: str = ''
     line: int = 0        # 1-based line of its header, for the repair note
+    number: int = None   # FYI and WAIT: the request it is about (#43), when written
+    span: str = None     # REQUEST: the shortest runtime the sender expects (40m), when written
 
 
 @dataclass
@@ -72,12 +76,16 @@ def header_of(line, names=None):
     rest = re.sub(r'^:\s*[*_`]+\s*', ': ', rest)  # **PAIR-NOTE:** text
     if word not in WORDS:
         # A PAIR- word that is not ours stands as a header only when it is alone or followed by a colon.
-        return ('?', word, None) if (not rest or rest.startswith(':') or ROLE.fullmatch(rest)) else None
-    takes, arg = WORDS[word]['takes'], None
+        return ('?', word, None, {}) if (not rest or rest.startswith(':') or ROLE.fullmatch(rest)) else None
+    takes, arg, extra = WORDS[word]['takes'], None, {}
+    if word == 'WAIT':
+        found = re.match(r'\s*(?:for\s+|on\s+)?(?:request\s+)?#(\d+)\b[.,]?', rest, re.I)  # Before any colon only.
+        if found:
+            extra['number'], rest = int(found[1]), rest[found.end():].strip()
     if takes == 'role':
         found = ROLE.match(rest)
         if not found:
-            return (word, '?', '') if (not rest or rest in (':', '.')) else None
+            return (word, '?', '', {}) if (not rest or rest in (':', '.')) else None
         named = found[1].lower()
         arg = (names or {}).get(re.sub(r'\s+', ' ', named), None) if named.startswith('agent') else named
         if arg is None:
@@ -85,7 +93,17 @@ def header_of(line, names=None):
         rest = rest[found.end():].strip()
         again = ROLE.match(rest.lstrip(',&+ ').removeprefix('and ').lstrip()) if rest[:1] in (',', '&', '+') or rest.lower().startswith('and ') else None
         if again:
-            return (word, '??', '')  # Two receivers on one header.
+            return (word, '??', '', {})  # Two receivers on one header.
+        # An optional number or runtime stands before any colon: after the colon starts the text
+        # (Codex, 2026-12-11: "PAIR-FYI auditor: #7 is still running" had been read as plain text).
+        if word == 'FYI' and not rest.startswith(':'):
+            found = re.match(r'\s*(?:about\s+|on\s+|for\s+)?(?:request\s+)?#(\d+)\b[.,]?', rest, re.I)
+            if found:
+                extra['number'], rest = int(found[1]), rest[found.end():].strip()
+        elif word == 'REQUEST' and not rest.startswith(':'):
+            found = SPAN.match(rest)
+            if found and not found[1].lower().startswith('until') and ':' not in found[1]:
+                extra['span'], rest = found[1].strip(), rest[found.end():].strip()
     elif takes in ('number', 'number?'):
         found = NUMBER.match(rest) if rest and not rest.startswith(':') or re.match(r':\s*#?\d+\s*$', rest) else None
         if found and found.end() > 0:
@@ -100,10 +118,10 @@ def header_of(line, names=None):
     if rest in ('.', '!', '…'):
         rest = ''
     if rest.startswith(':'):
-        return (word, arg, rest[1:].strip())
+        return (word, arg, rest[1:].strip(), extra)
     if rest:
         return None  # Words after it without a colon: a sentence about the word, not a header.
-    return (word, arg, '')
+    return (word, arg, '', extra)
 
 
 def read_reply(text, names=None):
@@ -123,7 +141,7 @@ def read_reply(text, names=None):
         else:
             head = header_of(line, names)
         if head is not None:
-            word, arg, inline = head
+            word, arg, inline, extra = head
             if word == '?':
                 hint = RETIRED.get(arg)
                 reply.faults.append(f'line {number}: PAIR-{arg} is not a word of this relay' + (f'; use {hint}' if hint else ''))
@@ -133,10 +151,10 @@ def read_reply(text, names=None):
                                     'before it. A new part needs a line with only --- above its header; a line that only '
                                     'mentions a control word goes after ">" or inside a code fence')
             if arg == '?':
-                reply.faults.append(f'line {number}: PAIR-{word} needs its receiver on the same line, for example PAIR-{word} coder')
+                reply.faults.append(f'line {number}: PAIR-{word} needs its receiver on the same line, for example PAIR-{word} {{partner}}')  # The policy names a real partner.
             if arg == '??':
                 reply.faults.append(f'line {number}: one part goes to one receiver; write a part for each')
-            current = Part(word, None if arg in ('?', '??') else arg, inline, number)
+            current = Part(word, None if arg in ('?', '??') else arg, inline, number, extra.get('number'), extra.get('span'))
             reply.parts.append(current)
             after_rule = False
             continue

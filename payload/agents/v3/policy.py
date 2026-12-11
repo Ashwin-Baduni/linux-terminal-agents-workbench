@@ -31,7 +31,9 @@ TOP = 'orchestrator'
 SCHEMA_VERSION = 3
 SCALE = float(__import__('os').environ.get('AGENT_PAIR_TIME_SCALE', 1))  # Tests run the clock faster.
 STEP = 5 * 60 * SCALE            # One step of the ladder: 5 minutes.
-WAIT_DEFAULT = 10 * 60 * SCALE   # A PAIR-WAIT with no time.
+WAIT_DEFAULT = 30 * 60 * SCALE   # A PAIR-WAIT with no time (2026-12-11: was 10; the coder's jobs ran 30-60 minutes).
+ALARM_AFTER = 60 * 60 * SCALE    # A request whose holder renewed its checks this long with no progress report: the lead is told.
+ALARM_WAKES = 2                  # ... and only after at least this many real wake-ups answered by waiting again.
 WAIT_MIN, WAIT_MAX = 60 * SCALE, 60 * 60
 AWAY_AFTER = 30 * 60 * SCALE     # With the PC set to shut down, a blocking question waits this long for the human.
 LOOSE_WORDS = 12         # A hub's header-less reply longer than this gets the relay's note; shorter is a quiet turn.
@@ -50,7 +52,8 @@ CREATE TABLE IF NOT EXISTS requests (id INTEGER PRIMARY KEY, kind TEXT, issuer T
 CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, at REAL, role TEXT, kind TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS questions (id INTEGER PRIMARY KEY, at REAL, role TEXT, text TEXT, blocking INTEGER, state TEXT,
     answer TEXT, answered REAL);
-CREATE TABLE IF NOT EXISTS timers (role TEXT PRIMARY KEY, due REAL, request INTEGER, reason TEXT, renewals INTEGER, since REAL);
+CREATE TABLE IF NOT EXISTS timers (role TEXT, request INTEGER, due REAL, reason TEXT, renewals INTEGER, since REAL,
+    PRIMARY KEY (role, request));
 CREATE TABLE IF NOT EXISTS incidents (id INTEGER PRIMARY KEY, request INTEGER, holder TEXT, stage INTEGER, since REAL,
     acted REAL, state TEXT);
 CREATE TABLE IF NOT EXISTS checkpoints (id INTEGER PRIMARY KEY, at REAL, role TEXT, pause INTEGER, text TEXT);
@@ -63,19 +66,25 @@ NOTES = {
     'faults': 'Nothing was sent: {faults}. Fix that and send the whole reply again.{legal}',
     'loose': 'Your last reply had no header, so no agent and no note received it. If part of it was for someone, send that '
              'part under its header ({forms}); or reply with only that header to send your last text under it as it is. If '
-             'it was for nobody, answer with one word.',
+             'it was for nobody, write PAIR-NOTHING.',
     'probe': 'Are you OK on {item}? You hold it and nothing is running. {ways}',
     'probe2': 'Second check-in on {item}: nothing has moved for {minutes} minutes. {ways}',
     'lead': 'The {role} ({name}) has not moved on {item} for {minutes} minutes. {probes} Its last words: "{last}". Send it a '
             'clearer request, withdraw {number} (PAIR-CANCEL {number}) and do it another way, or {up}.',
-    'wake': 'Your PAIR-WAIT is over. Check your job. Report, or PAIR-WAIT again while it still runs.',
-    'waits': 'The {role} ({name}) has waited on its own job {count} times in a row on {item} with nothing new. Check whether '
-             'the job is alive, or send it a clearer request.',
+    'wake': 'Your PAIR-WAIT is over.',
+    'waits': 'The {role} ({name}) renewed {count} checks on {item}. No new progress report reached the {issuer} for {minutes} '
+             'minutes. Check the job. If it is healthy, write PAIR-NOTHING.',
+    'confirm-result': 'Plan {plan} still has open work: {open}. Check each item. If all are complete, send PAIR-RESULT {plan} '
+                      'alone to release your saved result. If work remains, continue it and send a fresh result when ready.',
+    'foreign': '{items} needs a reply from its holder or acceptance by the {who}. Your result for plan {plan} is saved: send '
+               'PAIR-RESULT {plan} alone again once it has cleared.',
+    'blocker': 'Plan {plan} is finished except {item}, which the {holder} holds. If its work is done, accept it: '
+               'PAIR-ACCEPT {number} with what you checked.',
     'away': 'The human has not answered for {minutes} minutes and is most likely away. Decide yourself: make the most '
             'sensible assumption, say it in a PAIR-NOTE so they can change it later, and carry on. If the job truly cannot go '
             'on, end with PAIR-DONE and say what is open. Question: "{question}"',
-    'confirm-done': 'Still open: {open}. If the job is finished anyway, send PAIR-DONE again with what stays open; otherwise '
-                    'carry on.',
+    'confirm-done': 'Still open: {open}. For each completed request, use PAIR-ACCEPT with its number and what you checked. '
+                    'If the job is finished anyway, send PAIR-DONE again with what stays open; otherwise carry on.',
     'confirm-handoff': 'Plan {number} is still open with the auditor and PAIR-HANDOFF replaces it. For a question use '
                        'PAIR-REQUEST auditor, for a correction PAIR-FYI auditor. To replace the plan, send the PAIR-HANDOFF again.',
     'loop': 'The {a} and the {b} have exchanged {count} near-identical messages. The next one is held. Last two: "{one}" / '
@@ -95,6 +104,22 @@ def linked(a, b):
     return frozenset((a, b)) in LINKS
 
 
+def above(a, b):
+    """Whether a stands above b in the chain of leads (the orchestrator above everyone, the auditor above the coder)."""
+    while b in LEAD_OF:
+        b = LEAD_OF[b]
+        if b == a:
+            return True
+    return False
+
+
+BIG = ('fable', 'opus', 'mythos', 'astra')  # Models that get the short relay line; any other or unknown model gets the long one.
+
+
+def is_big(model):
+    return bool(model) and any(name in str(model).lower() for name in BIG)
+
+
 def similar(a, b):
     a, b = ' '.join(a.lower().split())[:600], ' '.join(b.lower().split())[:600]
     return bool(a and b) and difflib.SequenceMatcher(None, a, b).ratio() >= 0.9
@@ -112,11 +137,27 @@ class Relay4:
         self.db.execute('PRAGMA journal_mode=WAL')
         with self.tx():
             self.db.executescript(SCHEMA) if False else [self.db.execute(s) for s in SCHEMA.strip().split(';\n') if s.strip()]
+            self._migrate()
             if self.raw('schema') is None:
                 self.put('schema', SCHEMA_VERSION)
                 self.put('members', members or {role: f'Agent {i}' for i, role in enumerate(ROLES, 1)})
                 self.put('life', 'setup')  # setup, running, paused, stopped
                 self.put('ready', [])
+
+    def _migrate(self):
+        """2026-12-11: one timer per agent AND request (request 0: its own job), and requests remember a runtime estimate
+        and who accepted them. An older journal is brought along; its timers keep their due times."""
+        columns = {row[1]: row[5] for row in self.db.execute('PRAGMA table_info(timers)')}
+        if columns.get('role') == 1 and not columns.get('request'):
+            self.db.execute('ALTER TABLE timers RENAME TO timers_old')
+            self.db.execute('CREATE TABLE timers (role TEXT, request INTEGER, due REAL, reason TEXT, renewals INTEGER, since REAL, '
+                            'PRIMARY KEY (role, request))')
+            self.db.execute('INSERT INTO timers SELECT role, COALESCE(request, 0), due, reason, renewals, since FROM timers_old')
+            self.db.execute('DROP TABLE timers_old')
+        have = {row[1] for row in self.db.execute('PRAGMA table_info(requests)')}
+        for column, kind in (('estimate', 'REAL'), ('accepted_by', 'TEXT'), ('evidence', 'TEXT')):
+            if column not in have:
+                self.db.execute(f'ALTER TABLE requests ADD COLUMN {column} {kind}')
 
     # --- the journal -----------------------------------------------------------------------------------------
     @contextlib.contextmanager
@@ -231,12 +272,73 @@ class Relay4:
                      'they come one at a time)')
         return text
 
+    def footer(self, message_id, big=False):
+        """The relay's one line at the end of a delivered message: what the receiver does next. big: the receiver is a
+        large model, which gets the short sentence; any other gets the short one and the longer addition (2026-12-11:
+        small models forget the words long after their brief)."""
+        message = self.message(message_id)
+        if not message:
+            return ''
+        kind, to, number = message['kind'], message['to_role'], message['request']
+        request = self.request(number)
+        short, more = '', ''
+        if kind == 'request' and request:
+            short = f'When finished, answer under PAIR-REPLY #{number}.'
+            more = (f'Put the header on its own line and the result below. For progress use PAIR-FYI {request["issuer"]} #{number}. '
+                    'Plain text above a PAIR-WAIT is only progress.')
+            if request.get('estimate'):
+                minutes = max(1, int(round(request['estimate'] / 60 / SCALE)))
+                short += (f' The {request["issuer"]} expects this to take at least {minutes} minutes. Check that the job started, '
+                          f'then PAIR-WAIT #{number} {min(minutes, 60)}m.')
+                more += ' Keep completion and error notices active.'
+        elif kind == 'plan':
+            short, more = f'Return the checked plan under PAIR-RESULT #{number}.', 'Check each requested result against the work delivered.'
+        elif kind == 'task':
+            short, more = 'Give the plan to the auditor under PAIR-HANDOFF.', 'Use PAIR-DONE when the whole task is checked.'
+        elif kind == 'result':
+            accepted = (message['ask'] or {}).get('accepted') if isinstance(message['ask'], dict) else None
+            short = (f'The auditor accepted {", ".join("#%d" % n for n in accepted)} with plan #{number}. ' if accepted else '')
+            short += f'Review plan #{number} before PAIR-DONE.'
+            more = 'Check each requested result against the work delivered.'
+        elif kind == 'wake':
+            due = (message['ask'] or {}).get('requests') if isinstance(message['ask'], dict) else None
+            items = [self.request(n) for n in (due or ([number] if number else []))]
+            items = [r for r in items if r and r['state'] == 'open']
+            if items:
+                checks = []
+                for r in items:
+                    finish = {'plan': f"PAIR-RESULT #{r['id']}", 'task': 'PAIR-DONE'}.get(r['kind'], f"PAIR-REPLY #{r['id']}")
+                    checks.append(f"Check #{r['id']}. Finish with {finish}, or use PAIR-WAIT #{r['id']} for the next useful check.")
+                short = ' '.join(checks)
+                more = (f"If 35 minutes remain, use PAIR-WAIT #{items[0]['id']} 35m. New mail can reach you sooner.")
+            else:
+                short = 'Check your job. Report anything ready or set its next useful check.'
+        elif kind == 'fyi':
+            about = self.request((message['ask'] or {}).get('progress')) if isinstance(message['ask'], dict) else None
+            if about and about['state'] == 'open' and about['kind'] == 'request' and self.may_accept(to, about):
+                short = f"#{about['id']} is open. If you checked the finished work, use PAIR-ACCEPT #{about['id']}."
+                more = 'Put what you checked below the header.'
+            else:
+                short, more = 'For information. If you have nothing to send, write PAIR-NOTHING.', 'This FYI leaves requests open.'
+        elif kind == 'reply' and number:
+            short, more = f'#{number} is answered.', 'Use the answer. You owe no acknowledgement.'
+        elif kind == 'answer':
+            short = "Use the human's answer to continue."
+        if not short:
+            return ''
+        return short if big or not more else short + ' ' + more
+
     def mark(self, message_id, state):
         """Delivery progress: 'typed', 'started' (its turn began), 'held' (uncertain: never typed again), 'queued' (it was
         not typed after all)."""
         assert state in ('queued', 'typed', 'started', 'held'), state
         self.db.execute("UPDATE messages SET state = ?, changed = ? WHERE id = ? AND state NOT IN ('done', 'dropped')",
                         (state, self.now(), message_id))
+        if state == 'started' and self.one("SELECT 1 FROM requests WHERE id = ? AND state = 'open'", (message_id,)) \
+                and not self.get(f'delivered:{message_id}'):
+            # The alarm's clock starts when the work reaches its holder, not when it was queued (Codex).
+            self.put(f'delivered:{message_id}', self.now())
+            self.put(f'progress:{message_id}', self.now())
 
     def in_flight(self, role):
         """The message this agent's running turn answers (typed or started, not yet answered)."""
@@ -252,6 +354,41 @@ class Relay4:
         self.db.execute("UPDATE requests SET state = ?, closed = ? WHERE id = ? AND state = 'open'", (state, self.now(), number))
         self.db.execute("UPDATE incidents SET state = 'closed' WHERE request = ? AND state = 'open'", (number,))
         self.db.execute('DELETE FROM timers WHERE request = ?', (number,))
+        # A wake-up or an alarm about it that has not gone out yet is about nothing now.
+        self.db.execute("UPDATE messages SET state = 'dropped', changed = ? WHERE request = ? AND sender = 'relay' "
+                        "AND kind IN ('wake', 'alarm', 'probe') AND state = 'queued' AND COALESCE(ask, '') NOT LIKE '%\"own\": true%'",
+                        (self.now(), number))
+
+    def open_below(self, number):
+        """Open requests anywhere under this one (children, grandchildren), deepest last."""
+        found, frontier = [], [number]
+        while frontier:
+            children = self.rows('SELECT * FROM requests WHERE parent = ? ORDER BY id', (frontier.pop(0),))
+            found += [child for child in children if child['state'] == 'open']
+            frontier += [child['id'] for child in children]  # A withdrawn child may still have open work below it.
+        return found
+
+    def may_accept(self, role, request):
+        """The issuer of a request, or an agent above both its issuer and its holder (the bigger model may close what
+        the smaller one forgot)."""
+        return role == request['issuer'] or (above(role, request['issuer']) and above(role, request['holder']))
+
+    def progressed(self, number, body=None):
+        """A report about this request reached its issuer: the alarm's clock and count start again. The same report
+        again is not progress (Codex: one FYI repeated every 30 minutes would have hidden a dead job for ever)."""
+        if body is not None:
+            last = self.get(f'progress-text:{number}')
+            if last is not None and ' '.join(last.split()) == ' '.join(body.split()):
+                return  # Word for word the same report as last time.
+            self.put(f'progress-text:{number}', body)
+        self.put(f'progress:{number}', self.now())
+        alarm = self.get(f'alarm:{number}') or {}
+        alarm['wakes'] = 0
+        self.put(f'alarm:{number}', alarm)
+
+    def preface(self, role, text):
+        old = self.get('preface:' + role)
+        self.put('preface:' + role, (old + ' ' if old else '') + text)
 
     def request(self, number):
         return self.one('SELECT * FROM requests WHERE id = ?', (number,)) if number is not None else None
@@ -326,7 +463,9 @@ class Relay4:
             return [{'what': 'ignored', 'why': 'answers no open relay message'}]
         if envelope is not None:
             self.db.execute("UPDATE messages SET state = 'done', changed = ? WHERE id = ?", (self.now(), envelope['id']))
-        self.record('reply', role, text)
+        # The human's words stay with them: such a turn is kept as 'private', and only 'reply' is ever quoted to another
+        # agent (Codex, 2026-12-11: the lead's note quoted a private turn as the holder's "last words").
+        self.record('private' if origin == 'you' or mixed else 'reply', role, text)
         if envelope is not None and envelope['kind'] == 'setup':
             return [{'what': 'ready', 'outcome': self._ready(role)}]
         life = self.get('life')
@@ -346,9 +485,19 @@ class Relay4:
             done = self._repair_answer(role, reply, envelope, context)
             if done is not None:
                 return done
+        if role == 'auditor':
+            done = self._confirm_result(role, reply, envelope, context)
+            if done is not None:
+                return done
         faults, effects = self._decide(role, reply, envelope, context)
         if faults:
             return self._hold(role, text, faults)
+        for effect in effects:
+            if effect['do'] == 'confirm-result':
+                effect['draft'] = text
+        if any(part.word == 'NOTHING' for part in reply.parts):
+            self.put('repairs:' + role, 0)
+            return [{'what': 'quiet', 'why': 'PAIR-NOTHING'}]
         if role in HUBS and not reply.parts and words.words_in(reply.preamble) > LOOSE_WORDS:
             return self._loose(role, reply.preamble, context)
         if role in LEAVES and not reply.sends:
@@ -379,9 +528,20 @@ class Relay4:
         extra = {'orchestrator': '; PAIR-HANDOFF for a plan', 'auditor': "; PAIR-RESULT for the plan's result"}.get(role, '')
         return f'PAIR-REQUEST, PAIR-REPLY or PAIR-FYI for the {partners}{extra}; PAIR-NOTE for the human'
 
-    def _decide(self, role, reply, envelope, context):
-        """Check the whole reply. Returns (faults, effects); with any fault nothing is done."""
-        faults, effects = list(reply.faults), []
+    def _decide(self, role, reply, envelope, context, confirmed=None):
+        """Check the whole reply. Returns (faults, effects); with any fault nothing is done. confirmed: a plan whose open
+        work the auditor has just confirmed, so its PAIR-RESULT goes through."""
+        faults, effects = [], []
+        for fault in reply.faults:
+            partner = next((r for r in ROLES if linked(role, r)), 'auditor')
+            faults.append(fault.replace('{partner}', LEAD_OF.get(role, partner)))
+        if any(part.word == 'NOTHING' for part in reply.parts) and len(reply.parts) > 1:
+            faults.append('Use PAIR-NOTHING alone, or remove it and send the addressed parts')
+        elif any(part.word == 'NOTHING' and part.body.strip() for part in reply.parts):
+            faults.append('PAIR-NOTHING takes no text under it; put a remark above it, or send the text to someone under its header')
+        if any(part.word == 'RESULT' for part in reply.parts) and any(part.word == 'REQUEST' for part in reply.parts):
+            faults.append('PAIR-RESULT closes the plan; it cannot come with a new PAIR-REQUEST. Send the request first, and '
+                          'the result when that work is back')
         held = self.held(role)
         asks = [r['id'] for r in held if r['kind'] == 'request']
         plans = [r['id'] for r in held if r['kind'] == 'plan']
@@ -411,9 +571,20 @@ class Relay4:
                 elif not body.strip():
                     faults.append(f'the PAIR-{word} part for the {arg} is empty')
                 elif word == 'REQUEST':
-                    effects.append({'do': 'send', 'to': arg, 'kind': 'request', 'body': body})
+                    estimate = words.seconds_of(part.span, self.now()) if part.span else None
+                    effects.append({'do': 'send', 'to': arg, 'kind': 'request', 'body': body,
+                                    'estimate': estimate * SCALE if estimate else None})
                 else:
-                    effects.append({'do': 'send', 'to': arg, 'kind': 'fyi', 'body': body, 'what': 'FYI · no reply expected'})
+                    mine = [r for r in held if r['issuer'] == arg]
+                    if part.number is not None and part.number not in [r['id'] for r in mine]:
+                        have = ', '.join('#%d' % r['id'] for r in mine)
+                        faults.append(f'PAIR-FYI {arg} #{part.number}: that is not a request you hold from the {arg}' +
+                                      (f' (yours: {have})' if have else ''))
+                        continue
+                    about = (part.number if part.number is not None else bound if bound in [r['id'] for r in mine] else
+                             mine[0]['id'] if len(mine) == 1 else None)
+                    effects.append({'do': 'send', 'to': arg, 'kind': 'fyi', 'body': body, 'progress': about,
+                                    'what': f'progress on #{about} · it stays open' if about else 'FYI · no reply expected'})
             elif word == 'REPLY':
                 if not body.strip():
                     faults.append('PAIR-REPLY needs the answer under it')
@@ -436,11 +607,26 @@ class Relay4:
                     effects.append({'do': 'send', 'to': self.request(target)['issuer'], 'kind': 'fyi', 'body': body,
                                     'what': f'update on plan #{target} · the plan stays open'})
                 else:
+                    late = self.request(arg) if arg is not None else None
+                    if late and late['holder'] == role and late['state'] != 'open':
+                        # A report on work someone already accepted: it still reaches the one who asked, as an update.
+                        effects.append({'do': 'send', 'to': late['issuer'], 'kind': 'fyi', 'body': body,
+                                        'what': f'late report on #{arg} · it was already closed'})
+                        continue
                     have = ', '.join('#%d' % n for n in asks + plans)
                     faults.append('PAIR-REPLY must name one request you hold' + (f' (open for you: {have}); write PAIR-REPLY #number'
                                                                                  if have else ': you hold none, so use PAIR-FYI'))
             elif word == 'RESULT':
+                if arg is not None and arg not in plans:
+                    faults.append(f'PAIR-RESULT #{arg}: that is not a plan you hold' + (
+                        ' (yours: ' + ', '.join('#%d' % n for n in plans) + ')' if plans else ''))
+                    continue
                 target = arg if arg in plans else (bound if bound in plans else plans[0] if len(plans) == 1 else None)
+                below = self.open_below(target) if target is not None else []
+                if target is not None and below and confirmed != target and body.strip():
+                    effects.append({'do': 'confirm-result', 'plan': target, 'open': [r['id'] for r in below],
+                                    'part': f'PAIR-RESULT #{target}\n{body}'})
+                    continue
                 if target is None:
                     faults.append('PAIR-RESULT closes a plan' + (': name it, PAIR-RESULT #' + ' or #'.join(map(str, plans)) if plans
                                                                  else ', and you hold no open plan; send it with PAIR-FYI orchestrator'))
@@ -449,6 +635,24 @@ class Relay4:
                 else:
                     effects.append({'do': 'send', 'to': self.request(target)['issuer'], 'kind': 'result', 'body': body,
                                     'closes': target, 'what': f'result of plan #{target}'})
+            elif word == 'ACCEPT':
+                found = self.request(arg)
+                if found and found['kind'] == 'request' and found['state'] in ('answered', 'accepted'):
+                    continue  # Closed meanwhile (live run n2, 2026-12-11: the coder's PAIR-REPLY crossed the auditor's accept).
+                if not found or found['state'] != 'open' or found['kind'] != 'request':
+                    faults.append(f'PAIR-ACCEPT #{arg}: there is no open request #{arg}' + (
+                        ' (a plan closes with PAIR-RESULT, the task with PAIR-DONE)' if found and found['kind'] != 'request' else ''))
+                elif not self.may_accept(role, found):
+                    faults.append(f"PAIR-ACCEPT #{arg}: only the {found['issuer']}, who asked for it, or an agent above both may accept it")
+                elif self.open_below(arg):
+                    faults.append(f'PAIR-ACCEPT #{arg}: work below it is still open (' +
+                                  ', '.join(f"#{r['id']} with the {r['holder']}" for r in self.open_below(arg)) + ')')
+                elif not body.strip():
+                    faults.append(f'PAIR-ACCEPT #{arg} needs one line under it saying what you checked')
+                else:
+                    effects.append({'do': 'accept', 'number': arg, 'evidence': body})
+            elif word == 'NOTHING':
+                continue
             elif word == 'HANDOFF':
                 running = [r for r in self.issued(role) if r['kind'] == 'plan']
                 confirmed = envelope is not None and envelope['kind'] == 'confirm-handoff'
@@ -473,13 +677,45 @@ class Relay4:
                 else:
                     effects.append({'do': {'NOTE': 'note', 'ASK': 'ask', 'STUCK': 'stuck'}[word], 'text': body})
             elif word == 'WAIT':
-                seconds = words.seconds_of(arg, self.now()) or WAIT_DEFAULT
-                effects.append({'do': 'wait', 'seconds': min(max(seconds, WAIT_MIN), WAIT_MAX), 'reason': body})
+                effects.append({'do': 'wait', 'part': part, 'reason': body})
             elif word == 'DONE':
                 effects.append({'do': 'done', 'text': body, 'envelope': envelope})
-        confirms = [e for e in effects if e['do'] == 'confirm-handoff']
+        # A wait belongs to one request: the one it names, else the one this turn is about, else the only one left
+        # once this reply's own closures are counted (Codex, 2026-12-11: REPLY #7 plus WAIT had set the timer on #7).
+        closing = {e.get('closes') for e in effects if e.get('closes')}
+        left = [r for r in held if r['id'] not in closing]
+        for effect in [e for e in effects if e['do'] == 'wait']:
+            part = effect.pop('part')
+            ids = [r['id'] for r in left]
+            if part.number is not None:
+                if part.number not in ids:
+                    faults.append(f'PAIR-WAIT #{part.number}: you hold no open request #{part.number}' +
+                                  (' (yours: ' + ', '.join('#%d' % n for n in ids) + ')' if ids else ''))
+                    continue
+                number = part.number
+            elif bound in ids:
+                number = bound
+            elif (envelope and envelope['kind'] in ('reply', 'answer') and context is not None and context['id'] in ids
+                  and context['holder'] == role and context['kind'] == 'request'):
+                number = context['id']  # The answer to its own question arrived: the wait is for the request above it.
+            elif len(ids) == 1:
+                number = ids[0]
+            elif not ids:
+                number = 0  # Its own job, no request.
+            else:
+                faults.append('You hold ' + ', '.join('#%d' % n for n in ids) + '. Give this wait a number, for example '
+                              f'PAIR-WAIT #{ids[-1]} 35m')
+                continue
+            seconds = words.seconds_of(part.arg, self.now())
+            if not seconds:
+                estimate = (self.request(number) or {}).get('estimate') if number else None
+                seconds = min(estimate, WAIT_MAX) if estimate else WAIT_DEFAULT
+            effect.update({'seconds': min(max(seconds, WAIT_MIN), WAIT_MAX), 'request': number,
+                           'renewing': envelope['id'] if (envelope and envelope['kind'] == 'wake' and number and
+                                       number in ((envelope['ask'] or {}).get('requests') or [envelope['request']])) else None})
+        confirms = [e for e in effects if e['do'] in ('confirm-handoff', 'confirm-result')]
         if confirms and not faults:
-            return [], confirms[:1]  # Nothing else of the reply is done until the hand-off is confirmed.
+            return [], confirms[:1]  # Nothing else of the reply is done until the hand-off or the plan's open work is confirmed.
         return faults, effects
 
     def _leaf_text(self, role, reply, envelope, context):
@@ -496,17 +732,26 @@ class Relay4:
             bound = self.request(envelope['request']) if envelope and envelope['request'] else None
             if bound and bound['state'] == 'open' and bound['holder'] == role:
                 target = bound
+            elif bound and bound['holder'] == role and kind == 'request':
+                # Its request was accepted or withdrawn while it worked: the answer is a late report on that one.
+                return [{'do': 'send', 'to': bound['issuer'], 'kind': 'fyi', 'body': body,
+                         'what': f"late report on #{bound['id']} · it was already closed"}]
             elif len(held) == 1 and kind != 'cancel':
                 target = held[0]
         elif kind in ('reply', 'answer') and context and context['holder'] == role and context['state'] == 'open':
             target = context  # The answer to its own question arrived: its plain text is now the report on that step.
         if envelope is None and not held and not self.one('SELECT 1 FROM timers WHERE role = ?', (role,)):
             return []  # Its own turn with nothing owed: the text stays in its chat.
+        if target and not waits and self.issued(role, parent=target['id']):
+            # Work it asked for below this request is still open: the answer is an update, as for PAIR-REPLY (Codex).
+            return [{'do': 'send', 'to': target['issuer'], 'kind': 'fyi', 'body': body, 'progress': target['id'],
+                     'what': f"update on #{target['id']} · it stays open while work below it is open"}]
         if target and not waits:
             return [{'do': 'send', 'to': target['issuer'], 'kind': 'reply', 'body': body, 'closes': target['id'],
                      'what': f"reply to your request #{target['id']}"}]
         what = (f"progress on #{target['id']} · still working" if target and waits else 'FYI · no reply expected')
-        return [{'do': 'send', 'to': lead, 'kind': 'fyi', 'body': body, 'what': what}]
+        return [{'do': 'send', 'to': lead, 'kind': 'fyi', 'body': body, 'what': what,
+                 'progress': target['id'] if target and target['issuer'] == lead else None}]
 
     def _hold(self, role, text, faults):
         """A broken reply: nothing is sent, nothing saved; one exact note at once, at most twice in a row."""
@@ -554,15 +799,97 @@ class Relay4:
             return [{'what': 'quiet'}]  # It was for nobody.
         return None
 
+    def _confirm_result(self, role, reply, envelope, context):
+        """The auditor answers the list of a plan's open work. PAIR-RESULT #plan alone accepts that work and sends the
+        saved result; anything else is an ordinary reply and the saved result is dropped (None)."""
+        bare = (len(reply.parts) == 1 and reply.parts[0].word == 'RESULT' and not reply.parts[0].body.strip()
+                and reply.parts[0].arg is not None and not reply.preamble.strip())
+        pending = self.get(f'pending-result:{reply.parts[0].arg}') if bare else None
+        if not bare or not pending:
+            if envelope is not None and envelope['kind'] == 'confirm-result' and reply.parts and not bare:
+                self.put(f"pending-result:{(envelope['ask'] or {}).get('plan')}", None)  # It went on working: the draft is old.
+            return None
+        plan = reply.parts[0].arg
+        if self.request(plan) is None or self.request(plan)['state'] != 'open':
+            self.put(f'pending-result:{plan}', None)
+            return [{'what': 'quiet', 'why': f'plan #{plan} is no longer open'}]
+        below = self.open_below(plan)
+        if below and sorted(r['id'] for r in below) != sorted(pending['open']):
+            self._ask_result(role, plan, below, pending['draft'])
+            return [{'what': 'held', 'why': f'the open work of plan #{plan} changed; asked again', 'told': True}]
+        mine = [r for r in below if self.may_accept(role, r)]
+        foreign = [r for r in below if not self.may_accept(role, r)]
+        if foreign:
+            item = ', '.join(f"#{r['id']}" for r in foreign)
+            who = TOP
+            self.note_to(role, 'info', NOTES['foreign'].format(items=item, who=who, plan=f'#{plan}'))
+            for r in foreign:
+                self.note_to(who, 'info', NOTES['blocker'].format(plan=f'#{plan}', item=f"#{r['id']}", holder=r['holder'],
+                                                                  number=f"#{r['id']}"), request=r['id'])
+            pending['open'] = [r['id'] for r in below]
+            self.put(f'pending-result:{plan}', pending)  # Kept: the same bare result releases it once this has cleared.
+            return [{'what': 'held', 'why': f'plan #{plan} waits for {item}', 'told': True}]
+        # The whole draft is checked before anything changes (Codex: a failed draft had already closed the requests).
+        draft = words.read_reply(pending['draft'], self.names())
+        faults, effects = self._decide(role, draft, None, context, confirmed=plan)
+        if faults:
+            self.put(f'pending-result:{plan}', None)
+            return self._hold(role, pending['draft'], faults)
+        self.put(f'pending-result:{plan}', None)
+        by_draft = {e['number'] for e in effects if e['do'] == 'accept'}
+        accepted = []
+        for r in sorted(mine, key=lambda r: -r['id']):  # Deepest first.
+            if r['id'] in by_draft:
+                continue  # The draft accepts it itself, with its own words.
+            self.close_request(r['id'], 'accepted')
+            self.db.execute('UPDATE requests SET accepted_by = ?, evidence = ? WHERE id = ?', (role, f'with plan #{plan}', r['id']))
+            accepted.append(r['id'])
+        for effect in effects:
+            if effect.get('kind') == 'result':
+                effect['accepted'] = sorted(accepted + list(by_draft))
+        self.put('repairs:' + role, 0)
+        return self._apply(role, effects, context) or [{'what': 'quiet'}]
+
+    def _ask_result(self, role, plan, below, draft):
+        """Keep the draft (the newest one only) and list the plan's open work for the auditor to check."""
+        listed = '; '.join(f"#{r['id']} with the {r['holder']}: {' '.join(r['body'].split())[:80]}" for r in below)
+        self.put(f'pending-result:{plan}', {'open': [r['id'] for r in below], 'draft': draft})
+        self.db.execute("UPDATE messages SET state = 'dropped', changed = ? WHERE to_role = ? AND kind = 'confirm-result' "
+                        "AND request = ? AND state = 'queued'", (self.now(), role, plan))  # An older list is out of date.
+        self.note_to(role, 'confirm-result', NOTES['confirm-result'].format(plan=f'#{plan}', open=listed),
+                     request=plan, ask={'plan': plan})
+
     def _apply(self, role, effects, context):
         """Carry out a checked reply. Returns the strip's outcomes."""
         outcomes = []
         parent = context['id'] if context else None
-        progress = False
+        progress, moved = False, set()
+        effects = [e for e in effects if e['do'] != 'wait'] + [e for e in effects if e['do'] == 'wait']  # Reports first.
         for effect in effects:
             do = effect['do']
             if do == 'send':
                 outcomes += self._send_part(role, effect, parent)
+                progress = True
+                if effect.get('progress'):
+                    self.progressed(effect['progress'], effect['body'])
+                    moved.add(effect['progress'])
+                elif parent:
+                    moved.add(parent)
+            elif do == 'confirm-result':
+                self._ask_result(role, effect['plan'], [self.request(n) for n in effect['open']],
+                                 effect.get('draft') or effect['part'])
+                outcomes.append({'what': 'held', 'why': f"plan #{effect['plan']} still has open work; asked to confirm it", 'told': True})
+            elif do == 'accept':
+                found = self.request(effect['number'])
+                self.close_request(found['id'], 'accepted')
+                self.db.execute('UPDATE requests SET accepted_by = ?, evidence = ? WHERE id = ?', (role, effect['evidence'], found['id']))
+                line = f"The {role} accepted #{found['id']}: {' '.join(effect['evidence'].split())[:200]}"
+                untyped = self.db.execute("UPDATE messages SET state = 'dropped', changed = ? WHERE id = ? AND state = 'queued'",
+                                          (self.now(), found['id'])).rowcount
+                for other in {found['holder'], found['issuer']} - {role}:
+                    if not (untyped and other == found['holder']):  # It never saw that work: nothing to tell it.
+                        self.preface(other, line)
+                outcomes.append({'what': 'accepted', 'number': found['id']})
                 progress = True
             elif do == 'confirm-handoff':
                 self.note_to(role, 'confirm-handoff', NOTES['confirm-handoff'].format(number='#%d' % effect['plan']))
@@ -578,24 +905,29 @@ class Relay4:
                                 (self.now(), role, effect['text'], int(do == 'stuck'), 'open'))
                 outcomes.append({'what': 'stuck' if do == 'stuck' else 'question', 'text': effect['text']})
             elif do == 'wait':
-                outcomes.append(self._wait(role, effect['seconds'], effect['reason'], parent))
+                outcomes.append(self._wait(role, effect['seconds'], effect['reason'], effect['request'], effect['renewing']))
             elif do == 'done':
                 outcomes += self._done(role, effect['text'], effect['envelope'])
         if progress:
-            self.put('waits:' + role, None)
-            self.db.execute("UPDATE incidents SET state = 'closed' WHERE holder = ? AND state = 'open'", (role,))
+            # A report on one request does not clear another's check-ins (Codex).
+            for number in moved:
+                self.db.execute("UPDATE incidents SET state = 'closed' WHERE request = ? AND state = 'open'", (number,))
         return outcomes
 
     def _send_part(self, role, effect, parent):
         to, kind, body = effect['to'], effect['kind'], effect['body']
         held = self._loop(role, to, body) if kind in ('request', 'fyi', 'reply') else False
-        number = self.send(to, role, kind, body, what=effect.get('what', ''), request=effect.get('closes'),
-                           state='held' if held else 'queued')
+        ask = {key: effect[key] for key in ('progress', 'accepted') if effect.get(key)} or None
+        number = self.send(to, role, kind, body, what=effect.get('what', ''), request=effect.get('closes') or effect.get('progress'),
+                           state='held' if held else 'queued', ask=ask)
         out = {'what': 'sent', 'to': to, 'kind': kind, 'number': number, 'text': body}
         if kind in ('request', 'plan'):
             for old in effect.get('replaces') or []:
                 self._supersede(old, number)
             self.open_request(kind, role, to, body, parent=parent, number=number)
+            if effect.get('estimate'):
+                self.db.execute('UPDATE requests SET estimate = ? WHERE id = ?', (effect['estimate'], number))
+            self.put(f'progress:{number}', self.now())
             what = (f'plan #{number} · it stays open until your PAIR-RESULT' if kind == 'plan' else
                     f'request #{number} · a reply is expected')
             self.db.execute('UPDATE messages SET what = ?, request = ? WHERE id = ?', (what, number, number))
@@ -624,19 +956,31 @@ class Relay4:
                   what=f'request #{number} withdrawn', request=number)
         return {'what': 'cancelled', 'number': number, 'seen': True}
 
-    def _wait(self, role, seconds, reason, parent):
-        tally = self.get('waits:' + role) or {'request': parent, 'count': 0}
-        tally = {'request': parent, 'count': tally['count'] + 1 if tally.get('request') == parent else 1}
-        self.put('waits:' + role, tally)
-        self.db.execute('INSERT INTO timers (role, due, request, reason, renewals, since) VALUES (?, ?, ?, ?, ?, ?) '
-                        'ON CONFLICT(role) DO UPDATE SET due = excluded.due, request = excluded.request, reason = excluded.reason, '
-                        'renewals = excluded.renewals', (role, self.now() + seconds, parent, reason, tally['count'], self.now()))
-        out = {'what': 'waiting', 'due': self.now() + seconds, 'reason': reason}
-        if tally['count'] == 3 and role in LEAD_OF:
-            request = self.request(parent)
-            self.note_to(LEAD_OF[role], 'lead', NOTES['waits'].format(role=role, name=self.name(role), count=3,
-                         item=self.label(request) if request else 'its work'), what=f'about the {role}', request=parent)
-            out['lead told'] = LEAD_OF[role]
+    def _wait(self, role, seconds, reason, number, renewing=False):
+        """A timer for this agent and request (0: its own job). Only a real wake-up answered by waiting again on the same
+        request counts toward the alarm; after ALARM_WAKES of them and ALARM_AFTER with no progress report, the one who
+        asked is told once in the request's life (2026-12-11: nine alarms in one night came from counting short waits)."""
+        self.db.execute('INSERT INTO timers (role, request, due, reason, renewals, since) VALUES (?, ?, ?, ?, 0, ?) '
+                        'ON CONFLICT(role, request) DO UPDATE SET due = excluded.due, reason = excluded.reason, '
+                        'renewals = renewals + 1', (role, number, self.now() + seconds, reason, self.now()))
+        out = {'what': 'waiting', 'due': self.now() + seconds, 'reason': reason, 'request': number or None}
+        request = self.request(number) if number else None
+        if not request or request['state'] != 'open':
+            return out
+        alarm = self.get(f'alarm:{number}') or {}
+        if renewing and alarm.get('wake') != renewing:  # One wake-up counts once, however many waits answer it.
+            alarm['wakes'] = alarm.get('wakes', 0) + 1
+            alarm['wake'] = renewing
+        self.put(f'alarm:{number}', alarm)
+        quiet = self.now() - (self.get(f'progress:{number}') or request['opened'])
+        if alarm.get('wakes', 0) >= ALARM_WAKES and quiet >= ALARM_AFTER and not alarm.get('sent') and role in LEAD_OF:
+            told = request['issuer'] if request['issuer'] in ROLES and request['issuer'] != role else LEAD_OF[role]
+            self.note_to(told, 'alarm', NOTES['waits'].format(role=role, name=self.name(role), count=alarm['wakes'],
+                         item=self.label(request), issuer=request['issuer'], minutes=int(quiet // (60 * SCALE))),
+                         what=f'about the {role}', request=number)
+            alarm['sent'] = True
+            self.put(f'alarm:{number}', alarm)
+            out['lead told'] = told
         return out
 
     def _loop(self, sender, to, body):
@@ -715,13 +1059,16 @@ class Relay4:
         """A turn the human started stays with them. Only parts the agent addressed on purpose leave it; a word that
         ends or stops the relay does nothing here."""
         reply = words.read_reply(text, self.names())
-        sending = [part for part in reply.parts if part.word in words.SENDING + ('CANCEL',)]
+        sending = [part for part in reply.parts if part.word in words.SENDING + ('CANCEL', 'ACCEPT')]
         if not sending or reply.faults:
             return [{'what': 'private'}]
+        if any(part.word == 'NOTHING' for part in reply.parts):
+            return [{'what': 'private', 'why': 'PAIR-NOTHING came with parts for the team; nothing was sent'}]
         faults, effects = self._decide(role, words.Reply(parts=sending), None, self._context(role, None))
         if faults:
             return [{'what': 'private', 'why': 'its parts for the team were not valid: ' + '; '.join(faults)}]
-        return [{'what': 'private'}] + self._apply(role, [e for e in effects if e['do'] in ('send', 'cancel')], self._context(role, None))
+        return [{'what': 'private'}] + self._apply(role, [e for e in effects if e['do'] in ('send', 'cancel', 'accept', 'confirm-result')],
+                                                    self._context(role, None))
 
     def questions(self, state='open'):
         return self.rows('SELECT * FROM questions WHERE state = ? ORDER BY id', (state,))
@@ -852,7 +1199,9 @@ class Relay4:
         if self.one("SELECT 1 FROM messages WHERE (to_role = ? AND state IN ('queued', 'typed', 'started')) "
                     "OR (sender = ? AND state IN ('queued', 'typed'))", (holder, holder)):
             return True  # Mail on its way to it, its turn running, or its own mail not yet started.
-        if self.one('SELECT 1 FROM timers WHERE role = ?', (holder,)):
+        if self.one('SELECT 1 FROM timers WHERE role = ? AND request = ?', (holder, request['id'])):
+            return True  # A timer on this request; one on another request never hides this one (Codex).
+        if self.one('SELECT 1 FROM timers WHERE role = ? AND request = 0', (holder,)) and len(self.held(holder)) == 1:
             return True
         if self.issued(holder, parent=request['id']):
             return True
@@ -884,12 +1233,17 @@ class Relay4:
         if bool(shutdown_on) != (since is not None):
             since = now if shutdown_on else None
             self.put('shutdown_since', since)
-        for timer in self.rows('SELECT * FROM timers WHERE due <= ?', (now,)):
-            if busy.get(timer['role']):
-                continue
-            self.db.execute('DELETE FROM timers WHERE role = ?', (timer['role'],))
-            self.note_to(timer['role'], 'wake', NOTES['wake'], what='your PAIR-WAIT is over', request=timer['request'])
-            outcomes.append({'what': 'wake', 'role': timer['role']})
+        due = {}
+        for timer in self.rows('SELECT * FROM timers WHERE due <= ? ORDER BY due', (now,)):
+            if not busy.get(timer['role']):
+                due.setdefault(timer['role'], []).append(timer['request'])
+        for role, numbers in due.items():
+            self.db.execute('DELETE FROM timers WHERE role = ? AND due <= ?', (role, now))
+            requests = [n for n in numbers if n]
+            ask = {'requests': requests, 'own': True} if requests and 0 in numbers else {'requests': requests} if requests else None
+            self.note_to(role, 'wake', NOTES['wake'], what='your PAIR-WAIT is over',
+                         request=requests[0] if len(requests) == 1 else None, ask=ask)
+            outcomes.append({'what': 'wake', 'role': role, 'requests': requests})
         for question in self.rows("SELECT * FROM questions WHERE blocking = 1 AND state = 'open'"):
             if shutdown_on and now - max(question['at'], since or now) >= AWAY_AFTER:
                 self.db.execute("UPDATE questions SET state = 'expired' WHERE id = ?", (question['id'],))
@@ -921,10 +1275,10 @@ class Relay4:
 
     def _ways(self, role):
         if role in LEAVES:
-            return (f'If it is finished, write your report now (plain text). If you need an answer, PAIR-REQUEST {LEAD_OF[role]}. '
-                    'If a job of your own is still running, PAIR-WAIT 10m.')
+            return (f'If it is finished, answer under PAIR-REPLY with its number. If you need an answer, PAIR-REQUEST {LEAD_OF[role]}. '
+                    'If a job of your own is still running, PAIR-WAIT with its number and the time the job needs.')
         return ('Answer it (PAIR-REPLY' + (', or PAIR-RESULT for a finished plan' if role == 'auditor' else '') + '), ask for what '
-                'you need (PAIR-REQUEST), or PAIR-WAIT 10m while a job of your own runs.' + (
+                'you need (PAIR-REQUEST), or PAIR-WAIT with the time a job of your own needs.' + (
                     ' If the whole job is finished, PAIR-DONE.' if role == TOP else ''))
 
     def _climb(self, request, incident):
@@ -981,7 +1335,7 @@ class Relay4:
         first = (blocking or questions or [None])[0]
         ready = self.get('ready') or []
         holds = {role: [self.label(r) for r in self.held(role)] for role in ROLES}
-        timers = {row['role']: row['due'] for row in self.rows('SELECT * FROM timers')}
+        timers = {row['role']: row['due'] for row in self.rows('SELECT role, MIN(due) AS due FROM timers GROUP BY role')}
         view = {'shape': 'four', 'version': SCHEMA_VERSION, 'order': list(ROLES), 'mode': mode, 'reason': why, 'life': life,
                 'question': ({'text': first['text'], 'asked': first['at'], 'by': first['role'], 'id': first['id'],
                               'blocking': bool(first['blocking'])} if first else None),
@@ -990,6 +1344,8 @@ class Relay4:
                 'notes': self.one('SELECT COUNT(*) AS n FROM notes')['n'], 'holds': holds, 'waits': timers, 'ready': ready,
                 'paused': self.get('pause'), 'end_reason': reason,
                 'open': [{'number': r['id'], 'kind': r['kind'], 'from': r['issuer'], 'holder': r['holder']} for r in
-                         self.rows("SELECT * FROM requests WHERE state = 'open' ORDER BY id")]}
+                         self.rows("SELECT * FROM requests WHERE state = 'open' ORDER BY id")],
+                'accepted': [{'number': r['id'], 'by': r['accepted_by'], 'evidence': r['evidence'], 'holder': r['holder']} for r in
+                             self.rows("SELECT * FROM requests WHERE state = 'accepted' ORDER BY id")]}
         view.update({role + '_ready': role in ready for role in ROLES})
         return view

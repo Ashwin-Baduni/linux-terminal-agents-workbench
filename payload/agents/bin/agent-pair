@@ -5016,7 +5016,7 @@ class FourPolicy:
         return self.get('phase') == 'done' and self.get('end_reason') == 'done'
 
     def status_view(self):
-        """The status.json keys of the shared contract (one-relay-plan-2026-12-09.md), with the same words as a
+        """The status.json keys of the shared contract (the same for a pair and four agents), with the same words as a
         pair's, so hooks, Workspace and the menu read both shapes alike. `shutdown` and `shutdown_due` are the
         runtime's to add."""
         phase, paused, question = self.get('phase'), self.get('paused'), self.get('question')
@@ -6222,7 +6222,7 @@ FOUR3_REMIND = ('(Relay reminder: you are the {role} in a relay of four agents. 
 FOUR3_KINDS = {'request': 'request', 'plan': 'plan', 'reply': 'reply', 'result': 'result', 'fyi': 'FYI', 'task': 'the task',
                'answer': 'your answer', 'cancel': 'withdrawn', 'probe': 'check-in', 'lead': 'told', 'wake': 'wake',
                'repair': 'note', 'info': 'note', 'resume': 'resumed', 'away': 'note', 'checkpoint-ask': 'checkpoint',
-               'confirm-done': 'note', 'confirm-handoff': 'note'}
+               'confirm-done': 'note', 'confirm-handoff': 'note', 'alarm': 'told', 'confirm-result': 'note'}
 
 
 class FourRoute3(RelayView):
@@ -6347,8 +6347,18 @@ class FourRoute3(RelayView):
 
     def relay_note(self, kind, role):
         text = {'retry': FOUR3_RETRY_NOTE, 'restarted': FOUR3_RESTARTED_NOTE, 'remind': FOUR3_REMIND}[kind]
+        if kind == 'remind' and role in ('coder', 'researcher') and not self.big(role):
+            # A small model forgets its words long after its brief: the rule rides along with the reminder.
+            controls = four3('controls')
+            text = text[:-1] + ' ' + controls.LEAF_RULE.format(lead=controls.LEAD[role]).replace('**', '').replace('`', '') + ')'
         return text.replace('{items}', self.items(role)).replace('{role}', role).replace(
             '{folder}', str(four3('controls').CONTROLS / role))  # {error} stays for the runtime.
+
+    def big(self, role):
+        """Whether this pane runs a large model, which gets the relay's short line: the model the hooks reported, else
+        the one chosen at the start. Unknown counts as small (Codex, 2026-12-11: a missing name must never mean big)."""
+        model = (self.status.get('models') or {}).get(role) or (self.config['roles'].get(role) or {}).get('model')
+        return four3('policy').is_big(model)
 
     def folded(self, role):
         self.mixed.add(role)
@@ -6485,6 +6495,11 @@ class FourRoute3(RelayView):
             saved.write_text(body)
             body = (f'This message is {len(body):,} characters, so it was saved to a file. '
                     f'Read the whole file before acting:\n{saved}\n\nIt begins:\n\n' + body[:1500] + '\n…')
+        if kind == 'message':
+            # The relay's own line, last, outside the sender's words (what closes this message's request).
+            line = self.journal.footer(item['id'], big=self.big(role))
+            if line:
+                body += f'\n\n[relay → {role}] ' + line
         return head + '\n\n' + body
 
     def delivered(self, role, item, again, text):
@@ -6627,12 +6642,15 @@ class FourRoute3(RelayView):
                 self.say(f'The {role} is waiting on its own work', detail=f"the relay wakes it at {clock(outcome['due'])}",
                          message=' '.join(outcome.get('reason', '').split())[:200])
                 if outcome.get('lead told'):
-                    self.say(f"The {outcome['lead told']} is told: the {role} has waited three times in a row", 'problem')
+                    self.say(f"The {outcome['lead told']} is told: the {role} keeps renewing its wait on "
+                             f"#{outcome.get('request')} and has not reported for an hour", 'problem')
             elif what == 'held':
                 told = 'it is told how to fix it' if outcome.get('told') else 'the check-ins follow'
                 self.say(f"The {role}'s reply was not sent", 'quiet', detail=f"{outcome['why'][:160]}; {told}")
             elif what == 'quiet':
                 self.say(f'The {role} has nothing to send', 'quiet')
+            elif what == 'accepted':
+                self.say(f"The {role} accepted #{outcome['number']}", detail='checked and closed')
             elif what == 'cancelled':
                 self.say(f"The {role} withdrew #{outcome['number']}", detail='it was never typed' if not outcome['seen'] else 'its holder is told to stop')
             elif what == 'checkpoint':

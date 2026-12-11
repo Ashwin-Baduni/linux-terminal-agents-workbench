@@ -48,7 +48,10 @@ class Team:
     def got(self, role):
         """What is typed to the agent next, as text; None when nothing waits."""
         message = self.give(role)
-        return self.relay.compose(message['id']) if message else None
+        if not message:
+            return None
+        line = self.relay.footer(message['id'])  # The runtime adds the relay's line the same way.
+        return self.relay.compose(message['id']) + (f'\n\n[relay → {role}] ' + line if line else '')
 
     def later(self, seconds, busy=None):
         self.clock[0] += seconds
@@ -247,22 +250,10 @@ class Words(unittest.TestCase):
         self.assertIn(f'progress on #{step} · still working', t.got('auditor'))
         self.assertIn((step, 'request', 'coder'), t.open())
         self.assertEqual(t.later(19 * MIN), [])
-        self.assertEqual(t.later(1 * MIN), [{'what': 'wake', 'role': 'coder'}])
+        self.assertEqual(t.later(1 * MIN), [{'what': 'wake', 'role': 'coder', 'requests': [step]}])
         self.assertIn('your PAIR-WAIT is over', t.got('coder'))
         out = t.say('coder', 'All 212 tests pass.')
         self.assertEqual((out[0]['kind'], out[0]['closes']), ('reply', step))
-
-    def test_three_waits_in_a_row_go_to_the_lead(self):
-        t = Team()
-        t.plan()
-        t.got('auditor')
-        t.say('auditor', 'PAIR-REQUEST coder\nRun the suite')
-        t.got('coder')
-        for count in (1, 2, 3):
-            out = t.say('coder', 'PAIR-WAIT 10m')
-            self.assertEqual(out[0].get('lead told'), 'auditor' if count == 3 else None)
-            t.later(10 * MIN)
-        t.got('auditor')
 
     def test_only_the_result_closes_a_plan_and_wrong_role_words_send_nothing(self):
         t = Team()
@@ -632,6 +623,437 @@ class Delivery(unittest.TestCase):
         t = Team()
         self.assertEqual(whats(t.say('coder', 'A background task finished.', origin='auto')), ['quiet'])
         self.assertIsNone(t.relay.next_message('auditor'))
+
+
+class NightFixes(unittest.TestCase):
+    """2026-12-11: the fixes after the first real night of a relay of four."""
+
+    def step(self, t, text='PAIR-REQUEST coder\nRun the suite'):
+        out = t.say('auditor', text)
+        number = [o for o in out if o.get('kind') == 'request'][0]['number']
+        return number
+
+    def setup_coder(self, text='PAIR-REQUEST coder\nRun the suite'):
+        t = Team()
+        plan = t.plan()
+        t.got('auditor')
+        number = self.step(t, text)
+        t.got('coder')
+        return t, plan, number
+
+    def test_short_waits_renewed_before_they_fall_due_raise_no_alarm(self):
+        # The night: #43 got PAIR-WAIT 10m, 10m, 5m within six minutes and the auditor was alarmed before the first ran out.
+        t, plan, number = self.setup_coder()
+        for _ in range(3):
+            out = t.say('coder', 'Training runs.\nPAIR-WAIT 10m') if _ == 0 else t.relay.turn_ended(t.key(), 'coder', 'auto', 'PAIR-WAIT 10m')
+            self.assertNotIn('lead told', out[-1])
+            t.later(3 * MIN)
+        self.assertEqual([m for m in t.relay.rows("SELECT * FROM messages WHERE kind = 'alarm'")], [])
+
+    def test_two_real_wakes_and_an_hour_of_silence_alarm_the_auditor_once(self):
+        t, plan, number = self.setup_coder()
+        t.say('coder', 'PAIR-WAIT 30m')
+        told = []
+        for _ in range(5):
+            t.later(30 * MIN)
+            t.got('coder')
+            out = t.say('coder', 'PAIR-WAIT 30m')
+            told += [o['lead told'] for o in out if o.get('lead told')]
+        self.assertEqual(told, ['auditor'])
+        alarm = t.got('auditor')
+        self.assertIn(f'renewed 2 checks on #{number}', alarm)
+        self.assertIn('If it is healthy, write PAIR-NOTHING', alarm)
+
+    def test_a_progress_report_on_the_request_starts_the_alarm_clock_again(self):
+        t, plan, number = self.setup_coder()
+        t.say('coder', 'PAIR-WAIT 30m')
+        for _ in range(4):
+            t.later(30 * MIN)
+            t.got('coder')
+            out = t.say('coder', f'PAIR-FYI auditor #{number}\nEpoch {_} done, loss falling.\n---\nPAIR-WAIT 30m')
+            self.assertFalse([o for o in out if o.get('lead told')])
+            t.got('auditor')
+            t.say('auditor', 'PAIR-NOTHING')
+
+    def test_pair_nothing_is_a_quiet_turn_with_no_repair_note(self):
+        t, plan, number = self.setup_coder()
+        texts = ['T3 is training, T2\'s scoring is running, and C4 runs beside them. The coder is working.\nPAIR-NOTHING',
+                 'PAIR-NOTHING']
+        for text in texts:
+            t.relay.note_to('auditor', 'info', 'a note')
+            t.got('auditor')
+            self.assertEqual(whats(t.say('auditor', text)), ['quiet'])
+            self.assertIsNone(t.relay.next_message('auditor'))
+        out = t.say('coder', 'PAIR-NOTHING\n---\nPAIR-FYI auditor\nhello')
+        self.assertEqual(whats(out), ['held'])
+        self.assertIn('Use PAIR-NOTHING alone', out[0]['why'])
+
+    def test_a_long_header_less_hub_reply_still_gets_its_repair_note(self):
+        t, plan, number = self.setup_coder()
+        t.relay.note_to('auditor', 'info', 'a note')
+        t.got('auditor')
+        out = t.say('auditor', 'Coder, please run the R4 rows now on the three sets and then the C1 table after that, thanks.')
+        self.assertEqual(out[0]['why'], 'no header: nobody received it')
+        self.assertIn('If it was for nobody, write PAIR-NOTHING', t.got('auditor'))
+
+    def test_the_auditor_accepts_work_the_coder_sent_as_fyi(self):
+        t, plan, number = self.setup_coder()
+        out = t.say('coder', 'PAIR-FYI auditor\nThe report is written: REPORT.md, 26 lines.')
+        self.assertEqual(out[0]['what'], 'sent')
+        seen = t.got('auditor')
+        self.assertIn(f'progress on #{number}', seen)
+        self.assertIn(f'If you checked the finished work, use PAIR-ACCEPT #{number}', seen)
+        out = t.say('auditor', f'PAIR-ACCEPT #{number}\nRead REPORT.md; the numbers match the tables.')
+        self.assertEqual(whats(out), ['accepted'])
+        self.assertNotIn((number, 'request', 'coder'), t.open())
+        t.relay.note_to('coder', 'info', 'next')
+        self.assertIn(f'The auditor accepted #{number}: Read REPORT.md', t.got('coder'))
+
+    def test_who_may_accept(self):
+        t, plan, number = self.setup_coder()
+        for role, ok in (('coder', False), ('researcher', False), ('orchestrator', True)):
+            t.relay.note_to(role, 'info', 'x')
+            t.got(role)
+            out = t.say(role, f'PAIR-ACCEPT #{number}\nChecked the files.')
+            self.assertEqual(whats(out), ['accepted'] if ok else ['held'], role)
+        t2, plan2, number2 = self.setup_coder()
+        out = t2.say('coder', f'PAIR-ACCEPT #{plan2}\nDone.')
+        self.assertEqual(whats(out), ['held'])
+        t2.relay.note_to('auditor', 'info', 'x')
+        t2.got('auditor')
+        self.assertEqual(whats(t2.say('auditor', f'PAIR-ACCEPT #{number2}')), ['held'])  # It must say what it checked.
+
+    def test_a_plan_with_open_requests_is_confirmed_then_closes_them_and_done_goes_through(self):
+        # The night: nine requests answered with PAIR-FYI stayed open; PAIR-DONE was refused and the end was 'partial'.
+        t = Team()
+        plan = t.plan()
+        t.got('auditor')
+        numbers = []
+        for i in range(3):
+            numbers.append(self.step(t, f'PAIR-REQUEST coder\nStep {i}'))
+            t.got('coder')
+            t.say('coder', f'PAIR-FYI auditor\nStep {i} is done.\n---\nPAIR-WAIT 30m')
+            t.got('auditor')
+        out = t.say('auditor', f'PAIR-RESULT #{plan}\nAll three steps are done and checked.\n---\nPAIR-NOTE\nThe night went fine.')
+        self.assertEqual(whats(out), ['held'])
+        ask = t.got('auditor')
+        for n in numbers:
+            self.assertIn(f'#{n} with the coder', ask)
+        self.assertEqual([n['text'] for n in t.relay.notes()], [])  # Nothing of the held reply was done yet.
+        out = t.say('auditor', f'PAIR-RESULT #{plan}')
+        self.assertIn('sent', whats(out))
+        self.assertEqual([o for o in t.open() if o[1] != 'task'], [])
+        result = t.got('orchestrator')
+        self.assertIn('All three steps are done and checked.', result)
+        self.assertIn('The auditor accepted ' + ', '.join('#%d' % n for n in sorted(numbers)) + f' with plan #{plan}', result)
+        self.assertEqual([n['text'] for n in t.relay.notes()], ['The night went fine.'])
+        out = t.say('orchestrator', 'PAIR-DONE\nAll done.')
+        self.assertEqual(whats(out), ['done'])
+        self.assertEqual(t.relay.get('end_reason'), 'done')
+
+    def test_anything_but_the_bare_result_drops_the_saved_one(self):
+        t, plan, number = self.setup_coder()
+        t.say('coder', 'PAIR-FYI auditor\nhalf done\n---\nPAIR-WAIT 30m')
+        t.got('auditor')
+        t.say('auditor', f'PAIR-RESULT #{plan}\nDone.')
+        t.got('auditor')
+        out = t.say('auditor', 'PAIR-REQUEST coder\nFinish the second half first.')
+        self.assertEqual(whats(out), ['sent'])
+        self.assertIn((plan, 'plan', 'auditor'), t.open())
+
+    def test_a_wrong_plan_number_is_refused(self):
+        t, plan, number = self.setup_coder()
+        t.say('coder', 'Done: all pass.')
+        t.got('auditor')
+        out = t.say('auditor', 'PAIR-RESULT #99999\nAll done.')
+        self.assertEqual(whats(out), ['held'])
+        self.assertIn('not a plan you hold', out[0]['why'])
+        self.assertIn((plan, 'plan', 'auditor'), t.open())
+
+    def test_a_result_cannot_come_with_new_work(self):
+        t, plan, number = self.setup_coder()
+        t.say('coder', 'Done: all pass.')
+        t.got('auditor')
+        out = t.say('auditor', f'PAIR-RESULT #{plan}\nDone.\n---\nPAIR-REQUEST coder\nAnd one more thing.')
+        self.assertEqual(whats(out), ['held'])
+
+    def test_reply_to_one_request_and_wait_on_the_other(self):
+        t = Team()
+        t.plan()
+        t.got('auditor')
+        a = self.step(t, 'PAIR-REQUEST coder\nWrite the report')
+        b = self.step(t, 'PAIR-REQUEST coder\nTrain T3')
+        t.got('coder')
+        out = t.say('coder', f'PAIR-REPLY #{a}\nThe report is written.\n---\nPAIR-WAIT 35m')
+        waiting = [o for o in out if o['what'] == 'waiting'][0]
+        self.assertEqual(waiting['request'], b)
+        self.assertEqual([r['request'] for r in t.relay.rows('SELECT * FROM timers')], [b])
+
+    def test_a_wait_with_several_requests_and_nothing_to_bind_it_asks_for_the_number(self):
+        t = Team()
+        t.plan()
+        t.got('auditor')
+        a = self.step(t, 'PAIR-REQUEST coder\nOne')
+        b = self.step(t, 'PAIR-REQUEST coder\nTwo')
+        out = t.relay.turn_ended(t.key(), 'coder', 'auto', 'PAIR-WAIT 20m')
+        self.assertEqual(whats(out), ['held'])
+        self.assertIn(f'PAIR-WAIT #{b} 35m', out[0]['why'])
+        out = t.relay.turn_ended(t.key(), 'coder', 'auto', f'PAIR-WAIT #{a} 20m')
+        self.assertEqual(out[0]['request'], a)
+
+    def test_the_leads_estimate_reaches_the_coder_and_sets_a_bare_wait(self):
+        t = Team()
+        t.plan()
+        t.got('auditor')
+        number = self.step(t, 'PAIR-REQUEST coder 40m\nTrain T3 on seed 2.')
+        message = t.give('coder')
+        line = t.relay.footer(message['id'])
+        self.assertIn('expects this to take at least 40 minutes', line)
+        self.assertIn(f'PAIR-WAIT #{number} 40m', line)
+        out = t.say('coder', 'Started: epoch 1 of 8.\nPAIR-WAIT')
+        self.assertAlmostEqual(out[-1]['due'] - t.clock[0], 40 * MIN)
+        out = t.relay.turn_ended(t.key(), 'coder', 'auto', f'PAIR-WAIT #{number} 5m')
+        self.assertAlmostEqual(out[-1]['due'] - t.clock[0], 5 * MIN)  # An explicit wait is never stretched.
+
+    def test_a_bare_wait_is_thirty_minutes(self):
+        t, plan, number = self.setup_coder()
+        out = t.say('coder', 'Started.\nPAIR-WAIT')
+        self.assertAlmostEqual(out[-1]['due'] - t.clock[0], 30 * MIN)
+
+    def test_a_plain_answer_with_work_open_below_it_stays_open(self):
+        t, plan, number = self.setup_coder()
+        t.say('coder', 'PAIR-REQUEST auditor\nWhich seed?')
+        t.got('auditor')
+        out = t.relay.turn_ended(t.key(), 'coder', 'auto', 'The report is written.')
+        self.assertIn((number, 'request', 'coder'), t.open())
+
+    def test_the_missing_receiver_note_names_a_real_partner(self):
+        t, plan, number = self.setup_coder()
+        out = t.say('coder', 'PAIR-FYI\nprogress')
+        self.assertIn('for example PAIR-FYI auditor', out[0]['why'])
+        self.assertNotIn('PAIR-FYI coder', out[0]['why'])
+
+    def test_the_relay_line_is_short_for_big_models_and_long_for_small_ones(self):
+        t = Team()
+        t.plan()
+        t.got('auditor')
+        number = self.step(t)
+        message = t.give('coder')
+        big, small = t.relay.footer(message['id'], big=True), t.relay.footer(message['id'])
+        self.assertEqual(big, f'When finished, answer under PAIR-REPLY #{number}.')
+        self.assertIn('Plain text above a PAIR-WAIT is only progress', small)
+
+    def test_an_old_journal_keeps_its_timers(self):
+        import sqlite3, tempfile, os
+        path = os.path.join(tempfile.mkdtemp(), 'journal.db')
+        db = sqlite3.connect(path)
+        db.execute('CREATE TABLE timers (role TEXT PRIMARY KEY, due REAL, request INTEGER, reason TEXT, renewals INTEGER, since REAL)')
+        db.execute('CREATE TABLE requests (id INTEGER PRIMARY KEY, kind TEXT, issuer TEXT, holder TEXT, parent INTEGER, body TEXT, '
+                   'state TEXT, opened REAL, closed REAL)')
+        db.execute("INSERT INTO timers VALUES ('coder', 123.0, 7, 'r', 2, 100.0)")
+        db.commit()
+        db.close()
+        relay = policy.Relay4(path)
+        self.assertEqual(relay.rows('SELECT role, request, due FROM timers'), [{'role': 'coder', 'request': 7, 'due': 123.0}])
+        self.assertIn('estimate', [c[1] for c in relay.db.execute('PRAGMA table_info(requests)')])
+
+
+def until(t, role, text, limit=10):
+    """Read the agent's queue until a message holds text; earlier ones are answered with PAIR-NOTHING."""
+    for _ in range(limit):
+        got = t.got(role)
+        if got is None or text in got:
+            return got
+        t.say(role, 'PAIR-NOTHING')
+    return None
+
+
+class ReviewFixes(unittest.TestCase):
+    """What a review of the build by Codex found, 2026-12-11."""
+
+    def coder_with(self, *steps):
+        t = Team()
+        plan = t.plan()
+        t.got('auditor')
+        numbers = [t.say('auditor', f'PAIR-REQUEST coder\n{step}')[0]['number'] for step in steps]
+        return t, plan, numbers
+
+    def test_accepting_work_that_was_answered_meanwhile_does_nothing(self):
+        # Live run n2: the coder's PAIR-REPLY #5 crossed the auditor's PAIR-ACCEPT #5; the accept had been refused.
+        t, plan, (a,) = self.coder_with('Run it')
+        t.got('coder')
+        t.say('coder', 'Done.')
+        t.got('auditor')
+        self.assertEqual(whats(t.say('auditor', f'PAIR-ACCEPT #{a}\nChecked the file.')), ['quiet'])
+        self.assertIsNone(t.relay.next_message('auditor'))
+
+    def test_a_private_turn_is_never_quoted_to_another_agent(self):
+        t, plan, (a,) = self.coder_with('Run it')
+        t.got('coder')
+        t.say('coder', 'private human-only sentence', origin='you')
+        for _ in range(5):
+            t.later(5 * MIN)
+            if t.relay.next_message('coder'):
+                t.got('coder')
+                t.say('coder', 'ok')
+        notes = ' '.join(m['body'] for m in t.relay.rows("SELECT * FROM messages WHERE to_role != 'coder'"))
+        self.assertNotIn('private human-only sentence', notes)
+
+    def test_a_bare_result_with_no_saved_draft_changes_nothing(self):
+        t, plan, (a,) = self.coder_with('Run it')
+        t.relay.note_to('auditor', 'info', 'x')
+        t.got('auditor')
+        for _ in range(2):
+            out = t.say('auditor', f'PAIR-RESULT #{plan}')
+            self.assertEqual(whats(out), ['held'])
+        self.assertIn((a, 'request', 'coder'), t.open())
+        self.assertIn((plan, 'plan', 'auditor'), t.open())
+
+    def test_the_newest_draft_is_the_one_sent_and_only_the_numbered_confirmation_releases_it(self):
+        t, plan, (a,) = self.coder_with('Run it')
+        t.relay.note_to('auditor', 'info', 'x')
+        t.got('auditor')
+        t.say('auditor', f'PAIR-RESULT #{plan}\nOld draft.')
+        t.relay.note_to('auditor', 'info', 'y')
+        t.got('auditor')  # The first list; it answers with a corrected result instead.
+        t.say('auditor', f'PAIR-RESULT #{plan}\nCorrected draft.')
+        t.got('auditor')
+        out = t.say('auditor', 'Still running. Do not close this.\nPAIR-RESULT')
+        self.assertIn((plan, 'plan', 'auditor'), t.open())
+        t.relay.note_to('auditor', 'info', 'z')
+        t.got('auditor')
+        t.say('auditor', f'PAIR-RESULT #{plan}\nCorrected draft.')
+        t.got('auditor')
+        t.say('auditor', f'PAIR-RESULT #{plan}')
+        result = t.got('orchestrator')
+        self.assertIn('Corrected draft.', result)
+        self.assertNotIn('Old draft.', result)
+
+    def test_a_blocker_the_auditor_cannot_accept_keeps_the_draft_until_it_clears(self):
+        t, plan, (a,) = self.coder_with('Run it')
+        t.got('coder')
+        t.say('coder', 'Done.')  # #a closes.
+        t.got('auditor')
+        ask = t.say('auditor', 'PAIR-REQUEST orchestrator\nWhich limit?')[0]['number']
+        t.got('orchestrator')
+        deep = t.say('orchestrator', 'PAIR-REQUEST researcher\nSecond opinion on the limit?')[0]['number']
+        t.relay.note_to('auditor', 'info', 'x')
+        t.got('auditor')
+        t.say('auditor', f'PAIR-RESULT #{plan}\nAll done.')
+        t.got('auditor')
+        out = t.say('auditor', f'PAIR-RESULT #{plan}')
+        self.assertEqual(whats(out), ['held'])
+        self.assertIn(f'#{deep}', out[0]['why'])
+        self.assertIn((plan, 'plan', 'auditor'), t.open())
+        t.got('researcher')
+        t.say('researcher', 'Ten is safer.')
+        t.got('orchestrator')
+        t.say('orchestrator', f'PAIR-REPLY #{ask}\nUse ten.')
+        while t.relay.next_message('auditor'):
+            t.got('auditor')
+            t.say('auditor', 'PAIR-NOTHING')
+        out = t.say('auditor', f'PAIR-RESULT #{plan}', origin='auto')
+        self.assertIn('sent', whats(out))
+        self.assertIn('All done.', until(t, 'orchestrator', 'All done.'))
+
+    def test_open_work_below_a_withdrawn_child_still_counts(self):
+        t, plan, (a,) = self.coder_with('Run it')
+        t.got('coder')
+        deep = t.say('coder', 'PAIR-REQUEST auditor\nWhich seed?')[0]['number']
+        t.relay.close_request(a, 'withdrawn')
+        self.assertEqual([r['id'] for r in t.relay.open_below(plan)], [deep])
+
+    def test_an_answer_to_work_accepted_meanwhile_never_closes_another_request(self):
+        t, plan, (a, b) = self.coder_with('Write the report', 'Train T3')
+        t.got('coder')  # It works on a.
+        t.relay.note_to('auditor', 'info', 'x')
+        t.got('auditor')
+        t.say('auditor', f'PAIR-ACCEPT #{a}\nI read the report already.')
+        out = t.say('coder', 'The report is written.')
+        self.assertEqual(out[0]['kind'], 'fyi')
+        self.assertIn((b, 'request', 'coder'), t.open())
+
+    def test_work_accepted_before_it_was_typed_is_not_typed(self):
+        t, plan, (a, b) = self.coder_with('Write the report', 'Train T3')
+        t.relay.note_to('auditor', 'info', 'x')
+        t.got('auditor')
+        t.say('auditor', f'PAIR-ACCEPT #{b}\nNot needed any more.')
+        self.assertIn('Write the report', t.got('coder'))
+        t.say('coder', 'Done.')
+        self.assertIsNone(t.relay.next_message('coder'))
+
+    def test_a_colon_after_the_receiver_starts_the_text(self):
+        t, plan, (a,) = self.coder_with('Run it')
+        t.got('coder')
+        out = t.say('coder', f'PAIR-FYI auditor: #{a} is still running')
+        self.assertEqual(out[0]['kind'], 'fyi')
+        self.assertIn((a, 'request', 'coder'), t.open())
+
+    def test_the_alarm_clock_starts_when_the_work_is_delivered(self):
+        t, plan, (a, b) = self.coder_with('First', 'Second')
+        t.got('coder')
+        t.later(70 * MIN, busy={'coder': True})  # It works on the first for over an hour.
+        t.say('coder', 'First done.')
+        t.got('coder')  # Now the second arrives.
+        t.say('coder', 'Started.\nPAIR-WAIT 1m')
+        told = []
+        for _ in range(3):
+            t.later(1 * MIN)
+            t.got('coder')
+            told += [o for o in t.say('coder', 'PAIR-WAIT 1m') if o.get('lead told')]
+        self.assertEqual(told, [])
+
+    def test_a_wake_for_its_own_job_survives_the_request_closing(self):
+        t, plan, (a,) = self.coder_with('Run it')
+        t.got('coder')
+        t.say('coder', 'Started.\nPAIR-WAIT #%d 10m' % a)
+        t.relay.turn_ended(t.key(), 'coder', 'auto', 'My own cache rebuild runs.\nPAIR-WAIT 10m') if False else None
+        t.relay.db.execute("INSERT INTO timers (role, request, due, reason, renewals, since) VALUES ('coder', 0, ?, 'own', 0, ?)",
+                           (t.clock[0] + 10 * MIN, t.clock[0]))
+        t.later(10 * MIN)
+        t.relay.close_request(a, 'accepted')
+        self.assertIsNotNone(t.relay.next_message('coder'))
+
+    def test_pair_nothing_takes_no_text_under_it(self):
+        t, plan, (a,) = self.coder_with('Run it')
+        t.relay.note_to('auditor', 'info', 'x')
+        t.got('auditor')
+        out = t.say('auditor', 'PAIR-NOTHING\nThe job is fine.')
+        self.assertEqual(whats(out), ['held'])
+
+    def test_status_shows_who_accepted_what(self):
+        t, plan, (a,) = self.coder_with('Run it')
+        t.relay.note_to('auditor', 'info', 'x')
+        t.got('auditor')
+        t.say('auditor', f'PAIR-ACCEPT #{a}\nChecked the file.')
+        self.assertEqual(t.relay.status_view()['accepted'],
+                         [{'number': a, 'by': 'auditor', 'evidence': 'Checked the file.', 'holder': 'coder'}])
+
+    def test_the_night_replayed_eight_and_one_requests_under_two_plans(self):
+        # The first real night: eight requests under plan #32 and one under #147, all answered with PAIR-FYI and a wait.
+        t = Team()
+        for count in (8, 1):
+            plan = t.plan(f'Plan: {count} steps for the coder.') if count == 8 else None
+            if plan is None:
+                t.say('orchestrator', 'PAIR-HANDOFF\nPlan: one more face step.') if False else None
+                t.relay.note_to('orchestrator', 'info', 'next')
+                until(t, 'orchestrator', 'next')
+                plan = t.say('orchestrator', 'PAIR-HANDOFF\nPlan: one more face step for the coder.')[0]['number']
+            t.got('auditor')
+            for i in range(count):
+                t.say('auditor', f'PAIR-REQUEST coder\nStep {i}')
+                t.got('coder')
+                t.say('coder', f'PAIR-FYI auditor\nStep {i} written.\n---\nPAIR-WAIT 30m')
+                t.got('auditor')
+            alarms = t.relay.rows("SELECT * FROM messages WHERE kind = 'alarm'")
+            self.assertEqual(alarms, [])
+            t.say('auditor', f'PAIR-RESULT #{plan}\nAll {count} steps checked.')
+            t.got('auditor')
+            t.say('auditor', f'PAIR-RESULT #{plan}')
+            self.assertIn(f'All {count} steps checked.', until(t, 'orchestrator', f'All {count} steps checked.'))
+        self.assertEqual([o for o in t.open() if o[1] != 'task'], [])
+        self.assertEqual(whats(t.say('orchestrator', 'PAIR-DONE\nAll done.')), ['done'])
+        self.assertEqual(t.relay.get('end_reason'), 'done')
 
 
 if __name__ == '__main__':

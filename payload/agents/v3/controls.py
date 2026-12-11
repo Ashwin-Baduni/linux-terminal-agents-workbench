@@ -32,9 +32,13 @@ DUTY = {
 }
 
 
-def bracket(sender, to, what):
-    start = 'relay' if sender == 'relay' else 'human' if sender == 'human' else f'{sender} · {AGENT[sender]}'
-    return f'[{start} → {to} · {AGENT[to]} · {what}]'
+def bracket(sender, to, what, members=None):
+    """How a message's first line looks. With members (the live relay's pane names) it is exact; in the shared files the
+    pane name is left out, because it differs from relay to relay."""
+    def who(role):
+        return f'{role} · {members[role]}' if members and role in members else role
+    start = sender if sender in ('relay', 'human') else who(sender)
+    return f'[{start} → {who(to)} · {what}]'
 
 
 def block(typed, receiver, header, body, note):
@@ -47,19 +51,29 @@ WORDS = {
     'PAIR-REQUEST': ('everyone', 'You need work or an answer from a direct partner.',
                      'It gets a number (#41) and stays on the relay\'s list until that partner answers. You may go quiet: '
                      'no timer, no waiting word. The relay brings the answer to you.'),
-    'PAIR-REPLY': ('whoever was asked', 'You answer a request you were given (its bracket says "request #41"). Send it when '
-                                        'you have the answer, not to say that you have started.',
-                   'The answer goes to whoever asked and the request closes. Nobody owes an acknowledgement. Write the '
-                   'number (PAIR-REPLY #41) only when you hold more than one request. A plan is never closed by PAIR-REPLY, and '
-                   'a reply sent while you still wait for work you asked for under that request is delivered as an update: the '
-                   'request stays open.'),
-    'PAIR-FYI': ('everyone', 'You only inform a direct partner: a correction, a go-ahead, a confirmation, progress.',
-                 'It is delivered. Nothing opens and nothing closes; no reply is expected.'),
+    'PAIR-REPLY': ('whoever was asked', 'You finished a request you were given (its bracket says "request #41"): '
+                                        'PAIR-REPLY #41, with the answer under it. Send it when you have the answer, not to '
+                                        'say that you have started.',
+                   'The answer goes to whoever asked and the request closes. Nobody owes an acknowledgement. A plan is never '
+                   'closed by PAIR-REPLY, and a reply sent while you still wait for work you asked for under that request is '
+                   'delivered as an update: the request stays open.'),
+    'PAIR-FYI': ('everyone', 'You only inform a direct partner: progress, a correction, a go-ahead. Progress on one request: '
+                             'PAIR-FYI auditor #41.',
+                 'It is delivered. An FYI never closes anything: a finished request needs PAIR-REPLY. No reply is expected.'),
+    'PAIR-ACCEPT': ('whoever asked, or an agent above both', 'You checked work that was delivered without PAIR-REPLY (for '
+                    'example as an FYI) and it is complete: PAIR-ACCEPT #41, with one line under it saying what you checked.',
+                    'The request closes as accepted; the agent that did it is told on its next message. Nobody gets a turn '
+                    'from it.'),
+    'PAIR-NOTHING': ('everyone', 'Your turn has nothing for anyone (a relay note you only had to check, an FYI that needs no '
+                                 'answer). A short remark may stand above it.',
+                     'Nothing is sent and nothing is saved. Never combine it with a part for someone.'),
     'PAIR-HANDOFF': ('orchestrator', 'You give the auditor a complete plan to run with the coder.',
                      'The plan gets a number and stays open until the auditor sends PAIR-RESULT. A second PAIR-HANDOFF while '
                      'a plan is open replaces it; the relay asks you once to confirm.'),
     'PAIR-RESULT': ('auditor', 'The plan is done and you have checked it. This part is its result.',
-                    'The result goes to the orchestrator and the plan closes. Only PAIR-RESULT closes a plan.'),
+                    'The result goes to the orchestrator and the plan closes. Only PAIR-RESULT closes a plan. If requests '
+                    'under the plan are still open, the relay lists them and keeps your result: check each one, then send '
+                    'PAIR-RESULT #12 alone and they close with the plan.'),
     'PAIR-CANCEL': ('whoever asked', 'You withdraw a request you made (PAIR-CANCEL #41).',
                     'If it was not delivered yet, your partner never sees it. Otherwise your partner is told to stop and say '
                     'what it already did.'),
@@ -72,18 +86,23 @@ WORDS = {
     'PAIR-STUCK': ('orchestrator', 'The job cannot go on without the human.',
                    'The work waits for the human. If the PC is set to shut down, you are asked after 30 minutes to decide '
                    'alone.'),
-    'PAIR-WAIT': ('everyone', 'A command or job that YOU started is still running (PAIR-WAIT 20m).',
-                  'Nobody gets anything. The relay wakes you at that time to check your job. Never use it to wait for '
-                  'another agent.'),
+    'PAIR-WAIT': ('everyone', 'A command or job that YOU started is still running. Wait as long as the job needs: a '
+                              'training of about 40 minutes is PAIR-WAIT #41 40m (the number is the request it is for). '
+                              'Without a time it is 30 minutes.',
+                  'Nobody gets anything. The relay wakes you at that time to check your job. A message from your partner '
+                  'still reaches you at once, so a long wait never keeps anyone waiting. Never use it to wait for another '
+                  'agent.'),
     'PAIR-DONE': ('orchestrator', 'The whole job is finished and checked.',
-                  'The relay ends. If a plan or a request is still open the relay lists it and asks once.'),
+                  'The relay ends. If a plan or a request is still open the relay lists it and asks once: accept what is '
+                  'done with PAIR-ACCEPT, then send PAIR-DONE again.'),
 }
 ROLE_WORDS = {
-    'orchestrator': ['PAIR-REQUEST', 'PAIR-HANDOFF', 'PAIR-REPLY', 'PAIR-FYI', 'PAIR-CANCEL', 'PAIR-ASK', 'PAIR-STUCK',
-                     'PAIR-DONE', 'PAIR-NOTE', 'PAIR-WAIT'],
-    'auditor': ['PAIR-REQUEST', 'PAIR-RESULT', 'PAIR-REPLY', 'PAIR-FYI', 'PAIR-CANCEL', 'PAIR-ASK', 'PAIR-NOTE', 'PAIR-WAIT'],
-    'researcher': ['PAIR-REQUEST', 'PAIR-CANCEL', 'PAIR-ASK', 'PAIR-NOTE', 'PAIR-WAIT'],
-    'coder': ['PAIR-REQUEST', 'PAIR-CANCEL', 'PAIR-ASK', 'PAIR-NOTE', 'PAIR-WAIT'],
+    'orchestrator': ['PAIR-REQUEST', 'PAIR-HANDOFF', 'PAIR-REPLY', 'PAIR-FYI', 'PAIR-ACCEPT', 'PAIR-CANCEL', 'PAIR-ASK',
+                     'PAIR-STUCK', 'PAIR-DONE', 'PAIR-NOTE', 'PAIR-WAIT', 'PAIR-NOTHING'],
+    'auditor': ['PAIR-REQUEST', 'PAIR-RESULT', 'PAIR-REPLY', 'PAIR-FYI', 'PAIR-ACCEPT', 'PAIR-CANCEL', 'PAIR-ASK', 'PAIR-NOTE',
+                'PAIR-WAIT', 'PAIR-NOTHING'],
+    'researcher': ['PAIR-REPLY', 'PAIR-WAIT', 'PAIR-FYI', 'PAIR-REQUEST', 'PAIR-CANCEL', 'PAIR-ASK', 'PAIR-NOTE', 'PAIR-NOTHING'],
+    'coder': ['PAIR-REPLY', 'PAIR-WAIT', 'PAIR-FYI', 'PAIR-REQUEST', 'PAIR-CANCEL', 'PAIR-ASK', 'PAIR-NOTE', 'PAIR-NOTHING'],
 }
 
 EXAMPLES = {
@@ -122,6 +141,18 @@ EXAMPLES = {
                'The human gets your summary.')),
     ],
     'auditor': [
+        ('Give the coder a long job, with the shortest time it takes',
+         block('PAIR-REQUEST coder 40m\nTrain T3 on seed 2 and score it on the three sets.',
+               'The coder gets', bracket('auditor', 'coder', 'request #45 · a reply is expected'),
+               'Train T3 on seed 2 and score it on the three sets.\n\n[relay → coder] When finished, answer under PAIR-REPLY #45. '
+               'The auditor expects this to take at least 40 minutes. Check that the job started, then PAIR-WAIT #45 40m.',
+               'The time after the receiver is optional. Give it when you know a job runs long, so the coder waits that long '
+               'instead of checking every few minutes.')),
+        ('Accept work the coder delivered without PAIR-REPLY',
+         block('PAIR-ACCEPT #45\nRead REPORT.md; its numbers match the tables.',
+               'Nobody gets a turn; the coder is told on its next message', '', '(The auditor accepted #45: Read REPORT.md; ...)',
+               '#45 closes. Use it when the coder sent the finished work as PAIR-FYI or as progress. The relay suggests it '
+               'under such a message.')),
         ('Give the coder one step',
          block('PAIR-REQUEST coder\nCreate alpha.txt with the text "hello".\nReport the path and what cat shows.',
                'The coder gets', bracket('auditor', 'coder', 'request #41 · a reply is expected'),
@@ -147,28 +178,43 @@ EXAMPLES = {
                'The coder gets', bracket('auditor', 'coder', 'reply to your request #42'),
                'Use /proj/data.', '#42 closes; the coder carries on with its step.')),
         ('Nothing to say right now',
-         block('Nothing to send.',
+         block('The coder\'s training is alive: epoch 6 of 8.\nPAIR-NOTHING',
                'Nobody gets anything', '', '(no delivery)',
-               'Text with no header reaches nobody. Keep it to a few words: a longer header-less reply makes the relay ask '
-               'whether you forgot the header.')),
+               'Use it after a relay note you only had to check, or an FYI that needs no answer. Text with no header and no '
+               'PAIR-NOTHING makes the relay ask whether you forgot the header.')),
+        ('The relay lists open work when you return a plan',
+         block('PAIR-RESULT #12\nAll three steps are done and checked.',
+               'You get back', bracket('relay', 'auditor', 'note'),
+               'Plan #12 still has open work: #45 with the coder: Train T3 ... Check each item. If all are complete, send '
+               'PAIR-RESULT #12 alone to release your saved result.',
+               'After you checked them, reply with only "PAIR-RESULT #12". Those requests close with the plan and the '
+               'orchestrator sees which ones.')),
     ],
     'coder': [
         ('Report a finished step',
-         block('Created /proj/alpha.txt.\ncat shows: hello',
+         block('PAIR-REPLY #41\nCreated /proj/alpha.txt.\ncat shows: hello',
                'The auditor gets', bracket('coder', 'auditor', 'reply to your request #41'),
                'Created /proj/alpha.txt.\ncat shows: hello',
-               'Plain text is your report. No word is needed. #41 closes.')),
+               '#41 closes. Plain text alone does the same when nothing of yours is still running.')),
+        ('Finish one request while a job for another still runs',
+         block('PAIR-REPLY #41\nThe report is written. I checked all twelve rows.\n---\nPAIR-WAIT #43 35m\nTraining started and the first checkpoint passed.',
+               'The auditor gets the reply to #41; in 35 minutes the relay wakes you about #43',
+               bracket('coder', 'auditor', 'reply to your request #41'), 'The report is written. I checked all twelve rows.',
+               '#41 closes; #43 stays yours. Plain text above PAIR-WAIT would only be progress, and PAIR-FYI never closes '
+               'anything: a finished request needs PAIR-REPLY with its number.')),
         ('Ask the auditor something you need in order to finish',
          block('PAIR-REQUEST auditor\nWhich folder: /proj or /proj/data?',
                'The auditor gets', bracket('coder', 'auditor', 'request #42 · a reply is expected'),
                'Which folder: /proj or /proj/data?',
                'Your step #41 stays open. The answer arrives headed "reply to your request #42".')),
         ('A long job of your own is running',
-         block('Started the test suite in the background.\nPAIR-WAIT 20m',
-               'The auditor gets your first line as progress; in 20 minutes the relay writes to you',
+         block('Started the training in the background: about 40 minutes.\nPAIR-WAIT #41 40m',
+               'The auditor gets your first line as progress; in 40 minutes the relay writes to you',
                bracket('relay', 'coder', 'your PAIR-WAIT is over'),
-               'Check your job. Report, or PAIR-WAIT again while it still runs.',
-               'Never use PAIR-WAIT to wait for the auditor: just report, and its next message comes to you.')),
+               'Your PAIR-WAIT is over.\n\n[relay → coder] Check #41. Finish with PAIR-REPLY #41, or use PAIR-WAIT #41 for '
+               'the next useful check.',
+               'Wait as long as the job needs, not a few minutes at a time: a message from the auditor still reaches you at '
+               'once. Never use PAIR-WAIT to wait for the auditor.')),
         ('Tell the human something',
          block('Created /proj/alpha.txt.\n---\nPAIR-NOTE\nThe tests are slow: four minutes a run.',
                'The auditor gets the report; the note is saved for the human', '', '(two separate deliveries)',
@@ -176,21 +222,22 @@ EXAMPLES = {
     ],
     'researcher': [
         ('Answer the orchestrator',
-         block('Per site is safer: one busy stream cannot starve the others. Source: the vendor guide, section 4.',
+         block('PAIR-REPLY #43\nPer site is safer: one busy stream cannot starve the others. Source: the vendor guide, section 4.',
                'The orchestrator gets', bracket('researcher', 'orchestrator', 'reply to your request #43'),
                'Per site is safer: one busy stream cannot starve the others. Source: the vendor guide, section 4.',
-               'Plain text is your answer. No word is needed. #43 closes.')),
+               '#43 closes. Plain text alone does the same when nothing of yours is still running.')),
         ('Ask the orchestrator something you need in order to finish',
          block('PAIR-REQUEST orchestrator\nDo you mean the limit in the loader or in the uploader?',
                'The orchestrator gets', bracket('researcher', 'orchestrator', 'request #44 · a reply is expected'),
                'Do you mean the limit in the loader or in the uploader?',
                'Your job #43 stays open. The answer arrives headed "reply to your request #44".')),
         ('A long job of your own is running',
-         block('The download is running; first findings: the limit is documented per site.\nPAIR-WAIT 30m',
+         block('The download is running; first findings: the limit is documented per site.\nPAIR-WAIT #43 30m',
                'The orchestrator gets your first line as progress; in 30 minutes the relay writes to you',
                bracket('relay', 'researcher', 'your PAIR-WAIT is over'),
-               'Check your job. Report, or PAIR-WAIT again while it still runs.',
-               'Never use PAIR-WAIT to wait for the orchestrator.')),
+               'Your PAIR-WAIT is over.\n\n[relay → researcher] Check #43. Finish with PAIR-REPLY #43, or use PAIR-WAIT #43 '
+               'for the next useful check.',
+               'Wait as long as the job needs. Never use PAIR-WAIT to wait for the orchestrator.')),
     ],
 }
 
@@ -200,7 +247,8 @@ def who_you_are(role):
     lines = [f'# {role.title()}: who you are in the relay', '', STAMP, '',
              'A relay connects four agents working on one job. It copies the parts of your final reply to the right agent; '
              'you never start or call another agent yourself.', '',
-             '| Pane | Role |', '|---|---|'] + [f'| {AGENT[r]} | {r}' + (' (you)' if r == role else '') + ' |' for r in AGENT] + [
+             'The roles: ' + ', '.join(r + (' (you)' if r == role else '') for r in AGENT) + '. Which pane (Agent 1, 2, ...) '
+             'holds which role differs from relay to relay: your brief names them, and every bracket shows them.'] + [
              '', 'Links: orchestrator ↔ researcher, orchestrator ↔ auditor, auditor ↔ coder. No other link exists.', '',
              f'**You can reach:** {" and ".join("the " + p for p in partners)}.' + (
                  '' if role in ('orchestrator',) else f' Everything else goes through the {LEAD[role]}.'), '',
@@ -221,11 +269,10 @@ def your_words(role):
     leaf = role in ('coder', 'researcher')
     lines = [f'# {role.title()}: the words you may use', '', STAMP, '']
     if leaf:
-        lines += [f'**Most of the time you need no word.** Your plain text goes to the {LEAD[role]} as your answer to the '
-                  'request you were given.', '']
+        lines += [LEAF_RULE.format(lead=LEAD[role]), '']
     else:
-        lines += ['**Every part of your reply needs a header.** Text under no header reaches nobody: that is how you stay '
-                  'quiet (a few words such as "Nothing to send." are enough).', '']
+        lines += ['**Every part of your reply needs a header.** To stay quiet, write `PAIR-NOTHING` (a short remark may '
+                  'stand above it).', '']
     lines += ['A part is a header on its own line with the text under it (or `HEADER: short text` on one line). Put a line '
               'with only `---` before every further part. Headers inside quotes or code fences do not count.', '',
               '| Word | Use it when | The relay then |', '|---|---|---|']
@@ -237,20 +284,31 @@ def your_words(role):
         if word in ('PAIR-REQUEST', 'PAIR-FYI'):
             name = ' / '.join(f'{word} {p}' for p in PARTNERS[role])
         elif word == 'PAIR-WAIT':
-            name = 'PAIR-WAIT 20m'
-        elif word == 'PAIR-CANCEL':
-            name = 'PAIR-CANCEL #41'
+            name = 'PAIR-WAIT #41 40m'
+        elif word in ('PAIR-CANCEL', 'PAIR-ACCEPT', 'PAIR-REPLY'):
+            name = word + ' #41'
+        if word == 'PAIR-REQUEST' and not leaf:
+            when += f' For a long job, put the shortest time it takes after the receiver: PAIR-REQUEST {PARTNERS[role][-1]} 40m.'
         lines.append(f'| `{name}` | {when} | {then} |')
     others = [w for w, (who, _, _) in WORDS.items() if w not in ROLE_WORDS[role] and who in ('orchestrator', 'auditor')]
     lines += ['', '**Not your words:** ' + ', '.join(f'`{w}`' for w in others) + '. If you write one, nothing is sent and the '
               'relay tells you which words are yours.', '']
-    if leaf:
-        lines += [f'`PAIR-REPLY` and `PAIR-FYI {LEAD[role]}` also work for you, but plain text does the same.', '']
     lines += [
               '## Waiting', '',
               'Waiting for another agent needs no word and no timer. Send your part and end your turn; the relay brings the '
-              'answer and watches that the other agent is working. `PAIR-WAIT` is only for a job you started yourself.']
+              'answer and watches that the other agent is working. `PAIR-WAIT` is only for a job you started yourself. '
+              'Give it the time the job needs (a 40-minute training: `PAIR-WAIT #41 40m`), not a few minutes at a time: a '
+              'message for you still arrives at once.', '',
+              '## The relay\'s line at the end of a message', '',
+              'Most messages you get end with a line from the relay, for example `[relay → ' + role + '] When finished, answer '
+              'under PAIR-REPLY #41.` It is the relay, not your partner: it says what closes that message\'s request.']
     return '\n'.join(lines) + '\n'
+
+
+LEAF_RULE = ('**Closing a request.** When you finish a request, put `PAIR-REPLY #41` on its own line and your answer below '
+             'it, with the number from the request. Use `PAIR-FYI {lead} #41` for progress: an FYI leaves the request open. '
+             'Plain text alone can answer the request that started your turn. Plain text above `PAIR-WAIT` reports progress '
+             'and closes nothing.')
 
 
 def examples(role):
@@ -266,15 +324,18 @@ def relay_writes(role):
     partners = ' or '.join(PARTNERS[role])
     lines = [f'# {role.title()}: when the relay writes to you', '', STAMP, '',
              'Every message you get starts with a bracket. Read it left to right:', '',
-             '```', bracket(SENDER[role], role, 'request #41 · a reply is expected'), '```', '',
-             f'- `{SENDER[role]} · {AGENT[SENDER[role]]}` who sent it', f'- `→ {role} · {AGENT[role]}` who gets it: you, and only you',
+             '```', bracket(SENDER[role], role, 'request #41 · a reply is expected', {SENDER[role]: 'Agent 3', role: 'Agent 1'}), '```', '',
+             f'- `{SENDER[role]} · Agent 3` who sent it (the pane names here are only an example)',
+             f'- `→ {role} · Agent 1` who gets it: you, and only you',
              '- `request #41` what it is, and its number on the relay\'s list',
              '- `a reply is expected` what the sender now waits for', '',
              '| The bracket says | It means | What you do |', '|---|---|---|',
-             '| `request #41 · a reply is expected` | Someone needs work or an answer from you. | Do it and answer' + (
-                 ' in plain text.' if role in ('coder', 'researcher') else ' with `PAIR-REPLY`.') + ' |',
+             '| `request #41 · a reply is expected` | Someone needs work or an answer from you. | Do it and answer with '
+             '`PAIR-REPLY #41`. |',
              '| `reply to your request #41` | The answer to something you asked. | Use it. You owe nothing back. |',
-             '| `FYI · no reply expected` | Information only. | Use it. A short quiet turn is fine. |']
+             '| `FYI · no reply expected` | Information only. | Use it. If you have nothing to send, `PAIR-NOTHING`. |',
+             '| `progress on #41 · it stays open` | Your partner reports on a request it holds. | Use it. If it is the '
+             'finished work and you checked it, `PAIR-ACCEPT #41` with what you checked. |']
     if role == 'auditor':
         lines.append('| `plan #12 · it stays open until your PAIR-RESULT` | A plan to run with the coder. | Give the coder steps; '
                      'when all is done and checked, send `PAIR-RESULT`. |')
@@ -290,10 +351,22 @@ def relay_writes(role):
               '| "Your last reply had no header, so nobody received it." | ' + (
                   'You wrote more than a few words under no header.' if role in ('orchestrator', 'auditor') else
                   'Your reply could not be matched to a request.') + f' | Send it again under its header ({partners}), or reply with '
-              'only the header to send your last text as it is. If it was for nobody, answer with one word. |',
+              'only the header to send your last text as it is. If it was for nobody, write `PAIR-NOTHING`. |',
               '| "Are you OK on #41? You hold it and nothing is running." | You have been quiet for 5 minutes with open work. | '
-              'Answer the request, ask for what you need (`PAIR-REQUEST`), or `PAIR-WAIT 20m` if a job of your own is running. '
-              '"Still working" does not count as progress. |',
+              'Answer the request (`PAIR-REPLY #41`), ask for what you need (`PAIR-REQUEST`), or `PAIR-WAIT #41` with the time '
+              'a job of your own still needs. "Still working" does not count as progress. |',
+              '| "Your PAIR-WAIT is over." | The time you gave has passed. | Check your job. Finished: `PAIR-REPLY #41`. Still '
+              'running: `PAIR-WAIT #41` with the time it still needs. |',
+              '| "The auditor accepted #41: ..." | Your work was accepted although you sent no PAIR-REPLY. | Nothing: #41 is '
+              'closed. |']
+    if role in ('auditor', 'orchestrator'):
+        lines += ['| "The coder renewed 2 checks on #41. No new progress report ..." | Your partner keeps waiting on its own '
+                  'job and has not reported for an hour. | Check the job (files, the GPU). Healthy: `PAIR-NOTHING`. If not, '
+                  'tell it what to do. |']
+    if role == 'auditor':
+        lines += ['| "Plan #12 still has open work: ..." | You sent PAIR-RESULT while requests under the plan were open. | '
+                  'Check each one. All complete: reply `PAIR-RESULT #12` alone. Otherwise carry on. |']
+    lines += [
               '| "also queued for you: 1 from the auditor" | More messages wait behind this one. | Nothing: they come one at a '
               'time. |',
               '| "The human paused the work." | A pause. | Write the short checkpoint it asks for and start nothing new. |', '',
@@ -302,7 +375,10 @@ def relay_writes(role):
               '- Sending a question as a new plan: a question for the auditor is `PAIR-REQUEST auditor`, not `PAIR-HANDOFF`.'
               if role == 'orchestrator' else '- Using `PAIR-WAIT` to wait for your lead: just report.',
               '- Writing a note for the human without `PAIR-NOTE` above it.',
-              '- Putting text above the first header: it reaches nobody.',
+              '- Putting text above the first header: it reaches nobody.' if role in ('orchestrator', 'auditor') else
+              '- Sending finished work as `PAIR-FYI`: it leaves the request open. Finished work goes under `PAIR-REPLY #41`.',
+              '- Waiting a few minutes at a time on a long job: give `PAIR-WAIT` the time the job needs.'
+              if role in ('coder', 'researcher') else '- Writing a long remark with no header: end it with `PAIR-NOTHING`.',
               '- Forgetting the `---` line between two parts.']
     return '\n'.join(lines) + '\n'
 
@@ -364,6 +440,7 @@ def brief(role, members, folder, status_command='agent-pair status', controls=No
     controls = Path(controls or CONTROLS)
     leaf = role in ('coder', 'researcher')
     team = '\n'.join(f'  - {members.get(r, AGENT[r])}: {r}' + (' ← you' if r == role else '') for r in AGENT)
+    panes = {r: str(members.get(r, AGENT[r])).split(' (')[0] for r in AGENT}
     rows = []
     for word in ROLE_WORDS[role]:
         _, when, _ = WORDS[word]
@@ -373,19 +450,20 @@ def brief(role, members, folder, status_command='agent-pair status', controls=No
         if word in ('PAIR-REQUEST', 'PAIR-FYI'):
             name = ' / '.join(f'{word} {p}' for p in PARTNERS[role])
         elif word == 'PAIR-WAIT':
-            name = 'PAIR-WAIT 20m'
-        elif word == 'PAIR-CANCEL':
-            name = 'PAIR-CANCEL #41'
+            name = 'PAIR-WAIT #41 40m'
+        elif word in ('PAIR-CANCEL', 'PAIR-ACCEPT', 'PAIR-REPLY'):
+            name = word + ' #41'
+        if word == 'PAIR-REQUEST' and not leaf:
+            when += f' For a long job, put the shortest time it takes after the receiver: PAIR-REQUEST {PARTNERS[role][-1]} 40m.'
         rows.append(f'  {name}: {when}')
     if leaf:
-        how = (f'Report in plain text: your reply goes to the {LEAD[role]} as your answer to the request you were given; no '
-               'word is needed. These exist for the other cases, each as a header on its own line with its text under it:')
+        how = (LEAF_RULE.format(lead=LEAD[role]).replace('**', '').replace('`', '') + ' Each word is a header on its own '
+               'line with its text under it; put a line holding only --- before every further part. Your words:')
     else:
         how = ('Every part of your reply needs a header on its own line, with its text under it (or `HEADER: short text` on '
                'one line). Put a line holding only --- before every further part. One reply may hold parts for different '
-               'receivers; each part goes only to its receiver. Text under no header reaches nobody: to stay quiet, write a '
-               'few words such as "Nothing to send." Your headers:')
-    example = EXAMPLES[role][1 if role == 'auditor' else 0][1].split('```')[1].strip()
+               'receivers; each part goes only to its receiver. To stay quiet, write PAIR-NOTHING. Your headers:')
+    example = EXAMPLES[role][{'auditor': 3, 'coder': 1}.get(role, 0)][1].split('```')[1].strip()
     return (f'A relay connects four agents working on one job in {folder}. It copies the parts of your final reply to the '
             'right agent. You never start or call another agent yourself, and your own messaging tools do not reach the '
             f'others.\n{team}\n'
@@ -394,11 +472,14 @@ def brief(role, members, folder, status_command='agent-pair status', controls=No
             f'You are the {role.upper()}. {DUTY[role]}\n\n{how}\n' + '\n'.join(rows) + '\n\n'
             'Example of the end of a turn:\n' + example + '\n\n'
             'Every message you get starts with a bracket that says who sent it, to whom, and what it is, for example '
-            f'{bracket(SENDER[role], role, "request #41 · a reply is expected")}. The number is that request on the '
+            f'{bracket(SENDER[role], role, "request #41 · a reply is expected", panes)}. The number is that request on the '
             "relay's list. A bracket starting [relay is the relay itself; a message with no bracket is the human, and your "
             'answer to them stays with them.\n'
             'Waiting for another agent needs no word and no timer: send your part and end your turn; the relay brings the '
-            'answer and watches that the other agent is working. PAIR-WAIT is only for a job you started yourself.\n'
+            'answer and watches that the other agent is working. PAIR-WAIT is only for a job you started yourself: give it '
+            'the time the job needs (a 40-minute training: PAIR-WAIT #41 40m), not a few minutes at a time; a message for '
+            'you still arrives at once.\n'
+            'Most messages end with a line from the relay, "[relay → ' + role + '] ...": it says what closes that request.\n'
             f'If you forget a rule, read {controls}/{role}/2-your-words.md (examples and what the relay\'s notes mean are '
             f'in the same folder). `{status_command}` shows who holds what.\n'
             'Background work: plan a check-in rather than a timeout that kills it, make sure failures reach you, restart '
