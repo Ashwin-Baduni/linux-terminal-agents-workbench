@@ -38,6 +38,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -88,9 +89,26 @@ DISPLACED = '.tidy-displaced'
 STAGING = '.tidy-staging'
 # Where tidy reads which programs hold which files open (default /proc; the tests point it at a stand-in table).
 PROC = Path(os.environ.get('AI_MEMORY_PROC') or '/proc')
-# Helpers that hide their open files from /proc and never write notes: they do not stop tidy. Anything else whose
-# files cannot be seen (an agent session, say) does.
+# Helpers that hide their open files from /proc and never write notes: they do not stop tidy, and neither does this
+# user's service manager once systemd confirms which pid it is and that it holds no unit's files (quiet_manager).
+# Anything else whose files cannot be seen (an agent session, say) does, unless it is a single-threaded zombie or dead
+# process (holds_no_files).
 SILENT_HELPERS = ('ssh-agent', 'gpg-agent', '(sd-pam)')
+NO_FILES = ('Z', 'X')   # States in /proc/<pid>/stat of a process that holds no open files: zombie, dead.
+# Set by tidy --trust-service-manager: the person asserts that no service writes to ~/ai-memory and that a verified
+# backup of it exists, and only then may the user's service manager be passed over (quiet_manager). decision: the
+# integration owner made this an explicit choice, since tidy cannot establish that the manager holds no note.
+TRUST_SERVICE_MANAGER = False
+TRUST_LINE = ('--trust-service-manager: you assert that no service writes to ~/ai-memory and that a verified backup of '
+              '~/ai-memory exists; tidy passes over your service manager (systemd --user) only if systemd confirms its '
+              'pid and every descriptor store of your units is empty.')
+TRUST_HINT = ('If {who} is your service manager (systemd --user): tidy cannot see its open files, and a service can leave '
+              'a file with it, so tidy passes it over only with --trust-service-manager, by which you assert that no '
+              'service writes to ~/ai-memory and that a verified backup of ~/ai-memory exists.')
+# How tidy asks systemd about the user's service manager (tests point it at a stand-in), and how long it waits.
+SYSTEMCTL = os.environ.get('AI_MEMORY_SYSTEMCTL') or 'systemctl'
+SYSTEMCTL_TIMEOUT = 5
+DIGITS = re.compile(r'[0-9]+')
 CLOSE = 'Close editors and agent sessions that write to the memory, then run ai-memory tidy again.'
 NO_EXCHANGE = ('This filesystem cannot swap two names in one step (renameat2 with RENAME_EXCHANGE), which tidy needs to '
                'fix links without ever overwriting a save, so it stopped before fixing any. The notes are moved; '
@@ -582,10 +600,102 @@ def create(path, data, mode):
 
 
 def command_of(folder):
+    """The process's name, for messages only: decoded with replacement, so a name that is not UTF-8 never stops tidy."""
     try:
-        return (folder / 'comm').read_text().strip() or '?'
+        return (folder / 'comm').read_bytes().decode('utf-8', errors='replace').strip() or '?'
     except OSError:
         return '?'
+
+
+def state_and_threads(folder):
+    """(state letter, thread count) from one read of /proc/<pid>/stat, as bytes, or None when it cannot be read or
+    parsed. The command name stands in parentheses and may itself hold spaces, parentheses or any byte, so the fields
+    are counted after the last ')': the state is field 3, the thread count field 20."""
+    try:
+        data = (folder / 'stat').read_bytes()
+    except OSError:
+        return None
+    _, close, rest = data.rpartition(b')')
+    fields = rest.split()
+    if not close or len(fields) < 18 or not DIGITS.fullmatch(fields[17].decode('ascii', errors='replace')):
+        return None
+    return fields[0].decode('ascii', errors='replace'), int(fields[17])
+
+
+def holds_no_files(folder):
+    """True for a zombie or dead process (state Z or X) with a single thread: it holds no open files. A worker thread
+    may outlive a zombie leader and hold a note, so two threads are not enough. Anything that cannot be read is False."""
+    known = state_and_threads(folder)
+    return known is not None and known[0] in NO_FILES and known[1] == 1
+
+
+def still_there(path):
+    """True when path exists (looked at without following it), False only when it is not found, None for any other
+    error: then it cannot be told. (os.path.exists and lexists answer False for every error, which proves nothing.)"""
+    try:
+        os.lstat(path)
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return None
+
+
+def leader_unsure(folder):
+    """True when a process's missing descriptors cannot be believed: an empty list, or descriptors that vanished while
+    tidy read them. Linux may list nothing for a zombie or dead leader (Z, X) whose worker threads still hold files,
+    so such a process with more than one thread is "cannot tell", and so is one whose stat cannot be read while it
+    exists (or might). Read afresh each time: the leader may have exited after the listing."""
+    known = state_and_threads(folder)
+    if known is None:
+        return still_there(folder) is not False
+    return known[0] in NO_FILES and known[1] != 1
+
+
+def systemctl(*args):
+    """systemctl's output lines (SYSTEMCTL, which tests point at a stand-in). Raises Stop when it cannot run, fails or
+    does not answer within SYSTEMCTL_TIMEOUT seconds: then tidy cannot tell."""
+    shown = 'systemctl ' + ' '.join(args)
+    try:
+        # Its own process group, so a timeout ends everything it started, not only the first process.
+        process = subprocess.Popen([SYSTEMCTL, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   stdin=subprocess.DEVNULL, encoding='utf-8', errors='replace', start_new_session=True)
+    except OSError as error:
+        raise Stop(f'{shown} could not run ({error.strerror or error})') from None
+    try:
+        out, err = process.communicate(timeout=SYSTEMCTL_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        process.communicate()
+        raise Stop(f'{shown} gave no answer within {SYSTEMCTL_TIMEOUT} seconds') from None
+    if process.returncode:
+        raise Stop(f'{shown} failed ({(err or out).strip()[:200] or process.returncode})')
+    return out.splitlines()
+
+
+def quiet_manager():
+    """(pid, '') of this user's service manager when it may be passed over: systemd itself names it, as the main pid
+    of user@<uid>.service (not its command line, which any program can copy), and every descriptor store of the
+    user's units is empty (a service can leave an open file, a note even, with the manager while it restarts).
+    Otherwise (None, why). Anything systemctl does not answer plainly, with digits, is a reason."""
+    try:
+        lines = [line.strip() for line in systemctl('show', f'user@{os.getuid()}.service', '--property=MainPID',
+                                                    '--value') if line.strip()]
+        if len(lines) != 1 or not DIGITS.fullmatch(lines[0]) or int(lines[0]) == 0:
+            return None, f'systemctl gave no main pid for user@{os.getuid()}.service ({" ".join(lines)!r})'
+        pid = int(lines[0])
+        # Without a pattern systemctl --user show describes the manager, not its units; '*' with --all covers every
+        # loaded unit. Units without the property print an empty line.
+        stores = [line.strip() for line in systemctl('--user', 'show', '*', '--all', '--property=NFileDescriptorStore',
+                                                     '--value') if line.strip()]
+    except Stop as stop:
+        return None, str(stop)
+    if not stores or not all(DIGITS.fullmatch(value) for value in stores):
+        return None, 'systemctl gave no plain descriptor store sizes for the user\'s units'
+    if any(int(value) for value in stores):
+        return None, 'a unit keeps files in its descriptor store with the service manager'
+    return pid, ''
 
 
 def scan():
@@ -598,7 +708,7 @@ def scan():
     except OSError as error:
         raise Stop(f'tidy cannot tell whether a program is writing to ~/ai-memory: the process table {PROC} cannot be '
                    f'read ({error.strerror or error}).') from None
-    found, hidden = [], []
+    found, unseen = [], []
     for pid in pids:
         folder = PROC / str(pid)
         try:
@@ -608,8 +718,10 @@ def scan():
         except FileNotFoundError:
             continue   # Ended meanwhile.
         except OSError:
-            if command_of(folder) not in SILENT_HELPERS:
-                hidden.append((pid, command_of(folder)))
+            unseen.append((pid, folder))
+            continue
+        if not descriptors and leader_unsure(folder):
+            unseen.append((pid, folder))   # An empty list from a leader whose threads may still hold files.
             continue
         for descriptor in descriptors:
             try:
@@ -617,12 +729,32 @@ def scan():
                 held = os.stat(folder / 'fd' / descriptor)   # the open file itself, through its link in /proc
                 flags = next(int(line.split()[1], 8) for line in (folder / 'fdinfo' / descriptor).read_text().splitlines()
                              if line.startswith('flags:'))
+            except FileNotFoundError:
+                process = still_there(folder)
+                if process is False:
+                    break                  # The process ended.
+                names = (still_there(folder / 'fd' / descriptor), still_there(folder / 'fdinfo' / descriptor))
+                # A close only when the process is certainly there, both its entries are certainly gone, and the
+                # leader has not exited meanwhile with a worker thread still holding files (stat, read afresh).
+                if process is None or names != (False, False) or leader_unsure(folder):
+                    unseen.append((pid, folder))
+                    break
+                continue                   # Closed between the listing and the read.
             except (OSError, StopIteration, ValueError, IndexError):
-                # Not taken for a closed descriptor: only a process that has ended has nothing open.
-                if folder.exists() and command_of(folder) not in SILENT_HELPERS:
-                    hidden.append((pid, command_of(folder)))
+                # Any other error is not taken for a closed descriptor: only a process that has ended has nothing open.
+                if still_there(folder) is not False:
+                    unseen.append((pid, folder))
                 break
             found.append((pid, command_of(folder), path, (held.st_dev, held.st_ino), flags))
+    # Of the processes whose files cannot be seen, these hold no note: a single-threaded zombie or dead process and a
+    # helper in SILENT_HELPERS. The user's service manager may hold one (a service's stdout or stored descriptor
+    # across a restart) and tidy cannot tell; it is passed over only on the person's word, --trust-service-manager,
+    # and then only as systemd itself confirms it (systemctl is asked only then).
+    unseen = [(pid, folder) for pid, folder in unseen
+              if not holds_no_files(folder) and command_of(folder) not in SILENT_HELPERS]
+    manager, why = quiet_manager() if unseen and TRUST_SERVICE_MANAGER else (None, '')
+    hidden = [(pid, command_of(folder) + (f'; {why}' if why and command_of(folder) == 'systemd' else ''))
+              for pid, folder in unseen if pid != manager]
     return found, hidden
 
 
@@ -658,6 +790,9 @@ def blocking():
     if hidden:
         parts.append('tidy cannot see which files these programs have open, so it cannot tell whether they write to '
                      '~/ai-memory: ' + '; '.join(f'pid {pid} ({name})' for pid, name in hidden) + '.')
+        managers = [f'pid {pid} (systemd)' for pid, name in hidden if name == 'systemd']
+        if managers and not TRUST_SERVICE_MANAGER:   # the way forward for the one process tidy may be told about
+            parts.append(TRUST_HINT.format(who=' or '.join(managers)))
     return ' '.join(parts + [CLOSE]) if parts else ''
 
 
@@ -705,6 +840,10 @@ def run_tidy(args):
     A journal in ~/ai-memory (.tidy-journal.json, never committed) is written before the first move and records each
     note's state and its text before and after the link fix. An interrupted run, or one whose commit failed, is
     finished from it by the next ai-memory tidy; only a finished run removes it."""
+    global TRUST_SERVICE_MANAGER
+    TRUST_SERVICE_MANAGER = args.trust_service_manager
+    if TRUST_SERVICE_MANAGER:
+        print(TRUST_LINE)   # the precondition the person asserts, said once, in the dry run too
     with index_lock():   # ai-memory link waits meanwhile, so neither undoes the other's index change.
         if not ROOT.is_dir():
             print('Nothing to tidy: ~/ai-memory does not exist.')
@@ -1229,6 +1368,10 @@ def main():
     commands.add_parser('status', help='check every project link').set_defaults(run=status)
     command = commands.add_parser('tidy', help='move top-level notes into global/ and fix the links to them')
     command.add_argument('--dry-run', action='store_true', help='show what would move and change, change nothing')
+    command.add_argument('--trust-service-manager', action='store_true',
+                         help='you assert that no service writes to ~/ai-memory and that a verified backup exists; '
+                              'tidy may then pass over your systemd --user, once systemd confirms it and every '
+                              'descriptor store is empty')
     command.set_defaults(run=tidy)
     command = commands.add_parser('snapshot', help='commit changes to the local git history')
     command.add_argument('-v', '--verbose', action='store_true')

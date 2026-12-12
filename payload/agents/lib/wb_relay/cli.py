@@ -85,7 +85,7 @@ def main():
     sub = parser.add_subparsers(dest='command')
     starting = sub.add_parser('start', help='Start a pair (no options: open the clickable form)')
     starting.add_argument('--folder', default=os.getcwd())
-    starting.add_argument('--orchestrator', help='codex:gpt-6-astra[:effort], claude:claude-fable-5-1[:effort] or opencode:opencode/deepseek-v4.1-flash-free')
+    starting.add_argument('--orchestrator', help='codex:gpt-6-astra[:effort], claude:claude-fable-5-2[:effort] or opencode:opencode/deepseek-v4.1-flash-free')
     starting.add_argument('--coder', help='Same format as --orchestrator')
     starting.add_argument('--task', default='')
     starting.add_argument('--task-file')

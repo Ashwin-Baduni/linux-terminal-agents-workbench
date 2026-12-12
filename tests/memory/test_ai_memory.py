@@ -34,6 +34,19 @@ Rules here.
 '''
 
 
+SYSTEMCTL_STAND_IN = '''#!/bin/sh
+here=$(dirname "$0")
+printf '%s\\n' "$*" >> "$here/calls"
+[ -e "$here/fail" ] && { echo "Failed to connect to bus" >&2; exit 1; }
+[ -e "$here/slow" ] && { sleep 30 & echo $! > "$here/sleep-pid"; wait; }
+case "$*" in
+    *MainPID*) cat "$here/main-pid" ;;
+    *NFileDescriptorStore*) cat "$here/stores" ;;
+    *) exit 2 ;;
+esac
+'''
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp(prefix='aimem-'))
@@ -47,23 +60,41 @@ class Base(unittest.TestCase):
         # decide them; one test reads the real /proc.
         self.proc = self.home / 'proc-stand-in'
         self.proc.mkdir()
-        self.env = {**os.environ, 'HOME': str(self.home), 'GIT_CONFIG_NOSYSTEM': '1', 'AI_MEMORY_PROC': str(self.proc)}
+        # And a stand-in systemctl (tidy asks it about the user's service manager): the real one is never needed.
+        # It answers from files beside it: main-pid, stores; with a file 'fail' it fails, with 'slow' it hangs.
+        self.systemctl = self.home / 'systemctl-stand-in'
+        self.systemctl.mkdir()
+        (self.systemctl / 'main-pid').write_text('1\n')
+        (self.systemctl / 'stores').write_text('0\n')
+        (self.systemctl / 'systemctl').write_text(SYSTEMCTL_STAND_IN)
+        (self.systemctl / 'systemctl').chmod(0o755)
+        self.env = {**os.environ, 'HOME': str(self.home), 'GIT_CONFIG_NOSYSTEM': '1', 'AI_MEMORY_PROC': str(self.proc),
+                    'AI_MEMORY_SYSTEMCTL': str(self.systemctl / 'systemctl')}
         self.env.pop('XDG_CONFIG_HOME', None)
         self.env.pop('GIT_CONFIG_GLOBAL', None)
 
-    def fake_process(self, pid, command, files=(), hidden=False):
-        """A process in the stand-in table: its command, and each (path, open flags) it holds; hidden: its open files
-        cannot be listed (a program that keeps them from /proc)."""
+    def fake_process(self, pid, command, files=(), hidden=False, state='S', argv=None, stat_unreadable=False, threads=1):
+        """A process in the stand-in table: its command (str, or bytes for a name that is not UTF-8), and each (path,
+        open flags) it holds; hidden: its open files cannot be listed (a program that keeps them from /proc, or a
+        zombie); state and threads: its state letter and thread count (field 20) in /proc/<pid>/stat; argv: its command
+        line (default: the command alone)."""
         folder = self.proc / str(pid)
         (folder / 'fd').mkdir(parents=True)
         (folder / 'fdinfo').mkdir()
-        (folder / 'comm').write_text(command + '\n')
+        name = command if isinstance(command, bytes) else command.encode()
+        (folder / 'comm').write_bytes(name + b'\n')
+        (folder / 'stat').write_bytes(b'%d (%s) %s 1 %d %d 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 %d 0\n'
+                                      % (pid, name, state.encode(), pid, pid, threads))
+        (folder / 'cmdline').write_bytes(b''.join(arg + b'\0' for arg in (argv or [name])))
+        if stat_unreadable:
+            (folder / 'stat').chmod(0)
+            self.addCleanup(lambda: (folder / 'stat').exists() and (folder / 'stat').chmod(0o644))
         for number, (path, flags) in enumerate(files, 3):
             (folder / 'fd' / str(number)).symlink_to(os.path.realpath(path))
             (folder / 'fdinfo' / str(number)).write_text(f'pos:\t0\nflags:\t0{flags:o}\nmnt_id:\t21\n')
         if hidden:
             (folder / 'fd').chmod(0)
-            self.addCleanup((folder / 'fd').chmod, 0o755)
+            self.addCleanup(lambda: (folder / 'fd').exists() and (folder / 'fd').chmod(0o755))   # unless removed
         return folder
 
     def run_tool(self, *args, cwd=None, ok=True):
@@ -956,6 +987,68 @@ class Writers(Base):
         self.run_tool('tidy')
         self.assertEqual(self.tree(), {name: text.encode() for name, text in TIDIED.items()})   # tree() skips .git
 
+    def test_a_descriptor_closed_while_tidy_reads_the_list_is_closed(self):
+        # A busy program closes a descriptor between the listing and the read: its entry is gone from /proc, both
+        # names. That is a closed file, not "cannot tell" (on a desktop this happened in about one scan in five).
+        folder = self.fake_process(4949, 'gnome-shell', [(self.home / 'elsewhere', os.O_RDONLY)])
+        (self.home / 'elsewhere').write_text('x\n')
+
+        real = os.readlink
+
+        def readlink(path, *args, **kwargs):
+            if Path(path) == folder / 'fd' / '3' and (folder / 'fd' / '3').is_symlink():
+                (folder / 'fd' / '3').unlink()           # closed right now
+                (folder / 'fdinfo' / '3').unlink()
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(os, 'readlink', readlink):
+            result, out = self.run_inside('tidy')
+        self.assertIn(result, (0, None), out)
+        self.assertEqual(self.tree(), {name: text.encode() for name, text in TIDIED.items()})
+
+    def test_a_leader_that_exits_after_the_listing_is_not_a_close(self):
+        # Ordering: tidy lists fd/ (one descriptor); the leader then exits while a worker thread lives on: the leader's
+        # entries vanish and its stat says Z with two threads. The vanished names are not a close: cannot tell.
+        folder = self.fake_process(4951, 'codex', [(self.home / 'elsewhere', os.O_RDONLY)])
+        (self.home / 'elsewhere').write_text('x\n')
+        real = os.readlink
+
+        def readlink(path, *args, **kwargs):
+            if Path(path) == folder / 'fd' / '3' and (folder / 'fd' / '3').is_symlink():
+                (folder / 'fd' / '3').unlink()
+                (folder / 'fdinfo' / '3').unlink()
+                (folder / 'stat').write_bytes(b'4951 (codex) Z 1 4951 4951 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 2 0\n')
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(os, 'readlink', readlink):
+            result, out = self.run_inside('tidy')
+        self.assertIsInstance(result, str, out)
+        self.assertIn('pid 4951 (codex)', result)
+        self.assertIn('cannot see', result)
+        self.assertEqual(self.tree(), self.before)
+
+    def test_a_vanished_descriptor_that_cannot_be_looked_up_is_not_a_close(self):
+        # The descriptor's link reads as gone, but looking up its name is refused: an error is not an absent name.
+        folder = self.fake_process(4952, 'editor', [(self.home / 'elsewhere', os.O_RDONLY)])
+        (self.home / 'elsewhere').write_text('x\n')
+        real_readlink, real_lstat = os.readlink, os.lstat
+
+        def readlink(path, *args, **kwargs):
+            if Path(path) == folder / 'fd' / '3':
+                raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(path))
+            return real_readlink(path, *args, **kwargs)
+
+        def lstat(path, *args, **kwargs):
+            if Path(path) in (folder / 'fd' / '3', folder / 'fdinfo' / '3'):
+                raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
+            return real_lstat(path, *args, **kwargs)
+
+        with mock.patch.object(os, 'readlink', readlink), mock.patch.object(os, 'lstat', lstat):
+            result, out = self.run_inside('tidy')
+        self.assertIsInstance(result, str, out)
+        self.assertIn('pid 4952 (editor)', result)
+        self.assertEqual(self.tree(), self.before)
+
     def test_an_unreadable_descriptor_means_cannot_tell(self):
         # A descriptor that is listed but whose details cannot be read is not taken for a closed one.
         folder = self.fake_process(4848, 'editor', [(self.memory / 'MEMORY.md', os.O_RDONLY)])
@@ -970,6 +1063,156 @@ class Writers(Base):
         self.fake_process(4646, 'ssh-agent', hidden=True)
         self.run_tool('tidy')
         self.assertEqual(self.tree(), {name: text.encode() for name, text in TIDIED.items()})
+
+    def test_a_single_threaded_zombie_whose_files_cannot_be_listed_does_not_stop_tidy(self):
+        # A zombie (Z) or dead (X) process with one thread holds no files, though /proc will not list its descriptors.
+        # The state and the thread count come from one read of stat, after the last ')': a command may hold spaces
+        # and parentheses, even a fake state of its own.
+        self.fake_process(6001, 'codex', hidden=True, state='Z')
+        self.fake_process(6002, 'x) R (y', hidden=True, state='Z')
+        self.fake_process(6003, 'worker', hidden=True, state='X')
+        self.run_tool('tidy')
+        self.assertEqual(self.tree(), {name: text.encode() for name, text in TIDIED.items()})
+
+    def test_a_zombie_leader_with_a_live_thread_stops_tidy(self):
+        # The main thread is a zombie, but a worker thread still runs and may hold a note open.
+        self.fake_process(6011, 'codex', hidden=True, state='Z', threads=2)
+        self.assertRefused(self.run_tool('tidy', ok=False), 'pid 6011 (codex)', 'cannot see')
+
+    def manager(self, pid, stores='0\n\n0\n'):
+        """The stand-in systemctl says pid is the main pid of user@<uid>.service and gives these descriptor stores."""
+        (self.systemctl / 'main-pid').write_text(f'{pid}\n')
+        (self.systemctl / 'stores').write_text(stores)
+
+    def test_the_service_manager_without_the_flag_stops_tidy_and_says_how(self):
+        # systemd can keep a service's descriptor (stdout, a store) across a restart, so tidy cannot establish that the
+        # manager is quiet: without --trust-service-manager it is "cannot tell" like any process it cannot see, and
+        # systemctl is not even asked. The refusal names the flag and what the person then asserts.
+        self.fake_process(6100, 'systemd', hidden=True, argv=[b'/usr/lib/systemd/systemd', b'--user'])
+        self.manager(6100)
+        for args in (['tidy'], ['tidy', '--dry-run']):
+            with self.subTest(args=args):
+                result = self.run_tool(*args, ok=None)
+                said = result.stdout + result.stderr
+                self.assertIn('pid 6100 (systemd)', said)
+                self.assertIn('--trust-service-manager', said)
+                self.assertIn('no service writes to ~/ai-memory', said)
+                self.assertIn('verified backup', said)
+                self.assertEqual(self.tree(), self.before)
+        self.assertNotEqual(self.run_tool('tidy', ok=None).returncode, 0)
+        self.assertFalse((self.systemctl / 'calls').exists(), 'systemctl was asked without the flag')
+
+    def test_the_verified_service_manager_with_empty_stores_does_not_stop_tidy_with_the_flag(self):
+        # With the flag, passed over only when systemctl confirms this is the user's manager (MainPID of
+        # user@<uid>.service) and every descriptor store is empty; tidy names the precondition the person asserts.
+        self.fake_process(6101, 'systemd', hidden=True, argv=[b'/usr/lib/systemd/systemd', b'--user'])
+        self.manager(6101)
+        plan = self.run_tool('tidy', '--dry-run', '--trust-service-manager').stdout
+        out = self.run_tool('tidy', '--trust-service-manager').stdout
+        for said in (plan, out):
+            precondition = [line for line in said.splitlines() if '--trust-service-manager' in line]
+            self.assertEqual(len(precondition), 1, said)
+            self.assertIn('no service writes to ~/ai-memory', precondition[0])
+            self.assertIn('verified backup', precondition[0])
+        self.assertEqual(self.tree(), {name: text.encode() for name, text in TIDIED.items()})
+        calls = (self.systemctl / 'calls').read_text().splitlines()
+        self.assertIn(f'show user@{os.getuid()}.service --property=MainPID --value', calls)
+        self.assertIn('--user show * --all --property=NFileDescriptorStore --value', calls)
+
+    def test_the_service_manager_holding_a_descriptor_store_stops_tidy(self):
+        self.fake_process(6102, 'systemd', hidden=True, argv=[b'/usr/lib/systemd/systemd', b'--user'])
+        self.manager(6102, stores='0\n\n1\n0\n')
+        self.assertRefused(self.run_tool('tidy', '--trust-service-manager', ok=False), 'pid 6102 (systemd',
+                           'descriptor store')
+
+    def test_a_systemd_that_is_not_the_verified_manager_stops_tidy(self):
+        # Even with the flag, whatever its command line says (the exact manager's, one from another folder, an empty
+        # extra argument).
+        for number, argv in enumerate([[b'/usr/lib/systemd/systemd', b'--user'], [b'/tmp/x/systemd', b'--user'],
+                                       [b'/usr/lib/systemd/systemd', b'--user', b'']], 6111):
+            with self.subTest(argv=argv):
+                folder = self.fake_process(number, 'systemd', hidden=True, argv=argv)
+                self.manager(999)
+                self.assertRefused(self.run_tool('tidy', '--trust-service-manager', ok=False), f'pid {number} (systemd')
+                (folder / 'fd').chmod(0o755)
+                shutil.rmtree(folder)
+
+    def test_an_empty_descriptor_list_is_checked_for_a_live_thread(self):
+        # Linux may list no descriptors for a zombie leader whose worker thread still holds files open. An empty
+        # list is accepted only after stat: Z or X with more than one thread cannot be told.
+        folder = self.fake_process(6151, 'codex', state='Z', threads=2)
+        self.assertRefused(self.run_tool('tidy', ok=False), 'pid 6151 (codex)', 'cannot see')
+        shutil.rmtree(folder)
+        self.fake_process(6152, 'codex', state='Z', threads=1)
+        self.fake_process(6153, 'daemon', state='S', threads=3)
+        self.run_tool('tidy')
+        self.assertEqual(self.tree(), {name: text.encode() for name, text in TIDIED.items()})
+
+    def test_systemctl_that_cannot_answer_means_cannot_tell(self):
+        cases = {'fails': ('fail', None), 'no number for the pid': (None, ('abc\n', '0\n')),
+                 'a store that is not a number': (None, ('6121\n', '0\nzero\n')), 'no store at all': (None, ('6121\n', '\n\n'))}
+        self.fake_process(6121, 'systemd', hidden=True, argv=[b'/usr/lib/systemd/systemd', b'--user'])
+        for case, (flag, answers) in cases.items():
+            with self.subTest(case):
+                for leftover in ('fail', 'slow'):
+                    (self.systemctl / leftover).unlink(missing_ok=True)
+                if flag:
+                    (self.systemctl / flag).write_text('')
+                    self.manager(6121)
+                else:
+                    (self.systemctl / 'main-pid').write_text(answers[0])
+                    (self.systemctl / 'stores').write_text(answers[1])
+                self.assertRefused(self.run_tool('tidy', '--trust-service-manager', ok=False), 'pid 6121 (systemd')
+
+    def test_systemctl_that_hangs_means_cannot_tell(self):
+        # It is given up on after the limit, and everything it started is ended with it (the runner fails a suite
+        # that leaves a process behind; the stand-in's hang is a child of its shell).
+        self.fake_process(6131, 'systemd', hidden=True, argv=[b'/usr/lib/systemd/systemd', b'--user'])
+        self.manager(6131)
+        (self.systemctl / 'slow').write_text('')
+
+        def patch(tool):
+            tool.SYSTEMCTL_TIMEOUT = 0.5   # the real limit is 5 seconds
+
+        result, out = self.run_inside('tidy', '--trust-service-manager', patch=patch)
+        self.assertIsInstance(result, str, out)
+        self.assertIn('pid 6131 (systemd', result)
+        self.assertEqual(self.tree(), self.before)
+        sleeper = int((self.systemctl / 'sleep-pid').read_text())
+        deadline = time.monotonic() + 5
+        while Path(f'/proc/{sleeper}').exists() and time.monotonic() < deadline:   # reaped by init, at its pace
+            time.sleep(0.05)
+        self.assertFalse(Path(f'/proc/{sleeper}').exists(), 'the hanging systemctl left a process behind')
+
+    def test_a_process_name_that_is_not_utf8_is_shown_not_fatal(self):
+        # The name is decoded with replacement, for the message only; the state is read from the raw bytes.
+        folder = self.fake_process(6141, b'ed\xffit', hidden=True)
+        self.assertRefused(self.run_tool('tidy', ok=False), 'pid 6141 (ed�it)')
+        (folder / 'fd').chmod(0o755)
+        shutil.rmtree(folder)
+        self.fake_process(6142, b'\xff\xfe', hidden=True, state='Z')
+        self.run_tool('tidy')
+        self.assertEqual(self.tree(), {name: text.encode() for name, text in TIDIED.items()})
+
+    def test_other_processes_whose_files_cannot_be_seen_still_stop_tidy(self):
+        cases = {
+            'systemd without --user': ('systemd', [b'/usr/lib/systemd/systemd']),
+            'systemd --system': ('systemd', [b'/usr/lib/systemd/systemd', b'--system']),
+            'systemd --user with more': ('systemd', [b'/usr/lib/systemd/systemd', b'--user', b'--unit=x']),
+            'a program called like it': ('fake-systemd', [b'/tmp/fake-systemd', b'--user']),
+            'a running agent': ('codex', None),
+        }
+        for number, (case, (command, argv)) in enumerate(cases.items(), 6201):
+            with self.subTest(case):
+                folder = self.fake_process(number, command, hidden=True, argv=argv)
+                self.assertRefused(self.run_tool('tidy', ok=False), f'pid {number} ({command})', 'cannot see')
+                (folder / 'fd').chmod(0o755)
+                shutil.rmtree(folder)
+
+    def test_an_unreadable_stat_file_means_cannot_tell(self):
+        # Without its state, a process whose files cannot be listed is not taken for a zombie.
+        self.fake_process(6301, 'codex', hidden=True, state='Z', stat_unreadable=True)
+        self.assertRefused(self.run_tool('tidy', ok=False), 'pid 6301 (codex)', 'cannot see')
 
     def test_an_unreadable_process_table_means_cannot_tell(self):
         self.env['AI_MEMORY_PROC'] = str(self.home / 'no-such-proc')

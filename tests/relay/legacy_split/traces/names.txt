@@ -23,7 +23,7 @@ CHECKIN_NOTE '(Relay check-in: you ended your turn with PAIR-WAIT {ago} ago.{tas
 CHECKIN_OWED {'coder': ' The orchestrator is still waiting for your report on round {round}.', 'orchestrator': ' The coder is still waiting for your next message.'}
 CLAIMS Path($SCRATCH/state-root/claims)
 CLAUDE_HOOKS ('UserPromptSubmit', 'Stop', 'StopFailure', 'SessionStart', 'SessionEnd', 'PostToolUse', 'PostToolUseFailure')
-CLAUDE_MODELS [('claude-fable-5-1', 'Fable 5.1'), ('claude-opus-5-5', 'Opus 5.5'), ('claude-sonnet-5-5', 'Sonnet 5.5'), ('claude-haiku-5-5', 'Haiku 5.5')]
+CLAUDE_MODELS [('claude-fable-5-2', 'Fable 5.2'), ('claude-opus-5-5', 'Opus 5.5'), ('claude-sonnet-5-5', 'Sonnet 5.5'), ('claude-haiku-5-5', 'Haiku 5.5')]
 CLEARED_NOTE "(Relay note: the coder's conversation was cleared, so it lost the step it was on. Decide what to send next.)"
 CODER_IDLE_NOTE "(Relay note: the coder has nothing to do: the relay has not sent it anything yet. You ended your turn with PAIR-WAIT, so nothing you wrote in it was sent. Only a message without PAIR-WAIT reaches the coder, and a helper agent you start yourself is not the coder. If that message was for the coder, send it again now without PAIR-WAIT; the coder's report wakes you. If you are waiting on your own work, end with PAIR-WAIT again. If you are waiting for the human, ask with PAIR-ASK, or say what is pending and end with PAIR-STUCK.)"
 CODEX_HOOKS ('UserPromptSubmit', 'Stop', 'Interrupt', 'SessionStart', 'SessionEnd', 'PostToolUse')
@@ -298,7 +298,7 @@ join_locked def d61dcbad05181096
 label_pair def def0ed631ea2f721
 last_line def 8fa49b27ce97f99a
 log_row def 08d037f897e44dbd
-main def afc1c3ddaf801b8d
+main def 4cf20ad32876bbef
 marker def eeb8e778eedd3f68
 markup def 6206209aeaa3930b
 memory_available def 0f7954aa90206749

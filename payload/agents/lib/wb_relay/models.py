@@ -26,7 +26,7 @@ OPENCODE_PLUGIN = HOME / '.local/share/agent-pair/opencode-plugin/agent-pair.js'
 VISIBILITY_NOTE = HOME / 'ai-memory/repo-visibility.md'
 # Scratch folders for tests: toy code only, so OpenCode may work there.
 OPENCODE_SANDBOX = HOME / '.local/share/agent-pair/tests/sandbox'
-CLAUDE_MODELS = [('claude-fable-5-1', 'Fable 5.1'), ('claude-opus-5-5', 'Opus 5.5'),
+CLAUDE_MODELS = [('claude-fable-5-2', 'Fable 5.2'), ('claude-opus-5-5', 'Opus 5.5'),
                  ('claude-sonnet-5-5', 'Sonnet 5.5'), ('claude-haiku-5-5', 'Haiku 5.5')]
 
 

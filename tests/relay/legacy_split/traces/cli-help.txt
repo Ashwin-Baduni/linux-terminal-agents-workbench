@@ -64,7 +64,7 @@ options:
   --folder FOLDER
   --orchestrator ORCHESTRATOR
                         codex:gpt-6-astra[:effort], claude:claude-
-                        fable-5-1[:effort] or
+                        fable-5-2[:effort] or
                         opencode:opencode/deepseek-v4.1-flash-free
   --coder CODER         Same format as --orchestrator
   --task TASK

@@ -41,7 +41,22 @@ Global notes belong in `global/`. Project notes belong in `projects/<name>/`. Bo
 
 A memory from before `global/` existed keeps its global notes at the top level. `ai-memory status` warns about every such note, and `ai-memory tidy` moves them.
 
-**First close every editor and agent session that writes to the memory.** Tidy changes nothing while a program has a file in `~/ai-memory` open for writing. It looks this up in `/proc` (its git history aside). It also refuses while it cannot tell: a program whose open files `/proc` does not show (an agent session, for example; `ssh-agent`, `gpg-agent` and `(sd-pam)` aside), or a `/proc` it cannot read. It names each such program by pid and command. It checks again right before each file it rewrites.
+**First close every editor and agent session that writes to the memory.** Tidy changes nothing while a program has a file in `~/ai-memory` open for writing. It looks this up in `/proc` (its git history aside). It also refuses while it cannot tell: a program whose open files `/proc` does not show (an agent session, for example), or a `/proc` it cannot read. It names each such program by pid and command. Some programs hide their open files but hold no note, and these do not stop it:
+- a zombie or dead process (state `Z` or `X` in `/proc/<pid>/stat`) with a single thread, which holds no files at all. A zombie leader whose worker thread still runs does stop it, even when `/proc` lists no descriptors for it.
+- `ssh-agent`, `gpg-agent` and `(sd-pam)`.
+
+A process whose state cannot be read is not taken for a zombie, and a name that is not UTF-8 is shown with a replacement character. A descriptor that a busy program closes while tidy reads the list counts as closed, but only when both its names in `/proc` are certainly gone (an error looking them up proves nothing) and the process's `stat`, read again, does not show a leader that has exited while other threads live on. Any other descriptor it cannot read counts as "cannot tell". It checks again right before each file it rewrites.
+
+**Your service manager (`systemd --user`) stops tidy unless you pass `--trust-service-manager`.** Tidy cannot see the manager's open files. A service can leave a file with it, for example its output or a stored descriptor kept across a restart, so tidy cannot establish that the manager holds no note. With `--trust-service-manager` you assert that no service writes to `~/ai-memory` and that a verified backup of `~/ai-memory` exists. Tidy prints that line, in the dry run too. It then passes over the manager only when both checks, asked of `systemd` itself and not read from a command line any program could copy, still hold:
+- the process is the main pid of `user@<uid>.service`;
+- every descriptor store of your units is empty: `systemctl --user show '*' --all --property=NFileDescriptorStore --value` gives only zeros.
+
+If `systemctl` fails, takes longer than 5 seconds, or answers with anything but numbers, tidy cannot tell, and it stops. Without the flag, the refusal names the manager, the flag and this precondition, and `systemctl` is not asked at all.
+
+```bash
+ai-memory tidy --dry-run --trust-service-manager
+ai-memory tidy --trust-service-manager
+```
 
 Tidy is a one-time migration, and these are its preconditions:
 1. **A quiet memory.** Close every program that writes to `~/ai-memory`, as above, and keep it closed until tidy is done. The checks narrow the window in which a program could start writing; they cannot close it.

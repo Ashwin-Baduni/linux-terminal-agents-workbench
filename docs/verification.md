@@ -1,6 +1,17 @@
 # Verification record
 
-## Latest offline run — 2026-12-13, "Official release v3.0.2"
+## Latest offline run — 2026-12-13, "Official release v3.0.3"
+
+Every suite ran in release mode on the release's own code, under the same test-safety environment, with no SAFETY problem.
+- **Totals:** 44 suite scripts, 43 PASS and 1 SKIP. 1,100 passed, 0 failed, 0 errors, 13 failed as expected, 0 passed unexpectedly, 11 skipped.
+- **The one required skip:** `agent-budget`, because other jobs were running. It last passed 32 of 32 on 2026-12-11.
+- **Suite counts:** as in v3.0.2, apart from the shared memory helper. That suite grew with the writer-check tests: zombies with one or several threads, the service manager with and without `--trust-service-manager`, a store holding a descriptor, a failing or hanging `systemctl`, a non-UTF-8 process name, an empty `fd/` listing, a descriptor that closes during the scan, and a denied lookup.
+
+**Independent review:** Codex (GPT-6.2-Astra) reviewed v3.0.3 four times, and its last verdict was "ship".
+
+**Installation:** the owner's machine is installed from this release after the push. `ai-memory tidy` then runs on its memory with `--trust-service-manager`, after the verified private backup taken on 2026-12-13.
+
+## Offline run — 2026-12-13, "Official release v3.0.2"
 
 Every suite ran in release mode on the release's own code (`WORKBENCH_ONLINE=1 tests/run.py --require-all --report`), under the same test-safety environment as v3.0.1, with no SAFETY problem.
 
