@@ -106,7 +106,7 @@ layer = 3
 paths = ["payload/workspace/workspace.py", "payload/workspace/bin/**", "payload/workspace/tmux/**",
          "payload/workspace/yazi-sidebar/**", "payload/workspace/systemd/**", "payload/workspace/applications/**",
          "payload/workspace/nautilus/**", "payload/workspace/icons/**", "payload/workspace/gsettings.json",
-         "vendor/yazi-plugins/**", "licenses/yazi-plugins.LICENSE"]
+         "vendor/yazi-plugins/**", "licenses/yazi-plugins.LICENSE", "licenses/tabler-icons.LICENSE"]
 tests = ["tests/workspace/check_workspace.py", "tests/workspace/test_reopen.py", "tests/workspace/test_agent_names.py",
          "tests/workspace/test_open_path.py", "tests/workspace/test_foreign_agent.py",
          "tests/workspace/test_copy_everything.py"]

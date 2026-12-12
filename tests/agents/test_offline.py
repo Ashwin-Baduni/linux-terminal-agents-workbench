@@ -72,7 +72,38 @@ class PairTest(unittest.TestCase):
         subprocess.run(['tmux', '-L', self.socket, 'kill-server'], capture_output=True)
         # tmux leaves the socket file behind; remove it so test runs don't pile them up.
         Path(os.environ.get('TMUX_TMPDIR') or '/tmp', f'tmux-{os.getuid()}', self.socket).unlink(missing_ok=True)
+        # The test's own processes (a stand-in agent's last hook, the relay) may still be finishing: let them end before
+        # their folder goes, and stop what is left, so nothing of this test runs on into the next one.
+        self.end_own_processes()
         shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def own_processes(self):
+        """Processes started for this test: they carry its state folder in their environment."""
+        marker = ('AGENT_PAIR_STATE=' + str(self.tmp / 'state')).encode()
+        found = []
+        for entry in Path('/proc').iterdir():
+            if not entry.name.isdigit() or int(entry.name) == os.getpid():
+                continue
+            try:
+                if marker in (entry / 'environ').read_bytes().split(b'\0'):
+                    found.append(int(entry.name))
+            except OSError:
+                continue
+        return found
+
+    def end_own_processes(self, grace=5.0):
+        """Wait for this test's processes to exit; stop what is still running after the grace period."""
+        deadline = time.monotonic() + grace
+        while (left := self.own_processes()) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        for pid in left:
+            try:
+                os.kill(pid, 15)
+            except ProcessLookupError:
+                pass
+        deadline = time.monotonic() + 2.0
+        while self.own_processes() and time.monotonic() < deadline:
+            time.sleep(0.1)
 
     def start(self, plan=None, task='Build the thing.', orchestrator='codex:gpt-6-astra', coder='claude:claude-opus-5-5', **env):
         env = dict(self.env, FAKE_PLAN=json.dumps(plan or {}), **env)
@@ -302,7 +333,11 @@ class Joined(PairTest):
     """Helpers for pairing agents that are already running in a window."""
 
     def tmux(self, *args):
-        return subprocess.run(['tmux', '-L', self.socket, *args], capture_output=True, text=True, check=True).stdout.strip()
+        # With the test's environment: tmux gives a pane it creates the PATH of the client that asked, so a split made
+        # without it started agents without the test's own bin folder (its silent notify-send, its fake claude/codex)
+        # and their hooks reached the real desktop's notify-send.
+        return subprocess.run(['tmux', '-L', self.socket, *args], capture_output=True, text=True, check=True,
+                              env=self.env).stdout.strip()
 
     def running(self, role, wrapped=False):
         """A fake Claude reporting through the workspace hook, as a real running Claude does."""

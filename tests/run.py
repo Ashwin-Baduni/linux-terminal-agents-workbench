@@ -31,7 +31,9 @@ sys.path.insert(0, str(HERE))
 import support  # noqa: E402
 
 SUITES = {
-    'repo': ['repo/test_repo.py', 'repo/test_publication.py', 'repo/test_test_safety.py'],
+    'repo': ['repo/test_repo.py', 'repo/test_publication.py', 'repo/test_test_safety.py', 'repo/test_architecture.py',
+             'repo/test_boundaries.py'],
+    'standards': ['repo/test_standards.py'],
     'installer': ['installer/test_installer.py'],
     'memory': ['memory/test_ai_memory.py'],
     'copy': ['workspace/test_copy_everything.py'],

@@ -380,7 +380,9 @@ def _head(name, log):
 trapped() {{
     why=$1
     shift
-    printf '%s\\t%s\\t%s\\t%s\\n' "{name} $*" "$why" "$PWD" "$(tr '\\0' ' ' < /proc/$PPID/cmdline 2>/dev/null)" >> {log}
+    # The caller's PATH and test state folder say why a test's own stand-in was not found first.
+    printf '%s\\t%s\\t%s\\t%s\\tPATH=%s\\tstate=%s\\n' "{name} $*" "$why" "$PWD" \\
+        "$(tr '\\0' ' ' < /proc/$PPID/cmdline 2>/dev/null)" "$PATH" "${{AGENT_PAIR_STATE:-}}" >> {log}
     echo "workbench tests: {name} refused: a test may not $why (recorded in "{log}")" >&2
     exit 1
 }}

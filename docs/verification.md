@@ -1,6 +1,49 @@
 # Verification record
 
-## Latest offline run — 2026-12-12
+## Latest offline run — 2026-12-12, "Official release v3"
+
+These suites ran for "Official release v3" on the checkout that was then pushed, through `tests/run.py` with the new test-safety environment:
+- a private tmux folder and socket, and no `TMUX` from the caller;
+- no screen, no session bus;
+- traps for power-off, dialogs, notifications and the live socket;
+- a leftover-process check after each suite.
+
+The run reported no SAFETY problem.
+
+| Suite | Result |
+|---|---|
+| Repository and manifest | 29 passed |
+| Publication scanner regressions | 11 passed |
+| Test safety guards | 14 passed |
+| Component map (`manifests/architecture.toml`) | 15 passed |
+| Component boundaries (`tools/ci/check_boundaries.py`) | 12 passed |
+| Colour and 24-hour clock checks, with their self-tests | 2 passed |
+| Installer and recovery | 65 passed, 1 skipped |
+| Shared memory | 32 passed |
+| Copy everything | 12 passed |
+| Workspace scenarios | 9 passed |
+| Workspace reopen, relays of two and four included | 19 passed |
+| Numbered agent panes | 7 passed |
+| Open on paths with spaces | 5 passed |
+| An agent started inside another agent's pane | 2 passed |
+| Right-click menus | 33 passed |
+| Right-click menus in a real tmux client | 9 passed, 1 skipped |
+| The one palette and every copy of it | 22 passed |
+| The Workspace's own dialog, on a private Xvfb display | 11 passed |
+| Four agents, version 3: reader 11, rules 70, texts 4, stand-in agents end to end 7 | 92 passed |
+| Four agents, version 2: policy 36, stand-in agents end to end 9 | 45 passed |
+| Relay inputs applied before they are consumed | 10 passed |
+| OpenCode wrapper and sandbox | 47 passed, 2 skipped |
+| `agent-budget` | skipped its exact checks because other agents' jobs were running |
+| Offline relay | 169 passed |
+
+Two hazards were found and fixed in the tests themselves while preparing this release:
+- **Inherited tmux pointer:** agent shells inherit `TMUX` from the desktop's Workspace, so a bare `tmux` in a test could reach the live server. The runner now drops it.
+- **Real notifications from relay tests:** a relay-test helper created panes without the test's environment. tmux gives such a pane the `PATH` of the client that asked, so the second agent of each joined pair ran without the test's stand-ins, and its hooks reached the real `notify-send`. The helper now passes the test environment.
+
+The desktop rehearsal was not repeated for this run, and no relay with real, signed-in agents is part of these tests.
+
+## Offline run — 2026-12-12, "Official release v2.0.1"
 
 These suites ran for "Official release v2.0.1". Each installed that checkout into a scratch home with every component staged, the optional OpenCode one included.
 
