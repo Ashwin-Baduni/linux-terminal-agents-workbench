@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The Workspace's list dialog (listbox.py) behaves like zenity's list: it is driven with real key presses on a
-virtual display (Xvfb :94, never the live screen; needs xvfb and xdotool, and skips without them).
+virtual display (an Xvfb of its own from support.virtual_display(), never the live screen; needs xvfb and xdotool,
+and skips without them).
 Run: tests/run.py palette (or run this file directly)."""
 import importlib.util
 import json
@@ -17,7 +18,7 @@ import support  # noqa: E402
 
 HOME = support.home()   # the staged home, never the real one
 LISTBOX = Path(os.environ.get('WORKSPACE_LISTBOX', HOME / '.local/share/workspace/listbox.py'))
-DISPLAY = ':94'
+DISPLAY = None   # the class's own virtual display, set in setUpClass
 
 
 def themed_env():
@@ -33,13 +34,9 @@ def themed_env():
 class Listbox(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = subprocess.Popen(['Xvfb', DISPLAY, '-screen', '0', '900x600x24'], stderr=subprocess.DEVNULL)
-        time.sleep(1.0)
+        global DISPLAY
+        DISPLAY = cls.enterClassContext(support.virtual_display('900x600x24')).name   # stopped after the class
         cls.env = themed_env()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.server.terminate()
 
     def run_dialog(self, keys=(), click=None, spec=None, typed=None):
         spec = spec or {'title': 'Pick', 'text': 'Which <b>one</b>?', 'rows': [['a', 'First'], ['b', 'Second'], ['c', 'Third']],

@@ -112,8 +112,14 @@ class FailureModes(base.Reopen):
         w.action(first, 'directory')
         w.action(first, 'split-right')
         three = self.pane_named(session, 'Agent 3')
-        wait_for(lambda: next(p for p in w.panes(session) if p['pane_id'] == three)['pane_current_command'] == 'bash',
-                 what='Agent 3 to be an idle shell')
+        def idle_shell():
+            # The new shell has finished its start-up files (no child left, its prompt shown), as start_agent requires;
+            # checked only for 'bash', a login shell's profile subshells made start_agent pass the pane over.
+            found = next(p for p in w.panes(session) if p['pane_id'] == three)
+            return (found['pane_current_command'] == 'bash' and w.shell_idle(int(found['pane_pid']))
+                    and w.tmux('capture-pane', '-p', '-t', three).stdout.strip())
+
+        wait_for(idle_shell, what='Agent 3 to be an idle shell')
         before = {p['pane_id'] for p in w.panes(session)}
         w.start_agent(first, 'claude', 'new')
         wait_for(lambda: self.agent_argv(three), what='Claude in Agent 3')

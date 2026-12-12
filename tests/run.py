@@ -12,6 +12,11 @@ reads or changes the real home. The suites need tmux, git, bash and Python 3.11+
 workspace check also needs Yazi, and the OpenCode sandbox tests bubblewrap. The menu-live
 suite right-clicks in a real tmux client and reads its screen with pyte, which uv supplies;
 without uv or pyte it is reported as skipped.
+
+Each suite gets support.environment(): a private tmux folder and socket, no screen, traps for
+power-off, dialogs, notifications and the like, and a PATH without the real home's folders
+(see tests/support.py). After each suite, a process it left running or a call one of its traps
+recorded fails it; the processes are listed, then stopped by pid.
 """
 import argparse
 from pathlib import Path
@@ -26,7 +31,7 @@ sys.path.insert(0, str(HERE))
 import support  # noqa: E402
 
 SUITES = {
-    'repo': ['repo/test_repo.py', 'repo/test_publication.py'],
+    'repo': ['repo/test_repo.py', 'repo/test_publication.py', 'repo/test_test_safety.py'],
     'installer': ['installer/test_installer.py'],
     'memory': ['memory/test_ai_memory.py'],
     'copy': ['workspace/test_copy_everything.py'],
@@ -48,12 +53,13 @@ SLOW = {'relay'}
 NEEDS_PYTE = {'workspace/test_menu_live.py'}
 
 
-def command(script):
+def command(script, env):
     """How to run a script: with uv supplying pyte where it is needed, else plain Python; None when pyte is missing."""
     if script not in NEEDS_PYTE:
         return [sys.executable, str(HERE / script)]
-    if shutil.which('uv'):
-        return ['uv', 'run', '--quiet', '--no-project', '--with', 'pyte', 'python', str(HERE / script)]
+    uv = shutil.which('uv', path=env['PATH'])
+    if uv:
+        return [uv, 'run', '--quiet', '--no-project', '--with', 'pyte', 'python', str(HERE / script)]
     try:
         import pyte  # noqa: F401
     except ImportError:
@@ -76,30 +82,46 @@ def main():
     scratch = Path(tempfile.mkdtemp(prefix='workbench-tests-'))
     home = scratch / 'home'
     results = []
+    env = None
     try:
+        try:
+            support.check_home(home)
+        except support.LiveHome as error:
+            sys.exit(f'Refusing to run: {error}')
         written = support.stage_everything(home)
         print(f'Staged {len(written)} files into {home}', flush=True)
         env = support.environment(home)
+        print(f'Test safety: tmux socket {env["WORKSPACE_TMUX_SOCKET"]} in {env["TMUX_TMPDIR"]}; '
+              f'traps in {Path(env["AGENT_PAIR_POWEROFF"]).parent}; no screen', flush=True)
         for name in chosen:
             for script in SUITES[name]:
                 print(f'\n=== {name}: {script}', flush=True)
                 started = time.monotonic()
-                argv = command(script)
+                argv = command(script, env)
                 if argv is None:
                     print('SKIP: needs uv or the pyte module', flush=True)
-                    results.append((name, script, None, 0.0))
+                    results.append((name, script, None, 0.0, []))
                     continue
                 code = subprocess.run(argv, cwd=scratch, env=env).returncode
-                results.append((name, script, code, time.monotonic() - started))
+                seconds = time.monotonic() - started
+                problems = support.check_after(home)
+                for problem in problems:
+                    print('SAFETY: ' + problem, flush=True)
+                results.append((name, script, code, seconds, problems))
     finally:
+        if env is not None:   # an interrupted run: what it left running is stopped too
+            for problem in support.check_after(home, wait=0):
+                print('SAFETY: ' + problem, flush=True)
         if args.keep:
             print(f'\nScratch folder kept: {scratch}')
         else:
             shutil.rmtree(scratch, ignore_errors=True)
     print('\nSummary')
-    for name, script, code, seconds in results:
-        print(f'  {"SKIP" if code is None else "PASS" if code == 0 else "FAIL"}  {name:<10} {script}  ({seconds:.1f} s)')
-    return 1 if any(code for *_, code, _ in results) else 0
+    for name, script, code, seconds, problems in results:
+        verdict = 'SKIP' if code is None else 'PASS' if code == 0 and not problems else 'FAIL'
+        note = f'; {len(problems)} safety problem(s), listed above' if problems else ''
+        print(f'  {verdict}  {name:<10} {script}  ({seconds:.1f} s{note})')
+    return 1 if any(code or problems for *_, code, _, problems in results) else 0
 
 
 if __name__ == '__main__':
