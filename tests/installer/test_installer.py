@@ -55,8 +55,9 @@ def snapshot(home):
     found = {}
     for path in sorted(Path(home).rglob('*')):
         rel = str(path.relative_to(home))
-        if rel.startswith('.local/state/workbench') or rel in ('.local', '.local/state'):
-            continue    # the installer's own records (and the folders holding them) stay
+        if rel.startswith(('.local/state/workbench', '.local/state/ai-memory')) or rel in ('.local', '.local/state'):
+            continue    # the installer's own records, and the memory index lock it shares with `ai-memory link`
+            # (a lock file is never deleted: removing one others may wait on would let two writers in), stay
         info = path.lstat()
         if stat.S_ISLNK(info.st_mode):
             found[rel] = ('link', None, os.readlink(path))
@@ -178,8 +179,9 @@ class Staging(Scratch):
         self.assertTrue((self.home / '.local/bin/agent-pair').is_file())
         self.assertTrue((self.home / '.local/bin/workspace-control').is_file())    # workspace
         self.assertTrue((self.home / '.config/ghostty/config').is_file())         # terminal
-        self.assertFalse((self.home / 'ai-memory').exists())
+        self.assertTrue((self.home / 'ai-memory/relay-controls/v3/four/coder/2-your-words.md').is_file())  # memory
         self.assertFalse((self.home / '.local/share/gnome-shell').exists())
+        self.assertFalse((self.home / '.config/opencode-sandbox').exists())
 
     def test_staged_paths_belong_to_the_target(self):
         values = resolve_values(self.home.resolve(), False)
@@ -388,7 +390,24 @@ class Preservation(Scratch):
             self.assertIn('read `~/ai-memory/MEMORY.md`', text)
         self.assertTrue(self.read('.codex/AGENTS.md').startswith('# My Codex rules\nAlways run tests.\n'))
         self.assertTrue(self.read('.codex/AGENTS.override.md').startswith('# Temporary override\n'))
-        self.assertEqual({p: v for p, v in snapshot(self.home).items() if p.startswith('ai-memory')}, memory_before)
+        # The memory: every earlier file is unchanged, except that the index gains the one managed rules block;
+        # the only new files are the shipped rules, the relay's versioned role files and an empty visibility list.
+        memory_after = {p: v for p, v in snapshot(self.home).items() if p.startswith('ai-memory')}
+        index_before, index_after = memory_before.pop('ai-memory/MEMORY.md'), memory_after.pop('ai-memory/MEMORY.md')
+        begin = '<!-- BEGIN LINUX TERMINAL AGENTS WORKBENCH: memory rules -->\n'
+        end = '<!-- END LINUX TERMINAL AGENTS WORKBENCH: memory rules -->\n'
+        text = index_after[2].decode()
+        self.assertEqual((text.count(begin), text.count(end)), (1, 1))
+        after_block = text[text.index(end) + len(end):]
+        after_block = after_block[1:] if after_block.startswith('\n') else after_block  # the blank line after the block
+        self.assertEqual(text[:text.index(begin)] + after_block, index_before[2].decode())
+        self.assertEqual({p: memory_after[p] for p in memory_before}, memory_before)
+        added = sorted(set(memory_after) - set(memory_before))
+        self.assertTrue(added)
+        self.assertEqual([p for p in added if not p.startswith(('ai-memory/rules', 'ai-memory/relay-controls',
+                                                                'ai-memory/repo-visibility.md'))], [])
+        self.assertEqual([p for p in added if p.startswith('ai-memory/relay-controls/')
+                          and not p.startswith(('ai-memory/relay-controls/v3', 'ai-memory/relay-controls/legacy'))], [])
         installed = snapshot(self.home)
         self.assertIn('nothing was changed', self.cli('--install').stdout)
         self.assertEqual(snapshot(self.home), installed)
@@ -415,8 +434,10 @@ class Preservation(Scratch):
         index.write_text(index.read_text() + '- [Mine](mine.md) — written after installing\n')
         (self.home / 'ai-memory/mine.md').write_text('mine\n')
         out = self.cli('--rollback', 'last').stdout
-        self.assertIn('ai-memory/MEMORY.md (changed since installing; it stays)', out)
+        # The note stays; the rules block goes with the rule notes it links to.
+        self.assertIn('ai-memory/MEMORY.md (changed since installing: only the memory rules block was rolled back', out)
         self.assertIn('written after installing', index.read_text())
+        self.assertNotIn('<!-- BEGIN LINUX TERMINAL AGENTS WORKBENCH: memory rules -->', index.read_text())
         self.assertTrue((self.home / 'ai-memory/mine.md').exists())
         self.assertFalse((self.home / '.local/bin/ai-memory').exists())
 

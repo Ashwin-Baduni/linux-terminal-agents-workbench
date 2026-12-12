@@ -47,9 +47,9 @@ def stage(home, components=None, manifest=None, values=None):
             target.mkdir(entry.target)
         elif entry.kind == 'link':
             target.symlink(entry.target, target.link_text(entry.target, link_target(entry.target, entry.link)))
-        elif entry.kind == 'seed' and (state.kind != 'absent' or
-                                       any(target.state(p).kind != 'absent' for p in entry.skip_if)):
-            continue
+        elif entry.kind in ('seed', 'seed-or-managed') and (
+                state.kind != 'absent' or any(target.state(p).kind != 'absent' for p in entry.skip_if)):
+            continue        # staging keeps what is there: it has no journal to tell an owner's edit apart
         else:
             target.write(entry.target, manifest.render(entry, values), entry.mode)
         written.append(entry.target)

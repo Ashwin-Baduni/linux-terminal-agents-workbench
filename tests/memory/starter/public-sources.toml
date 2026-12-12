@@ -1,0 +1,201 @@
+# The public source list of the memory starter: every file under templates/memory/ and
+# payload/agents/relay-controls/, which the installer puts into ~/ai-memory or merges into the agents' instructions.
+# tests/memory/starter/test_starter_privacy.py fails on any file that is not listed here, so nothing reaches the
+# starter without a reviewed entry.
+#
+#   origin = "written"     public text written for this repository. sha256 is the digest of the reviewed text: a
+#                          change fails until the entry is updated, so the new text shows in review.
+#   origin = "generated"   rendered by `generator` from public code in this checkout; the test compares it with a
+#                          fresh render, so its text comes from the code alone.
+#
+# `python3 tests/memory/starter/starter_checks.py --entries` prints the entries as the files stand, to compare.
+
+[[source]]
+path = "payload/agents/relay-controls/legacy/pair/coder/1-brief.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/legacy/pair/orchestrator/1-brief.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/README.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/README.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/auditor/1-who-you-are.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/auditor/2-your-words.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/auditor/3-examples.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/auditor/4-when-the-relay-writes-to-you.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/coder/1-who-you-are.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/coder/2-your-words.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/coder/3-examples.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/coder/4-when-the-relay-writes-to-you.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/orchestrator/1-who-you-are.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/orchestrator/2-your-words.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/orchestrator/3-examples.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/orchestrator/4-when-the-relay-writes-to-you.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/researcher/1-who-you-are.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/researcher/2-your-words.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/researcher/3-examples.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "payload/agents/relay-controls/v3/four/researcher/4-when-the-relay-writes-to-you.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/AGENTS-reference.md"
+origin = "written"
+sha256 = "ddce678e8e924b4dd5e4bf8f5e848008314119a6e30750a3edfcf65f34f77f20"
+
+[[source]]
+path = "templates/memory/CLAUDE.md"
+origin = "written"
+sha256 = "1eebd0846962d3f6cd07097d2c3fb95cd275b3210e9d8a21aaa3fd6bba642966"
+
+[[source]]
+path = "templates/memory/MEMORY.md"
+origin = "written"
+sha256 = "39f9066a0f2375f401eba7ecc43269573deeaf9a20a900d54e42c71174fb54a8"
+
+[[source]]
+path = "templates/memory/README.md"
+origin = "written"
+sha256 = "bb00bf5f5ec0819dece47e62d3eaebe7d767def4e131282660f810749d593dbc"
+
+[[source]]
+path = "templates/memory/managed-block.md"
+origin = "written"
+sha256 = "c1926e6a7468e2609365368e0ba6857cad4985a0132829513f636dc149c7da32"
+
+[[source]]
+path = "templates/memory/repo-visibility.md"
+origin = "written"
+sha256 = "3024f4835019994c91be41b8a6d707fb5d23f0dbed7343284d75aed6738f3901"
+
+[[source]]
+path = "templates/memory/rules/README.md"
+origin = "written"
+sha256 = "1b983c2698db35e7c92e09ceeb4cd5084a20a4d3c433cb57782585857530d8d6"
+
+[[source]]
+path = "templates/memory/rules/heavy-and-long-jobs.md"
+origin = "written"
+sha256 = "ac2123da76be3d3cd8c7861198177572fd4a6335681ca53eeb0c9dc9733d56a5"
+
+[[source]]
+path = "templates/memory/rules/keep-earlier-work.md"
+origin = "written"
+sha256 = "b96ca5600b1ee0a779dfeef88e6b8fda94ba18174a6837ee20a0760fb6f034de"
+
+[[source]]
+path = "templates/memory/rules/memory-scopes.md"
+origin = "written"
+sha256 = "f3e6283e08285a277e2e0067f087003ee7e84a96b5b25bf6e106bed2ab27f0a7"
+
+[[source]]
+path = "templates/memory/rules/one-command-at-a-time.md"
+origin = "written"
+sha256 = "8509499d517d7a5bbc109e70e052cc1b7755f4ba91577d4c51be4132f8dddea8"
+
+[[source]]
+path = "templates/memory/rules/plan-before-bigger-work.md"
+origin = "written"
+sha256 = "d5e32bb869163d878f40ff7917c7a6bfe1c9c1f2c93d97f40b00ff6a8c338570"
+
+[[source]]
+path = "templates/memory/rules/private-by-default.md"
+origin = "written"
+sha256 = "9250c01586f6aadd43be03be92a3689106f0d7b43753aa564638aefb69415511"
+
+[[source]]
+path = "templates/memory/rules/project-files-stay-in-project.md"
+origin = "written"
+sha256 = "03339b4d93eff0ae34d414d4f511e6da6a5cd9575e7b95d9cbeaecd59c1fe974"
+
+[[source]]
+path = "templates/memory/rules/showing-results.md"
+origin = "written"
+sha256 = "649e97bd01a606e5364229704f075605e23e3b928a61e099ffe20ef867c73171"
+
+[[source]]
+path = "templates/memory/rules/times-from-the-clock.md"
+origin = "written"
+sha256 = "1251faddd0dec876945242ba23dd899264cbbbefc16ca8ce8183ce23581b98ad"
+
+[[source]]
+path = "templates/memory/rules/visible-agents.md"
+origin = "written"
+sha256 = "8b4fc4a05e31c12a6d1f53e6b55eac9ff16dc3efe3a60b3ef3aa8569e1a03027"
+
+[[source]]
+path = "templates/memory/rules/workbench-development.md"
+origin = "written"
+sha256 = "7043fac0f3d433d8b2e0156fccb6cae665aa9d5d3fabbc94eea119520b5d99c6"

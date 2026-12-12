@@ -1,22 +1,25 @@
 # Global memory (shared by Claude Code and Codex)
 
-`~/ai-memory/` is the memory Claude Code and Codex CLI share. This file loads into every session wherever it starts: Claude imports it from `~/.claude/CLAUDE.md`, and `~/.codex/AGENTS.md` is a symlink to it.
+<!-- BEGIN LINUX TERMINAL AGENTS WORKBENCH: memory rules -->
+`~/ai-memory/` is the memory Claude Code and Codex share. This file loads into every session: Claude imports it from `~/.claude/CLAUDE.md`, and Codex reads it through `~/.codex/AGENTS.md`. The workbench installs this block: change it in the workbench checkout, never here. Your own rules, notes and index go outside it, and where they disagree with a rule here, yours win on this machine.
 
-**Two scopes:**
-- **Global (files at the top level here):** facts about the user, their preferences and this machine: anything that would still matter if the session had started in a different folder. "Update your global memory" means here.
-- **Project (`projects/<name>/`):** facts about one folder or repo, shared by both agents. Such a folder holds a one-line `.ai-memory` file naming its project memory; look for it in the working folder and the folders above it (`ai-memory where` prints it). Renaming or moving the folder keeps the memory.
-  - Claude: the folder's `.claude/settings.local.json` sets `autoMemoryDirectory` to it, so it is your auto-memory. If your auto-memory is somewhere else (a session started in a subfolder), use the project memory instead.
-  - Codex: in such a folder, read its `MEMORY.md` at the start of the session, then the notes relevant to the task, and save project facts there.
-  - A folder with no `.ai-memory` yet: before saving the first fact about it, run `ai-memory link` in its top folder (never in `~`), then save into the folder it prints.
-  - Keep private notes out of a repo's own AGENTS.md and CLAUDE.md: those are committed, may be public, and hold only instructions for anyone working on the repo.
+**Memory** ([rule](rules/memory-scopes.md)):
+- Global facts (the person, their preferences, this machine) are top-level notes here. Facts about one folder go in its project memory, `projects/<name>/`, which `ai-memory where` finds. A folder with none gets `ai-memory link`, run in its top folder (never in `~`), before its first fact.
+- One fact per note, with frontmatter `name`, `description` and `metadata.type`, and one index line each: `- [Title](file.md) — hook`. Update rather than duplicate, write absolute dates, never store secrets.
+- Both agents write here: read a note again right before editing it, and read the note before relying on its index line. `~/ai-memory` is a local git repository committed every 15 minutes, so a lost note can be restored.
 
-**How to save a memory:**
-- One fact per file, kebab-case filename, frontmatter with `name`, `description`, `metadata.type` (user | feedback | project | reference). For feedback/project, follow with **Why:** and **How to apply:** lines. Link related files with `[[name]]`.
-- Add one line to that scope's index: `- [Title](file.md) — hook`. The Index below is the global one; a project's is its own `MEMORY.md`.
-- Update an existing file rather than adding a duplicate; delete memories that turn out wrong. Write absolute dates. Never store passwords, tokens, or keys.
-- Both Claude and Codex write here — re-read a file right before editing it.
-- Read the linked file before relying on an index line; verify a remembered path or command still exists before recommending it.
-- `~/ai-memory` is a local git repository with no remote; a timer commits changes every 15 minutes, so a lost or broken note can be restored from its history.
+**Working rules** (each in full in `rules/`, listed in [rules/README.md](rules/README.md)):
+- One shell action per command; a delete is its own command with a literal path you just listed. [rule](rules/one-command-at-a-time.md)
+- Heavy jobs start through `agent-budget run`, never around a refusal; where it is not installed, check what is free and ask before a big job. Long jobs get check-ins and a failure path that wakes you, never a timer that kills them. [rule](rules/heavy-and-long-jobs.md)
+- Bigger than a quick fix: plan first, with steps, the expected result of each, what can go wrong and how it shows, the fallback, the cheapest test first and stop rules. A planning agent stops at the plan. [rule](rules/plan-before-bigger-work.md)
+- Keep earlier work: a new direction is a new file. Never overwrite a plan, record or result, nor edit a file another agent works from. [rule](rules/keep-earlier-work.md)
+- Agents stay visible and talkable. In a relay never start another agent, a terminal or a hidden helper: the relay only copies messages between visible agents. [rule](rules/visible-agents.md)
+- Every folder is private unless [repo-visibility.md](repo-visibility.md) lists it; add a folder there only after an explicit yes, never one that is private or undecided. Private work never goes to free or third-party model gateways or public places. [rule](rules/private-by-default.md)
+- Run `date` before writing a time; show times on the 24-hour clock (17:35). [rule](rules/times-from-the-clock.md)
+- Results: plain words first, every number with what it counts, the question each test answers. A file for the person: its full absolute path on its own line. [rule](rules/showing-results.md)
+- A project's files stay inside its folder; big scratch goes there, not in `/tmp` or the top of the home. [rule](rules/project-files-stay-in-project.md)
+- Changing the workbench: edit only in its checkout, follow its `AGENTS.md`, install with `./install.sh`, and give relay changes to both shapes. [rule](rules/workbench-development.md)
+<!-- END LINUX TERMINAL AGENTS WORKBENCH: memory rules -->
 
 ## Index
 

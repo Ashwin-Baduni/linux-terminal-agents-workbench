@@ -71,21 +71,24 @@ uses = { palette = "import" }
 install = "memory"
 layer = 2
 paths = ["payload/memory/**", "templates/memory/AGENTS-reference.md", "templates/memory/CLAUDE.md",
-         "templates/memory/MEMORY.md", "templates/memory/README.md"]
+         "templates/memory/MEMORY.md", "templates/memory/README.md", "templates/memory/managed-block.md",
+         "templates/memory/rules/**", "templates/memory/repo-visibility.md"]
 tests = ["tests/memory/**"]
-public = ["the ai-memory command", "the ~/ai-memory layout"]
+public = ["the ai-memory command", "the ~/ai-memory layout",
+          "the public-folder list ~/ai-memory/repo-visibility.md (read by OpenCode)",
+          "the managed rules block in ~/ai-memory/MEMORY.md and the notes in ~/ai-memory/rules/"]
 state = [".local/state/ai-memory"]
 uses = { palette = "import" }
 
-# repo-visibility.md is the opencode bundle's file (the public-folder list governs OpenCode), so it is owned here.
+# The public-folder list it reads, ~/ai-memory/repo-visibility.md, is the memory's file (the private-by-default rule).
 [component.opencode]
 install = "opencode"
 layer = 2
-paths = ["payload/opencode/bin/**", "payload/opencode/allowed-hosts", "templates/memory/repo-visibility.md"]
+paths = ["payload/opencode/bin/**", "payload/opencode/allowed-hosts"]
 tests = ["tests/agents/test_opencode.py"]
-public = ["the opencode wrapper", "opencode-sandbox", "the public-folder list ~/ai-memory/repo-visibility.md"]
+public = ["the opencode wrapper", "opencode-sandbox"]
 state = [".local/state/opencode-sandbox"]
-uses = { relay = "cli+files" }
+uses = { relay = "cli+files", memory = "files" }
 contracts = { relay = "tests/agents/test_opencode.py" }
 
 # The menu is imported by the workspace's entry point, which passes itself in (the 27 names the menu calls on `ws`);
@@ -124,16 +127,17 @@ install = "agents"
 layer = 4
 paths = ["payload/agents/bin/agent-pair", "payload/agents/v3/**", "payload/agents/claude-settings.json",
          "payload/agents/codex-config.json", "payload/agents/mime-defaults.json", "payload/agents/policy/**",
-         "payload/agents/applications/**", "payload/opencode/plugin/agent-pair.js"]
+         "payload/agents/applications/**", "payload/opencode/plugin/agent-pair.js",
+         "payload/agents/relay-controls/**"]
 tests = ["tests/agents/test_offline.py", "tests/agents/test_four_fake.py", "tests/agents/test_four_policy.py",
          "tests/agents/test_safety_gaps.py", "tests/agents/fake_agent.py", "tests/agents/README.md",
-         "tests/agents/v3/**"]
+         "tests/agents/v3/**", "tests/agents/test_controls_projection.py", "tests/relay/**"]
 public = ["the agent-pair command and its subcommands",
           "the relay folder format (config.json, status.json, events/, urgent/<role>/, control/, notes.md, conversation.md, relay.log, journal.db)",
           "tmux pane options @pair_*, @role_label"]
 state = [".local/state/agent-pair", ".local/share/agent-pair/relay-controls", ".local/share/agent-pair/tests"]
 shipped_by = { "payload/opencode/plugin/agent-pair.js" = "opencode" }
-uses = { palette = "import", dialogs = "cli+files", workspace = "import+cli+files", budget = "files", opencode = "cli+files" }
+uses = { palette = "import", dialogs = "cli+files", workspace = "import+cli+files", budget = "files", opencode = "cli+files", memory = "files" }
 contracts = { workspace = "tests/workspace/test_foreign_agent.py", opencode = "tests/agents/test_opencode.py" }
 
 [component.clipboard]

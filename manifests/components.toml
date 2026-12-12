@@ -41,7 +41,7 @@ gsettings = "payload/workspace/gsettings.json"
 
 [component.agents]
 summary = "Agent pairs (the relay), Claude Code and Codex, and their integration settings"
-requires = ["workspace"]
+requires = ["workspace", "memory"]  # each role's rules are read from ~/ai-memory/relay-controls
 apt = ["curl"]  # both vendor installers download with curl
 
 # A CLI that is missing is installed with the vendor's own native installer, downloaded
@@ -70,13 +70,13 @@ full-access = "payload/agents/policy/full-access.json"
 
 # OpenCode itself is installed by hand (npm, as your user); this adds what keeps it safe in a pair.
 [component.opencode]
-summary = "OpenCode as a pair agent: its wrapper, a bubblewrap sandbox, the relay plugin and the public-folder list"
-requires = ["agents"]
+summary = "OpenCode as a pair agent: its wrapper, a bubblewrap sandbox and the relay plugin (it reads the memory's public-folder list)"
+requires = ["agents", "memory"]
 apt = ["bubblewrap", "npm"]
 optional = true
 
 [component.memory]
-summary = "Empty shared memory for Claude Code and Codex, the ai-memory helper and local snapshots"
+summary = "Shared memory for Claude Code and Codex: an empty index with the working rules, the ai-memory helper and local snapshots"
 requires = []
 apt = ["git", "python3"]
 units = ["ai-memory-snapshot.timer"]

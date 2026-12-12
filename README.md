@@ -40,7 +40,7 @@ Close a workspace and it is saved. Open it again and everything is where you lef
 
 **OpenCode, if you want it.** A third kind of agent for pairs. It stays in a sandbox and works only in folders you mark as public.
 
-**Shared memory.** One memory your agents share.
+**Shared memory.** One memory your agents share, with the working rules they follow and each relay role's rules.
 
 **Clipboard history.** Super+V, kept in RAM.
 
@@ -79,12 +79,13 @@ The last line moves GNOME's notification list to Super+M. Log out and back in, t
 
 - [Installing](docs/install.md): every option, what happens to your existing files and what a rollback covers.
 - [Using the workspace](docs/workspace.md): menus, agent pairs and saved workspaces.
-- [Shared memory](docs/memory.md): one place for both agents.
+- [Shared memory](docs/memory.md): one place for both agents, and the rules it starts with.
+- [What the relay types](docs/relay-texts.md): every text an agent gets from the relay, word for word.
 - [Fonts and colours](docs/appearance.md): the exact values and where they live.
 - [Maintaining the setup](docs/maintenance.md): imports, tests and publication checks.
 - [Verification record](docs/verification.md): what was tested and how.
 
-The memory starts empty. This repository holds the setup and none of anyone's notes, accounts or conversations.
+The memory starts with no notes of its own: only the shared working rules and each relay role's rules. This repository holds the setup and none of anyone's notes, accounts or conversations.
 
 ```bash
 tests/run.py --quick     # install into a scratch home and test it

@@ -1,0 +1,31 @@
+# Fixture for tests/installer/test_memory_rules_merge.py: the memory component wired the way the repository's
+# manifest wires its starter (index seed, memory rules block, rule notes, visibility list), plus an optional
+# component that needs it.
+
+format = 1
+default = ["memory"]
+
+[supported]
+os = "ubuntu"
+version = "26.04"
+desktop = "GNOME"
+gnome = "50"
+session = "wayland"
+architectures = ["amd64"]
+python = "3.11"
+
+[component.memory]
+summary = "Shared memory starter: the index with its rules block, the rule notes and the visibility list"
+requires = []
+
+[component.opencode]
+summary = "An optional component that needs the memory"
+requires = ["memory"]
+optional = true
+
+# Like the agents component: a later installation that adds reference files under ~/ai-memory and leaves the
+# index alone.
+[component.relay]
+summary = "Reference files in the shared memory, installed after it"
+requires = ["memory"]
+optional = true

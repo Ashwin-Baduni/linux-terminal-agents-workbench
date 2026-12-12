@@ -1,6 +1,59 @@
 # Verification record
 
-## Latest offline run — 2026-12-12, "Official release v3"
+## Latest offline run — 2026-12-12, "Official release v3.0.1"
+
+Every suite ran on the release's own code in release mode: `WORKBENCH_ONLINE=1 tests/run.py --require-all --report`. Each suite ran in its own scratch home, with only an allowlist of the caller's environment, a private `TMPDIR` and the test-safety traps. The run reported no SAFETY problem.
+
+The runner reports, per suite:
+- found: the tests a suite has;
+- executed: those that ran to an outcome;
+- passed, failed and errors;
+- failed as expected: known faults the conformance suite marks as expected failures;
+- passed unexpectedly;
+- skipped.
+
+| Suite | Result |
+|---|---|
+| Repository and manifest | 29 passed |
+| Publication scanner regressions | 11 passed |
+| Test safety guards | 20 passed |
+| The runner's own counting | 12 passed |
+| Component map / boundaries | 15 / 12 passed |
+| Colour and 24-hour clock checks | 2 passed |
+| Installer and recovery, with the online vendor-interface check | 65 passed |
+| The memory rules block, rule notes and rollback | 68 passed |
+| Shared memory helper | 32 passed |
+| Memory starter: content / privacy gate | 16 / 24 passed |
+| Copy everything | 12 passed |
+| Workspace scenarios, reopen, numbered panes, open path, foreign agent | 9, 19, 7, 5, 2 passed |
+| Right-click menus | 33 passed |
+| Right-click menus in a real tmux client | 9 passed, 1 skipped (it runs only while Pair four agents is switched off) |
+| The one palette / the Workspace's own dialog on a private Xvfb display | 22 / 11 passed |
+| Four agents: version 2 policy, version 2 stand-ins end to end | 36, 9 passed |
+| Four agents, version 3: reader, rules, texts, stand-ins end to end | 11, 70, 4, 7 passed |
+| The relay's role files equal what the relay's code renders | 9 passed |
+| Relay conformance: hand-written expected outcomes, both shapes | 59 passed, 22 failed as expected, 8 skipped (scenarios for the next engine, pinned by id) |
+| Exact relay texts / the texts page | 4 / 2 passed |
+| Relay inputs applied before they are consumed | 10 passed |
+| OpenCode wrapper and sandbox | 48 passed, 1 skipped (needs OpenCode itself; its counterpart ran) |
+| `agent-budget` | skipped: other agents' jobs were running, so exact numbers cannot be asserted (required in release mode; last full pass 32 of 32 on 2026-12-11) |
+| Offline relay | 169 passed |
+
+**Totals:** 36 suite scripts, 35 PASS and 1 SKIP. 873 passed, 0 failed, 0 errors, 22 failed as expected, 0 passed unexpectedly, 11 skipped.
+
+The release-mode result was **not green**, because of the one required skip, `agent-budget`. Every other skip is declared optional, with its reason.
+
+**The 22 expected failures** are the relay faults the conformance suite records, written down in advance (`tests/relay/conformance/`). They become ordinary passes as the coming relay releases fix them.
+
+**Other checks:**
+- the publication check with history and private patterns, and the starter privacy check with the same patterns: no finding apart from one author address on an older commit already in history;
+- ruff, the colour check (with its self-test) and the clock check: clean.
+
+**Independent review.** Before the push, Codex (GPT-6.2-Astra) reviewed this release six times. Each blocking finding was fixed, with a test that failed first. The last verdict was "ship".
+
+**Not installed on the owner's machine at push time.** None of the code it changed is used by a running machine: the changes are in the installer, the memory starter, the relay's role-file copies, tests and docs. Its memory changes are installed together with the next release.
+
+## Offline run — 2026-12-12, "Official release v3"
 
 These suites ran for "Official release v3" on the checkout that was then pushed, through `tests/run.py` with the new test-safety environment:
 - a private tmux folder and socket, and no `TMUX` from the caller;
@@ -36,6 +89,8 @@ The run reported no SAFETY problem.
 | OpenCode wrapper and sandbox | 47 passed, 2 skipped |
 | `agent-budget` | skipped its exact checks because other agents' jobs were running |
 | Offline relay | 169 passed |
+
+**Correction (2026-12-12 20:39).** One row of the table above is wrong. "Installer and recovery" ran 65 tests: 64 passed and 1 was skipped, not 65 passed. Every other row matches the raw log of this run. The cause: `tests/run.py` printed only PASS or FAIL for each suite, so the counts were copied from unittest's own summary. That summary, "Ran 65 tests … OK (skipped=1)", counts the skipped test among the 65 it ran. The same runner summary marked the `agent-budget` suite PASS although it ran none of its checks; the row above already says so. The runner now counts passed, failed, errored and skipped tests apart for each suite. It reports a suite that passed no check as SKIP, and `--require-all` fails a run that skipped a check nobody declared optional.
 
 Two hazards were found and fixed in the tests themselves while preparing this release:
 - **Inherited tmux pointer:** agent shells inherit `TMUX` from the desktop's Workspace, so a bare `tmux` in a test could reach the live server. The runner now drops it.

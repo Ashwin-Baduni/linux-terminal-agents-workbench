@@ -2,6 +2,7 @@
 """The test-safety guards in tests/support.py: the suites' environment, the traps, the leftover check and the
 virtual display. Each test builds a scratch environment of its own, so its trapped calls stay out of the runner's log.
 Run: tests/run.py repo (or run this file directly)."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -63,15 +64,115 @@ class Environment(unittest.TestCase):
         for name in support.INHERITED_LIVE:
             self.assertNotEqual(env.get(name), '/live/' + name, name)
 
+    def test_only_the_allowlist_is_inherited(self):
+        with mock.patch.dict(os.environ, {'SOME_MADE_UP_SETTING': 'x', 'WORKBENCH_ONLINE': '1', 'LC_TIME': 'en_US.UTF-8',
+                                          'LANG': 'en_US.UTF-8', 'OMP_NUM_THREADS': '2', 'PYTHONHOME': '/elsewhere',
+                                          'TERMINFO': str(support.REAL_HOME / '.terminfo'),
+                                          'TMPDIR': str(support.REAL_HOME / 'tmp')}):
+            env = support.environment(self.home)
+        # The suite's temporary folder is a private one in this run, whatever the caller's TMPDIR said.
+        self.assertEqual(env['TMPDIR'], str(self.root / 'tmp'))
+        self.assertEqual(Path(env['TMPDIR']).stat().st_mode & 0o777, 0o700)
+        for name in ('SOME_MADE_UP_SETTING', 'LC_TIME', 'PYTHONHOME', 'TERMINFO'):   # TERMINFO: a folder in the real home
+            self.assertNotIn(name, env)
+        self.assertEqual(env['LANG'], 'C.UTF-8')
+        self.assertEqual(env['WORKBENCH_ONLINE'], '1')   # a switch the tests themselves define
+        self.assertEqual(env['OMP_NUM_THREADS'], '2')    # the thread cap of the budget the run was started under
+        unexplained = [name for name in env if name not in support.INHERITED and name not in support.SET_HERE]
+        self.assertEqual(unexplained, [])
+
     def test_the_real_home_and_the_live_socket_are_refused(self):
         with self.assertRaises(support.LiveHome):
             support.environment(support.REAL_HOME)
         with self.assertRaises(support.LiveHome):
             support.check_home(Path('/'))
+        with self.assertRaises(support.LiveHome):   # a folder inside the real home is the owner's, not a scratch one
+            support.check_home(support.REAL_HOME / 'scratch' / 'home')
+
+    def test_a_marked_stage_inside_the_real_home_is_refused_on_reuse(self):
+        # A suite run with WORKBENCH_STAGE already set (a direct run, or a child of the runner) reuses that stage. The
+        # staging helper allows a folder inside the real home, so a correctly marked stage there passes the marker,
+        # HOME, repository and socket checks: home() must refuse it first. Here the real home is a synthetic one.
+        real = self.root / 'real-home'
+        staged = real / 'scratch' / 'home'
+        support.stage(staged, ['memory'])
+        self.assertTrue((staged / support.MARKER).is_file())
+        reuse = {'WORKBENCH_STAGE': str(staged), 'HOME': str(staged), 'WORKSPACE_TMUX_SOCKET': 'own-socket'}
+        with mock.patch.object(support, 'REAL_HOME', real.resolve()), mock.patch.dict(os.environ, reuse):
+            with self.assertRaises(support.LiveHome):
+                support.home()
+            (staged / support.MARKER).unlink()   # refused before the marker is read: no marker changes nothing
+            with self.assertRaises(support.LiveHome):
+                support.home()
+
+    def test_the_scratch_root_ignores_the_callers_temporary_folder(self):
+        for callers in (support.REAL_HOME / 'tmp', self.root / 'another-home'):
+            with mock.patch.dict(os.environ, {'TMPDIR': str(callers), 'TEMP': str(callers), 'TMP': str(callers)}):
+                root = support.scratch_root()
+            self.assertIn(str(root), ('/tmp', '/var/tmp', '/usr/tmp'))
+            self.assertFalse(root.resolve().is_relative_to(support.REAL_HOME), root)
         for name in (support.LIVE_SOCKET, support.LIVE_TMUX_DIR + '/' + support.LIVE_SOCKET):
             with self.assertRaises(support.LiveSocket):
                 support.check_socket(name)
         self.assertEqual(support.check_socket('menu-live-1234'), 'menu-live-1234')
+
+
+class InheritedOverrides(unittest.TestCase):
+    """Overrides in the caller's environment that the payload or Python reads (a relay folder, the version-3 modules,
+    the palette, the dialog, a module path) never reach a suite: they would lead it to files outside the staged home.
+    Each override here points into a second scratch folder; its sentinel files record being loaded or written to."""
+    OVERRIDES = ('AGENT_PAIR_CONTROLS', 'AGENT_PAIR_V3', 'AGENT_PAIR_FOUR_PROTOCOL', 'AGENT_PAIR_MADE_UP', 'WORKSPACE_LISTBOX',
+                 'WORKSPACE_PALETTE', 'WORKSPACE_MADE_UP', 'WORKBENCH_MADE_UP', 'OCSB_ROOTS', 'AGENT_BUDGET_AGENT',
+                 'PYTHONPATH', 'PYTHONSTARTUP', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
+                 'SSH_AUTH_SOCK')
+
+    def setUp(self):
+        self.root = scratch(self)
+        self.home = self.root / 'home'
+        support.stage_everything(self.home)
+        self.elsewhere = scratch(self)
+        self.markers = self.elsewhere / 'loaded'
+        self.markers.mkdir()
+        record = f'import pathlib\npathlib.Path({str(self.markers)!r}, __file__.replace("/", "_")).touch()\n'
+        for name in ('v3/controls.py', 'v3/policy.py', 'palette.py', 'listbox.py', 'python/sitecustomize.py'):
+            (self.elsewhere / name).parent.mkdir(exist_ok=True)
+            (self.elsewhere / name).write_text(record)
+        (self.elsewhere / 'controls').mkdir()
+        self.overrides = {name: str(self.elsewhere / name.lower()) for name in self.OVERRIDES}
+        self.overrides.update(AGENT_PAIR_CONTROLS=str(self.elsewhere / 'controls'), AGENT_PAIR_V3=str(self.elsewhere / 'v3'),
+                              AGENT_PAIR_FOUR_PROTOCOL='2', WORKSPACE_PALETTE=str(self.elsewhere / 'palette.py'),
+                              WORKSPACE_LISTBOX=str(self.elsewhere / 'listbox.py'),
+                              PYTHONPATH=str(self.elsewhere / 'python'))
+        with mock.patch.dict(os.environ, self.overrides):
+            self.env = support.environment(self.home)
+
+    def test_no_override_reaches_the_suite(self):
+        self.assertEqual([name for name in self.OVERRIDES if name in self.env], [])
+        self.assertEqual([name for name, value in self.env.items() if str(self.elsewhere) in value], [])
+
+    def test_the_relay_and_the_workspace_use_the_staged_homes_files(self):
+        # What a four-agent relay does as it starts (FourRoute3: four3('controls').write()), and where the Workspace
+        # finds its dialog, run with the suite's environment.
+        script = '''import json, runpy
+from pathlib import Path
+home = Path.home()
+pair = runpy.run_path(str(home / '.local/bin/agent-pair'))
+controls = pair['four3']('controls')
+workspace = runpy.run_path(str(home / '.local/share/workspace/workspace.py'))
+print(json.dumps([controls.__file__, controls.write(), pair['FOUR_PROTOCOL'], str(workspace['LISTBOX'])]))
+'''
+        result = subprocess.run([sys.executable, '-c', script], env=self.env, cwd=self.root, capture_output=True,
+                                text=True, timeout=60)
+        self.assertEqual(sorted(p.name for p in self.markers.iterdir()), [], 'loaded from the second scratch folder')
+        self.assertEqual(list((self.elsewhere / 'controls').iterdir()), [], 'written into the second scratch folder')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        module, written, protocol, listbox = json.loads(result.stdout.splitlines()[-1])
+        self.assertEqual(Path(module), self.home / '.local/share/agent-pair/v3/controls.py')
+        self.assertTrue(written)
+        for path in written:
+            self.assertTrue(Path(path).is_relative_to(self.home / '.local/share/agent-pair/relay-controls'), path)
+        self.assertEqual(protocol, 3)
+        self.assertEqual(Path(listbox), self.home / '.local/share/workspace/listbox.py')
 
 
 class Traps(unittest.TestCase):
@@ -117,6 +218,14 @@ class Traps(unittest.TestCase):
             self.assertIn('workbench tests:', result.stderr)
         self.assertEqual(self.calls(), ['poweroff --help', 'shutdown --help', 'zenity --info --text x', 'notify-send x',
                                         'claude --version', 'systemctl --user start no-such.service'])
+
+    def test_a_call_is_recorded_on_one_line(self):
+        # A multi-line argument, from a caller whose own command line holds a newline and a tab.
+        result = self.run_in(sys.executable, '-c', 'import subprocess\nsubprocess.run(["notify-send", "two\\nlines\\tx"])')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        log = (self.root / support.SAFETY_FOLDER / 'trapped.log').read_text()
+        self.assertEqual(len(log.splitlines()), 1, log)
+        self.assertEqual(self.calls(), ['notify-send two lines x'])
 
     def test_zenity_needs_a_virtual_display_of_the_tests_own(self):
         result = self.run_in('zenity', '--info', '--text', 'x', DISPLAY=':0', WORKBENCH_VIRTUAL_DISPLAY=':0')

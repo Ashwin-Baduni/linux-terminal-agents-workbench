@@ -1,0 +1,58 @@
+# Fixture for tests/installer/test_memory_rules_merge.py (read by installer.manifest.load).
+
+format = 1
+
+# A new memory starts from the whole starter, which already holds the rules block.
+[[file]]
+component = "memory"
+kind = "seed"
+source = "templates/memory/MEMORY.md"
+target = "ai-memory/MEMORY.md"
+live = false
+
+# An existing index gains the block, or gets its body replaced; nothing else in it changes.
+[[file]]
+component = "memory"
+kind = "merge"
+strategy = "memory-rules-block"
+source = "templates/memory/managed-block.md"
+target = "ai-memory/MEMORY.md"
+live = false
+
+[[tree]]
+component = "memory"
+kind = "seed-or-managed"
+source = "templates/memory/rules"
+target = "ai-memory/rules"
+include = ["*.md"]
+live = false
+
+[[file]]
+component = "memory"
+kind = "seed"
+source = "templates/memory/repo-visibility.md"
+target = "ai-memory/repo-visibility.md"
+live = false
+
+[[file]]
+component = "memory"
+kind = "dir"
+target = "ai-memory/projects"
+
+[[file]]
+component = "relay"
+source = "templates/relay/README.md"
+target = "ai-memory/relay-controls/v3/README.md"
+live = false
+
+[[file]]
+component = "relay"
+source = "templates/relay/words.md"
+target = "ai-memory/relay-controls/v3/words.md"
+live = false
+
+[[file]]
+component = "opencode"
+kind = "seed"
+source = "templates/opencode/allowed-hosts"
+target = ".config/opencode-sandbox/allowed-hosts"

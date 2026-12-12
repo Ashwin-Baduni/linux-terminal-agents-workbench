@@ -8,11 +8,12 @@ import shutil
 import subprocess
 import tempfile
 
-from . import merges
+from . import memory_rules, merges
 from .fsops import State, Unsafe, relative, sha
+from .transaction import journals
 
 PRIVATE = ('claude-settings', 'codex-config')   # new agent settings files are private (0600)
-MEMORY_ROOT = 'ai-memory'
+MEMORY_ROOT = memory_rules.ROOT
 UNIT_FOLDER = '.config/systemd/user/'
 # Where an administrator masks a user unit for everyone; a file in ~/.config/systemd/user would override it.
 SYSTEM_UNIT_DIRS = (Path('/etc/systemd/user'), Path('/run/systemd/user'))
@@ -41,6 +42,7 @@ class Change:
     link: str | None = None
     why: str = ''
     keep_if_changed: bool = False   # rollback leaves it in place if the user changed it since
+    block: dict | None = None       # the memory rules region it writes (memory_rules.Merged.record()), journaled
 
     @property
     def after(self):
@@ -219,6 +221,79 @@ def plan_codex_instructions(context, plan, entry, target, block):
             plan.kept.append((override, 'already refers to the shared memory'))
 
 
+def plan_managed(context, plan, target, data, mode, receipt):
+    """A seed-or-managed file (a rule note): installed when missing, updated while it is still exactly what the
+    installer last wrote (receipt: that journal step), and otherwise left to its owner and listed under kept."""
+    state = context.home.state(target)
+    if state.kind == 'absent':
+        plan.add(Change(target, 'file', state, data=data, mode=mode, why='create', keep_if_changed=True))
+        return
+    if state.kind in ('dir', 'other'):
+        raise PlanError(f'{context.home.root / target} is not a regular file; move it away first.')
+    if state.kind == 'file' and state.sha256 == sha(data):
+        return
+    written = receipt['after'].get('sha256') if receipt else None
+    if state.kind == 'file' and written == state.sha256:
+        plan.add(Change(target, 'file', state, data=data, mode=state.mode | (mode & 0o111), why='update',
+                        keep_if_changed=True))
+    elif written:
+        plan.kept.append((target, 'changed since it was installed; it stays yours and is not updated'))
+    else:
+        plan.kept.append((target, 'not installed by the workbench; it stays yours. To take the workbench version, '
+                                  'move it away and install again'))
+
+
+def plan_memory_rules(context, plan, target, body, receipt):
+    """The memory rules block in the shared index (installer/memory_rules.py). A seed about to create the index
+    gets the block in its text; an existing index gets the block inserted or its body replaced, and nothing
+    else in it changes. receipt: the journal step that last wrote the index, to tell a hand edit apart."""
+    where = context.home.root / target
+    seeded = next((c for c in plan.changes if c.path == target and c.kind == 'file' and c.before.kind == 'absent'),
+                  None)
+    state = context.home.state(target)
+    try:
+        if seeded:
+            merged = memory_rules.apply(text(seeded.data), body)
+            seeded.data, seeded.block = merged.text.encode(), memory_rules.created(merged.text)
+            return
+        if state.kind == 'symlink':
+            raise PlanError(f'{where} is a symlink; the memory rules block goes into a regular file only. '
+                            'Put the file it points to in its place, then run the installer again.')
+        if state.kind in ('dir', 'other'):
+            raise PlanError(f'{where} is not a regular file; move it away first.')
+        read = context.home.read(target) if state.kind == 'file' else None
+        existing = text(read)
+        merged = memory_rules.apply(existing, body)
+    except memory_rules.MarkerError as error:
+        raise PlanError(f'{where}: {error}') from error
+    except UnicodeDecodeError as error:
+        raise PlanError(f'{where} is not UTF-8 text; the memory rules block was not merged.') from error
+    if merged.text == existing:
+        return
+    if state.kind == 'absent':
+        plan.add(Change(target, 'file', state, data=merged.text.encode(), mode=0o644, why='create',
+                        keep_if_changed=True, block=memory_rules.created(merged.text)))
+        return
+    # The before-image is the exact bytes the merge was worked out from, never a second read: a line written
+    # after that read no longer matches it, so preparing or applying the change stops instead of backing up the
+    # newer text and replacing it with this older merge.
+    before = State('file', mode=state.mode, sha256=sha(read))
+    change = Change(target, 'file', before, data=merged.text.encode(), mode=state.mode, why='merge',
+                    block=merged.record())
+    plan.add(change)
+    plan.kept[:] = [kept for kept in plan.kept if kept[0] != target]       # the seed's "already exists"
+    installed = (receipt or {}).get('block', {}).get('after')
+    if merged.before is None:
+        change.why = 'add rules block'
+    elif installed is not None and merged.before.rstrip('\n') != installed.rstrip('\n'):
+        change.why = 'replace hand-edited rules block'
+        plan.notes.append(f'~/{target}: the memory rules block was changed by hand since it was installed. '
+                          "--install puts the repository's text back and keeps your version in the backup. "
+                          'Keep your own rules outside the block, or change the block in the workbench checkout.')
+    else:
+        change.why = 'update rules block'
+
+
 def compiled_schema(xml_by_name):
     """glib-compile-schemas output for the given schema files, or None when the tool is missing."""
     tool = shutil.which('glib-compile-schemas')
@@ -237,6 +312,9 @@ def build(manifest, context, components=None):
     if context.agent_policy and 'agents' not in chosen:
         raise PlanError('--agent-policy needs the agents component.')
     entries = manifest.select(chosen)
+    # What earlier installations wrote, for the files that are updated only while nobody changed them.
+    receipts = memory_rules.receipts(journals(context.home)) if any(
+        entry.kind == 'seed-or-managed' or entry.strategy == memory_rules.STRATEGY for entry in entries) else {}
     merged = {}
     for entry in entries:
         target = context.remap(entry.target)
@@ -268,6 +346,9 @@ def build(manifest, context, components=None):
                 plan.notes.append(masked_note(name, reason))
                 continue
         data = manifest.render(entry, context.values)
+        if entry.kind == 'seed-or-managed':
+            plan_managed(context, plan, target, data, entry.mode, receipts.get(target))
+            continue
         if entry.kind == 'seed':
             others = [p for p in entry.skip_if if context.home.state(p).kind != 'absent']
             if state.kind != 'absent' or others:
@@ -281,6 +362,10 @@ def build(manifest, context, components=None):
         strategy = group[0].strategy
         if strategy == 'codex-instructions':
             plan_codex_instructions(context, plan, group[0], target, text(manifest.render(group[0], context.values)))
+            continue
+        if strategy == memory_rules.STRATEGY:
+            plan_memory_rules(context, plan, target, text(manifest.render(group[0], context.values)),
+                              receipts.get(target))
             continue
         if strategy == 'git-ignore':
             target = git_ignore_target(context, plan)

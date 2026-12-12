@@ -12,7 +12,9 @@ import fcntl
 import json
 import os
 from pathlib import Path, PurePosixPath
+import stat
 
+from . import memory_rules
 from .fsops import Home, State, Unsafe, sha
 
 STATE_DIR = PurePosixPath('.local/state/workbench')
@@ -99,6 +101,8 @@ class Transaction:
             before = change.before
             step = {'type': 'path', 'path': change.path, 'before': before.as_dict(), 'after': change.after.as_dict(),
                     'why': change.why, 'keep_if_changed': change.keep_if_changed}
+            if change.block:
+                step['block'] = change.block        # the memory rules region: a receipt, and a region rollback
             if before.kind == 'file':
                 data = self.home.read(change.path)
                 if sha(data) != before.sha256:
@@ -204,12 +208,106 @@ def _path(home, step, partial, plan):
                 plan.problems.append(f'~/{step["path"]}: {error}')
                 return
         plan.paths.append(step)
+    elif _block_region(home, step, current, plan):
+        return
     elif step.get('keep_if_changed'):
         plan.left.append(f'~/{step["path"]} (changed since installing; it stays)')
     elif partial:
         plan.left.append(f'~/{step["path"]} (not changed by the interrupted step; left as it is)')
     else:
         plan.problems.append(f'~/{step["path"]} changed after installation')
+
+
+def _block_region(home, step, current, plan):
+    """An index the installation wrote the memory rules block into (merged, or created whole), written to since:
+    roll back only the block region, so what was added outside it stays and no line is left linking to the rule
+    notes the rollback removes (installer/memory_rules.py). False when the block itself changed since, or for a
+    journal from before such records."""
+    if 'before' not in step.get('block', {}) or step['before'].get('kind') not in ('file', 'absent') \
+            or current.kind != 'file':
+        return False
+    try:
+        data = home.read(step['path'])
+        now = data.decode('utf-8')
+        if memory_rules.undone(now, step['block']):        # an earlier rollback attempt already put it back
+            return True
+        region = memory_rules.undo(now, step['block']).encode('utf-8')
+    except (OSError, ValueError):
+        return False
+    # restore() writes the region only while the file still holds exactly the text it was worked out from.
+    read = State('file', mode=current.mode, sha256=sha(data))
+    plan.paths.append({**step, 'region': region, 'current': read.as_dict()})
+    plan.left.append(f'~/{step["path"]} (changed since installing: only the memory rules block was rolled back; '
+                     'everything else in it stays as it is now)')
+    return True
+
+
+def _still_expected(home, step, plan):
+    """step, after its path is checked again right before it is restored or removed: still exactly what the
+    rollback was worked out from. A memory index written to since then gets its block region worked out again
+    from the new text (None: nothing is left to roll back); anything else changed since stops the rollback
+    (Unsafe) and stays as it is, for the next attempt to see."""
+    for _ in range(3):
+        now = home.state(step['path'])
+        expected = State.from_dict(step['current'] if 'region' in step else step['after'])
+        if now == expected or (expected.kind == 'dir' and now.kind == 'dir'):
+            return step
+        again = Recovery()
+        if not _block_region(home, {k: v for k, v in step.items() if k not in ('region', 'current')}, now, again):
+            break
+        plan.left += [item for item in again.left if item not in plan.left]
+        if not again.paths:
+            return None
+        step = again.paths[0]
+    raise Unsafe(f'~/{step["path"]} changed while it was being rolled back, so it was left as it is; '
+                 'run the rollback again.')
+
+
+def _indexes(journal):
+    """The memory indexes a rollback must not leave with a broken link: the shared index, whether or not this
+    installation changed it, and any other index it wrote the rules block into."""
+    return sorted({memory_rules.INDEX} | {step['path'] for step in journal.get('steps', [])
+                                          if step.get('type') == 'path' and 'block' in step})
+
+
+def _index_text(path):
+    """The text of the index at path (absolute), or None when there is none. Only reads, so it follows symlinks, the
+    index's own or a folder's on the way, even one leading outside the home. Absence is only "no such file": a
+    folder that cannot be searched raises, like any other error. The file is opened without blocking and read only
+    when the opened descriptor is a regular file, so a FIFO or a device there raises instead of hanging."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return None
+    handle = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            raise OSError('it is not a regular file')
+        chunks = []
+        while chunk := os.read(handle, 1 << 16):
+            chunks.append(chunk)
+    finally:
+        os.close(handle)
+    return b''.join(chunks).decode('utf-8')
+
+
+def _linked_from(home, indexes, path):
+    """The index that, as it stands on disk now, links to path; None when none does. Called right before path is
+    removed, after every index has had its own rollback step, so it reads the index that actually stays. Only a
+    missing index has no links: one that is there but cannot be read stops the rollback (Unsafe), so nothing it may
+    link to is removed and the rollback can be run again once it can be read."""
+    for index in indexes:
+        try:
+            text = _index_text(home.root / index)
+            if text is None:
+                continue
+        except (OSError, ValueError) as error:
+            raise Unsafe(f'~/{index} cannot be read ({error}), so the rollback cannot tell whether it links to '
+                         f'~/{path}; that file was left as it is. Make the index readable, then run the rollback '
+                         'again.') from error
+        if path in memory_rules.link_targets(index, text):
+            return index
+    return None
 
 
 def _setting(desktop, step, plan):
@@ -297,6 +395,10 @@ def restore(home, journal, desktop, automatic=False, keep_changed=False, progres
     if keep_changed:
         plan.left += [problem + ' (kept)' for problem in plan.problems]
         plan.problems = []
+    # Memory indexes first: each is checked and rolled back before anything else, so a stop there has removed
+    # nothing yet, and every later removal can ask the index that actually stays whether it still links there.
+    plan.paths.sort(key=lambda step: 'block' not in step)
+    indexes = _indexes(journal)
     for action in plan.units:                     # with their current unit files still in place
         if action['stop']:
             desktop.command('systemctl', '--user', 'stop', action['unit'], check=True)
@@ -307,9 +409,23 @@ def restore(home, journal, desktop, automatic=False, keep_changed=False, progres
             plan.restored.append(f'disabled {action["unit"]}')
             progress and progress(plan.restored[-1])
     for step in plan.paths:
+        step = _still_expected(home, step, plan)
+        if step is None:
+            continue
         before = State.from_dict(step['before'])
-        if before.kind == 'absent':
-            if home.state(step['path']).kind == 'dir':
+        if 'region' in step:                      # also for an index the installation created: it stays
+            home.write(step['path'], step['region'], State.from_dict(step['current']).mode)
+        elif before.kind == 'absent':
+            index = None if 'block' in step else _linked_from(home, indexes, step['path'])
+            if index:
+                plan.left.append(f'~/{step["path"]} (~/{index} still links to it, so it stays)')
+                continue
+            # Reading the indexes took a moment: the whole state is checked once more, right before the removal.
+            now, after = home.state(step['path']), State.from_dict(step['after'])
+            if now != after and not (now.kind == 'dir' and after.kind == 'dir'):
+                raise Unsafe(f'~/{step["path"]} changed while it was being rolled back, so it was left as it is; '
+                             'run the rollback again.')
+            if now.kind == 'dir':
                 if not home.remove(step['path']):
                     plan.left.append(f'~/{step["path"]}/ (not empty)')
                     continue

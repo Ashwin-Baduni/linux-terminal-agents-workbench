@@ -21,7 +21,7 @@ When it finishes, open a new terminal window. Log out and back in once so GNOME 
 |---|---|
 | `--check` | Shows the plan and changes nothing. This is also what happens with no option. |
 | `--install` | Installs the selected components. |
-| `--only terminal,memory` | Chooses components. Whatever they need is added: workspace needs terminal, and agents needs workspace. The optional opencode component is installed only this way. |
+| `--only terminal,memory` | Chooses components. Whatever they need is added: workspace needs terminal, agents needs workspace and memory, and opencode needs agents and memory. The optional opencode component is installed only this way. |
 | `--agent-policy full-access` | Also turns off the approval prompts of Claude Code and Codex (see below). |
 | `--claude-version`, `--codex-version` | The release used when that CLI is missing. The default is `latest`. Claude Code also takes `stable`, and both take an exact version such as `2.1.89`. |
 | `--no-activate` | Files only. No packages, agent CLIs, GNOME settings or services. |
@@ -35,11 +35,11 @@ When it finishes, open a new terminal window. Log out and back in once so GNOME 
 |---|---|
 | terminal | Ghostty with the pure black theme and JetBrains Mono, the Bash setup, Starship, Atuin, zoxide, fzf, bat, eza, glow, micro, Yazi and their colours, plus the Markdown viewer and Ctrl+Alt+T in Ghostty. It also sets times to the 24-hour clock: `LC_TIME=C.UTF-8` for shells and, through `~/.config/environment.d/`, for the desktop session from the next login, and GNOME's clock to 24h |
 | workspace | The mouse-driven tmux workspace and its right-click menu, the one colour palette and the Workspace's own list and form dialog (GTK 4 through `python3-gi` and `gir1.2-adw-1`; zenity is used where they are missing), the Directory sidebar, the menu-enabled agent tabs, Open Workspace Here in Files, the dock launcher and the two services that watch agents and save layouts |
-| agents | The agent relay for two or four agents, Claude Code and Codex when they are missing, their theme, voice, copy and hook settings, and `agent-budget` |
-| memory | An empty shared memory in `~/ai-memory`, the `ai-memory` helper and its snapshot timer, and the links both agents read |
+| agents | The agent relay for two or four agents, each relay role's rules and words in `~/ai-memory/relay-controls/`, Claude Code and Codex when they are missing, their theme, voice, copy and hook settings, and `agent-budget`. It brings the memory along. |
+| memory | A shared memory in `~/ai-memory` with no notes in it: the working rules (one block in `MEMORY.md` and one note each in `rules/`), an empty index, an empty list of public folders, the `ai-memory` helper and its snapshot timer, and the links both agents read. See [memory.md](memory.md). |
 | clipboard | The Super+V clipboard history: search, a full preview of the selected copy, and how long ago each one was copied. It keeps text only and forgets it at logout. |
 | gnome-look | Dark Yaru blue style and a bottom dock that hides itself |
-| opencode (optional) | OpenCode as a pair agent: the `opencode` wrapper, its bubblewrap sandbox, the relay plugin and an empty public-folder list. Install it with `--only opencode`. |
+| opencode (optional) | OpenCode as a pair agent: the `opencode` wrapper, its bubblewrap sandbox and the relay plugin. It reads the memory's public-folder list. Install it with `--only opencode`. |
 
 `manifests/files.toml` lists every file and where it goes. `manifests/components.toml` lists the packages, services and GNOME settings.
 
@@ -53,7 +53,7 @@ OpenCode is a terminal agent that reaches many models, some of them free, throug
 - The `opencode` wrapper stops it from reading Claude Code's files, which hold your shared memory.
 - Every run, yours or a pair's, happens inside `opencode-sandbox`: only that folder is visible, there is no sudo, and the network reaches only the hosts in `~/.config/opencode-sandbox/allowed-hosts`.
 
-The component installs those files and the `bubblewrap` and `npm` packages. Install OpenCode itself as your user, never with sudo:
+The component installs the wrapper, the sandbox, the relay plugin, the list of allowed hosts and the `bubblewrap` and `npm` packages. The public-folder list comes with the memory component, which opencode brings along, because the memory's private-by-default rule reads it too. Install OpenCode itself as your user, never with sudo:
 
 ```bash
 ./install.sh --install --only opencode
@@ -75,7 +75,13 @@ Nothing is overwritten without a backup. The plan names every file before anythi
 - **The git ignore list** (the one git uses, `core.excludesfile` included) gets the two memory patterns.
 - **`~/.claude/CLAUDE.md`** gets the shared-memory import unless it is already there.
 - **`~/.codex/AGENTS.md`** becomes a link to the shared memory when you have none. If you already have one, it keeps your instructions and gains a short block that tells Codex to read the shared memory. `AGENTS.override.md` gets the same block, because Codex reads it first.
-- **`~/ai-memory`**: an existing memory is never touched. A new one starts with the rules and empty indexes.
+- **`~/ai-memory`**: a new memory starts with the working rules and empty indexes. In an existing one your notes and index lines stay as they are, and the installer adds or changes only these:
+  - `MEMORY.md` gets one block of working rules between `<!-- BEGIN LINUX TERMINAL AGENTS WORKBENCH: memory rules -->` and `<!-- END LINUX TERMINAL AGENTS WORKBENCH: memory rules -->`, after its first heading and the paragraph under it. A later install replaces only the text between the markers. An edit inside them is reported by `--check` and replaced by `--install`, with your text in the backup. Damaged or doubled markers stop the installer before anything changes, and so does a `MEMORY.md` that is a symlink.
+  - `rules/` gets the rule notes it lacks. A note is updated only while it is still what the installer last wrote; one you changed, or one that was there first, stays yours and is listed under `kept`.
+  - `relay-controls/v3/` and `relay-controls/legacy/` (with the agents component) are installed like any other file. An unversioned `relay-controls/<role>/` folder or `README.md` from an older relay is left alone.
+  - `repo-visibility.md` is added only when it is missing.
+
+  [memory.md](memory.md) has the details.
 - **Symlinks:** a symlink where a file goes is replaced by the file, and the file it pointed to is left alone. A symlinked folder is followed only when it stays inside your home. The installer refuses one that leads elsewhere. The links it creates are worked out from where their folder really is, so they still work inside a symlinked `~/.codex` or `~/.config/yazi-sidebar`.
 - **Masked services:** these keep their mask:
   - a unit you masked, whose file in `~/.config/systemd/user` links to `/dev/null`;
@@ -86,6 +92,26 @@ Nothing is overwritten without a backup. The plan names every file before anythi
   On a real installation the installer asks systemd before planning any file. For a masked unit it writes no unit file, so the mask can't be undone, and it does not enable or start the unit. It names the unit at the end.
 
 `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are honoured when they point inside your home. If you use either one, set it for the whole desktop session, not only in `~/.bashrc`. The workspace, its menus and its monitor service start outside your shell, and they would otherwise read the default folders. Put the variable in a file such as `~/.config/environment.d/agents.conf`, for example `CODEX_HOME=$HOME/.config/codex`, then log out and back in. The installer only points out a mismatch. It never changes the session environment itself.
+
+## The memory index lock
+
+`ai-memory link` and the installer both write `~/ai-memory/MEMORY.md`. `ai-memory link` holds a lock on it, `~/.local/state/ai-memory/index.lock`, from reading the index until its new text is in place. An installation or a rollback that changes anything under `~/ai-memory` takes the same lock first, then the installer's own, and holds both from reading the index until it is replaced. A link started meanwhile waits, so neither loses the other's lines.
+
+An installation runs in this order:
+1. It works out every file change. A broken settings file, an unsafe symlink or damaged memory markers stop it here, before anything is installed.
+2. It installs missing packages and agent CLIs, holding only the installer's own lock. A link never waits for a package download.
+3. It takes the memory index lock, then its own, works out the file changes again and makes them.
+
+When an `ai-memory` command holds the index, the installer says it is waiting and waits up to `WORKBENCH_INDEX_LOCK_WAIT` seconds, 60 by default. If the lock is still held after that, it stops without changing any file and asks you to run it again. Packages and agent CLIs it installed in step 2 stay, and the message names them. A rollback waits the same way. `--check` takes no lock and writes nothing. To wait longer:
+
+```bash
+WORKBENCH_INDEX_LOCK_WAIT=300 ./install.sh --install
+```
+
+Only programs that take the lock, such as `ai-memory link`, are kept apart from the installer completely. Agents and editors that write `MEMORY.md` directly take no lock, so the installer checks instead:
+- An installation merges into the exact text it read and checks the index again right before it replaces it. A change found then stops the installation, which undoes what it had done and keeps that program's text.
+- A rollback checks every file again right before it restores or removes it. An index written to since it planned gets only its rules block rolled back, worked out again from the new text. Any other file changed since stops the rollback and stays as it is; run the rollback again.
+- A short moment remains between the last check and the replacement. A write that lands in exactly that moment can still be lost.
 
 ## Claude Code and Codex
 
@@ -130,7 +156,10 @@ These stay after a rollback:
 - installed Ubuntu packages and snaps
 - the agent CLIs
 - sign-ins
-- memory you wrote after installing (a new `~/ai-memory/MEMORY.md` you have added to is kept)
+- memory you wrote after installing: in a `~/ai-memory/MEMORY.md` you have added to, only the rules block is rolled back, so lines you added outside it stay. An index the installation created loses the block, because the rollback also removes the rule notes it links to; an index that was there before gets its earlier block back, or none.
+- rule notes in `~/ai-memory/rules/` you changed after installing
+
+In an index that was there before, a rules block you edited after installing counts as a change: the rollback lists it and restores nothing until you run it again with `--keep-changed`, which keeps the whole index as it is. An index the installation created, with a block you edited, stays as it is. Whenever `~/ai-memory/MEMORY.md` stays, whole or with only its block rolled back, and whether or not that installation changed it, a file the rollback would remove stays if one of the index's lines links to it, and it is listed. The rollback checks the index as it stands right before each removal, so none of its lines points at nothing.
 
 If an installation fails, it undoes what it had done at once. That includes a step that failed halfway, such as a setting that was written before an error, or a service that was enabled but would not start. If something you changed during the installation is in the way, the undo keeps your change. It records the installation as failed, not rolled back, and names what it could not undo. The next run then refuses to continue until you have run `--rollback` (with `--keep-changed` if you want to keep your change).
 

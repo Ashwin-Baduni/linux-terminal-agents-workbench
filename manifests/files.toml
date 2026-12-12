@@ -384,6 +384,17 @@ component = "agents"
 source = "payload/agents/v3/controls.py"
 target = ".local/share/agent-pair/v3/controls.py"
 
+# Each role's rules and words, for both relay shapes, where agents and the human read them:
+# rendered from the relay's own code by scripts/build-relay-controls.py (a test keeps them equal).
+# Versioned folders only; an unversioned relay-controls/<role>/ or README from an older relay is
+# never written. decision: relay-controls-in-memory
+[[tree]]
+component = "agents"
+source = "payload/agents/relay-controls"
+target = "ai-memory/relay-controls"
+include = ["v3/README.md", "v3/four/*.md", "legacy/pair/*.md"]
+live = false
+
 [[file]]
 component = "agents"
 kind = "merge"
@@ -445,14 +456,6 @@ kind = "seed"
 source = "payload/opencode/allowed-hosts"
 target = ".config/opencode-sandbox/allowed-hosts"
 
-# Which folders are public. It starts empty: everything is private until you list it.
-[[file]]
-component = "opencode"
-kind = "seed"
-source = "templates/memory/repo-visibility.md"
-target = "ai-memory/repo-visibility.md"
-live = false
-
 # --- memory ------------------------------------------------------------------
 
 [[file]]
@@ -477,6 +480,35 @@ component = "memory"
 kind = "seed"
 source = "templates/memory/MEMORY.md"
 target = "ai-memory/MEMORY.md"
+live = false
+
+# The working rules every agent reads: one marked block near the top of MEMORY.md (the fresh
+# index already holds it), kept up to date by the installer; everything outside the markers is
+# the owner's. decision: memory-rules-block
+[[file]]
+component = "memory"
+kind = "merge"
+strategy = "memory-rules-block"
+source = "templates/memory/managed-block.md"
+target = "ai-memory/MEMORY.md"
+live = false
+
+# The rules in full, one note each. A note the owner changed is left alone and reported.
+[[tree]]
+component = "memory"
+kind = "seed-or-managed"
+source = "templates/memory/rules"
+target = "ai-memory/rules"
+include = ["*.md"]
+live = false
+
+# Which folders are public. It starts empty: everything is private until you list it. The
+# private-by-default rule links to it, so it belongs to the memory, not only to OpenCode.
+[[file]]
+component = "memory"
+kind = "seed"
+source = "templates/memory/repo-visibility.md"
+target = "ai-memory/repo-visibility.md"
 live = false
 
 [[file]]

@@ -39,7 +39,8 @@ class Manifest(unittest.TestCase):
         self.assertEqual(set(MANIFEST.closure(MANIFEST.default)), set(MANIFEST.components) - optional)
 
     def test_dependencies(self):
-        self.assertEqual(MANIFEST.closure(['agents']), ['terminal', 'workspace', 'agents'])
+        # The relay's role rules live in the memory (~/ai-memory/relay-controls), so agents bring it along.
+        self.assertEqual(MANIFEST.closure(['agents']), ['terminal', 'workspace', 'agents', 'memory'])
         self.assertEqual(MANIFEST.closure(['memory']), ['memory'])
         with self.assertRaises(ValueError):
             MANIFEST.closure(['nothing'])
@@ -223,7 +224,10 @@ class MemoryTemplates(unittest.TestCase):
         stage(home, ['memory'])
         template = (REPO / 'templates/memory/MEMORY.md').read_text()
         self.assertEqual((home / 'ai-memory/MEMORY.md').read_text(), template)
-        self.assertEqual(sorted(p.name for p in (home / 'ai-memory').iterdir()), ['MEMORY.md', 'projects'])
+        self.assertEqual(sorted(p.name for p in (home / 'ai-memory').iterdir()),
+                         ['MEMORY.md', 'projects', 'repo-visibility.md', 'rules'])
+        self.assertEqual(sorted(p.name for p in (home / 'ai-memory/rules').iterdir()),
+                         sorted(p.name for p in (REPO / 'templates/memory/rules').iterdir()))
         folder = home / 'Project'
         folder.mkdir()
         env = dict(os.environ, HOME=str(home), GIT_CONFIG_NOSYSTEM='1')

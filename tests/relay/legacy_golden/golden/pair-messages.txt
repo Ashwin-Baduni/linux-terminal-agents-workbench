@@ -1,0 +1,49 @@
+### instruction
+[orchestrator → coder]
+
+Add a --dry-run flag to backup.sh and one test.
+
+### instruction while the coder waits
+[orchestrator → coder · while you wait]
+
+Add a --dry-run flag to backup.sh and one test.
+
+### report
+[coder → orchestrator]
+
+Added --dry-run and one test; the suite passed.
+
+### update
+[coder → orchestrator · update]
+
+The suite is halfway.
+
+### answer
+[relay → orchestrator · the human's answer]
+
+The human answered your question:
+
+Yes, skip the cache folder.
+
+### report with a held message and a footnote
+[coder → orchestrator]
+
+Added --dry-run and one test; the suite passed.
+
+[relay → orchestrator]
+
+While the coder was working, you also wrote this. It was not sent to the coder:
+
+Also skip the cache folder.
+
+(Relay reminder: PAIR-DONE ends the relay when needed.)
+
+### instruction after a mid-turn compaction
+[orchestrator → coder]
+
+Add a --dry-run flag to backup.sh and one test.
+
+[relay → coder]
+
+(Relay reminder: you are the coder. Instructions arrive headed [orchestrator → coder]; end each turn with a short report of what you changed and how you checked it, which goes back to the orchestrator. End with PAIR-WAIT only while your own work is still running, never to wait for the orchestrator. Your answers to the human stay with them; a line starting PAIR-SEND: passes something on. /home/you/.local/bin/agent-pair status shows the relay.)
+

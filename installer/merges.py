@@ -9,6 +9,8 @@ import json
 import re
 import tomllib
 
+from . import memory_rules
+
 
 class MergeError(ValueError):
     pass
@@ -246,6 +248,15 @@ def memory_reference(existing, wanted):
     return _replace_or_append(existing or '', MD_BEGIN, MD_END, _block(MD_BEGIN, MD_END, wanted))
 
 
+def memory_rules_block(existing, wanted):
+    """~/ai-memory/MEMORY.md: one marked block of memory rules near the start; nothing outside it changes.
+    The installer plans it with plan.plan_memory_rules, which also journals the region for a rollback."""
+    try:
+        return memory_rules.merge(existing, wanted)
+    except memory_rules.MarkerError as error:
+        raise MergeError(str(error)) from error
+
+
 STRATEGIES = {
     'bash-block': bash_block,
     'inputrc': inputrc,
@@ -257,4 +268,5 @@ STRATEGIES = {
     'claude-import': claude_import,
     'git-ignore': lines_once,
     'codex-instructions': memory_reference,
+    memory_rules.STRATEGY: memory_rules_block,
 }

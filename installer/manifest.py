@@ -6,9 +6,15 @@ import re
 import tomllib
 
 REPO = Path(__file__).resolve().parent.parent
-KINDS = ('file', 'seed', 'link', 'dir', 'merge')
+# seed-or-managed: installed when missing, updated while it is still what the installer last wrote, and
+# otherwise left to its owner and listed by --check (plan.plan_managed).
+KINDS = ('file', 'seed', 'link', 'dir', 'merge', 'seed-or-managed')
+TREE_KINDS = ('file', 'seed-or-managed')
 STRATEGIES = ('bash-block', 'inputrc', 'json', 'lines-first', 'mimeapps', 'claude-settings',
-              'codex-config', 'claude-import', 'git-ignore', 'codex-instructions')
+              'codex-config', 'claude-import', 'git-ignore', 'codex-instructions', 'memory-rules-block')
+# A seed may create the file these merges keep up to date: a new file starts from the whole template, and the
+# merge then finds its block already in place.
+SEEDED_MERGES = ('memory-rules-block',)
 # Everything under these folders must be claimed by a manifest entry.
 SHIPPED = ('payload', 'vendor', 'templates', 'licenses')
 TOKEN = re.compile(rb'@([A-Z][A-Z0-9_]*)@')
@@ -109,9 +115,12 @@ def entry_from(raw, components, where):
 
 
 def expand_tree(repo, raw, components, where):
-    """One file entry per repository file a [[tree]] includes."""
+    """One entry per repository file a [[tree]] includes, of the tree's kind (file unless it says otherwise)."""
     source = relative(raw.get('source', ''), f'{where} source')
     target = relative(raw.get('target', ''), f'{where} target')
+    kind = raw.get('kind', 'file')
+    if kind not in TREE_KINDS:
+        raise ManifestError(f'{where}: a tree installs kind ' + ' or '.join(TREE_KINDS) + f', not "{kind}"')
     root = repo / source
     if not root.is_dir():
         raise ManifestError(f'{where}: {source} is not a directory')
@@ -124,7 +133,7 @@ def expand_tree(repo, raw, components, where):
     for name in chosen:
         mode = raw.get('mode') or ('755' if (root / name).stat().st_mode & 0o100 else '644')
         live = raw.get('live', target)
-        entries.append(entry_from({'component': raw['component'], 'source': f'{source}/{name}',
+        entries.append(entry_from({'component': raw['component'], 'kind': kind, 'source': f'{source}/{name}',
                                    'target': f'{target}/{name}', 'mode': mode,
                                    'live': f'{live}/{name}' if live is not False else False},
                                   components, f'{where} ({name})'))
@@ -178,15 +187,15 @@ def problems(manifest):
                 found.append(f'{entry.source}: render = true but it has no placeholder')
             if not entry.render and tokens & set(manifest.placeholders):
                 found.append(f'{entry.source}: has placeholders but is not rendered')
-        if entry.kind == 'merge':
-            previous = targets.get(entry.target)
-            if previous and previous != ('merge', entry.strategy):
-                found.append(f'{entry.target}: merged with two different strategies')
-            targets[entry.target] = ('merge', entry.strategy)
-        else:
-            if entry.target in targets:
-                found.append(f'{entry.target}: installed by more than one entry')
-            targets[entry.target] = (entry.kind, None)
+        targets.setdefault(entry.target, []).append(entry)
+    for target, group in targets.items():
+        plain = [entry for entry in group if entry.kind != 'merge']
+        strategies = {entry.strategy for entry in group if entry.kind == 'merge'}
+        seeded = [entry.kind for entry in plain] == ['seed'] and strategies <= set(SEEDED_MERGES)
+        if len(strategies) > 1:
+            found.append(f'{target}: merged with two different strategies')
+        if len(plain) > 1 or (plain and strategies and not seeded):
+            found.append(f'{target}: installed by more than one entry')
     for folder in SHIPPED:
         for path in sorted((repo / folder).rglob('*')) if (repo / folder).is_dir() else []:
             name = str(path.relative_to(repo))

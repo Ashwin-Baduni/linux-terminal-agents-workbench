@@ -1,4 +1,12 @@
-"""Check, install and roll back: the steps behind ./install.sh."""
+"""Check, install and roll back: the steps behind ./install.sh.
+
+Locks: an installation or rollback that changes anything under ~/ai-memory first takes the lock
+`ai-memory link` holds on the memory index, then the installer's own (memory_rules.index_lock, then
+transaction.install_lock), so a link never interleaves with reading, merging, journaling and replacing
+the index. Packages and agent CLIs install before that, under the installer's lock alone.
+decision: installer-index-lock-order
+"""
+import contextlib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
@@ -8,13 +16,13 @@ import pwd
 import re
 import shutil
 
-from . import packages, preflight
+from . import memory_rules, packages, preflight
 from .desktop import Desktop, extensions_with_schema, refresh_caches
 from .fsops import Home, Unsafe
 from .manifest import load
 from .plan import UNIT_FOLDER, Context, PlanError, build, describe, masked_note
 from .stage import SAFE_HOME
-from .transaction import (STATE_DIR, RollbackRefused, Transaction, install_lock, latest, load_journal,
+from .transaction import (STATE_DIR, Interrupted, RollbackRefused, Transaction, install_lock, latest, load_journal,
                           rollback as undo, unfinished)
 
 SAFE_VALUE = re.compile(r'/[A-Za-z0-9_./+-]+')
@@ -75,10 +83,10 @@ def units_for(manifest, chosen):
 class Run:
     """One check or installation."""
 
-    def __init__(self, options, log=print, desktop=None):
+    def __init__(self, options, log=print, desktop=None, manifest=None):
         self.options = options
         self.log = log
-        self.manifest = load()
+        self.manifest = manifest or load()
         if not SAFE_HOME.fullmatch(str(Path(options.home).resolve())):
             raise Refused(f'{options.home}: use a home path without spaces or shell metacharacters.')
         if not options.real and account_home().is_relative_to(Path(options.home).resolve()):
@@ -207,41 +215,75 @@ class Run:
             raise Refused('This system is not the tested target, so nothing was changed:\n'
                           + '\n'.join('  ' + p for p in problems))
         with install_lock(self.home):
-            stuck = unfinished(self.home)
-            if stuck:
-                raise Refused('An earlier installation or rollback did not finish. Restore it first with\n'
-                              f'  ./install.sh --rollback {stuck[-1][0]}')
+            self.refuse_unfinished()
             # Settle every file change first: a broken setting or an unsafe symlink stops the
             # installation before any package or agent CLI is installed.
-            self.plan()
+            memory = memory_rules.touches_memory(c.path for c in self.plan().changes)
             apt, snaps = self.missing()
             packages.install_apt(apt, log)
             packages.install_snaps(snaps, log)
             versions = self.install_agents()
-            plan = self.plan()        # again, now that the agent CLIs' paths are known
-            settings, units, skipped = self.desktop_steps(plan)
-            self.report_plan(plan, settings, units, skipped)
-            if not (plan.changes or settings or units):
-                installed = apt or snaps or any(info['installed'] for info in versions.values())
-                log('\nFiles and settings were already in place.' if installed
-                    else '\nEverything is already installed; nothing was changed.')
-                self.final_notes(plan, None, versions)
-                return 0
-            meta = {'components': self.chosen, 'agent_policy': self.options.agent_policy, 'agents': versions,
-                    'packages_installed': apt + [s['name'] for s in snaps]}
-            transaction = Transaction(self.home, plan, self.desktop, meta)
-            folder = transaction.prepare(settings, units)
-            try:
-                transaction.apply()
-            except BaseException:
-                self.report_failure(transaction.journal, folder)
-                raise
-            if self.options.desktop:
-                for cache in refresh_caches(self.home.root, None, {c.path for c in plan.changes}):
-                    log(f'Refreshed the {cache}.')
-            log(f'\nInstalled. Backup and journal: {folder}')
-            self.final_notes(plan, folder, versions)
+        while True:
+            with contextlib.ExitStack() as locks:
+                # The memory index lock first, then the installer's own, the order a rollback uses too.
+                if memory:
+                    try:
+                        locks.enter_context(memory_rules.index_lock(self.home, log))
+                    except memory_rules.IndexBusy as busy:
+                        self.stopped_after_packages(busy, apt, snaps, versions)
+                        raise
+                locks.enter_context(install_lock(self.home))
+                self.refuse_unfinished()
+                plan = self.plan()        # again, now that the agent CLIs' paths are known
+                if memory or not memory_rules.touches_memory(c.path for c in plan.changes):
+                    return self.transact(plan, apt, snaps, versions)
+            memory = True                 # ~/ai-memory changed since the first plan: plan again with its lock held
+
+    @staticmethod
+    def stopped_after_packages(busy, apt, snaps, versions):
+        """The memory index stayed busy after the package step: raise IndexBusy naming what that step had already
+        installed (it stays), rather than saying nothing was changed. Returns when it had installed nothing."""
+        done = [f'Ubuntu packages {" ".join(apt)}'] if apt else []
+        done += [f'snaps {", ".join(snap["name"] for snap in snaps)}'] if snaps else []
+        done += [f'{name} ' + (f'{info["version"]} ' if info.get('version') else '') + f'at {info["path"]}'
+                 for name, info in versions.items() if info.get('installed')]
+        if done:
+            raise memory_rules.IndexBusy(busy.held, 'so no file was changed. These were already installed and stay: '
+                                         + '; '.join(done) + '. Run the installer again when that command has '
+                                         'finished.') from None
+
+    def refuse_unfinished(self):
+        stuck = unfinished(self.home)
+        if stuck:
+            raise Refused('An earlier installation or rollback did not finish. Restore it first with\n'
+                          f'  ./install.sh --rollback {stuck[-1][0]}')
+
+    def transact(self, plan, apt, snaps, versions):
+        """Journal and apply the file plan with the desktop steps, under the locks install() holds."""
+        log = self.log
+        settings, units, skipped = self.desktop_steps(plan)
+        self.report_plan(plan, settings, units, skipped)
+        if not (plan.changes or settings or units):
+            installed = apt or snaps or any(info['installed'] for info in versions.values())
+            log('\nFiles and settings were already in place.' if installed
+                else '\nEverything is already installed; nothing was changed.')
+            self.final_notes(plan, None, versions)
             return 0
+        meta = {'components': self.chosen, 'agent_policy': self.options.agent_policy, 'agents': versions,
+                'packages_installed': apt + [s['name'] for s in snaps]}
+        transaction = Transaction(self.home, plan, self.desktop, meta)
+        folder = transaction.prepare(settings, units)
+        try:
+            transaction.apply()
+        except BaseException:
+            self.report_failure(transaction.journal, folder)
+            raise
+        if self.options.desktop:
+            for cache in refresh_caches(self.home.root, None, {c.path for c in plan.changes}):
+                log(f'Refreshed the {cache}.')
+        log(f'\nInstalled. Backup and journal: {folder}')
+        self.final_notes(plan, folder, versions)
+        return 0
 
     def report_failure(self, journal, folder):
         recovery = journal.get('recovery', {})
@@ -320,9 +362,21 @@ class Run:
 
 def rollback(options, folder, log=print, desktop=None, keep_changed=False):
     home = Home(options.home)
-    with install_lock(home):
+
+    def chosen():
         target = latest(home) if folder in ('last', 'latest') else Path(folder).expanduser().absolute()
-        _, journal = load_journal(home, target)
+        return target, load_journal(home, target)[1]
+
+    target, journal = chosen()          # read only, to know which locks it needs
+    with contextlib.ExitStack() as locks:
+        # The memory index lock first (when the backup changed ~/ai-memory), then the installer's own.
+        if memory_rules.journal_touches_memory(journal):
+            locks.enter_context(memory_rules.index_lock(home, log))
+        locks.enter_context(install_lock(home))
+        again, journal = chosen()
+        if again != target:
+            raise Interrupted(f'Another installation finished while this rollback waited, so "{folder}" now means '
+                              f'{again}; nothing was restored. Run the rollback again.')
         needs_desktop = any(step['type'] != 'path' for step in journal.get('steps', []))
         if needs_desktop and not desktop:
             if not options.real:

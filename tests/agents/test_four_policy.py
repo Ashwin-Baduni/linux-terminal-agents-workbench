@@ -598,7 +598,9 @@ class PolicyTest(unittest.TestCase):
                 first.mark(task['id'], 'started')
                 before = self.dump(first.db)
                 first.db.close()
-                child = subprocess.run([sys.executable, '-I', '-c', self.CHILD, str(MODULE), str(path),
+                # -B: -I ignores PYTHONDONTWRITEBYTECODE, and a cache written beside the staged agent-pair would make
+                # the repository's staged-file checks fail when they run after this suite.
+                child = subprocess.run([sys.executable, '-I', '-B', '-c', self.CHILD, str(MODULE), str(path),
                                         str(task['id']), point], capture_output=True, text=True, timeout=30)
                 self.assertEqual(child.returncode, 17, child.stderr)
                 again = policy.FourPolicy(path, now=self.clock)

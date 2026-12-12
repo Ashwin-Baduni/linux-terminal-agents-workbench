@@ -26,11 +26,19 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 |---|---|---|
 | [single-source](single-source.md) | This repository is the only source; machines are installed from it. | accepted |
 
+### The installer and the memory
+
+| Record | Decision | Status |
+|---|---|---|
+| [memory-rules-block](memory-rules-block.md) | The working rules live in one managed block of `~/ai-memory/MEMORY.md` and one note each in `~/ai-memory/rules/`; everything else in the memory is its owner's. | accepted |
+| [installer-index-lock-order](installer-index-lock-order.md) | The installer takes the index lock `ai-memory link` takes, before its own, and installs packages before files. | accepted |
+
 ### The relay
 
 | Record | Decision | Status |
 |---|---|---|
 | [one-relay-two-shapes](one-relay-two-shapes.md) | One relay for two or four agents; every change reaches both shapes. | accepted |
+| [relay-controls-in-memory](relay-controls-in-memory.md) | Each role's reference files are rendered from the relay's code into versioned folders under `~/ai-memory/relay-controls/`; unversioned folders are never written. | accepted |
 
 ### Colours and UI
 
