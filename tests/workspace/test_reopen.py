@@ -262,7 +262,7 @@ class Reopen(unittest.TestCase):
         w = self.w
         session, claude_id, codex_id = self.build_workspace()
         key = w.tmux('show-option', '-v', '-t', session, '@workspace_key').stdout.strip()
-        history = w.new_pane(self.by_name(session)['Agent 2']['pane_id'], 'History', ['sleep', '100000'])
+        w.new_pane(self.by_name(session)['Agent 2']['pane_id'], 'History', ['sleep', '100000'])
         w.save_records()
         record = w.read_record(w.saved_folder() / (key + '.json'))
         self.assertNotIn('History', [i['name'] for i in record['windows'][0]['panes']])
@@ -563,7 +563,6 @@ class Reopen(unittest.TestCase):
         return record, reopened
 
     def test_a_relay_of_four_is_saved_by_role_and_revived_whole(self):
-        w = self.w
         session, folder, panes, relay, conversations = self.fake_relay()
         fake, calls, notes = self.stand_in_pair()
         record, reopened = self.save_close_reopen(session, fake)

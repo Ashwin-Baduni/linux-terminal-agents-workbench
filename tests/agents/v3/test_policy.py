@@ -117,7 +117,7 @@ class Words(unittest.TestCase):
 
     def test_one_reply_three_receivers(self):
         t = Team()
-        plan = t.plan()
+        t.plan()
         t.got('auditor')
         out = t.say('auditor', 'PAIR-REQUEST coder\nCreate alpha.txt MARK-ALPHA\n---\nPAIR-REQUEST orchestrator\nPer site or per '
                                'stream? MARK-LIMIT\n---\nPAIR-NOTE\nPart two waits on a decision MARK-NOTE')
@@ -136,7 +136,7 @@ class Words(unittest.TestCase):
 
     def test_a_hub_stays_quiet_with_a_few_words_and_is_asked_about_more(self):
         t = Team()
-        plan = t.plan()
+        t.plan()
         t.got('auditor')
         t.say('auditor', 'PAIR-REQUEST coder\nstep one')
         t.relay.note_to('auditor', 'info', 'Carry on.')
@@ -164,7 +164,7 @@ class Words(unittest.TestCase):
 
     def test_two_questions_and_a_reply_closes_only_the_one_it_names(self):
         t = Team()
-        plan = t.plan()
+        t.plan()
         t.got('auditor')
         first = t.say('auditor', 'PAIR-REQUEST orchestrator\nWhich dataset?')[0]['number']
         t.relay.note_to('auditor', 'info', 'x')
@@ -196,10 +196,10 @@ class Words(unittest.TestCase):
         t = Team()
         plan = t.plan()
         t.got('auditor')
-        step = t.say('auditor', 'PAIR-REQUEST coder\nstep one')[0]['number']
+        t.say('auditor', 'PAIR-REQUEST coder\nstep one')[0]['number']
         t.got('coder')
         question = t.say('coder', 'PAIR-REQUEST auditor\nWhich folder?')[0]['number']
-        new = t.say('orchestrator', 'PAIR-FYI auditor\nConfirm you are on it.', origin='auto')
+        t.say('orchestrator', 'PAIR-FYI auditor\nConfirm you are on it.', origin='auto')
         t.got('auditor')  # the coder's question
         t.say('auditor', 'One moment.')
         t.got('auditor')  # the orchestrator's FYI
@@ -308,7 +308,7 @@ class Words(unittest.TestCase):
 
     def test_a_second_hand_off_is_confirmed_once_and_then_replaces_the_plan(self):
         t = Team()
-        plan = t.plan()
+        t.plan()
         t.got('auditor')
         step = t.say('auditor', 'PAIR-REQUEST coder\nstep one')[0]['number']   # still queued for the coder
         t.relay.note_to('orchestrator', 'info', 'x')
@@ -507,7 +507,7 @@ class Human(unittest.TestCase):
 
     def test_what_the_human_types_to_an_agent_stays_private(self):
         t = Team()
-        plan = t.plan()
+        t.plan()
         t.got('auditor')
         self.assertEqual(t.relay.human_typed(t.key(), 'auditor', 'How is it going?'), 'private')
         out = t.say('auditor', 'It is going well; the coder has step one.\n\nPAIR-DONE', origin='you')
@@ -602,7 +602,7 @@ class Delivery(unittest.TestCase):
         t = Team()
         t.plan()
         t.got('auditor')
-        step = t.say('auditor', 'PAIR-REQUEST coder\nstep')[0]['number']
+        t.say('auditor', 'PAIR-REQUEST coder\nstep')[0]['number']
         message = t.relay.next_message('coder')
         t.relay.mark(message['id'], 'typed')
         self.assertEqual(t.relay.delivery_unsure(message['id'], event_id=t.key()), 'told the auditor')
@@ -824,7 +824,7 @@ class NightFixes(unittest.TestCase):
         t, plan, number = self.setup_coder()
         t.say('coder', 'PAIR-REQUEST auditor\nWhich seed?')
         t.got('auditor')
-        out = t.relay.turn_ended(t.key(), 'coder', 'auto', 'The report is written.')
+        t.relay.turn_ended(t.key(), 'coder', 'auto', 'The report is written.')
         self.assertIn((number, 'request', 'coder'), t.open())
 
     def test_the_missing_receiver_note_names_a_real_partner(self):
@@ -844,7 +844,9 @@ class NightFixes(unittest.TestCase):
         self.assertIn('Plain text above a PAIR-WAIT is only progress', small)
 
     def test_an_old_journal_keeps_its_timers(self):
-        import sqlite3, tempfile, os
+        import os
+        import sqlite3
+        import tempfile
         path = os.path.join(tempfile.mkdtemp(), 'journal.db')
         db = sqlite3.connect(path)
         db.execute('CREATE TABLE timers (role TEXT PRIMARY KEY, due REAL, request INTEGER, reason TEXT, renewals INTEGER, since REAL)')
@@ -918,7 +920,7 @@ class ReviewFixes(unittest.TestCase):
         t.got('auditor')  # The first list; it answers with a corrected result instead.
         t.say('auditor', f'PAIR-RESULT #{plan}\nCorrected draft.')
         t.got('auditor')
-        out = t.say('auditor', 'Still running. Do not close this.\nPAIR-RESULT')
+        t.say('auditor', 'Still running. Do not close this.\nPAIR-RESULT')
         self.assertIn((plan, 'plan', 'auditor'), t.open())
         t.relay.note_to('auditor', 'info', 'z')
         t.got('auditor')

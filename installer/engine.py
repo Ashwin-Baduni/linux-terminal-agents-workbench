@@ -156,7 +156,7 @@ class Run:
         log(f'Target: {self.home.root}' + ('' if self.options.real else ' (a staging folder: files only)'))
         log('Components: ' + ', '.join(self.chosen))
         problems = self.platform_problems()
-        for path, journal in unfinished(self.home):
+        for path, _journal in unfinished(self.home):
             log(f'An earlier installation or rollback did not finish: ./install.sh --rollback {path}')
         apt, snaps = self.missing()
         if apt:

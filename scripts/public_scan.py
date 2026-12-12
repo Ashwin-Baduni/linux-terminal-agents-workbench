@@ -61,7 +61,7 @@ def patterns(files=()):
                 try:
                     re.compile(line.strip())
                 except re.error as error:
-                    raise SystemExit(f'{file}:{number}: not a regular expression ({error}): {line.strip()}')
+                    raise SystemExit(f'{file}:{number}: not a regular expression ({error}): {line.strip()}') from error
                 found[f'private pattern {Path(file).name}:{number}'] = line.strip()
     return found
 

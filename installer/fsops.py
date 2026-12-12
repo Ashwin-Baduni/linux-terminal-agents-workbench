@@ -199,9 +199,9 @@ class Home:
         fd, leaf = self.locate(rel, create=True)
         try:
             os.mkdir(leaf, mode, dir_fd=fd)
-        except FileExistsError:
+        except FileExistsError as error:
             if not stat.S_ISDIR(os.stat(leaf, dir_fd=fd, follow_symlinks=False).st_mode):
-                raise Unsafe(f'{self.root / rel} exists and is not a folder.')
+                raise Unsafe(f'{self.root / rel} exists and is not a folder.') from error
         finally:
             os.close(fd)
 

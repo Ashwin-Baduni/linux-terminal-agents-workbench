@@ -121,7 +121,7 @@ def workspace_base(labels):
            f'<line x1="250" y1="62" x2="250" y2="469" stroke="{EDGE}"/>',
            f'<line x1="625" y1="62" x2="625" y2="469" stroke="{EDGE}"/>',
            f'<line x1="0" y1="62" x2="250" y2="62" stroke="{EDGE}"/>',
-           f'<line x1="250" y1="62" x2="625" y2="62" stroke="#ffffff" stroke-width="3"/>',
+           '<line x1="250" y1="62" x2="625" y2="62" stroke="#ffffff" stroke-width="3"/>',
            f'<line x1="625" y1="62" x2="1000" y2="62" stroke="{EDGE}"/>',
            f'<line x1="250" y1="266" x2="1000" y2="266" stroke="{EDGE}"/>',
            label(16, 67, [('Directory', WHITE)]),
@@ -167,7 +167,7 @@ def dialog(title, trail, rows, chosen):
     x, y, w = 250, 78, 500
     list_h = 36 * len(rows)
     h = 150 + list_h
-    out = [f'<rect x="0" y="37" width="1000" height="432" fill="#000000" fill-opacity="0.55"/>',
+    out = ['<rect x="0" y="37" width="1000" height="432" fill="#000000" fill-opacity="0.55"/>',
            f'<rect x="{x}.5" y="{y}.5" width="{w}" height="{h}" rx="16" fill="#000000" stroke="{EDGE}"/>',
            sans_spans(x + w / 2, y + 34, paint(title, WHITE), size=15, anchor='middle'),
            sans_spans(x + 24, y + 62, paint(trail, GREY)),
@@ -318,7 +318,7 @@ def relay_svg():
                         f'<line x1="0" y1="62" x2="1000" y2="62" stroke="{EDGE}"/>',
                         f'<line x1="0" y1="172" x2="1000" y2="172" stroke="{EDGE}"/>',
                         f'<line x1="500" y1="62" x2="500" y2="282" stroke="{EDGE}"/>',
-                        f'<line x1="0" y1="282" x2="1000" y2="282" stroke="#ffffff" stroke-width="3"/>'])
+                        '<line x1="0" y1="282" x2="1000" y2="282" stroke="#ffffff" stroke-width="3"/>'])
     ready = {role: 'Ready' for role, _ in MEMBERS}
     lines = said('21:00', 'All four are ready: the task goes to the orchestrator.')
     frames = [(2.6, relay_frame(ready, 'Ready', '', lines))]

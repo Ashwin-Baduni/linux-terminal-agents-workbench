@@ -2432,7 +2432,7 @@ class AgentControls(RelayUnit):
         relay.status.update(ball='orchestrator', round=1)
         relay.prompt('orchestrator', '[coder → orchestrator]\n\nkey.txt is still missing.')
         self.stop(relay, 'orchestrator', 'Nothing can move until you create key.txt.\nPAIR-WAIT 50m')
-        for check_in in range(2):
+        for _check_in in range(2):
             relay.status['waits']['orchestrator']['due'] = 0
             relay.checkins()
             note = relay.queue['orchestrator'].pop(0)['text']
@@ -2446,7 +2446,7 @@ class AgentControls(RelayUnit):
         helper = {'id': 'b1', 'type': 'local_bash', 'status': 'running', 'description': 'Train the model'}
         relay.status['waits'].clear()
         self.stop(relay, 'orchestrator', 'Training.\nPAIR-WAIT 50m', background_tasks=[helper])
-        for check_in in range(3):
+        for _check_in in range(3):
             relay.status['waits']['orchestrator']['due'] = 0
             relay.checkins()
             relay.prompt('orchestrator', '[relay → orchestrator]\n\n' + relay.queue['orchestrator'].pop(0)['text'])
@@ -3162,7 +3162,7 @@ class RelayControls(PairTest):
         marker, env = self.shutdown_env()
         self.start_with_shutdown({'orchestrator': ['Step 1: create a.txt', 'The deploy needs the API key.\nPAIR-STUCK',
                                                    'Still blocked on the API key; docs are done.\nPAIR-STUCK']}, **env)
-        status = self.wait_for(lambda s: s.get('reason') == 'parked', timeout=60, what='the pair parking')
+        self.wait_for(lambda s: s.get('reason') == 'parked', timeout=60, what='the pair parking')
         prompts = self.prompts('orchestrator')
         self.assertTrue(any('the human is away, and the PC shuts down' in p for p in prompts))  # With the first report.
         self.assertEqual(sum('make sure nothing is left' in p for p in prompts), 1)

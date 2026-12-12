@@ -2,7 +2,6 @@
 """Version 3 of the four-agent relay end to end, with stand-in agents: four panes on a private tmux server, the real
 relay process, its strip, status and controls. Run (a few minutes): tests/run.py four, or this file directly."""
 import json
-import os
 import sys
 import time
 import unittest

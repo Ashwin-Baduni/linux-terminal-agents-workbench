@@ -8,7 +8,6 @@ were both "Claude"); an agent pane now keeps its number.
 
 Run:  tests/run.py workspace        (about 15 seconds for this file; or run it directly)
       WORKSPACE_PY=<copy> to test another copy."""
-import json
 import os
 from pathlib import Path
 import subprocess

@@ -1,0 +1,253 @@
+# Code components: the units of ownership, testing and dependency. The installer's components (components.toml) are
+# install bundles, what a user chooses with --only; each code component sits in exactly one of them.
+#
+# Read by tools/ci/architecture.py. Checked by tests/repo/test_architecture.py (every file in exactly one component,
+# shipped files in their bundle, names exist) and tools/ci/check_boundaries.py (the edges the code really has).
+#
+# Globs (paths, tests, run-everything): '*' and '?' stay inside a folder, '**' crosses folders ('a/**' is everything
+# below a). No character classes or braces.
+#
+# Fields of [component.NAME]:
+#   install      the bundle (components.toml) that installs its files; "" when nothing of it is installed
+#   layer        installed components only: an import or a load by path may only point to a lower layer
+#   paths        the repository files it owns
+#   tests        its test files (a test file belongs to the component it tests)
+#   public       what other components may use, in words
+#   modules      repository files other components may import or load by path (its public modules)
+#   state        paths under the home it writes at run time; another component reading them is a files edge
+#   uses         {component = "kinds"}: import, cli (runs its command), files (reads or writes its files or state),
+#                copy (a hand-written copy of its values); several kinds joined with '+'
+#   shipped_by   {file = bundle}: a file of this component that another bundle installs
+#   contracts    {component = test file}: the test that proves a cli or files edge still holds
+#   agreements   {component = test file}: the test that proves a copy edge still agrees
+#
+# [[exception]]: a known wrong edge, with the reason and the step that removes it. record_only = true: a known problem
+# the boundary check cannot see (kept here so the list of wrong edges is complete).
+# [run-everything]: a change to any of these paths selects every test (tests/run.py --changed).
+
+format = 1
+
+# --- installed: shared by everything -------------------------------------------------------------------------
+
+[component.palette]
+install = "workspace"
+layer = 0
+paths = ["payload/workspace/palette.py"]
+tests = ["tests/workspace/test_palette.py"]
+public = ["the module palette at ~/.local/share/workspace/palette.py: ROLES, TIME, painters pango, tmux, ansi, button_kind, TERMINAL, TIMES"]
+modules = ["payload/workspace/palette.py"]
+uses = {}
+
+[component.dialogs]
+install = "workspace"
+layer = 1
+paths = ["payload/workspace/listbox.py", "payload/workspace/dialog-theme/**"]
+tests = ["tests/workspace/test_listbox.py"]
+public = ["python3 listbox.py with a JSON spec on stdin (exit 0 or 1; 3 = cannot run)", "the dialog theme folder"]
+uses = { palette = "import" }
+
+# --- installed: the programs ---------------------------------------------------------------------------------
+
+[component.terminal]
+install = "terminal"
+layer = 2
+paths = ["payload/terminal/**", "vendor/bash-preexec/**", "licenses/bash-preexec.LICENSE", "licenses/catppuccin.LICENSE",
+         "licenses/starship.LICENSE"]
+tests = []
+public = ["configuration files", "the md-view command"]
+uses = { palette = "copy", workspace = "cli" }
+agreements = { palette = "tests/workspace/test_palette.py" }
+
+[component.budget]
+install = "agents"
+layer = 2
+paths = ["payload/agents/bin/agent-budget"]
+tests = ["tests/agents/test_agent_budget.py"]
+public = ["the agent-budget command", "the claims folder ~/.local/state/agent-claims (its format is read by the relay)"]
+state = [".local/state/agent-claims"]
+uses = { palette = "import" }
+
+[component.memory]
+install = "memory"
+layer = 2
+paths = ["payload/memory/**", "templates/memory/AGENTS-reference.md", "templates/memory/CLAUDE.md",
+         "templates/memory/MEMORY.md", "templates/memory/README.md"]
+tests = ["tests/memory/**"]
+public = ["the ai-memory command", "the ~/ai-memory layout"]
+state = [".local/state/ai-memory"]
+uses = { palette = "import" }
+
+# repo-visibility.md is the opencode bundle's file (the public-folder list governs OpenCode), so it is owned here.
+[component.opencode]
+install = "opencode"
+layer = 2
+paths = ["payload/opencode/bin/**", "payload/opencode/allowed-hosts", "templates/memory/repo-visibility.md"]
+tests = ["tests/agents/test_opencode.py"]
+public = ["the opencode wrapper", "opencode-sandbox", "the public-folder list ~/ai-memory/repo-visibility.md"]
+state = [".local/state/opencode-sandbox"]
+uses = { relay = "cli+files" }
+contracts = { relay = "tests/agents/test_opencode.py" }
+
+# The menu is imported by the workspace's entry point, which passes itself in (the 27 names the menu calls on `ws`);
+# the menu never imports the workspace, so it sits a layer below it.
+[component.menu]
+install = "workspace"
+layer = 2
+paths = ["payload/workspace/menu.py"]
+tests = ["tests/workspace/test_menu.py", "tests/workspace/test_menu_live.py", "tests/workspace/menu_harness.py"]
+public = ["workspace-control menu / menu-do"]
+modules = ["payload/workspace/menu.py"]
+uses = { palette = "import", workspace = "cli", relay = "cli+files", budget = "cli" }
+contracts = { relay = "tests/workspace/test_menu.py" }
+
+[component.workspace]
+install = "workspace"
+layer = 3
+paths = ["payload/workspace/workspace.py", "payload/workspace/bin/**", "payload/workspace/tmux/**",
+         "payload/workspace/yazi-sidebar/**", "payload/workspace/systemd/**", "payload/workspace/applications/**",
+         "payload/workspace/nautilus/**", "payload/workspace/icons/**", "payload/workspace/gsettings.json",
+         "vendor/yazi-plugins/**", "licenses/yazi-plugins.LICENSE"]
+tests = ["tests/workspace/check_workspace.py", "tests/workspace/test_reopen.py", "tests/workspace/test_agent_names.py",
+         "tests/workspace/test_open_path.py", "tests/workspace/test_foreign_agent.py",
+         "tests/workspace/test_copy_everything.py"]
+public = ["commands work, workspace-control, open-path, agent-terminal",
+          "tmux pane options @name, @workspace_*",
+          "the module API the relay uses (7 names; today by loading workspace.py by path, see W2)"]
+state = [".local/state/workspace"]
+uses = { palette = "import+copy", dialogs = "cli+files", menu = "import", relay = "cli+files", budget = "cli" }
+contracts = { relay = "tests/workspace/test_reopen.py" }
+agreements = { palette = "tests/workspace/test_palette.py" }
+
+# agent-pair.js is installed by the opencode bundle but is the relay's adapter for OpenCode (it runs agent-pair hook).
+[component.relay]
+install = "agents"
+layer = 4
+paths = ["payload/agents/bin/agent-pair", "payload/agents/v3/**", "payload/agents/claude-settings.json",
+         "payload/agents/codex-config.json", "payload/agents/mime-defaults.json", "payload/agents/policy/**",
+         "payload/agents/applications/**", "payload/opencode/plugin/agent-pair.js"]
+tests = ["tests/agents/test_offline.py", "tests/agents/test_four_fake.py", "tests/agents/test_four_policy.py",
+         "tests/agents/test_safety_gaps.py", "tests/agents/fake_agent.py", "tests/agents/README.md",
+         "tests/agents/v3/**"]
+public = ["the agent-pair command and its subcommands",
+          "the relay folder format (config.json, status.json, events/, urgent/<role>/, control/, notes.md, conversation.md, relay.log, journal.db)",
+          "tmux pane options @pair_*, @role_label"]
+state = [".local/state/agent-pair", ".local/share/agent-pair/relay-controls", ".local/share/agent-pair/tests"]
+shipped_by = { "payload/opencode/plugin/agent-pair.js" = "opencode" }
+uses = { palette = "import", dialogs = "cli+files", workspace = "import+cli+files", budget = "files", opencode = "cli+files" }
+contracts = { workspace = "tests/workspace/test_foreign_agent.py", opencode = "tests/agents/test_opencode.py" }
+
+[component.clipboard]
+install = "clipboard"
+layer = 0
+paths = ["payload/clipboard/**"]
+tests = ["tests/clipboard/**"]
+public = ["the GNOME Shell extension"]
+uses = {}
+
+[component.gnome-look]
+install = "gnome-look"
+layer = 0
+paths = ["payload/gnome-look/**"]
+tests = []
+public = ["GNOME settings only"]
+uses = {}
+
+# --- not installed -------------------------------------------------------------------------------------------
+
+[component.installer]
+install = ""
+paths = ["installer/**", "install.sh", "manifests/components.toml", "manifests/files.toml", "manifests/third-party.toml"]
+tests = ["tests/installer/**"]
+public = ["install.sh", "python3 -m installer", "installer.stage.stage() for the tests"]
+uses = {}
+
+[component.repo]
+install = ""
+paths = ["scripts/**", "manifests/*-allowlist.toml", "docs/**", "*.md", "LICENSE", ".gitignore", ".github/**",
+         "pyproject.toml", "tools/**"]
+tests = ["tests/repo/**"]
+public = ["the publication scan", "import-live", "the CI, lint and boundary tools"]
+uses = {}
+
+[component.harness]
+install = ""
+paths = ["tests/run.py", "tests/support.py", "tests/support/**", "manifests/architecture.toml"]  # + tests/suites.toml (S4)
+tests = []
+public = ["the test runner (a change here runs every test)"]
+uses = {}
+
+# --- known wrong edges (plan section 1.3) --------------------------------------------------------------------
+
+[[exception]]
+id = "W1"
+from = "menu"
+to = "relay"
+kind = "import"
+where = "payload/workspace/menu.py"
+reason = "the menu loads all of agent-pair by path to read its two model lists"
+until = "phase 3 S22: agent-pair models --json (interim S11: the launcher answers attribute reads)"
+
+[[exception]]
+id = "W2"
+from = "relay"
+to = "workspace"
+kind = "import"
+where = "payload/agents/bin/agent-pair"
+reason = "the relay loads the whole workspace.py entry script by path for 7 functions"
+until = "phase 3 S22: wb_workspace.api"
+
+[[exception]]
+id = "W3"
+from = "workspace"
+to = "relay"
+kind = "files"
+where = "payload/workspace/workspace.py"
+reason = "the urgent-claim and event-file protocol is written twice (workspace.py and agent-pair)"
+until = "phase 3 S22: a contract test over both; one implementation after phase 2"
+record_only = true
+
+[[exception]]
+id = "W4"
+from = "relay"
+to = "palette"
+kind = "import"
+where = "payload/agents/bin/agent-pair"
+reason = "five copies of 'load palette.py by path' (agent-pair, workspace.py, menu.py, agent-budget, ai-memory), four of them different"
+until = "phase 3 S22: one loader shape; palette importable from the shared library folder"
+record_only = true
+
+[[exception]]
+id = "W5"
+from = "relay"
+to = "relay"
+kind = "import"
+where = "payload/agents/bin/agent-pair"
+reason = "four3() puts ~/.local/share/agent-pair/v3 on sys.path and imports policy, words and controls as top-level names"
+until = "phase 2: wb_relay.v3"
+record_only = true
+
+[[exception]]
+id = "W6"
+from = "harness"
+to = "relay"
+kind = "import"
+where = "tests/"
+reason = "tests rebind 14 relay globals and 6 workspace globals on a module loaded by path"
+until = "phase 3 S22: tests patch only the declared seam module or pass fakes"
+record_only = true
+
+[[exception]]
+id = "W7"
+from = "menu"
+to = "agent-chain"
+kind = "cli"
+where = "payload/workspace/menu.py"
+reason = "the menu still runs the retired agent-chain command for relays started before the merge (no component ships it)"
+until = "kept while old relay folders can exist"
+
+# --- changes that select every test ----------------------------------------------------------------------------
+
+[run-everything]
+paths = ["tests/run.py", "tests/support.py", "tests/support/**", "tests/suites.toml", "manifests/architecture.toml",
+         "installer/stage.py", "installer/manifest.py", "manifests/files.toml", "manifests/components.toml",
+         "pyproject.toml", "tools/ci/architecture.py"]

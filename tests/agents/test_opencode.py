@@ -322,7 +322,8 @@ class Sandbox(unittest.TestCase):
         self.assertNotIn('WROTE /x', out)
 
     def project_with_a_link_outside(self):
-        import os, shutil
+        import os
+        import shutil
         folder = Path(tempfile.mkdtemp(dir=self.ROOT))
         self.addCleanup(shutil.rmtree, folder, True)
         (folder / 'real.txt').write_text('x')
@@ -374,7 +375,8 @@ class Sandbox(unittest.TestCase):
         self.assertTrue((data / 'set with spaces' / 'a.csv').exists())  # nothing was deleted
 
     def test_a_link_into_a_dataset_folder_works_and_is_not_reported_as_outside(self):
-        import os, shutil
+        import os
+        import shutil
         data = self.dataset_folder()
         project = Path(tempfile.mkdtemp(dir=self.ROOT))
         self.addCleanup(shutil.rmtree, project, True)
