@@ -349,18 +349,60 @@ def question_text(status):
 # The Workspace palette, as on the pane labels and the relay strip (a colour means one thing
 # everywhere and is reused in every terminal-like view): who wrote it in its role's colour, a time in blue, the words
 # to read in pure white; grey only for side remarks.
-ROLE_COLOURS = {'orchestrator': '#cba6f7', 'coder': '#ffa891', 'researcher': '#6cf3dc', 'auditor': '#f5c451',
-                'you': '#ff91c8', 'relay': '#e4e4e4'}
-TIME_COLOUR, TEXT_COLOUR, SIDE_COLOUR = '#89b4fa', '#ffffff', '#9698a8'
+# Since 2026-12-12 the colours come from the one palette module (palette.py beside this file).
+def _load_palette():
+    try:
+        spec = importlib.util.spec_from_file_location('menu_palette', Path(__file__).with_name('palette.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except (OSError, ImportError, AttributeError):
+        return None
+
+
+PALETTE = _load_palette()
+if PALETTE:
+    ROLE_COLOURS = {**PALETTE.ROLES, 'relay': PALETTE.TEXT}
+    TIME_COLOUR, TEXT_COLOUR, SIDE_COLOUR = PALETTE.TIME, PALETTE.READ, PALETTE.SIDE
+    PROBLEM_COLOUR = PALETTE.PROBLEM
+else:
+    ROLE_COLOURS = {'orchestrator': '#cba6f7', 'coder': '#ffa891', 'researcher': '#6cf3dc', 'auditor': '#f5c451',
+                    'you': '#ff91c8', 'relay': '#e4e4e4'}
+    TIME_COLOUR, TEXT_COLOUR, SIDE_COLOUR = '#89b4fa', '#ffffff', '#9698a8'
+    PROBLEM_COLOUR = '#ff5555'
+
+
+def tmux_label(text):
+    """A tmux menu row or title: role words, mentions of the human and times in their colours (tmux 3.6 reads
+    #[fg=...] in a menu row; tested 2026-12-12)."""
+    return PALETTE.tmux(text) if PALETTE else tmux_text(text)
+
+
+def form(ws, title, text, fields, ok, width=640, height=420):
+    """A form (a task, an answer) in the Workspace's own dialog, its heading in colour; zenity --forms if that cannot
+    run. Returns the typed text, or None when cancelled."""
+    own = getattr(ws, 'own_dialog', None)
+    if own and PALETTE:
+        found = own({'title': PALETTE.pango(title), 'window_title': title, 'text': text,
+                     'fields': [{'label': PALETTE.pango(label), 'multiline': True} for label in fields],
+                     'ok': ok, 'width': width, 'height': height})
+        if found is not None:
+            return found[1] if found[0] == 0 else None
+    args = ['zenity', '--forms', '--title=' + title, f'--width={width}', '--text=' + text]
+    args += ['--add-multiline-entry=' + label for label in fields] + ['--ok-label=' + ok]
+    result = ws.run(args, check=False, env=ws.themed())
+    return result.stdout.rstrip('\n') if result.returncode == 0 else None
 
 
 def headed(ws, when, role, who, said=''):
-    """One heading line, the same in every box: the time (blue), who (its role's colour, bold), then what it did."""
+    """One heading line, the same in every box: the time (blue), who (its role's colour, bold), then what it did, in
+    red: the box exists because something needs the human ("asks you", "cannot go on without you"; red = needs
+    you in the palette)."""
     line = f'<span foreground="{TIME_COLOUR}"><b>{ws.markup(when)}</b></span>   ' if when else ''
     if who:
         line += f'<span foreground="{ROLE_COLOURS.get(role, TEXT_COLOUR)}"><b>{ws.markup(who)}</b></span>'
     if said:
-        line += f' <span foreground="{TEXT_COLOUR}">{ws.markup(said)}</span>'
+        line += f' <span foreground="{PROBLEM_COLOUR}"><b>{ws.markup(said)}</b></span>'
     return line
 
 
@@ -704,12 +746,12 @@ def show(ws, pane_id, ctx, path):
     # button's release (on the title line) does not close it; -M: it takes clicks though tmux did not open it on a
     # mouse event; '--': a dimmed first row starts with '-', which tmux would read as an option.
     args = ['display-menu', '-O', '-M', '-c', client, '-t', pane_id, '-x', str(left), '-y', str(top + height),
-            '-T', '#[align=centre] ' + tmux_text(menu.title) + ' ', '--']
+            '-T', '#[align=centre] ' + tmux_label(menu.title) + ' ', '--']
     for row in menu.all_rows():
         if row is SEP:
             args.append('')
             continue
-        label = tmux_text(row.label)
+        label = tmux_text(row.label) if row.dim else tmux_label(row.label)  # A dimmed row stays all dim.
         if row.dim:
             args += ['-' + label, '', '']
         elif row.go:
@@ -784,12 +826,11 @@ def place_agent(ws, facts, command):
 def task_box(ws, title, text, required):
     """The task, typed in a box; None = cancelled, '' = no task (only where it is optional)."""
     while True:
-        result = ws.run(['zenity', '--forms', '--title=' + title, '--width=640',
-                         '--text=' + ws.markup(text), '--add-multiline-entry=Task' + ('' if required else ' (optional)'),
-                         '--ok-label=Start'], check=False, env=ws.themed())
-        if result.returncode != 0:
+        shown = ws.markup_lines(text) if hasattr(ws, 'markup_lines') else ws.markup(text)  # The roles, one a line.
+        task = form(ws, title, shown, ['Task' + ('' if required else ' (optional)')], 'Start', height=380)
+        if task is None:
             return None
-        task = result.stdout.strip()
+        task = task.strip()
         if task or not required:
             return task
         ws.info('Four agents need their task: write what they should do.')
@@ -896,6 +937,16 @@ def notes_box(ws, relay):
         ws.spawn(['gnome-text-editor', path])  # Nothing this box can read: the file itself.
         return
     text, lines = notes_markup(ws, relay, notes)
+    own = getattr(ws, 'own_dialog', None)
+    if own and PALETTE:
+        title = relay_label(relay) + f' · Notes for you ({len(notes)})'
+        found = own({'title': PALETTE.pango(title), 'window_title': title, 'text': text,
+                     'rows': [['file', 'Open the notes file']], 'ok': 'Open', 'cancel': 'Close', 'width': 700,
+                     'height': min(900, 190 + 21 * lines)})
+        if found is not None:
+            if found == (0, 'file'):
+                ws.spawn(['gnome-text-editor', path])
+            return
     result = ws.run(['zenity', '--list', '--title=' + relay_label(relay) + f' · Notes for you ({len(notes)})',
                      '--width=700', f'--height={min(900, 190 + 21 * lines)}', '--text=' + text, '--column=ID',
                      '--column=Action', '--hide-column=1', '--print-column=1', '--hide-header', '--ok-label=Open',
@@ -928,11 +979,8 @@ def relay_action(ws, facts, what):
         # The same heading as a note: time, who, then what it did. A relay that waits for the human says so.
         stuck = relay['status'].get('mode') == 'waiting' and 'need' in str(relay['status'].get('reason') or '')
         head = headed(ws, when, role, who, 'cannot go on without you' if stuck else 'asks you')
-        result = ws.run(['zenity', '--forms', '--title=' + relay_label(relay) + (f' · The {role} needs you' if stuck else
-                                                                                f' · The {role} asks'), '--width=640',
-                         '--text=' + head + '\n\n' + words(ws, wrapped(shown)), '--add-multiline-entry=Your answer',
-                         '--ok-label=Send answer'], check=False, env=ws.themed())
-        answer = result.stdout.strip() if result.returncode == 0 else ''
+        title = relay_label(relay) + (f' · The {role} needs you' if stuck else f' · The {role} asks')
+        answer = (form(ws, title, head + '\n\n' + words(ws, wrapped(shown)), ['Your answer'], 'Send answer') or '').strip()
         if answer:
             if legacy:
                 run_tool([CHAIN_BIN, 'answer', directory, answer])

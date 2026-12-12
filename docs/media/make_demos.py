@@ -11,6 +11,7 @@ prints a sample) and the pane labels from payload/workspace/tmux/workspace.conf.
 """
 from html import escape
 from pathlib import Path
+import re
 
 HERE = Path(__file__).resolve().parent
 MONO = "'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace"
@@ -40,6 +41,35 @@ def sans(x, y, text, colour=WHITE, size=13, anchor=None, weight=None):
 
 def width(spans, size=13):
     return sum(len(t) for t, _ in spans) * CHAR * size / 13
+
+
+# The palette on every word, as payload/workspace/palette.py paints it: role words in any form, "you" (not "your
+# request"), and times or wait lengths in blue. you=False where "you" is one agent to another (a passed-on message).
+WORD = re.compile(r"\b(?P<role>(?:orchestrator|researcher|auditor|coder)(?:s|'s|s')?)\b"
+                  r"|\b(?P<you>you(?:rs?)?)\b(?! request)"
+                  r"|\b(?P<time>\d{1,2}:\d{2}(?::\d{2})?|\d+(?:\.\d+)?[ -]?(?:seconds?|minutes?|hours?|days?)|\d+[hm])\b",
+                  re.I)
+
+
+def paint(text, base, you=True):
+    """[(text, colour)] for one string: each role word, "you" and time in its colour, the rest in base."""
+    spans, at = [], 0
+    for match in WORD.finditer(text):
+        if match['you'] and not you:
+            continue
+        if match['role']:
+            colour = next(c for r, c in ROLE.items() if match['role'].lower().startswith(r))
+        else:
+            colour = ROSE if match['you'] else BLUE
+        spans += [(text[at:match.start()], base), (match.group(), colour)]
+        at = match.end()
+    return [(t, c) for t, c in spans + [(text[at:], base)] if t]
+
+
+def sans_spans(x, y, spans, size=13, anchor=None):
+    inner = ''.join(f'<tspan fill="{c}">{escape(t)}</tspan>' for t, c in spans)
+    extra = f' text-anchor="{anchor}"' if anchor else ''
+    return f'<text x="{x}" y="{y}" font-family="{SANS}" font-size="{size}"{extra}>{inner}</text>'
 
 
 def label(x, y, spans):
@@ -139,8 +169,8 @@ def dialog(title, trail, rows, chosen):
     h = 150 + list_h
     out = [f'<rect x="0" y="37" width="1000" height="432" fill="#000000" fill-opacity="0.55"/>',
            f'<rect x="{x}.5" y="{y}.5" width="{w}" height="{h}" rx="16" fill="#000000" stroke="{EDGE}"/>',
-           sans(x + w / 2, y + 34, title, size=15, anchor='middle'),
-           sans(x + 24, y + 62, trail, colour=GREY),
+           sans_spans(x + w / 2, y + 34, paint(title, WHITE), size=15, anchor='middle'),
+           sans_spans(x + 24, y + 62, paint(trail, GREY)),
            f'<rect x="{x + 24}.5" y="{y + 78}.5" width="{w - 48}" height="{list_h}" rx="10" fill="none" '
            f'stroke="{EDGE}"/>']
     for number, text in enumerate(rows):
@@ -149,15 +179,28 @@ def dialog(title, trail, rows, chosen):
             out.append(f'<rect x="{x + 26}" y="{top}" width="{w - 52}" height="32" fill="#1c1c1c"/>'
                        f'<rect x="{x + 26}" y="{top}" width="3" height="32" fill="{ROSE}"/>')
         out.append(sans(x + 40, top + 21, text, colour=ROSE if text == chosen else WHITE, size=14))
-    bottom = y + 96 + list_h
-    button = (w - 48 - 20) / 3
-    for number, (text, main) in enumerate((('Cancel', False), ('Back', False), ('Choose', True))):
-        left = x + 24 + number * (button + 10)
-        out.append(f'<rect x="{left:.1f}" y="{bottom}" width="{button:.1f}" height="36" rx="10" fill="#0e0e0e" '
-                   f'stroke="{ROSE if main else EDGE}"/>'
-                   + sans(round(left + button / 2, 1), bottom + 23, text, colour=ROSE if main else WHITE, size=14,
-                          anchor='middle'))
+    out.append(buttons(x + 24, y + 96 + list_h, w - 48, ('Cancel', 'Choose', 'Back')))
     return '\n'.join(out)
+
+
+# Dialog buttons by what they do (palette.button_kind and the dialog stylesheet): dark, white words, a faint edge in
+# the colour of what they do: amber holds back (Cancel, No, Close, Keep), green says yes (New, Create, OK, Yes), plain
+# goes back (Back, Other), blue is the action the box offers. Rose only under the pointer, which these pictures omit.
+BUTTON_EDGE = {'hold': AMBER, 'yes': GREEN, 'plain': None, 'go': BLUE}
+BUTTON_WORDS = {'hold': ('cancel', 'no', 'close', 'keep'), 'yes': ('new', 'create', 'yes', 'ok'), 'plain': ('back', 'other')}
+
+
+def buttons(left, top, span, labels):
+    """A dialog's answer buttons in the order the Workspace's own dialog places them: Cancel, the main one, extras."""
+    out, size = [], (span - 10 * (len(labels) - 1)) / len(labels)
+    for number, text in enumerate(labels):
+        kind = next((k for k, words in BUTTON_WORDS.items() if text.lower().split()[0] in words), 'go')
+        edge = BUTTON_EDGE[kind]
+        stroke = f'stroke="{edge}" stroke-opacity="0.42"' if edge else f'stroke="{EDGE}"'
+        x = left + number * (size + 10)
+        out.append(f'<rect x="{x:.1f}" y="{top}" width="{size:.1f}" height="36" rx="10" fill="#0e0e0e" {stroke}/>'
+                   + sans(round(x + size / 2, 1), top + 23, text, size=14, anchor='middle'))
+    return ''.join(out)
 
 
 def workspace_svg():
@@ -185,6 +228,43 @@ def workspace_svg():
     return svg.replace('<g class="f0">', base + '\n<g class="f0">', 1)
 
 
+# --- workspaces.svg: the Workspaces list ---------------------------------------------------------------------------
+# workspace.py: open ones first ("Active" blue, the window's number white), then the last five closed by age, the
+# whole age in one colour: green under a day, coral from "1 day ago" on, dates too (last_used, active_label).
+WORKSPACES = [('demo-site', [('Active', BLUE), (' · Workspace 2', WHITE)], '~/projects'),
+              ('notes', [('Active', BLUE), (' · Workspace 1', WHITE)], '~/projects'),
+              ('demo-site', [('2 hours ago', GREEN)], '~/projects'),
+              ('dotfiles', [('1 day ago', ROLE['coder'])], '~'),
+              ('recipes-app', [('25 October', ROLE['coder'])], '~/projects')]
+HINT = ('Open brings a workspace back as you left it: the same panes, agents and conversations.',
+        'Closing its window saves it.')
+
+
+def workspaces_frame(selected):
+    out = [sans(380, 36, 'Workspaces', size=15, anchor='middle')]
+    for number, line in enumerate(HINT):
+        out.append(sans_spans(24, 62 + 18 * number, paint(line, GREY)))
+    out.append(f'<rect x="24.5" y="98.5" width="711" height="180" rx="10" fill="none" stroke="{EDGE}"/>')
+    for number, (name, last, folder) in enumerate(WORKSPACES):
+        top = 100 + 36 * number
+        lit = number == selected
+        if lit:
+            out.append(f'<rect x="26" y="{top}" width="708" height="32" fill="#1c1c1c"/>'
+                       f'<rect x="26" y="{top}" width="3" height="32" fill="{ROSE}"/>')
+        plain = ROSE if lit else WHITE  # A selected row's plain words turn rose; coloured cells keep their colour.
+        out.append(sans(40, top + 21, name, colour=plain, size=14))
+        out.append(sans_spans(330, top + 21, [(t, plain if c == WHITE else c) for t, c in last], size=14))
+        out.append(sans(560, top + 21, folder, colour=plain, size=14))
+    out.append(buttons(24, 302, 712, ('Cancel', 'Open', 'New')))
+    return '\n'.join(out)
+
+
+def workspaces_svg():
+    frames = [(2.0, workspaces_frame(number)) for number in range(len(WORKSPACES))]
+    title = 'The Workspaces list: open workspaces, then the last five closed, each age in one colour'
+    return animate(frames, 760, 360, title, poster=0).replace('rx="12"', 'rx="16"', 1)
+
+
 # --- relay.svg: four agents in one relay ---------------------------------------------------------------------------
 MEMBERS = [('orchestrator', 1), ('researcher', 2), ('auditor', 3), ('coder', 4)]
 WORK = {'orchestrator': '✻ Planning the exports…', 'researcher': '✻ Comparing export libraries…',
@@ -200,14 +280,14 @@ def passed(time, sender, receiver, kind, size, message):
     room = 120 - len(f'{time}  {sender} → {receiver} · {kind} · {size} chars · ')
     shown = message if len(message) <= room else message[:room - 1] + '…'
     return [[(time, BLUE), ('  ', WHITE), *who(sender), (' → ', WHITE), *who(receiver), (' · ', WHITE),
-             (f'{kind} · {size} chars', GREY), (' · ', WHITE), (shown, DARK)]]
+             *paint(f'{kind} · {size} chars', GREY), (' · ', WHITE), *paint(shown, DARK, you=False)]]
 
 
 def said(time, text, colour=WHITE, detail=None, wrap=False):
-    first = [(time, BLUE), ('  ', WHITE), (text, colour)]
+    first = [(time, BLUE), ('  ', WHITE), *paint(text, colour)]
     if detail and not wrap:
-        return [first + [(' · ', WHITE), (detail, GREY)]]
-    return [first] + ([[('     ', WHITE), (' · ', WHITE), (detail, GREY)]] if detail else [])
+        return [first + [(' · ', WHITE), *paint(detail, GREY)]]
+    return [first] + ([[('     ', WHITE), (' · ', WHITE), *paint(detail, GREY)]] if detail else [])
 
 
 def relay_frame(states, relay_state, flag, lines):
@@ -226,7 +306,7 @@ def relay_frame(states, relay_state, flag, lines):
         strip += ([(' → ', WHITE)] if number else []) + [(f'Agent {agent}', ROLE[role])]
     strip += [(' — ', WHITE), (relay_state, STATE[relay_state])]
     if flag:
-        strip += [(' · ', WHITE), (flag, AMBER)]
+        strip += [(' · ', WHITE), *paint(flag, AMBER)]  # Its clock time blue, like every time.
     out.append(label(16, 287, strip))
     for row, spans in enumerate(lines[-7:]):
         out.append(mono(16, 316 + 22 * row, spans))
@@ -312,6 +392,7 @@ def colours_svg():
 
 
 if __name__ == '__main__':
-    for name, build in (('workspace.svg', workspace_svg), ('relay.svg', relay_svg), ('colours.svg', colours_svg)):
+    for name, build in (('workspace.svg', workspace_svg), ('workspaces.svg', workspaces_svg), ('relay.svg', relay_svg),
+                        ('colours.svg', colours_svg)):
         (HERE / name).write_text(build())
         print('wrote', HERE / name)

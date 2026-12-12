@@ -41,7 +41,7 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest offline run, on 2026-12-11, passed the repository, publication, installer, memory, copy, OpenCode and `agent-budget` suites, all nine workspace scenarios, the reopen, numbered-pane, open-path and foreign-agent tests, the right-click menu tests (also in a real tmux client), the four-agent relay tests for versions 2 and 3, the relay input-safety tests and 169 offline relay tests. The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
+The latest offline run, on 2026-12-12, passed the repository, publication, installer, memory, copy and OpenCode suites, all nine workspace scenarios, the reopen, numbered-pane, open-path and foreign-agent tests, the right-click menu tests (also in a real tmux client), the palette and own-dialog tests, the four-agent relay tests for versions 2 and 3, the relay input-safety tests and 169 offline relay tests. The `agent-budget` suite last ran in full on 2026-12-11. The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
 
 Sign-ins and a pair of authenticated agents still need your accounts. Hardware-specific display and voice behavior were not tested in the VM. Only Ubuntu 26.04, GNOME 50, Wayland and amd64 are currently accepted for a real install.
 
@@ -56,5 +56,6 @@ These are known and not fixed yet:
 - `PAIR-NOW` exists only for pairs, not for a relay of four.
 - The version-2 four-agent code still ships in `agent-pair`, so a relay started under it keeps its rules (`protocol` in its `config.json`).
 - A pair's message that is queued but not yet typed into the agent lives in memory only, so it is lost if the relay process dies.
+- The palette does not reach desktop notifications, window titles, what you type into an agent's chat, or the older forms with drop-down lists (the New pair window form).
 
 The relay's other known limitations are listed in [using the workspace](docs/workspace.md).

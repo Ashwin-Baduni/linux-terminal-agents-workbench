@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""The Workspace's list dialog: zenity's list, but its heading, its text and its ROWS read colour markup, so a role word
+in a row is shown in its role colour (zenity 4.2 shows markup in a row as raw <span> tags).
+
+Built from the same widget zenity uses (Adw.MessageDialog with a column view under the text), so the Workspace dialog
+stylesheet (dialog-theme/gtk-4.0/gtk.css, picked up through XDG_CONFIG_HOME) styles it the same way, and it behaves the
+same: the first row is chosen at the start, Enter or a double-click picks a row, Esc or closing cancels; buttons are
+Cancel, the main one (rose), then any extra ones (Back). Like zenity it prints the chosen row's id (or the label of an
+extra button) and exits 0 for a row, 1 for Cancel or an extra button.
+
+Input: one JSON object on stdin:
+  {"title": markup, "text": markup, "rows": [[id, cell markup, ...], ...], "ok": "Choose", "cancel": "Cancel",
+   "extra": ["Back"], "width": 520, "height": 300}
+A form instead of a list (zenity --forms): "fields": [{"label": markup, "multiline": true, "text": ""}, ...] and
+"separator"; it prints the values joined by the separator and exits 0 on the main button.
+A message (zenity --info, --error, --question): neither "rows" nor "fields"; the main button exits 0, Cancel 1.
+"cancel": null leaves out the Cancel button (a message with only OK).
+
+Buttons: each gets the class tint-go / tint-yes / tint-hold / tint-plain from its label
+(palette.button_kind: Open blue, New and OK green, Cancel amber, Back plain), a faint edge in the stylesheet, and rose
+on hover. The window has the class "own", so the stylesheet can tell it from zenity's.
+"""
+import json
+import os
+import sys
+import warnings
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import palette  # The one palette, beside this file: which colour each button's edge takes.
+except ImportError:
+    palette = None
+
+warnings.filterwarnings('ignore', category=DeprecationWarning)  # Adw.MessageDialog: zenity 4.2 is built on it too.
+try:
+    import gi
+    gi.require_version('Gtk', '4.0')
+    gi.require_version('Adw', '1')
+    from gi.repository import Adw, Gio, GObject, Gtk
+except (ImportError, ValueError) as exc:  # No GTK 4 for Python: exit 3, and the caller shows zenity instead.
+    print(f'listbox: {exc}', file=sys.stderr)
+    sys.exit(3)
+
+
+class Item(GObject.Object):
+    def __init__(self, key, cells):
+        super().__init__()
+        self.key, self.cells = key, cells
+
+
+def buttons(widget):
+    """Every button inside a widget (the dialog's answer buttons live in its response area)."""
+    child = widget.get_first_child()
+    while child is not None:
+        if isinstance(child, Gtk.Button):
+            yield child
+        yield from buttons(child)
+        child = child.get_next_sibling()
+
+
+def tint(dialog, labels):
+    """Give each answer button its kind's class; returns {label: kind} for the ones found."""
+    found = {}
+    for button in buttons(dialog):
+        label = button.get_label()
+        if palette and label in labels:
+            kind = palette.button_kind(label)
+            button.add_css_class('tint-' + kind)
+            found[label] = kind
+    return found
+
+
+def run(spec):
+    outcome = {'code': 1, 'printed': ''}
+    app = Adw.Application(application_id=None, flags=Gio.ApplicationFlags.NON_UNIQUE)
+
+    def activate(app):
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+        dialog = Adw.MessageDialog(heading=spec.get('title', ''), heading_use_markup=True)
+        dialog.set_application(app)
+        dialog.add_css_class('own')
+        dialog.set_title(spec.get('window_title') or 'Workspace')  # The window list's name: plain words.
+        message = 'rows' not in spec and 'fields' not in spec
+        dialog.set_default_size(int(spec.get('width', 440 if message else 520)), int(spec.get('height', -1 if message else 300)))
+        rows = spec.get('rows', [])
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        # The words above the list or fields sit left, like zenity's (not centred like a message's body).
+        if spec.get('text'):
+            words = Gtk.Label(xalign=0, wrap=True, use_markup=True)
+            words.set_markup(spec['text'])
+            if message:
+                words.add_css_class('message-words')  # The sentence itself, white (above a list: grey explanation).
+            box.append(words)
+        fields, selection, view = [], None, None
+        if 'fields' in spec:
+            # A form: zenity --forms with typing boxes (a task, an answer), its heading and text in colour too.
+            for field in spec['fields']:
+                name = Gtk.Label(xalign=0, use_markup=True)
+                name.set_markup(field.get('label', ''))
+                name.add_css_class('field-name')
+                box.append(name)
+                if field.get('multiline'):
+                    view_ = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False, top_margin=8,
+                                         bottom_margin=8, left_margin=10, right_margin=10)
+                    view_.get_buffer().set_text(field.get('text', ''))
+                    holder = Gtk.ScrolledWindow(child=view_, hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                                min_content_height=int(field.get('height', 120)))
+                    box.append(holder)
+                    fields.append(view_)
+                else:
+                    entry = Gtk.Entry(text=field.get('text', ''), activates_default=True)
+                    box.append(entry)
+                    fields.append(entry)
+        elif message:
+            pass  # Only the words and the buttons.
+        else:
+            store = Gio.ListStore(item_type=Item)
+            for row in rows:
+                store.append(Item(str(row[0]), [str(cell) for cell in row[1:]]))
+            selection = Gtk.SingleSelection(model=store, autoselect=True)
+            view = Gtk.ColumnView(model=selection, show_column_separators=False, show_row_separators=False,
+                                  single_click_activate=False, reorderable=False)
+            columns = max((len(row) - 1 for row in rows), default=1)
+            for index in range(columns):
+                factory = Gtk.SignalListItemFactory()
+
+                def setup(_factory, item):
+                    label = Gtk.Label(xalign=0, use_markup=True, ellipsize=3)  # 3: end, like a long zenity row.
+                    item.set_child(label)
+
+                def bind(_factory, item, index=index):
+                    cells = item.get_item().cells
+                    item.get_child().set_markup(cells[index] if index < len(cells) else '')
+                factory.connect('setup', setup)
+                factory.connect('bind', bind)
+                column = Gtk.ColumnViewColumn(title='', factory=factory)
+                column.set_expand(index == columns - 1)
+                view.append_column(column)
+            # As tall as its rows, up to a screenful; longer lists scroll (photographs, 2026-12-12: a fixed height cut
+            # off the last row of one list and left an empty block under another).
+            # Every row is 33 px in the dialog theme (7 px padding twice and a bold line, measured on the photographs);
+            # GTK's own estimate for rows it has not drawn yet came out one row short.
+            tall = min(33 * max(len(rows), 1) + 6, int(spec.get('list_max', 560)))
+            scroller = Gtk.ScrolledWindow(vexpand=True, hexpand=True, child=view, hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                          min_content_height=tall, max_content_height=tall)
+            box.append(scroller)
+        dialog.set_extra_child(box)
+        cancel = spec.get('cancel', 'Cancel')
+        if cancel is not None:
+            dialog.add_response('cancel', cancel)
+        dialog.add_response('ok', spec.get('ok', 'OK'))
+        for number, label in enumerate(spec.get('extra', [])):
+            dialog.add_response(f'extra{number}', label)
+        dialog.set_default_response('ok')
+        dialog.set_close_response('cancel' if cancel is not None else 'ok')
+        labels = [label for label in [cancel, spec.get('ok', 'OK'), *spec.get('extra', [])] if label is not None]
+        tinted = tint(dialog, labels)
+        if os.environ.get('LISTBOX_REPORT'):  # For the tests: which class each button got.
+            print('buttons: ' + json.dumps({label: tinted.get(label, '-') for label in labels}), file=sys.stderr, flush=True)
+
+        def finish(response):
+            if response == 'ok' and fields:
+                values = []
+                for widget in fields:
+                    if isinstance(widget, Gtk.TextView):
+                        buffer = widget.get_buffer()
+                        values.append(buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False))
+                    else:
+                        values.append(widget.get_text())
+                outcome.update(code=0, printed=spec.get('separator', '|').join(values), always=True)
+            elif response == 'ok' and message:
+                outcome.update(code=0)
+            elif response == 'ok':
+                chosen = selection.get_selected_item()
+                if chosen is None:
+                    return
+                outcome.update(code=0, printed=chosen.key)
+            elif response.startswith('extra'):
+                outcome.update(code=1, printed=spec['extra'][int(response[5:])])
+            app.quit()
+
+        dialog.connect('response', lambda _d, response: finish(response))
+        if view is not None:
+            view.connect('activate', lambda _v, position: (selection.set_selected(position), dialog.response('ok')))
+        dialog.present()
+        if fields or view is not None:
+            (fields[0] if fields else view).grab_focus()
+
+    app.connect('activate', activate)
+    app.run([sys.argv[0]])
+    return outcome
+
+
+def main():
+    spec = json.load(sys.stdin)
+    if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')) or not Gtk.init_check():
+        # Only a screen named in the environment: with none, GTK quietly falls back to the desktop's own Wayland socket,
+        # and on 2026-12-12 sixteen dialogs from a test run without a display opened on the real screen and waited
+        # there. Exit 3 at once instead; the caller then uses zenity (or a test's stand-in).
+        print('listbox: no display named', file=sys.stderr)
+        sys.exit(3)
+    try:
+        outcome = run(spec)
+    except Exception as exc:  # noqa: BLE001 - any failure: exit 3, and the caller shows zenity instead.
+        print(f'listbox: {type(exc).__name__}: {exc}', file=sys.stderr)
+        sys.exit(3)
+    if outcome['printed'] or outcome.get('always'):
+        print(outcome['printed'])
+    sys.exit(outcome['code'])
+
+
+if __name__ == '__main__':
+    main()

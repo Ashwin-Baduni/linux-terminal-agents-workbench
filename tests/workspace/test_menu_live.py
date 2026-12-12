@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import re
 import shutil
 import subprocess
 import sys
@@ -80,6 +81,9 @@ print(match)
         for tool in ('zenity', 'agent-chain', 'agent-pair'):
             (self.bin / tool).chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE', 'DISPLAY', 'WAYLAND_DISPLAY')}
+        # The steps' own dialog (listbox.py, tested in test_listbox.py) is left out here: the stand-in zenity above
+        # stands for every list, so these tests follow the menu's flow (2026-12-12).
+        self.env['WORKSPACE_LISTBOX'] = str(self.tmp / 'no-listbox.py')
         self.env.update(HOME=str(HOME), WORKSPACE_TMUX_SOCKET=self.socket, AGENT_PAIR_STATE=str(self.tmp / 'pair-state'),
                         WORKSPACE_STATE_DIR=str(self.tmp / 'ws-state'), WORKSPACE_AGENT_CHAIN=str(self.bin / 'agent-chain'),
                         WORKSPACE_AGENT_PAIR=str(self.bin / 'agent-pair'), PATH=str(self.bin) + ':' + os.environ['PATH'])
@@ -94,7 +98,21 @@ print(match)
         if self.client:
             self.client.close()
         subprocess.run(['tmux', '-L', self.socket, 'kill-server'], capture_output=True)
+        self.stop_leftovers()
         shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def stop_leftovers(self):
+        """End every process this test started that is still running (a menu step, a dialog): left alive, one outlived
+        its stand-in zenity and opened the real one, with an error, on the real screen (found 2026-12-12)."""
+        marker = ('WORKSPACE_TMUX_SOCKET=' + self.socket).encode()
+        for entry in Path('/proc').iterdir():
+            if not entry.name.isdigit() or int(entry.name) == os.getpid():
+                continue
+            try:
+                if marker in (entry / 'environ').read_bytes().split(b'\0'):
+                    os.kill(int(entry.name), 15)
+            except (OSError, ValueError):
+                pass
 
     def tmux(self, *args):
         return subprocess.run(['tmux', '-L', self.socket, *args], capture_output=True, text=True, env=self.env,
@@ -191,8 +209,12 @@ print(match)
         self.assertEqual(call, ['join', '--task', 'Do the thing', '--orchestrator-pane', p[3], '--researcher-pane', p[1],
                                 '--auditor-pane', p[0], '--coder-pane', p[2]])
         dialogs = self.lists()
-        self.assertIn('--text=Pairing agents / Four agents · Orchestrator', dialogs[1])
-        self.assertIn('--text=Pairing agents / Four agents · Orchestrator / Four agents · Researcher', dialogs[2])
+        # The breadcrumb's role word is in its colour since 2026-12-12; the words are the same.
+        self.assertIn('--text=Pairing agents / Four agents · Orchestrator', [re.sub(r'<[^>]+>', '', a) for a in dialogs[1]])
+        self.assertIn('#cba6f7', next(a for a in dialogs[1] if a.startswith('--text=')))
+        self.assertIn('--text=Pairing agents / Four agents · Orchestrator / Four agents · Researcher',
+                      [re.sub(r'<[^>]+>', '', a) for a in dialogs[2]])
+        self.assertIn('#6cf3dc', next(a for a in dialogs[2] if a.startswith('--text=')))
         researchers = [a for a in dialogs[2] if not a.startswith('--')][1::2]
         self.assertEqual(researchers, ['Agent 1 · Claude', 'Agent 2 · Codex', 'Agent 3 · Claude'])
         auditors = [a for a in dialogs[3] if not a.startswith('--')][1::2]

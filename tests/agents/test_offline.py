@@ -2966,11 +2966,18 @@ class AgentControls(RelayUnit):
         relay.status['shutdown_due'] = time.time() + 900
         relay.border()
         self.assertTrue(flags()[-1].startswith('⏻ PC off at '))
+        # Lit, the flag's clock time is blue like every time, the rest amber.
+        clock_at = flags()[-1].rsplit(' ', 1)[-1]
+        lit = [args[-1] for args, _ in self.calls if '@pair_flag_lit' in args][-1]
+        self.assertEqual(lit, f'⏻ PC off at #[fg=#89b4fa]{clock_at}#[fg=#f9e2af]')
         relay.status.update(shutdown=False, shutdown_due=None)
         relay.border()
-        self.assertEqual(self.calls[-1][0][:5], ('set-option', '-p', '-u', '-t', '%9'))  # Cancelled: the flag goes.
+        unset = [args[-1] for args, _ in self.calls if args[:5] == ('set-option', '-p', '-u', '-t', '%9')]
+        self.assertEqual(unset[-2:], ['@pair_flag', '@pair_flag_lit'])  # Cancelled: the flag goes, lit and plain.
         conf = CONF.read_text()
         self.assertIn('#{@pair_flag}', conf)  # The pane label shows it.
+        self.assertIn('#[fg=#f9e2af]#{?#{@pair_flag_lit},#{@pair_flag_lit},#{@pair_flag}}', conf)
+        self.assertIn('#[fg=#4a4a4a]#{@pair_flag}', conf)  # Dimmed: the plain flag, all dark.
         # The countdown flashes by itself (Ghostty draws no blinking text): dark, then amber again.
         self.calls.clear()
         relay.flash()

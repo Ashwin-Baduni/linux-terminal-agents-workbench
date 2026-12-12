@@ -20,6 +20,7 @@ symbol = " "
 symbol = " "
 
 [directory]
+style = "bold #e4e4e4"
 read_only = " 󰌾"
 
 [docker_context]
@@ -38,6 +39,7 @@ symbol = " "
 symbol = " "
 
 [git_branch]
+style = "bold #e4e4e4"
 symbol = " "
 
 [git_commit]
@@ -59,6 +61,7 @@ symbol = " "
 symbol = " "
 
 [hostname]
+style = "bold #e4e4e4"
 ssh_symbol = " "
 
 [java]
@@ -173,3 +176,21 @@ symbol = " "
 
 [gradle]
 symbol = " "
+
+# --- Colours by meaning (2026-12-12, the Workspace palette, ~/.local/share/workspace/palette.py) -------------------
+# The prompt's words are ordinary text (white); a time is blue; the human (the user name) rose; a command that
+# worked green, one that failed red. No role colour is used for anything that is not a role.
+[character]
+success_symbol = "[❯](bold #a6e3a1)"
+error_symbol = "[❯](bold #ff5555)"
+
+[cmd_duration]
+style = "bold #89b4fa"
+
+[username]
+style_user = "bold #ff91c8"
+style_root = "bold #ff5555"
+
+[time]
+style = "bold #89b4fa"
+time_format = "%H:%M"  # 24-hour only

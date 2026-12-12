@@ -35,7 +35,7 @@ gsettings = "payload/terminal/gsettings.json"
 [component.workspace]
 summary = "Mouse-driven tmux workspace for two agents, with Directory, menus and saved workspaces that reopen as they were"
 requires = ["terminal"]
-apt = ["tmux", "zenity", "htop", "meld", "libnotify-bin"]
+apt = ["tmux", "zenity", "htop", "meld", "libnotify-bin", "python3-gi", "gir1.2-adw-1"]  # GTK 4 for the own dialog
 units = ["workspace-monitor.service", "workspace-save.timer"]
 gsettings = "payload/workspace/gsettings.json"
 

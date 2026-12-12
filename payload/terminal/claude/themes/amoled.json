@@ -7,6 +7,10 @@
     "userMessageBackgroundHover": "#2f2f2f",
     "bashMessageBackgroundColor": "#1a1a1a",
     "memoryBackgroundColor": "#1a1a1a",
-    "selectionBg": "#3f3f3f"
+    "selectionBg": "#3f3f3f",
+    "success": "#a6e3a1",
+    "error": "#ff5555",
+    "warning": "#f9e2af",
+    "briefLabelYou": "#ff91c8"
   }
 }

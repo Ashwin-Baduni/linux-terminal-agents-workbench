@@ -33,8 +33,8 @@ When it finishes, open a new terminal window. Log out and back in once so GNOME 
 
 | Component | What you get |
 |---|---|
-| terminal | Ghostty with the pure black theme and JetBrains Mono, the Bash setup, Starship, Atuin, zoxide, fzf, bat, eza, glow, micro, Yazi and their colours, plus the Markdown viewer and Ctrl+Alt+T in Ghostty |
-| workspace | The mouse-driven tmux workspace and its right-click menu, the Directory sidebar, the menu-enabled agent tabs, Open Workspace Here in Files, the dock launcher and the two services that watch agents and save layouts |
+| terminal | Ghostty with the pure black theme and JetBrains Mono, the Bash setup, Starship, Atuin, zoxide, fzf, bat, eza, glow, micro, Yazi and their colours, plus the Markdown viewer and Ctrl+Alt+T in Ghostty. It also sets times to the 24-hour clock: `LC_TIME=C.UTF-8` for shells and, through `~/.config/environment.d/`, for the desktop session from the next login, and GNOME's clock to 24h |
+| workspace | The mouse-driven tmux workspace and its right-click menu, the one colour palette and the Workspace's own list and form dialog (GTK 4 through `python3-gi` and `gir1.2-adw-1`; zenity is used where they are missing), the Directory sidebar, the menu-enabled agent tabs, Open Workspace Here in Files, the dock launcher and the two services that watch agents and save layouts |
 | agents | The agent relay for two or four agents, Claude Code and Codex when they are missing, their theme, voice, copy and hook settings, and `agent-budget` |
 | memory | An empty shared memory in `~/ai-memory`, the `ai-memory` helper and its snapshot timer, and the links both agents read |
 | clipboard | The Super+V clipboard history: search, a full preview of the selected copy, and how long ago each one was copied. It keeps text only and forgets it at logout. |

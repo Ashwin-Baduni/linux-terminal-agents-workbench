@@ -24,6 +24,33 @@ import subprocess
 import sys
 import tempfile
 
+
+# --- colour for a person reading a terminal (2026-12-12, the Workspace palette) ---------------------------------------
+# Role words, times and status words (OK green, CAUTION amber, STOP and NOT red) in their colours when a person reads
+# this in a terminal; an agent's captured output, a pipe and NO_COLOR stay plain. The palette lives in one place:
+# ~/.local/share/workspace/palette.py; without it nothing changes.
+def _load_palette():
+    import importlib.util
+    try:
+        spec = importlib.util.spec_from_file_location('workspace_palette', Path.home() / '.local/share/workspace/palette.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except (OSError, ImportError, AttributeError):
+        return None
+
+
+_PALETTE = _load_palette()
+_plain_print = print
+
+
+def print(*args, **kwargs):  # noqa: A001
+    stream = kwargs.get('file') or sys.stdout
+    if _PALETTE and _PALETTE.wanted(stream):
+        text = kwargs.pop('sep', ' ').join(str(arg) for arg in args)
+        return _plain_print('\n'.join(_PALETTE.terminal(line) for line in text.split('\n')), **kwargs)
+    return _plain_print(*args, **kwargs)
+
 HOME = Path.home()
 ROOT = HOME / 'ai-memory'
 PROJECTS = ROOT / 'projects'

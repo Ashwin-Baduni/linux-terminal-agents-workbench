@@ -22,7 +22,7 @@ The relay carries the work between your agents, two of them or four. With four, 
 
 ## Workspaces that come back
 
-![The Workspaces list: open workspaces and the last five closed ones](docs/media/workspaces.svg)
+![The Workspaces list: open workspaces, then the last five closed, each age in one colour](docs/media/workspaces.svg)
 
 Close a workspace and it is saved. Open it again and everything is where you left it.
 

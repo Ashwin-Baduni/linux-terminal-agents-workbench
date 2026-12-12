@@ -425,9 +425,35 @@ TONES = {'': WHITE, 'quiet': GREY, 'problem': (255, 85, 85), 'done': (166, 227, 
 # The pane labels use the same blue for Working and Round N, which never appears inside the strip.
 BLUE = (137, 180, 250)
 FOR_YOU = (255, 255, 255)  # Words the human is meant to read (a note, a question): pure white, never grey.
-TIMES = re.compile(r'\b\d{1,2}:\d{2}\b|\b\d+(?:\.\d+)? ?(?:seconds?|minutes?|hours?)\b')
-WHO = re.compile(r"\b(?:((?i:orchestrator))|((?i:coder))|((?i:you|your|yours))|(Relay)|((?i:researcher))|((?i:auditor)))"
-                 r"(?:'s)?\b")
+TIMES = re.compile(r'\b\d{1,2}:\d{2}(?::\d{2})?\b|\b\d+(?:\.\d+)?[ -]?(?:seconds?|minutes?|hours?)\b')
+WHO = re.compile(r"\b(?:((?i:orchestrators?))|((?i:coders?))|((?i:you|your(?! request)|yours|human))|(Relay)|((?i:researchers?))"
+                 r"|((?i:auditors?)))(?:'s)?\b")
+
+
+def _palette():
+    """The Workspace's one palette (~/.local/share/workspace/palette.py, 2026-12-12); None when it is not installed,
+    and then the colours written above stand."""
+    import importlib.util
+    path = Path(os.environ.get('WORKSPACE_PALETTE', Path.home() / '.local/share/workspace/palette.py'))
+    try:
+        spec = importlib.util.spec_from_file_location('workspace_palette', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except (OSError, ImportError, AttributeError):
+        return None
+
+
+PALETTE = _palette()
+if PALETTE:
+    ROLE_COLOURS = {role: PALETTE.rgb(colour) for role, colour in PALETTE.ROLES.items()}
+    ROLE_HEX = dict(PALETTE.ROLES)
+    WHITE, GREY, BLUE, FOR_YOU = (PALETTE.rgb(PALETTE.TEXT), PALETTE.rgb(PALETTE.SIDE), PALETTE.rgb(PALETTE.TIME),
+                                  PALETTE.rgb(PALETTE.READ))
+    AMBER = PAUSED = PALETTE.rgb(PALETTE.PAUSED)
+    TONES = {'': WHITE, 'quiet': GREY, 'problem': PALETTE.rgb(PALETTE.PROBLEM), 'done': PALETTE.rgb(PALETTE.DONE),
+             'shutdown': AMBER, 'paused': PAUSED}
+    TIMES = PALETTE.TIMES  # One idea of a time everywhere (also "40m", "2 days"), 2026-12-12.
 
 # Seen in a real pair: the coder started its own Claude window from inside its pane, and that window's hooks spoke
 # for the coder. The relay now ignores it and says so once.
@@ -446,22 +472,24 @@ def paint(text, rgb, bold=True):
     return f'\x1b[{"1;" if bold else ""}38;2;{rgb[0]};{rgb[1]};{rgb[2]}m{text}\x1b[0m' if text else ''
 
 
-def colour(text, base, names=True):
-    """The sentence in its tone's colour, every mention of an agent or the human in theirs, and times in blue."""
-    marks = sorted([(m.start(), m.end(), 'name', m) for m in WHO.finditer(text)] if names else [], key=lambda x: x[0])
+def colour(text, base, names=True, bold=True, you=True):
+    """The sentence in its tone's colour, every mention of an agent or the human in theirs, and times in blue.
+    you=False: words one agent wrote to another, where "you" is that agent, not the human (left in the base colour)."""
+    marks = sorted([(m.start(), m.end(), 'name', m) for m in WHO.finditer(text) if you or not m[3]] if names else [],
+                   key=lambda x: x[0])
     marks += [(m.start(), m.end(), 'time', m) for m in TIMES.finditer(text)
               if not any(start <= m.start() < end for start, end, _, _ in marks)]
     parts, last = [], 0
     for start, end, kind, match in sorted(marks, key=lambda x: x[0]):
-        parts.append(paint(text[last:start], base))
+        parts.append(paint(text[last:start], base, bold))
         if kind == 'time':
-            parts.append(paint(match[0], BLUE))
+            parts.append(paint(match[0], BLUE, bold))
         else:
             who = ('orchestrator' if match[1] else 'coder' if match[2] else 'you' if match[3] else
                    'researcher' if match[5] else 'auditor' if match[6] else None)
-            parts.append(paint(match[0], ROLE_COLOURS[who] if who else WHITE))
+            parts.append(paint(match[0], ROLE_COLOURS[who] if who else WHITE, bold))
         last = end
-    parts.append(paint(text[last:], base))
+    parts.append(paint(text[last:], base, bold))
     return ''.join(parts)
 
 
@@ -479,7 +507,7 @@ def strip_lines(text, tone='', detail='', message='', columns=None, for_you=Fals
         if room <= 4:
             break
         shown = part if len(part) <= room - 3 else part[:max(room - 4, 0)] + '…'
-        tail += paint(' · ', WHITE) + (paint(shown, FOR_YOU if for_you else DIM) if plain else colour(shown, GREY, names=False))
+        tail += paint(' · ', WHITE) + (colour(shown, FOR_YOU if for_you else DIM, you=for_you) if plain else colour(shown, GREY))
         room -= len(shown) + 3
     line = paint(stamp, BLUE) + '  ' + colour(text, TONES[tone])
     if columns >= 100:
@@ -666,13 +694,79 @@ def themed():
     return dict(os.environ, XDG_CONFIG_HOME=str(THEME))
 
 
+def own_dialog(args):
+    """A zenity --list, or a --forms of typing boxes only, shown in the Workspace's own dialog (listbox.py), whose
+    heading and rows show role words and times in their colours (zenity's rows cannot). Returns the same
+    as dialog(), or False when it does not apply or cannot run (then zenity shows it)."""
+    listbox = Path(os.environ.get('WORKSPACE_LISTBOX', Path.home() / '.local/share/workspace/listbox.py'))
+    if not PALETTE or not listbox.is_file() or not args or args[0] not in ('--list', '--forms', '--question', '--info',
+                                                                        '--error'):
+        return False
+    options, values = {}, []
+    columns, extra, fields = 0, [], []
+    for arg in args[1:]:
+        if arg.startswith('--'):
+            name, _, value = arg[2:].partition('=')
+            if name == 'column':
+                columns += 1
+            elif name == 'extra-button':
+                extra.append(value)
+            elif name == 'add-multiline-entry':
+                fields.append({'label': PALETTE.pango(value), 'multiline': True})
+            elif name == 'add-entry':
+                fields.append({'label': PALETTE.pango(value)})
+            elif name in ('title', 'text', 'width', 'height', 'ok-label', 'cancel-label', 'separator'):
+                options[name] = value
+            elif name not in ('hide-column', 'print-column', 'hide-header'):
+                return False  # A combo box or another zenity feature the own dialog does not have.
+        else:
+            values.append(arg)
+    title = options.get('title', 'Agent pair')
+    spec = {'title': PALETTE.pango(title), 'window_title': title, 'text': options.get('text', ''),
+            'ok': options.get('ok-label', 'OK'), 'cancel': options.get('cancel-label', 'Cancel'), 'extra': extra,
+            'width': int(options.get('width', 600)), 'height': int(options.get('height', 400))}
+    if args[0] in ('--question', '--info', '--error'):
+        # A message with its buttons (so they carry their colours too): a question asks Yes or No by
+        # default, a note or an error has only OK; its words go under the heading, like zenity's.
+        if values or columns or fields or extra:
+            return False
+        spec.update(title='', text=options.get('text', ''), width=int(options.get('width', 440)))
+        spec.pop('height')
+        if args[0] == '--question':
+            spec.update(ok=options.get('ok-label', 'Yes'), cancel=options.get('cancel-label', 'No'))
+        else:
+            spec['cancel'] = None
+    elif args[0] == '--forms':
+        if not fields:
+            return False
+        spec.update(fields=fields, separator=options.get('separator', '|'))
+    else:
+        if not columns:
+            return False
+        spec['rows'] = [[values[i]] + [PALETTE.pango(clean(v)) for v in values[i + 1:i + columns]]
+                        for i in range(0, len(values), columns)]
+    try:
+        result = run([sys.executable, str(listbox)], check=False, env=themed(), input=json.dumps(spec))
+    except OSError:
+        return False
+    if result.returncode not in (0, 1):
+        return False
+    return result.stdout.rstrip('\n') if result.returncode == 0 or result.stdout.strip() else None
+
+
 def dialog(*args):
+    shown = own_dialog(args)
+    if shown is not False:
+        return shown
     result = run(['zenity', *args], check=False, env=themed())
     return result.stdout.rstrip('\n') if result.returncode == 0 else None
 
 
 def markup(text, colour=None):
-    """Words for zenity's --text, which reads Pango markup; optionally in one of the Workspace colours."""
+    """Words for zenity's --text, which reads Pango markup; optionally in one of the Workspace colours, and every role
+    word, mention of the human and time in its own."""
+    if PALETTE:
+        return PALETTE.pango(clean(text), base=colour, bold=False)
     text = html.escape(clean(text), quote=False)
     return f'<span foreground="{colour}">{text}</span>' if colour else text
 
@@ -1661,7 +1755,7 @@ def log_row(row):
     tone = next((name for name, pattern in LOG_TONES if pattern.search(text)), '')
     line = paint(match[1], BLUE) + '  ' + colour(text, TONES[tone])
     if rest:
-        line += paint(' · ', WHITE) + (paint(rest, FOR_YOU) if LOG_FOR_YOU.search(text) else colour(rest, GREY, names=False))
+        line += paint(' · ', WHITE) + (colour(rest, FOR_YOU) if LOG_FOR_YOU.search(text) else colour(rest, GREY))
     return line
 
 
@@ -1674,8 +1768,8 @@ def talk_row(row):
     if re.match(r'\s*\[(?:relay|orchestrator|researcher|auditor|coder|human)\b[^\]]*\]\s*$', row):
         return colour(row, GREY)  # The bracket the relay put on top of a message.
     if re.match(r'\s*(?:PAIR[-_ ][A-Z]+\b|READY\b|---\s*$)', row):
-        return paint(row, WHITE)
-    return paint(row, FOR_YOU, bold=False)
+        return colour(row, WHITE)
+    return colour(row, FOR_YOU, bold=False, you=False)  # Words between agents: their "you" is an agent.
 
 
 def view(directory, what, follow=False):
@@ -2510,8 +2604,13 @@ class Relay:
             self.flag_shown = flag
             if flag:
                 option(os.environ['TMUX_PANE'], '@pair_flag', flag)
+                # The lit flag: its clock time blue like every time; the flash shows @pair_flag dark.
+                amber = '#{:02x}{:02x}{:02x}'.format(*AMBER)
+                lit = TIMES.sub(lambda m: '#[fg=#{:02x}{:02x}{:02x}]{}#[fg={}]'.format(*BLUE, m[0], amber), flag)
+                option(os.environ['TMUX_PANE'], '@pair_flag_lit', lit)
             else:
-                tmux('set-option', '-p', '-u', '-t', os.environ['TMUX_PANE'], '@pair_flag', check=False)
+                for name in ('@pair_flag', '@pair_flag_lit'):
+                    tmux('set-option', '-p', '-u', '-t', os.environ['TMUX_PANE'], name, check=False)
 
     def label(self, role):
         return role.title() + ' (' + self.config['roles'][role]['label'] + ')'
@@ -3559,8 +3658,8 @@ class Relay:
         if shutdown:
             self.power_off()
         release(self.dir, self.config)  # Right-click → Pair two agents… can pair the same agents again.
-        print('\nThe relay has stopped. Close this pane when you are done; pair again for a new task.\nConversation: '
-              + str(self.dir / 'conversation.md'), flush=True)
+        print('\n' + colour('The relay has stopped. Close this pane when you are done; pair again for a new task.', WHITE)
+              + '\n' + paint('Conversation: ' + str(self.dir / 'conversation.md'), GREY), flush=True)
         while True:
             time.sleep(3600)
 
@@ -7040,8 +7139,11 @@ def main():
                       ('Relay → Coder', '', 'note', '(Relay note: your last turn ended without a report. Carry on…)'),
                       ('✓ Finished: the orchestrator ended the relay with PAIR-DONE.', 'done', '', ''),
                       ('The PC shuts down at 05:12', 'shutdown', 'to keep it on: Keep the PC on in the notification, or right-click → Pairing agents → Relay controls', '')]
+            sample[9:9] = [('Researcher → Orchestrator', '', 'reply to your request #3', 'Per site is safer; the auditor can check it.'),
+                           ('Auditor → Coder', '', 'request #5 · a reply is expected', 'Train T3; the coder waits 40 minutes.')]
             for text, tone, detail, message in sample:
-                print('\n'.join(strip_lines(text, tone, detail, message)))
+                for_you = text.startswith(('Note for you', 'The orchestrator asks you'))
+                print('\n'.join(strip_lines(text, tone, detail, message, for_you=for_you)))
         elif args.command == 'view':
             view(args.pair, args.what, args.follow)
         elif args.command == 'models':
@@ -7066,8 +7168,10 @@ def main():
             directory, role = (args.pair, None) if args.pair else hook_target()
             if not directory or not (Path(directory) / 'status.json').is_file():
                 raise ValueError('Not in an agent pair: give the pair folder.')
-            print(json.dumps(read_json(Path(directory) / 'status.json', {}), indent=2) if args.json
-                  else status_text(Path(directory), role))
+            text = json.dumps(read_json(Path(directory) / 'status.json', {}), indent=2) if args.json else status_text(Path(directory), role)
+            if not args.json and sys.stdout.isatty() and not os.environ.get('NO_COLOR'):
+                text = '\n'.join(colour(line, WHITE) for line in text.split('\n'))
+            print(text)
         elif args.command == 'end':
             end(args.pair)
         elif args.command == 'revive':

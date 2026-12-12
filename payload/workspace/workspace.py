@@ -8,6 +8,7 @@ import contextlib
 import fcntl
 import hashlib
 import html
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -35,6 +36,22 @@ CLAUDE_HOME = Path(os.environ.get('CLAUDE_CONFIG_DIR') or HOME / '.claude').expa
 CODEX_HOME = Path(os.environ.get('CODEX_HOME') or HOME / '.codex').expanduser()
 # The Workspace's own dialog look (pure black, bold, the terminal's colours); file choosers keep GNOME's.
 THEME = HOME / '.local/share/workspace/dialog-theme'
+# The one palette and its painters, and the Workspace's own list and form dialog, which shows colour in
+# its heading and rows where zenity's list cannot.
+LISTBOX = Path(os.environ.get('WORKSPACE_LISTBOX', Path(__file__).with_name('listbox.py')))
+
+
+def _load_palette():
+    try:
+        spec = importlib.util.spec_from_file_location('workspace_palette', Path(__file__).with_name('palette.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except (OSError, ImportError, AttributeError):
+        return None
+
+
+PALETTE = _load_palette()
 # Workspaces closed with X (or by the PC going off) come back as they were: the Workspaces list shows the
 # open ones and the last five closed; older ones are forgotten.
 RECENT = 5
@@ -101,24 +118,102 @@ def themed():
 
 
 def markup(text):
-    """Plain words for zenity's --text, which reads Pango markup."""
+    """Plain words for a dialog's text (Pango markup), every role word, mention of the human and time in its palette
+    colour (wherever the word is, it is coloured)."""
+    if PALETTE:
+        return PALETTE.pango(clean(text))
     return html.escape(clean(text), quote=False)
 
 
 def grey(text):
+    """A side remark: grey, its role words and times still in their colours."""
+    if PALETTE:
+        return PALETTE.pango(clean(text), base=PALETTE.SIDE, bold=False)
     return '<span foreground="#9698a8">' + markup(text) + '</span>'
 
 
+class Coloured(str):
+    """A list cell coloured by its own rule: the str is its plain words (zenity and the tests see those), .markup its
+    GTK markup, which choose() shows as it is."""
+
+    def __new__(cls, words, markup_text):
+        cell = super().__new__(cls, words)
+        cell.markup = markup_text
+        return cell
+
+
+def last_used(moment):
+    """The Workspaces list's "Last used" cell for a closed workspace: its age green under a
+    day, coral from "1 day ago" on (dates too). An open one shows active_label() instead."""
+    words = ago(moment)
+    if not PALETTE:
+        return words
+    colour = PALETTE.AGE_TODAY if time.time() - moment < 86400 else PALETTE.AGE_OLDER
+    return Coloured(words, f'<span foreground="{colour}">{html.escape(words, quote=False)}</span>')
+
+
+def active_label(label):
+    """'Active · Workspace 2' with "Active" in blue: the blue of Active and Working in the pane labels."""
+    words = 'Active · ' + clean(label)
+    if not PALETTE:
+        return words
+    return Coloured(words, f'<span foreground="{PALETTE.ACTIVE}">Active</span> · ' + html.escape(clean(label), quote=False))
+
+
+def own_dialog(spec):
+    """The Workspace's own list or form dialog (listbox.py). Returns (exit code, printed text), or None when it cannot
+    run here (no GTK 4 for Python), so the caller falls back to zenity."""
+    if not LISTBOX.is_file():
+        return None
+    try:
+        result = subprocess.run([sys.executable, str(LISTBOX)], input=json.dumps(spec), text=True, capture_output=True,
+                                env=themed(), check=False)
+    except OSError:
+        return None
+    if result.returncode not in (0, 1):
+        return None  # It could not start (exit 3): zenity shows the same thing without colour.
+    return result.returncode, result.stdout.rstrip('\n')
+
+
+def markup_lines(text):
+    """Like markup(), but keeping the text's own lines (markup() turns a line break into a space, which had put the
+    relay status box and the pairing summary on one line; found in Codex's inventory, 2026-12-12)."""
+    return '\n'.join(markup(line) for line in str(text).split('\n'))
+
+
 def dialog(kind, title, text='', *extra):
+    """A message (info, error) or a typing box (entry), in the Workspace's own dialog so its buttons carry their
+    colours like every other box; zenity when that cannot run."""
+    options = dict(option[2:].split('=', 1) for option in extra if option.startswith('--') and '=' in option)
+    if PALETTE and kind in ('info', 'error', 'entry') and set(options) <= {'entry-text', 'width'}:
+        spec = {'title': '', 'window_title': title, 'text': markup_lines(text) if kind != 'entry' else '',
+                'ok': 'OK', 'cancel': 'Cancel' if kind == 'entry' else None}
+        if kind == 'entry':
+            spec['fields'] = [{'label': markup(text), 'text': options.get('entry-text', '')}]
+            spec['height'] = -1  # As tall as the box needs (a list's default left an empty block under it).
+        if 'width' in options:
+            spec['width'] = int(options['width'])
+        found = own_dialog(spec)
+        if found is not None:
+            return found[1] if found[0] == 0 else None
     # Message dialogs read markup; an entry's prompt is shown as it is.
-    shown = clean(text) if kind == 'entry' else markup(text)
+    shown = clean(text) if kind == 'entry' else markup_lines(text)
     result = run(['zenity', '--' + kind, '--title=' + title, '--text=' + shown, *extra], check=False, env=themed())
     return result.stdout.rstrip('\n') if result.returncode == 0 else None
 
 
 def choose(title, rows, columns=('Action',), extra=(), ok_label='Open', text='', width=850):
-    """A list to pick from; text (markup) goes above it. Short lists get a short dialog."""
+    """A list to pick from; text (markup) goes above it. Short lists get a short dialog. The heading and every row show
+    role words and times in their colours (the Workspace's own dialog); zenity, without colour, if that cannot run."""
     height = min(470, 150 + 33 * max(len(rows), 3) + (35 if text else 0))
+    if PALETTE:
+        buttons = [option.split('=', 1)[1] for option in extra if option.startswith('--extra-button=')]
+        found = own_dialog({'title': PALETTE.pango(clean(title)), 'window_title': clean(title), 'text': text,
+                            'rows': [[clean(row[0])] + [value.markup if isinstance(value, Coloured) else PALETTE.pango(clean(value))
+                                                        for value in row[1:]] for row in rows],
+                            'ok': ok_label, 'extra': buttons, 'width': width, 'height': height})
+        if found is not None:
+            return found[1] or None
     # Without words of its own, zenity says "Select items from the list below."; a one-pixel line says nothing.
     args = ['zenity', '--list', '--title=' + title, f'--width={width}', f'--height={height}',
             '--text=' + (text or '<span size="1">\u200c</span>'), '--column=ID', *['--column=' + c for c in columns],
@@ -984,7 +1079,7 @@ def workspace_entries():
         folder, identifier = s['session_path'], 'session:' + s['session_id']
         selections[identifier] = {'folder': folder, 'session': s['session_id']}
         # Last used: an open one is Active, with the number its window title shows (two in one folder stay apart).
-        rows.append((identifier, Path(folder).name, 'Active · ' + workspace_label(s), parent(folder)))
+        rows.append((identifier, Path(folder).name, active_label(workspace_label(s)), parent(folder)))
     open_keys = {s['@workspace_key'] for s in live}
     closed = sorted((r for r in saved if r['key'] not in open_keys and r.get('closed') and Path(r['folder']).is_dir()),
                     key=lambda r: -r['closed'])
@@ -996,7 +1091,7 @@ def workspace_entries():
 
 
 def closed_row(record):
-    return ('saved:' + record['key'], Path(record['folder']).name, ago(record['closed']), parent(record['folder']))
+    return ('saved:' + record['key'], Path(record['folder']).name, last_used(record['closed']), parent(record['folder']))
 
 
 def parent(folder):
@@ -2124,7 +2219,7 @@ def resources(target, what='usage'):
             return
     if what == 'jobs':
         tmux('new-window', '-t', source['session'] + ':', '-n', name, '-c', source['root'],
-             'watch -n 5 ' + shlex.quote(str(HOME / '.local/bin/agent-budget')))
+             'CLICOLOR_FORCE=1 watch --color -n 5 ' + shlex.quote(str(HOME / '.local/bin/agent-budget')))  # In the palette's colours.
         tmux('display-message', '-d', '5000', 'Agent jobs is a tab: click another tab above to go back; Ctrl+C closes it')
         return
     # htop's own q closes the whole tab, wherever the view is by then.

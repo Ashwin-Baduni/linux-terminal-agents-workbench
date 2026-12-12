@@ -1,7 +1,8 @@
 /*
   The Workspace's dialogs (zenity), in the clipboard list's look: pure black with faint edges, bold text,
   and the terminal's colours, each keeping its meaning. Loaded only by our dialogs (their own config folder).
-    chosen row, default button  rose  #ff91c8  (the Workspace's "You")
+    chosen row, button under the pointer  rose  #ff91c8  (the Workspace's "You")
+    button edges at rest: faint blue / green / amber by what the button does (see Buttons below)
     text #e4e4e4 · particulars #9698a8 · quiet #6c7086 · edges #2f2f2f · red #ff5555
 */
 :root {
@@ -36,6 +37,10 @@ window.messagedialog .message-area > .heading-bin label { font-size: 1.15em; fon
 window.messagedialog .message-area label { color: #e4e4e4; }
 window.messagedialog .message-area box > label, window.messagedialog .message-area frame > label { color: #9698a8; }
 window.messagedialog .message-area box > image + label { color: #e4e4e4; }
+/* Field names in the Workspace's own form (listbox.py, 2026-12-12): white, like zenity's form field names. */
+window.messagedialog .message-area box > label.field-name { color: #e4e4e4; }
+/* A message's sentence in the own dialog (a note, an error, a yes/no question): white, like zenity's beside its icon. */
+window.messagedialog .message-area box > label.message-words { color: #e4e4e4; }
 
 /* Lists: no grey slab, roomy bold rows; the chosen row in rose with a 3px rose bar, as in the clipboard list. */
 columnview, columnview > listview, scrolledwindow { background-color: #000000; }
@@ -57,7 +62,12 @@ columnview > listview > row:selected { background-color: #1c1c1c; color: #ff91c8
 columnview:focus:focus-visible { outline: none; }
 scrolledwindow undershoot { background: none; box-shadow: none; }
 
-/* Buttons: dark with a faint edge; the dialog's main answer (OK, Open, Yes: zenity adds it second) in rose. */
+/* Buttons: dark, plain text, a FAINT edge in the colour of what they do, all rose on hover.
+     blue  the action the box offers (Open, Choose, Start, Send)   green  New, Create, OK, Yes
+     amber Cancel, No, Close, Keep (held back; red means needs you) plain  Back, Other
+   The Workspace's own dialog (window class "own") names each button's kind (tint-*, palette.button_kind); zenity's
+   are told by place: its first button holds back, a lone one is OK, the second goes ahead. Every rule below has the
+   same weight on purpose, so the later one wins: place, then kind, then hover. */
 window.messagedialog .response-area { padding: 18px 24px 22px; border-spacing: 10px; }
 window.messagedialog .response-area > button {
   background-color: #0e0e0e;
@@ -69,8 +79,14 @@ window.messagedialog .response-area > button {
   min-height: 22px;
   font-weight: bold;
 }
-window.messagedialog .response-area > button:hover { background-color: #1c1c1c; border-color: #4a4a4a; }
-window.messagedialog .response-area > button:nth-child(2), window.messagedialog .response-area > button:only-child { color: #ff91c8; border-color: #ff91c8; }
+window.messagedialog .response-area > button:first-child { border-color: alpha(#f9e2af, 0.42); }
+window.messagedialog .response-area > button:nth-child(2) { border-color: alpha(#89b4fa, 0.42); }
+window.messagedialog .response-area > button:only-child { border-color: alpha(#a6e3a1, 0.42); }
+window.messagedialog .response-area > button.tint-go { border-color: alpha(#89b4fa, 0.42); }
+window.messagedialog .response-area > button.tint-yes { border-color: alpha(#a6e3a1, 0.42); }
+window.messagedialog .response-area > button.tint-hold { border-color: alpha(#f9e2af, 0.42); }
+window.messagedialog .response-area > button.tint-plain { border-color: #2f2f2f; }
+window.messagedialog .response-area > button:hover { background-color: alpha(#ff91c8, 0.14); border-color: #ff91c8; color: #ff91c8; }
 window.messagedialog .response-area > button:focus:focus-visible { outline: 2px solid #4a4a4a; outline-offset: 1px; }
 
 /* Typing boxes and drop-downs, like the clipboard list's search box: no blue ring. */

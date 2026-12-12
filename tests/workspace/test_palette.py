@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""The one palette (palette.py) and everything that must agree with it: the colours are the same everywhere.
+Run: tests/run.py palette (or run this file directly)."""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import stat
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import support  # noqa: E402
+
+HOME = support.home()   # the staged home, never the real one
+WS = HOME / '.local/share/workspace'
+sys.path.insert(0, str(WS))
+import palette  # noqa: E402
+
+
+def load(name, path):
+    loader = importlib.machinery.SourceFileLoader(name, str(path))
+    spec = importlib.util.spec_from_loader(name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+class Painters(unittest.TestCase):
+    def test_every_role_word_in_any_form_is_coloured(self):
+        for word, role in (('Orchestrator', 'orchestrator'), ("the coder's", 'coder'), ('auditors', 'auditor'),
+                           ('RESEARCHER', 'researcher'), ('you', 'you'), ('Your', 'you')):
+            self.assertIn(palette.ROLES[role], palette.pango(word), word)
+            self.assertIn(palette.ROLES[role], palette.tmux(word), word)
+
+    def test_times_are_blue(self):
+        for text in ('at 14:30', 'at 14:30:05', 'a 15-minute warning', 'waits 20 minutes', 'PAIR-WAIT 40m', '1.5 hours'):
+            self.assertIn(palette.TIME, palette.pango(text), text)
+
+    def test_an_agents_own_request_is_not_the_human(self):
+        self.assertNotIn(palette.ROLES['you'], palette.pango('reply to your request #3'))
+
+    def test_each_painter_escapes_for_its_target(self):
+        self.assertEqual(palette.pango('a < b & c'), 'a &lt; b &amp; c')
+        self.assertEqual(palette.tmux('issue #3'), 'issue ##3')
+        tricky = 'Ask the coder <b>#5</b> & the auditor at 09:15'
+        self.assertEqual(palette.plain(palette.pango(tricky)), tricky)
+        self.assertEqual(re.sub(r'#\[[^\]]*\]', '', palette.tmux(tricky)).replace('##', '#'), tricky)
+        self.assertEqual(re.sub(r'\x1b\[[0-9;]*m', '', palette.ansi(tricky)), tricky)  # A terminal shows < as it is.
+
+    def test_a_tmux_row_returns_to_its_own_style_after_a_word(self):
+        # After a coloured word the row goes back to its own colour: white, or rose on the row under the pointer.
+        self.assertEqual(palette.tmux('Ask the orchestrator'), 'Ask the #[fg=#cba6f7]orchestrator#[fg=default]')
+
+    def test_status_words_in_a_tool_line(self):
+        line = palette.terminal('verdict: STOP · CAUTION · fits · does NOT fit')
+        for colour in (palette.PROBLEM, palette.PAUSED, palette.DONE):
+            r, g, b = palette.rgb(colour)
+            self.assertIn(f'38;2;{r};{g};{b}m', line)
+        # ai-memory status: "ok" green, "not listed" red; a plain "not" in a sentence stays as it is.
+        red, green = ('38;2;{};{};{}m'.format(*palette.rgb(c)) for c in (palette.PROBLEM, palette.DONE))
+        self.assertIn(green + 'ok', palette.terminal('notes  (30 notes)  ~/projects/notes  ok'))
+        self.assertIn(red + 'not listed', palette.terminal('-  not listed in ~/ai-memory/MEMORY.md'))
+        self.assertNotIn(red, palette.terminal('it is not here'))
+        self.assertIn('38;2;{};{};{}m13:02:17'.format(*palette.rgb(palette.TIME)),
+                      palette.terminal('agent-budget 13:02:17   verdict: OK'))
+
+    def test_no_colour_for_a_pipe_or_with_no_color(self):
+        class Pipe:
+            def isatty(self):
+                return False
+
+        class Tty:
+            def isatty(self):
+                return True
+        saved = {k: os.environ.pop(k, None) for k in ('NO_COLOR', 'CLICOLOR_FORCE')}
+        try:
+            self.assertFalse(palette.wanted(Pipe()))
+            self.assertTrue(palette.wanted(Tty()))
+            os.environ['NO_COLOR'] = '1'
+            self.assertFalse(palette.wanted(Tty()))
+            del os.environ['NO_COLOR']
+            os.environ['CLICOLOR_FORCE'] = '1'
+            self.assertTrue(palette.wanted(Pipe()))
+        finally:
+            os.environ.pop('CLICOLOR_FORCE', None)
+            for key, value in saved.items():
+                if value is not None:
+                    os.environ[key] = value
+
+
+class Agreement(unittest.TestCase):
+    """The places that cannot import palette.py hold copies; they must say the same."""
+
+    def test_the_pane_labels_use_the_role_colours(self):
+        conf = (HOME / '.config/tmux/workspace.conf').read_text()
+        line = next(l for l in conf.splitlines() if l.startswith('set -g pane-border-format'))
+        for label, role in (('Orchestrator', 'orchestrator'), ('Researcher', 'researcher'), ('Auditor', 'auditor')):
+            found = re.search(r'#\{==:#\{@role_label\},' + label + r'\},#\[fg=(#[0-9a-f]{6})\]', line)
+            self.assertEqual(found[1], palette.ROLES[role], label)
+        self.assertIn('#[fg=' + palette.ROLES['coder'] + ']', line)  # The last branch: the coder.
+
+    def test_the_terminal_theme_is_the_palette(self):
+        theme = (HOME / '.config/ghostty/themes/amoled-black').read_text()
+        slots = dict(re.findall(r'^palette = (\d+)=(#[0-9a-f]{6})$', theme, re.M))
+        self.assertEqual({int(k): v for k, v in slots.items()}, palette.TERMINAL)
+
+    def test_the_relay_takes_its_colours_from_the_palette(self):
+        relay = load('agent_pair_under_test', HOME / '.local/bin/agent-pair')
+        self.assertEqual(relay.ROLE_HEX, palette.ROLES)
+        self.assertEqual(relay.BLUE, palette.rgb(palette.TIME))
+        self.assertEqual(relay.TONES['problem'], palette.rgb(palette.PROBLEM))
+        self.assertEqual(relay.TIMES.pattern, palette.TIMES.pattern)  # One idea of a time (2026-12-12).
+        self.assertIn('38;2;{};{};{}m40m'.format(*palette.rgb(palette.TIME)), relay.colour('PAIR-WAIT 40m', relay.WHITE))
+
+    def test_the_menu_takes_its_colours_from_the_palette(self):
+        menu = load('menu_under_test', WS / 'menu.py')
+        self.assertEqual({k: v for k, v in menu.ROLE_COLOURS.items() if k != 'relay'}, palette.ROLES)
+        self.assertEqual(menu.TIME_COLOUR, palette.TIME)
+        self.assertIn('#[fg=#6cf3dc]Researcher', menu.tmux_label('Researcher · Agent 2'))
+
+    def test_a_box_that_needs_him_says_so_in_red(self):
+        menu = load('menu_under_test', WS / 'menu.py')
+
+        class Ws:
+            markup = staticmethod(palette.pango)
+        head = menu.headed(Ws, '14:32', 'auditor', 'Auditor · Agent 3', 'cannot go on without you')
+        self.assertIn(f'<span foreground="{palette.TIME}"><b>14:32</b></span>', head)
+        self.assertIn(f'<span foreground="{palette.ROLES["auditor"]}">', head)
+        self.assertIn(f'<span foreground="{palette.PROBLEM}"><b>cannot go on without ', head)
+        self.assertIn(palette.ROLES['you'], head.rsplit('without', 1)[1])  # "you" keeps the human's rose.
+
+
+class TwentyFourHourClock(unittest.TestCase):
+    """Times only on the 24-hour clock, everywhere ("17:35", no other format)."""
+
+    def test_terminals_and_the_desktop_use_a_24_hour_time_locale(self):
+        # The installer merges this block into ~/.bashrc; staging writes files only, so read the block itself.
+        bashrc = (support.REPO / 'payload/terminal/shell/bashrc.sh').read_text()
+        session = (HOME / '.config/environment.d/50-time-24h.conf').read_text()
+        shell = re.search(r'^export LC_TIME=(\S+)$', bashrc, re.M)[1]
+        desktop = re.search(r'^LC_TIME=(\S+)$', session, re.M)[1]
+        self.assertEqual(shell, desktop)
+        import subprocess
+        fmt = subprocess.run(['locale', 't_fmt', 'd_t_fmt'], capture_output=True, text=True,
+                             env=dict(os.environ, LC_ALL='', LC_TIME=shell)).stdout
+        self.assertIn('%H', fmt)
+        for twelve in ('%I', '%p', '%r', '%l'):
+            self.assertNotIn(twelve, fmt)
+
+    def test_the_prompt_clock_is_24_hour(self):
+        toml = (HOME / '.config/starship.toml').read_text()
+        self.assertIn('time_format = "%H:%M"', toml)
+        self.assertNotIn('use_12hr = true', toml)
+
+    def test_claudes_theme_uses_the_meaning_colours(self):
+        overrides = json.loads((HOME / '.claude/themes/amoled.json').read_text())['overrides']
+        self.assertEqual((overrides['success'], overrides['error'], overrides['warning'], overrides['briefLabelYou']),
+                         (palette.DONE, palette.PROBLEM, palette.PAUSED, palette.ROLES['you']))
+
+
+class Lists(unittest.TestCase):
+    """workspace.choose() shows rows in colour through the own dialog, and falls back to zenity when it cannot run."""
+
+    def fake(self, code, printed=''):
+        folder = Path(tempfile.mkdtemp())
+        seen = folder / 'spec.json'
+        script = folder / 'listbox.py'
+        script.write_text(f'import sys\nopen({str(seen)!r}, "w").write(sys.stdin.read())\n'
+                          f'print({printed!r}) if {printed!r} else None\nsys.exit({code})\n')
+        script.chmod(script.stat().st_mode | stat.S_IEXEC)
+        return script, seen
+
+    def workspace(self, listbox):
+        os.environ['WORKSPACE_LISTBOX'] = str(listbox)
+        try:
+            return load('workspace_under_test', WS / 'workspace.py')
+        finally:
+            del os.environ['WORKSPACE_LISTBOX']
+
+    def test_rows_reach_the_own_dialog_in_colour(self):
+        script, seen = self.fake(0, 'b')
+        ws = self.workspace(script)
+        chosen = ws.choose('Four agents · Researcher', [('a', 'Agent 2 · Codex'), ('b', "Answer the orchestrator's question")],
+                           extra=('--extra-button=Back',), ok_label='Choose')
+        self.assertEqual(chosen, 'b')
+        spec = json.loads(seen.read_text())
+        self.assertIn(palette.ROLES['researcher'], spec['title'])
+        self.assertIn(palette.ROLES['orchestrator'], spec['rows'][1][1])
+        self.assertEqual((spec['ok'], spec['extra']), ('Choose', ['Back']))
+
+    def test_when_the_own_dialog_cannot_run_zenity_is_used(self):
+        script, _ = self.fake(3)
+        ws = self.workspace(script)
+        calls = []
+        ws.run = lambda args, **kw: (calls.append(args), type('R', (), {'stdout': 'x\n', 'returncode': 0})())[1]
+        self.assertEqual(ws.choose('Pick', [('x', 'Row')]), 'x')
+        self.assertEqual(calls[0][0], 'zenity')
+
+    def test_notes_and_typing_boxes_use_the_own_dialog_too(self):
+        # 2026-12-12: so their buttons carry their colours like every other box; zenity when it cannot run.
+        script, seen = self.fake(0)
+        ws = self.workspace(script)
+        self.assertEqual(ws.dialog('info', 'Workspace', 'Saved at 17:35.'), '')
+        spec = json.loads(seen.read_text())
+        self.assertEqual((spec['ok'], spec['cancel'], 'rows' in spec, 'fields' in spec), ('OK', None, False, False))
+        self.assertIn(palette.TIME, spec['text'])
+        script, seen = self.fake(0, 'notes.md')
+        ws = self.workspace(script)
+        self.assertEqual(ws.dialog('entry', 'Rename', 'New name:', '--entry-text=old.md'), 'notes.md')
+        spec = json.loads(seen.read_text())
+        self.assertEqual((spec['cancel'], spec['fields'][0]['text']), ('Cancel', 'old.md'))
+        script, _ = self.fake(3)
+        ws = self.workspace(script)
+        calls = []
+        ws.run = lambda args, **kw: (calls.append(args), type('R', (), {'stdout': '', 'returncode': 0})())[1]
+        ws.dialog('error', 'Workspace', 'It failed.')
+        self.assertEqual(calls[0][:2], ['zenity', '--error'])
+
+    def test_the_relays_question_uses_the_own_dialog(self):
+        script, seen = self.fake(0)
+        os.environ['WORKSPACE_LISTBOX'] = str(script)
+        try:
+            relay = load('agent_pair_question', HOME / '.local/bin/agent-pair')
+            self.assertEqual(relay.dialog('--question', '--width=440', '--title=Unpair', '--text=End this relay?',
+                                          '--ok-label=Unpair', '--cancel-label=Keep the relay'), '')
+        finally:
+            del os.environ['WORKSPACE_LISTBOX']
+        spec = json.loads(seen.read_text())
+        self.assertEqual((spec['ok'], spec['cancel'], spec['window_title'], spec['text']),
+                         ('Unpair', 'Keep the relay', 'Unpair', 'End this relay?'))
+
+
+class ButtonsAndAges(unittest.TestCase):
+    """Buttons by what they do (a faint edge, rose on hover); ages in the Workspaces list."""
+
+    def test_each_label_has_its_kind(self):
+        kinds = {label: palette.button_kind(label) for label in (
+            'Open', 'Choose', 'Start', 'Send answer', 'Pair', 'Unpair', 'Stop both agents', 'New', 'Create', 'OK',
+            'Yes', 'Cancel', 'No', 'Close', 'Keep the relay', 'Back', 'Other folder')}
+        self.assertEqual({k for k, v in kinds.items() if v == 'go'},
+                         {'Open', 'Choose', 'Start', 'Send answer', 'Pair', 'Unpair', 'Stop both agents'})
+        self.assertEqual({k for k, v in kinds.items() if v == 'yes'}, {'New', 'Create', 'OK', 'Yes'})
+        self.assertEqual({k for k, v in kinds.items() if v == 'hold'}, {'Cancel', 'No', 'Close', 'Keep the relay'})
+        self.assertEqual({k for k, v in kinds.items() if v == 'plain'}, {'Back', 'Other folder'})
+        self.assertEqual(palette.BUTTON_COLOURS['hold'], palette.PAUSED)  # Amber, never red (red = needs you).
+
+    def test_the_stylesheet_tints_at_rest_and_turns_rose_on_hover(self):
+        css = (WS / 'dialog-theme/gtk-4.0/gtk.css').read_text()
+        rules = [line for line in css.splitlines() if line.startswith('window.messagedialog .response-area > button')]
+        tints = {kind: next(l for l in rules if f'button.tint-{kind} ' in l) for kind in ('go', 'yes', 'hold')}
+        for kind, rule in tints.items():
+            self.assertIn(f'alpha({palette.BUTTON_COLOURS[kind]}, ', rule)
+        hover = next(i for i, l in enumerate(rules) if 'button:hover' in l)
+        self.assertIn(f'color: {palette.ROLES["you"]}', rules[hover])
+        self.assertIn(f'border-color: {palette.ROLES["you"]}', rules[hover])
+        # Same weight for every rule, so the order decides: hover after every edge rule.
+        self.assertGreater(hover, max(rules.index(rule) for rule in tints.values()))
+        self.assertFalse(any(palette.ROLES['you'] in l for l in rules if ':hover' not in l))  # No rose at rest.
+        self.assertIn('label.message-words { color: #e4e4e4; }', css)  # A note's words are white.
+
+    def test_the_workspaces_list_colours_active_and_ages(self):
+        ws = load('workspace_ages', WS / 'workspace.py')
+        now = __import__('time').time()
+        active = ws.active_label('Workspace 2')
+        self.assertEqual(active, 'Active · Workspace 2')  # Plain words for zenity and the tests.
+        self.assertIn(f'<span foreground="{palette.TIME}">Active</span>', active.markup)
+        for seconds, colour in ((600, palette.DONE), (23 * 3600, palette.DONE), (86400 + 60, palette.ROLES['coder']),
+                                (20 * 86400, palette.ROLES['coder'])):
+            self.assertIn(colour, ws.last_used(now - seconds).markup, seconds)
+        self.assertNotIn(palette.TIME, ws.last_used(now - 3600).markup)  # An age is not a clock time.
+
+
+if __name__ == '__main__':
+    unittest.main()

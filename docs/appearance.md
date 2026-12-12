@@ -9,7 +9,10 @@ The repository contains the actual configuration files. They remain readable so 
 | Padding | 12 px horizontal, 8 px vertical | Ghostty config |
 | Background / text | `#000000` / `#ffffff` | `payload/terminal/ghostty/themes/amoled-black` |
 | Selection | `#3f3f3f` with white text | Ghostty theme |
-| Accent palette | Catppuccin Mocha on pure black | Ghostty theme |
+| The terminal's 16 colours | The Workspace palette, each slot with its meaning: red problem `#ff5555`, green finished `#a6e3a1`, yellow paused `#f9e2af`, blue time `#89b4fa`, magenta orchestrator, cyan researcher, white text `#e4e4e4`, grey side remarks `#9698a8`; bright red coder, bright yellow auditor, bright magenta you `#ff91c8` | Ghostty theme |
+| Prompt | Directory, branch and host white; the time and how long a command took blue; the user rose; the prompt sign green after success, red after a failure | `payload/terminal/starship.toml` |
+| One palette | Every colour by meaning, in one file the Workspace, the relay and the tools read; the hand-written copies (tmux labels, Ghostty theme, Claude theme) are tested against it | `payload/workspace/palette.py` |
+| Clock | 24-hour everywhere: `LC_TIME=C.UTF-8` for terminals and the desktop session, GNOME's clock set to 24h, the prompt's `%H:%M` | `payload/terminal/shell/bashrc.sh`, `payload/terminal/environment.d/50-time-24h.conf`, `payload/terminal/gsettings.json` |
 | Working / finished | `#89b4fa` / `#a6e3a1` | `payload/workspace/tmux/workspace.conf` |
 | Needs you (permission, question, stuck, error) | `#ff5555` | Workspace tmux config |
 | Ready / stopped | `#9698a8` / `#6c7086` | Workspace tmux config |
@@ -19,7 +22,7 @@ The repository contains the actual configuration files. They remain readable so 
 | PC shutdown after the relays, and a paused relay | Pale amber `#f9e2af` | The relay strip, its label and the pane labels |
 | Right-click menus | The item under the pointer rose `#ff91c8` and bold on a dark row `#1c1c1c` | Both tmux configs |
 | Directory buttons | Up green, Actions rose, Close red, bold, along the bottom row | `payload/workspace/yazi-sidebar/init.lua` |
-| Dialogs | Pure black, bold, rose for the chosen row and main button | `payload/workspace/dialog-theme/gtk-4.0/gtk.css` |
+| Dialogs | Pure black, bold, rose for the chosen row; buttons dark with a faint edge by what they do (blue go, green yes, amber hold back, plain back) and rose only under the pointer; the Workspace's own list and form dialog colours role words and times inside its rows too; Workspaces ages green under a day, coral after | `payload/workspace/dialog-theme/gtk-4.0/gtk.css`, `payload/workspace/listbox.py` |
 | GNOME style | Dark Yaru blue, blue accent | `payload/gnome-look/gsettings.json` |
 | Dock | Bottom, 64 px icons, hides when appropriate | GNOME look settings |
 

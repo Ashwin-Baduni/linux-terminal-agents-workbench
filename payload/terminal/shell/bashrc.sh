@@ -24,6 +24,11 @@ alias lt='eza --tree --level=2 --icons --git-ignore'
 # Default text editor (used by yazi, git, Claude Code's Ctrl+G, etc.)
 export EDITOR=micro VISUAL=micro
 
+# Times on the 24-hour clock everywhere ("17:35", no other format). en_US prints
+# "01:02 PM"; C.UTF-8 changes only the clock (month names, date order and week start stay as they were).
+# The desktop gets the same from ~/.config/environment.d/50-time-24h.conf at login; this covers terminals and SSH.
+export LC_TIME=C.UTF-8
+
 # y: open the yazi file browser; when you quit with q, the shell moves to the
 # folder you were in.
 y() {

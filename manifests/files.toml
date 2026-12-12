@@ -84,6 +84,11 @@ target = ".config/starship.toml"
 
 [[file]]
 component = "terminal"
+source = "payload/terminal/environment.d/50-time-24h.conf"
+target = ".config/environment.d/50-time-24h.conf"
+
+[[file]]
+component = "terminal"
 source = "payload/terminal/atuin/config.toml"
 target = ".config/atuin/config.toml"
 mode = "600"
@@ -233,6 +238,16 @@ target = ".local/share/workspace/workspace.py"
 component = "workspace"
 source = "payload/workspace/menu.py"
 target = ".local/share/workspace/menu.py"
+
+[[file]]
+component = "workspace"
+source = "payload/workspace/palette.py"
+target = ".local/share/workspace/palette.py"
+
+[[file]]
+component = "workspace"
+source = "payload/workspace/listbox.py"
+target = ".local/share/workspace/listbox.py"
 
 [[file]]
 component = "workspace"

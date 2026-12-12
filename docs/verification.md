@@ -1,8 +1,8 @@
 # Verification record
 
-## Latest offline run — 2026-12-11
+## Latest offline run — 2026-12-12
 
-These suites ran for "Official release v2". Each installed that checkout into a scratch home with every component staged, the optional OpenCode one included.
+These suites ran for "Official release v2.0.1". Each installed that checkout into a scratch home with every component staged, the optional OpenCode one included.
 
 | Suite | Result |
 |---|---|
@@ -18,6 +18,8 @@ These suites ran for "Official release v2". Each installed that checkout into a 
 | An agent started inside another agent's pane | 2 passed |
 | Right-click menus, every path, the answer and notes boxes and the tool tabs | 33 passed |
 | Right-click menus in a real tmux client | 9 passed, 1 skipped (it applies only while Pair four agents is switched off) |
+| The one palette and every copy of it, buttons, Workspaces ages, the 24-hour clock | 22 passed |
+| The Workspace's own dialog, with real key presses on a private Xvfb display | 11 passed |
 | Four agents, version 3: the reply reader, with 207 real replies | 11 passed |
 | Four agents, version 3: the rules, with a fake clock | 70 passed |
 | Four agents, version 3: the texts agents read match the rules | 4 passed |
@@ -26,10 +28,10 @@ These suites ran for "Official release v2". Each installed that checkout into a 
 | Four agents, version 2: stand-in agents end to end | 9 passed |
 | Relay inputs applied before they are consumed | 10 passed |
 | OpenCode wrapper and sandbox | 48 passed with the online proxy check, 1 skipped because OpenCode itself was not installed |
-| `agent-budget` | 32 of 32 checks passed |
+| `agent-budget` | skipped its checks because other agents' jobs were running; last passed 32 of 32 on 2026-12-11 (since then only its colour block changed) |
 | Offline relay | 169 passed |
 
-The installer and OpenCode suites were run a second time with `WORKBENCH_ONLINE=1` for their online checks. The desktop rehearsal was not repeated for this run, and no relay with real, signed-in agents is part of these tests.
+The installer and OpenCode suites were run a second time with `WORKBENCH_ONLINE=1` for their online checks. Every suite ran with no `DISPLAY` and a `WAYLAND_DISPLAY` that leads nowhere, so no window could open on the real screen. The desktop rehearsal was not repeated for this run, and no relay with real, signed-in agents is part of these tests.
 
 ## Release verification — 2026-10-11
 

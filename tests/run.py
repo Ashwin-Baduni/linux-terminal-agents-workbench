@@ -33,6 +33,7 @@ SUITES = {
     'workspace': ['workspace/check_workspace.py', 'workspace/test_reopen.py', 'workspace/test_agent_names.py',
                   'workspace/test_open_path.py', 'workspace/test_foreign_agent.py'],
     'menu': ['workspace/test_menu.py'],
+    'palette': ['workspace/test_palette.py', 'workspace/test_listbox.py'],
     'menu-live': ['workspace/test_menu_live.py'],
     'four': ['agents/test_four_policy.py', 'agents/test_four_fake.py',
              'agents/v3/test_words.py', 'agents/v3/test_policy.py', 'agents/v3/test_controls.py',

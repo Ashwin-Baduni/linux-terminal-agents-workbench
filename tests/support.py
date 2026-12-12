@@ -32,6 +32,11 @@ def environment(home):
            if key not in ('XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME',
                           'CODEX_HOME', 'CLAUDE_CONFIG_DIR') and not key.startswith('GIT_')}
     env.update(HOME=str(home), WORKBENCH_STAGE=str(home), PYTHONDONTWRITEBYTECODE='1', GIT_CONFIG_NOSYSTEM='1')
+    # No window from a test may reach the real screen. Without DISPLAY and WAYLAND_DISPLAY, GTK still falls back to
+    # the desktop's own Wayland socket, so WAYLAND_DISPLAY names one that does not exist; a test that needs a screen
+    # starts its own virtual display (test_listbox.py uses Xvfb).
+    env.pop('DISPLAY', None)
+    env['WAYLAND_DISPLAY'] = 'workbench-tests-no-screen'
     return env
 
 
