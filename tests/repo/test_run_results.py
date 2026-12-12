@@ -175,6 +175,9 @@ class Runner(unittest.TestCase):
         tests = scratch(self) / 'tests'
         shutil.copytree(TESTS / 'relay/conformance', tests / 'relay/conformance',
                         ignore=shutil.ignore_patterns('__pycache__'))
+        # The engines load agent-pair and its package through the relay tests' loader.
+        shutil.copytree(TESTS / 'relay/legacy_split', tests / 'relay/legacy_split',
+                        ignore=shutil.ignore_patterns('__pycache__', 'traces'))
         (tests / 'support.py').symlink_to(TESTS / 'support.py')
         if unsupported:
             scenarios = tests / 'relay/conformance/conformance_scenarios.py'

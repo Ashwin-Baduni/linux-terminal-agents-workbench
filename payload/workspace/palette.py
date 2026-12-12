@@ -5,17 +5,26 @@ A colour means one thing everywhere. This module is the only place the colours a
 menu.py, workspace.py, listbox.py and agent-pair read them from here, and tests check that the hand-written copies
 (the tmux pane labels in ~/.config/tmux/workspace.conf, the terminal theme, the dialog stylesheet) agree.
 
+Who the roles are (their ids, names and spellings) is written once, in the role catalogue roles.toml (beside this file
+once installed; payload/shared/roles.toml in the repository). The painters build their role words from it, so a role
+added there, with its colour in ROLE_COLOURS, is coloured everywhere with no other edit.
+
 Three painters colour every role word (orchestrator, researcher, auditor, coder; plural and possessive too), every
 mention of the human (you, your) and every clock time or length of time, each for its target:
     pango(text)  dialogs (GTK markup)    tmux(text)  menus and labels (#[fg=...])    ansi(text)  a terminal
 Each escapes the text for its target first, so a stray '<' or '#' never breaks the line."""
+from dataclasses import dataclass
 import html
+from pathlib import Path
 import re
 import sys
+import tomllib
 
 # --- the palette: meaning -> colour -----------------------------------------------------------------------------------
 TIME = '#89b4fa'          # a clock time, a wait's length (in pane labels the same blue is Working)
-ROLES = {
+# One colour per role, under the colour key its catalogue entry names (roles.toml). A new role gets its colour here
+# first: a colour no other meaning has, not close in hue to one.
+ROLE_COLOURS = {
     'orchestrator': '#cba6f7',  # purple
     'researcher': '#6cf3dc',    # teal
     'auditor': '#f5c451',       # gold
@@ -34,16 +43,16 @@ BACKGROUND = '#000000'
 # The terminal's 16 colours (the Ghostty theme amoled-black), each slot carrying a palette meaning so every program
 # that prints in colour speaks the same language: red problem, green finished, yellow paused, blue time, magenta
 # orchestrator, cyan researcher; bright red coder, bright yellow auditor, bright magenta you.
-TERMINAL = {0: EDGE, 1: PROBLEM, 2: DONE, 3: PAUSED, 4: TIME, 5: ROLES['orchestrator'], 6: ROLES['researcher'], 7: TEXT,
-            8: SIDE, 9: ROLES['coder'], 10: '#bdebb9', 11: ROLES['auditor'], 12: '#a6c7fb', 13: ROLES['you'],
-            14: '#afeae0', 15: READ}
+TERMINAL = {0: EDGE, 1: PROBLEM, 2: DONE, 3: PAUSED, 4: TIME, 5: ROLE_COLOURS['orchestrator'],
+            6: ROLE_COLOURS['researcher'], 7: TEXT, 8: SIDE, 9: ROLE_COLOURS['coder'], 10: '#bdebb9',
+            11: ROLE_COLOURS['auditor'], 12: '#a6c7fb', 13: ROLE_COLOURS['you'], 14: '#afeae0', 15: READ}
 
 
 ACTIVE = TIME             # "Active" / "Working": the same blue in the pane labels and the Workspaces list
 # Ages in the Workspaces list: under a day green, a day or more coral, the whole phrase in one colour. Coral is the coder's
 # colour, free in a list where no role names show; a clock time (17:35) stays blue everywhere.
 AGE_TODAY = DONE
-AGE_OLDER = ROLES['coder']
+AGE_OLDER = ROLE_COLOURS['coder']
 
 # Dialog buttons by what they do: a faint edge of this colour at rest, all rose on hover.
 # The first word of the label decides; anything else is the action the box offers (Open, Choose, Start, Send...).
@@ -63,11 +72,110 @@ def rgb(colour):
     return tuple(int(colour[i:i + 2], 16) for i in (1, 3, 5))
 
 
+# --- the roles: the catalogue roles.toml (decision: role-catalogue) ------------------------------------------------------
+class CatalogueError(ImportError):
+    """roles.toml is missing or wrong. An ImportError, so every program that loads this module by path, and guards that
+    load (menu.py, workspace.py, agent-pair, agent-budget, ai-memory), carries on as it does without a palette."""
+
+
+@dataclass(frozen=True)
+class Role:
+    id: str            # stable: relay configs, journals and pane options store it
+    name: str          # how a label shows it
+    colour_key: str    # its key in ROLE_COLOURS
+    colour: str        # the colour itself
+    words: tuple       # every spelling coloured as this role: the id, the name, the aliases (first spelling kept)
+    legacy: tuple      # ids older relay folders stored; resolved by role(), never coloured
+    person: bool       # the person at the screen ("you"): left plain where "you" is an agent
+    exceptions: tuple  # phrases that start with one of its words but do not mean it ("your request")
+
+
+def catalogue_path():
+    """roles.toml beside this file (installed), else in this checkout's payload/shared."""
+    here = Path(__file__).parent
+    for path in (here / 'roles.toml', Path(__file__).resolve().parent.parent / 'shared' / 'roles.toml'):
+        if path.is_file():
+            return path
+    raise CatalogueError(f'the role catalogue roles.toml is missing beside {Path(__file__).name} (in {here})')
+
+
+def load_roles(path=None, colours=None):
+    """The catalogue's roles, in its order, each checked: a role without a colour, or a word two roles claim, would
+    paint a person's words wrongly everywhere, so it stops the import instead (CatalogueError)."""
+    path, colours = Path(path or catalogue_path()), ROLE_COLOURS if colours is None else colours
+    try:
+        data = tomllib.loads(path.read_text(encoding='utf-8'))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise CatalogueError(f'the role catalogue {path.name} cannot be read: {error}') from error
+    if data.get('format') != 1:
+        raise CatalogueError(f'{path.name}: format = 1 expected, found {data.get("format")!r}')
+    roles, owner = [], {}
+    for number, entry in enumerate(data.get('role', []), 1):
+        where = f'{path.name} role #{number}'
+        if not all(isinstance(entry.get(key), str) and entry[key].strip() for key in ('id', 'name', 'colour')):
+            raise CatalogueError(f'{where}: needs id, name and colour')
+        if not re.fullmatch(r'[a-z][a-z0-9_-]*', entry['id']):
+            raise CatalogueError(f'{where}: id {entry["id"]!r} must be lower-case letters, digits, - and _')
+        if entry['colour'] not in colours:
+            raise CatalogueError(f'{where} ({entry["id"]}): its colour {entry["colour"]!r} is not in ROLE_COLOURS; '
+                                 'add the colour to the palette first')
+        lists = {key: entry.get(key, []) for key in ('aliases', 'legacy', 'except')}
+        if not all(isinstance(value, list) and all(isinstance(item, str) and item.strip() for item in value)
+                   for value in lists.values()) or not isinstance(entry.get('person', False), bool):
+            raise CatalogueError(f'{where} ({entry["id"]}): aliases, legacy and except are lists of words, person is '
+                                 'true or false')
+        words = []
+        for word in (entry['id'], entry['name'], *lists['aliases']):
+            if word.lower() not in (seen.lower() for seen in words):
+                words.append(word)
+        for word in [*words, *lists['legacy']]:
+            if owner.setdefault(word.lower(), entry['id']) != entry['id']:
+                raise CatalogueError(f'{where}: {word.lower()!r} belongs to {owner[word.lower()]} already')
+        for phrase in lists['except']:
+            if not any(phrase.lower().startswith(word.lower() + ' ') for word in words):
+                raise CatalogueError(f'{where}: except {phrase!r} does not start with one of its words')
+        roles.append(Role(entry['id'], entry['name'], entry['colour'], colours[entry['colour']], tuple(words),
+                          tuple(lists['legacy']), entry.get('person', False), tuple(lists['except'])))
+    if not roles:
+        raise CatalogueError(f'{path.name}: no [[role]]')
+    return tuple(roles)
+
+
+def role_words(roles):
+    """The matcher of every role's words, built from the catalogue (no word list written by hand), and which role
+    each of its groups is: (regex, {group: Role}). A role's words also in the plural and possessive; the person's only
+    as listed. Longer spellings are tried first, so "your" is never read as "you" and a two-word alias wins."""
+    def spaced(words):  # Any run of spaces between the words of a phrase.
+        return r'\s+'.join(re.escape(part) for part in words.split())
+
+    alternatives = []
+    for role in roles:
+        for word in role.words:
+            rest = [phrase[len(word):] for phrase in role.exceptions if phrase.lower().startswith(word.lower() + ' ')]
+            pattern = spaced(word) + ('' if role.person else 's?')
+            alternatives.append((len(word), pattern + ''.join(rf'(?!\s+{spaced(part)})' for part in rest), role))
+    alternatives.sort(key=lambda item: -item[0])
+    groups = {f'w{number}': role for number, (_, _, role) in enumerate(alternatives)}
+    body = '|'.join(f'(?P<w{number}>{pattern})' for number, (_, pattern, _) in enumerate(alternatives))
+    return re.compile(rf"\b(?:{body})(?:'s)?\b", re.I), groups
+
+
+CATALOGUE = load_roles()
+ROLES = {role.id: role.colour for role in CATALOGUE}   # role id -> its colour, the person ('you') included
+_BY_WORD = {word.lower(): role for role in CATALOGUE for word in (*role.words, *role.legacy)}
+
+
+def role(word):
+    """The catalogue's Role for an id, a name, an alias or an old stored id, in any case; None for anything else (a pane
+    name such as "Agent 3" is not a role)."""
+    return _BY_WORD.get(str(word).strip().lower())
+
+
 # --- what gets coloured -----------------------------------------------------------------------------------------------
-# Role words in any case, plural or possessive: "Orchestrator", "the coder's", "auditors". The human: you, your,
-# yours (also "You" at the start of a line). A clock time (14:30) or a length of time (20 minutes, 1.5 hours, 30m).
-WORDS = re.compile(r"\b(?:(?P<orchestrator>orchestrators?)|(?P<researcher>researchers?)|(?P<auditor>auditors?)"
-                   r"|(?P<coder>coders?)|(?P<you>you|your(?! request)|yours))(?:'s)?\b", re.I)
+# Role words from the catalogue, in any case, plural or possessive: "Orchestrator", "the coder's", "auditors". The
+# human: you, your, yours, human (also "You" at the start of a line). A clock time (14:30) or a length of time
+# (20 minutes, 1.5 hours, 30m).
+WORDS, _WORD_ROLES = role_words(CATALOGUE)
 TIMES = re.compile(r'\b\d{1,2}:\d{2}(?::\d{2})?\b|\b\d+(?:\.\d+)?[ -]?(?:seconds?|minutes?|hours?|days?)\b|\b\d+(?:\.\d+)?[hm]\b')
 
 
@@ -75,10 +183,10 @@ def marks(text, you=True):
     """The spans to colour: [(start, end, colour)], role words first, then times outside them."""
     found = []
     for match in WORDS.finditer(text):
-        role = match.lastgroup
-        if role == 'you' and not you:
+        who = _WORD_ROLES[match.lastgroup]
+        if who.person and not you:
             continue
-        found.append((match.start(), match.end(), ROLES[role]))
+        found.append((match.start(), match.end(), who.colour))
     for match in TIMES.finditer(text):
         if not any(start <= match.start() < end for start, end, _ in found):
             found.append((match.start(), match.end(), TIME))

@@ -4,7 +4,8 @@ the briefs (pair and four, first and again after a compaction), the compaction r
 end of each message, the pair's message framing, and the line the hook adds to what the human types.
 
 Neutral values: the project folder /home/you/project, the program /home/you/.local/bin/agent-pair, the reference
-files under /home/you/.local/share/agent-pair/relay-controls, relay id 20260101-000000-sample, panes Agent 1..4.
+files under /home/you/ai-memory/relay-controls/v3/four (the folder a relay of four started now saves in its config and
+names), relay id 20260101-000000-sample, panes Agent 1..4.
 
   python3 tests/relay/legacy_golden/golden_render.py           # say which golden files differ from the code
   python3 tests/relay/legacy_golden/golden_render.py --write   # write the golden files (a deliberate text change)
@@ -26,7 +27,7 @@ import support  # noqa: E402
 GOLDEN = HERE / 'golden'
 FOLDER = '/home/you/project'
 RELAY_ID = '20260101-000000-sample'
-CONTROLS = '/home/you/.local/share/agent-pair/relay-controls'
+CONTROLS = '/home/you/ai-memory/relay-controls/v3/four'
 TASK = 'Build the loader: read data/input.csv and write data/output.json.'
 PAIR = ('orchestrator', 'coder')
 FOUR = ('orchestrator', 'researcher', 'auditor', 'coder')
@@ -42,7 +43,7 @@ def pair_config(task):
 
 def four_config():
     return {'id': RELAY_ID, 'shape': 'four', 'protocol': 3, 'order': list(FOUR), 'folder': FOLDER, 'task': TASK,
-            'joined': True, 'roles': {role: {'agent': 'claude', 'model': '', 'effort': '', 'label': f'Claude · Agent {i}',
+            'controls': CONTROLS, 'joined': True, 'roles': {role: {'agent': 'claude', 'model': '', 'effort': '', 'label': f'Claude · Agent {i}',
                                              'name': f'Agent {i}', 'attached': True, 'token': f'{RELAY_ID}:{role}',
                                              'handshake': False} for i, role in enumerate(FOUR, 1)}, 'setup': {}}
 
@@ -96,7 +97,8 @@ def _render(ap, policy):
     rows = [(f'pair · {role}', pair.relay_note('remind', role)) for role in PAIR]
     for role in FOUR:
         for model, size in ((SMALL, 'small model'), (BIG, 'big model')):
-            route = type('Route', (), {'items': lambda self, r: '#3', 'big': lambda self, r, m=model: policy.is_big(m)})()
+            route = type('Route', (), {'items': lambda self, r: '#3', 'big': lambda self, r, m=model: policy.is_big(m),
+                                       'config': four_config()})()
             rows.append((f'four3 · {role} · {size}', ap.FourRoute3.relay_note(route, 'remind', role)))
     out['compaction-reminders.txt'] = sections(rows)
     # --- the four's relay line at the end of each message, from the journal's own footer()

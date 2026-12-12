@@ -5,6 +5,8 @@ from pathlib import Path, PurePosixPath
 import re
 import tomllib
 
+from . import generation
+
 REPO = Path(__file__).resolve().parent.parent
 # seed-or-managed: installed when missing, updated while it is still what the installer last wrote, and
 # otherwise left to its owner and listed by --check (plan.plan_managed).
@@ -37,6 +39,7 @@ class Entry:
     live: str | None = None
     sanitize: tuple = ()
     skip_if: tuple = ()
+    library: bool = False   # installed into a library generation, not at target (installer/generation.py)
 
 
 @dataclass
@@ -47,6 +50,7 @@ class Manifest:
     supported: dict
     placeholders: dict
     entries: list = field(default_factory=list)
+    relay_guard: list = field(default_factory=list)     # paths a running relay reads (components.toml relay-guard)
 
     def closure(self, names):
         """The named components plus everything they require, in manifest order."""
@@ -104,14 +108,23 @@ def entry_from(raw, components, where):
     strategy = raw.get('strategy')
     if (kind == 'merge') != (strategy is not None) or (strategy and strategy not in STRATEGIES):
         raise ManifestError(f'{where}: merges, and only merges, name a strategy from ' + ', '.join(STRATEGIES))
-    live = raw.get('live', target)
+    library = bool(raw.get('library', False))
+    live = target
+    if library:
+        if kind != 'file':
+            raise ManifestError(f'{where}: a library entry installs a file, not a {kind}')
+        try:
+            live = str(generation.CURRENT / generation.package_path(target))    # on a live machine: in use
+        except generation.LibraryError as error:
+            raise ManifestError(f'{where}: {error}') from error
+    live = raw.get('live', live)
     if live is not False:
         live = relative(live, f'{where} live')
     return Entry(component=raw['component'], kind=kind, target=target, source=source,
                  mode=int(str(raw.get('mode', '644')), 8), render=bool(raw.get('render', False)),
                  strategy=strategy, link=link, live=live or None,
                  sanitize=tuple(tuple(pair) for pair in raw.get('sanitize', [])),
-                 skip_if=tuple(relative(p, f'{where} skip_if') for p in raw.get('skip_if', [])))
+                 skip_if=tuple(relative(p, f'{where} skip_if') for p in raw.get('skip_if', [])), library=library)
 
 
 def expand_tree(repo, raw, components, where):
@@ -132,11 +145,11 @@ def expand_tree(repo, raw, components, where):
     entries = []
     for name in chosen:
         mode = raw.get('mode') or ('755' if (root / name).stat().st_mode & 0o100 else '644')
-        live = raw.get('live', target)
-        entries.append(entry_from({'component': raw['component'], 'kind': kind, 'source': f'{source}/{name}',
-                                   'target': f'{target}/{name}', 'mode': mode,
-                                   'live': f'{live}/{name}' if live is not False else False},
-                                  components, f'{where} ({name})'))
+        item = {'component': raw['component'], 'kind': kind, 'source': f'{source}/{name}', 'target': f'{target}/{name}',
+                'mode': mode, 'library': raw.get('library', False)}
+        if 'live' in raw:
+            item['live'] = f'{raw["live"]}/{name}' if raw['live'] is not False else False
+        entries.append(entry_from(item, components, f'{where} ({name})'))
     return entries
 
 
@@ -148,11 +161,18 @@ def load(repo=REPO):
         raise ManifestError('This installer reads manifest format 1.')
     components = parts['component']
     manifest = Manifest(repo=repo, components=components, default=parts['default'],
-                        supported=parts['supported'], placeholders=files.get('placeholders', {}))
+                        supported=parts['supported'], placeholders=files.get('placeholders', {}),
+                        relay_guard=[relative(p, 'relay-guard') for p in parts.get('relay-guard', [])])
     for name, component in components.items():
         for required in component.get('requires', []):
             if required not in components:
                 raise ManifestError(f'Component {name} requires unknown component {required}')
+        for unit in component.get('restart-on', {}):
+            if unit not in component.get('units', []):
+                raise ManifestError(f'Component {name}: restart-on names {unit}, which is not one of its units')
+        for leader in component.get('upgrade-with', []):
+            if leader not in components:
+                raise ManifestError(f'Component {name} is upgraded with unknown component {leader}')
     manifest.closure(manifest.default)
     for number, raw in enumerate(files.get('file', []), 1):
         manifest.entries.append(entry_from(raw, components, f'file #{number}'))

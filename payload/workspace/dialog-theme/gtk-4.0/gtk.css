@@ -55,7 +55,10 @@ columnview > header > button sort-indicator {
 columnview > header > button > box > label { font-size: 1px; line-height: 0.1; color: transparent; }
 columnview > header > button > box > sort-indicator, columnview > header > button sort-indicator { -gtk-icon-size: 1px; }
 columnview > listview > row { color: #e4e4e4; border-radius: 0; }
-columnview label { color: inherit; }
+/* A row's words take the row's colour, so the chosen row's words turn rose with its bar. The list sits inside the
+   message area, whose label rule above is more specific than a plain "columnview label": this rule must outrank it.
+   Rows only: the folded title row keeps its transparent label. */
+window.messagedialog .message-area columnview > listview > row label { color: inherit; }
 columnview > listview > row > cell { padding: 7px 12px; }
 columnview > listview > row:hover { background-color: #121212; }
 columnview > listview > row:selected { background-color: #1c1c1c; color: #ff91c8; box-shadow: inset 3px 0 #ff91c8; }

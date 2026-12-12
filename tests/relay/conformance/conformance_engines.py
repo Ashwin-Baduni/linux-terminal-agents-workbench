@@ -8,8 +8,6 @@ the timers and delivery of one loop step. Nothing reaches tmux, a screen, a proc
 transport stand-in that records what is typed into each pane, the clock is fake, and every other way out raises.
 The screen watchdog (stall detection) is not driven: a running turn runs until the scenario ends it."""
 import atexit
-import importlib.machinery
-import importlib.util
 import json
 import os
 import re
@@ -28,6 +26,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import support  # noqa: E402
 import conformance_format as fmt  # noqa: E402
+from relay.legacy_split import relay_loader  # noqa: E402
 
 # Neutral sample values: what the texts show for the program's own path. Never run from these tests.
 NEUTRAL_HOME = '/home/you'
@@ -82,10 +81,8 @@ def legacy_modules():
     os.environ.update(AGENT_PAIR_BIN=NEUTRAL_BIN, AGENT_PAIR_STATE=str(folder / 'state'),
                       AGENT_PAIR_CLAIMS=str(folder / 'claims'), AGENT_PAIR_CONTROLS=str(folder / 'relay-controls'),
                       AGENT_PAIR_V3=str(home / '.local/share/agent-pair/v3'))
-    path = home / '.local/bin/agent-pair'
-    loader = importlib.machinery.SourceFileLoader('agent_pair_conformance', str(path))
-    ap = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
-    loader.exec_module(ap)
+    # Read and replaced where each name is defined, in agent-pair or its package (relay_loader).
+    ap = relay_loader.load(home / '.local/bin/agent-pair', 'agent_pair_conformance')
     for name in ('tmux', 'run', 'spawn', 'dialog', 'own_dialog', 'option', 'set_shutdown', 'set_shutdown_due', 'pane_info',
                  'window_panes', 'screen_print', 'process_table', 'attach'):
         setattr(ap, name, _refuse(name))
@@ -233,7 +230,10 @@ class LegacyRuntime(Engine):
                                      'handshake': self.shape == 'pair' and role == 'orchestrator' and not scenario.task,
                                      'hooked': True}
         for role in roles:
-            config['setup'][role] = ap.setup_text(config, role, config['task'] if self.shape == 'pair' else '')
+            try:
+                config['setup'][role] = ap.setup_text(config, role, config['task'] if self.shape == 'pair' else '')
+            except ValueError:   # rules this program refuses to run: a saved relay's own briefs are never typed
+                break
         return config
 
     def start(self, scenario):

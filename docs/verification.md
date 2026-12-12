@@ -1,6 +1,38 @@
 # Verification record
 
-## Latest offline run — 2026-12-12, "Official release v3.0.1"
+## Latest offline run — 2026-12-13, "Official release v3.0.2"
+
+Every suite ran in release mode on the release's own code (`WORKBENCH_ONLINE=1 tests/run.py --require-all --report`), under the same test-safety environment as v3.0.1, with no SAFETY problem.
+
+| Suite | Result |
+|---|---|
+| Repository and manifest, publication, test safety, runner counting, component map, boundaries | 29, 11, 20, 12, 15, 12 passed |
+| Colour and 24-hour clock checks | 2 passed |
+| Installer and recovery (online vendor check included) / memory rules block / library generations and the relay guard | 68 / 68 / 40 passed |
+| Shared memory helper, `ai-memory tidy` included / starter content / starter privacy | 78 / 20 / 24 passed |
+| Copy everything | 12 passed |
+| Workspace scenarios, reopen, numbered panes, open path, foreign agent, the seven-name API | 9, 19, 7, 5, 6, 11 passed |
+| Right-click menus / the four's optional task | 40 / 5 passed |
+| Palette / role catalogue on every painter / the Workspace's own dialog on a private Xvfb | 30 / 15 / 13 passed |
+| Right-click menus in a real tmux client | 9 passed, 1 skipped (runs only while Pair four agents is switched off) |
+| Four agents: version 2 policy and stand-ins; version 3 reader, rules, texts, stand-ins; role files | 36, 9; 11, 70, 4, 7; 9 passed |
+| Relay conformance, hand-written outcomes for both shapes | 63 passed, 13 failed as expected, 8 skipped (pinned scenarios for the next engine) |
+| Exact relay texts / the texts page | 4 / 2 passed |
+| The split relay: differential traces, entry points, v3 loader, the fixes | 2, 5, 2, 54 passed |
+| Relay inputs applied before they are consumed | 10 passed |
+| OpenCode wrapper and sandbox | 48 passed, 1 skipped (needs OpenCode itself; its counterpart ran) |
+| `agent-budget` | skipped: other jobs were running (required in release mode; last full pass 32 of 32 on 2026-12-11) |
+| Offline relay | 169 passed |
+
+**Totals:** 44 suite scripts, 43 PASS and 1 SKIP. 1,085 passed, 0 failed, 0 errors, 13 failed as expected, 0 passed unexpectedly, 11 skipped. The release-mode result was not green only because of the `agent-budget` skip.
+
+**Known faults:** nine of the 22 known relay faults recorded in v3.0.1 now pass. The other 13 still fail as expected; the next engine is written to pass them.
+
+**Independent review:** Codex (GPT-6.2-Astra) reviewed this release eight times before the push, and each blocking finding was fixed with a test that failed first. Its last verdict was "ship". One residual case is accepted as a documented precondition of `ai-memory tidy`: an editor that opens a note in the instant between tidy's last check and its swap. Tidy is a one-time migration, run with no other writer, after a verified backup and with a comparison against it afterwards.
+
+**Installation:** the owner's machine is installed from this commit after the push. The installation's result is recorded separately from these offline counts.
+
+## Offline run — 2026-12-12, "Official release v3.0.1"
 
 Every suite ran on the release's own code in release mode: `WORKBENCH_ONLINE=1 tests/run.py --require-all --report`. Each suite ran in its own scratch home, with only an allowlist of the caller's environment, a private `TMPDIR` and the test-safety traps. The run reported no SAFETY problem.
 

@@ -239,10 +239,27 @@ component = "workspace"
 source = "payload/workspace/menu.py"
 target = ".local/share/workspace/menu.py"
 
+# The Workspace's Python package; workspace.py finds it in ~/.local/share/workbench/lib (the bootstrap at its top).
+[[tree]]
+component = "workspace"
+source = "payload/workspace/lib/wb_workspace"
+target = ".local/share/workbench/lib/wb_workspace"
+include = ["__init__.py", "actions.py", "api.py", "appserver.py", "cli.py", "dialogs.py", "files.py", "hooks.py", "layout.py",
+           "monitor.py",
+           "panes.py", "processes.py", "restore.py", "session_files.py", "storage.py", "system.py", "transcripts.py"]
+library = true
+
 [[file]]
 component = "workspace"
 source = "payload/workspace/palette.py"
 target = ".local/share/workspace/palette.py"
+
+# The role catalogue: the palette reads it from beside itself.
+[[file]]
+component = "workspace"
+source = "payload/shared/roles.toml"
+target = ".local/share/workspace/roles.toml"
+live = false
 
 [[file]]
 component = "workspace"
@@ -384,13 +401,24 @@ component = "agents"
 source = "payload/agents/v3/controls.py"
 target = ".local/share/agent-pair/v3/controls.py"
 
+# The relay's Python package; agent-pair finds it in ~/.local/share/workbench/lib (its bootstrap's first lines).
+# "*.py" takes the modules of every subfolder too (fnmatch's * matches "/").
+[[tree]]
+component = "agents"
+source = "payload/agents/lib/wb_relay"
+target = ".local/share/workbench/lib/wb_relay"
+include = ["*.py"]
+library = true
+
 # Each role's rules and words, for both relay shapes, where agents and the human read them:
 # rendered from the relay's own code by scripts/build-relay-controls.py (a test keeps them equal).
 # Versioned folders only; an unversioned relay-controls/<role>/ or README from an older relay is
-# never written. decision: relay-controls-in-memory
+# never written. The source sits in templates/memory/, which mirrors ~/ai-memory; the agents
+# component still installs it, so a memory-only install stays as it was.
+# decision: relay-controls-in-memory
 [[tree]]
 component = "agents"
-source = "payload/agents/relay-controls"
+source = "templates/memory/relay-controls"
 target = "ai-memory/relay-controls"
 include = ["v3/README.md", "v3/four/*.md", "legacy/pair/*.md"]
 live = false
@@ -515,6 +543,14 @@ live = false
 component = "memory"
 kind = "dir"
 target = "ai-memory/projects"
+
+# Notes not tied to a project, one file each, indexed in MEMORY.md as global/<note>.md; the top
+# level holds only the structure. An existing memory's notes are never moved by the installer:
+# ai-memory tidy does that.
+[[file]]
+component = "memory"
+kind = "dir"
+target = "ai-memory/global"
 
 [[file]]
 component = "memory"

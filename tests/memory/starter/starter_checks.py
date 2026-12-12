@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Checks for the public memory starter: every file this repository ships into ~/ai-memory (templates/memory/ and
-payload/agents/relay-controls/).
+"""Checks for the public memory starter: every file this repository ships into ~/ai-memory, all of them under
+templates/memory/ (which mirrors the installed memory; its relay-controls/ is rendered from the relay's code).
 
 The gate is provenance. Every file under ROOTS must be on the public source list, public-sources.toml, beside this
 file: a written file with the digest of its reviewed text, a generated file equal to a fresh render of public code
@@ -32,10 +32,10 @@ import sys
 import tomllib
 
 REPO = Path(__file__).resolve().parents[3]
-ROOTS = ('templates/memory', 'payload/agents/relay-controls')
+ROOTS = ('templates/memory',)
 SOURCES = Path(__file__).with_name('public-sources.toml')
 GENERATOR = 'scripts/build-relay-controls.py'
-GENERATED_ROOT = 'payload/agents/relay-controls'
+GENERATED_ROOT = 'templates/memory/relay-controls'
 NOTE_TYPES = ('feedback', 'reference')   # never 'user': a profile of a person does not ship
 
 sys.path.insert(0, str(REPO / 'scripts'))
@@ -104,7 +104,9 @@ def installed_name(path):
         return 'ai-memory/MEMORY.md'           # merged into the index between its markers
     if rest in ('MEMORY.md', 'repo-visibility.md') or rest.startswith('rules/'):
         return 'ai-memory/' + rest
-    return None                                 # README.md, and the sources of the CLAUDE.md and AGENTS.md merges
+    # README.md here, the one-line READMEs that show global/ and projects/ on GitHub (the installer creates those
+    # folders empty), and the sources of the CLAUDE.md and AGENTS.md merges.
+    return None
 
 
 def strip_code(text):

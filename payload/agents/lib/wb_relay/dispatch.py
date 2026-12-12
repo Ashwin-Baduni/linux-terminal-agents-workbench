@@ -1,0 +1,55 @@
+"""Which rules a relay runs, from its saved config: the routing policy for its exact shape and protocol (policy_for),
+and the brief a member gets when it joins or after its conversation was compacted (setup_text)."""
+from __future__ import annotations
+
+from .legacy.four2_route import FourRoute, four_setup_text
+from .legacy.four3_route import FourRoute3
+from .legacy.pair_policy import PairPolicy
+from .legacy.pair_text import JOINED, SETUP_AGAIN, SETUP_END, role_brief
+from .legacy.settings import relay_shape
+
+# The rules this program runs, by (shape, protocol). A relay keeps the rules it was started with: a pair's config
+# names no protocol, and a four-agent config without one ran version 2. Any other pair is refused before anything
+# changes, so a relay saved by a newer agent-pair is never run under rules its agents were not taught (audit finding
+# 10: every four-agent protocol of 3 or more used to run as version 3).
+POLICIES = {('pair', None): PairPolicy, ('four', 2): FourRoute, ('four', 3): FourRoute3}
+
+
+class UnknownProtocol(ValueError):
+    """A saved relay names a shape and protocol this agent-pair does not run."""
+
+
+def protocol_of(config):
+    """(shape, protocol) of a relay's config, as POLICIES keys them."""
+    config = config or {}
+    shape, protocol = relay_shape(config), config.get('protocol')
+    if shape == 'four' and protocol in (None, 0, ''):
+        protocol = 2
+    if isinstance(protocol, str) and protocol.isdigit():
+        protocol = int(protocol)
+    return shape, protocol
+
+
+def policy_for(config):
+    """The routing policy class for a relay's config: PairPolicy for a pair (the shape when none is saved), FourRoute
+    for four agents under version 2, FourRoute3 under version 3; UnknownProtocol for anything else."""
+    shape, protocol = key = protocol_of(config)
+    if key in POLICIES:
+        return POLICIES[key]
+    if shape not in {known for known, _ in POLICIES}:
+        raise ValueError('Unknown relay shape: ' + str(shape))
+    raise UnknownProtocol(f'This relay was started under rules this agent-pair does not run ({shape}, protocol {protocol}), '
+                          'perhaps by a newer version. Nothing was changed; update agent-pair to open it.')
+
+
+def setup_text(config, role, task='', extra='', again=False):
+    """The first message for an agent that joins: the brief, which a launched agent gets as its system prompt.
+    extra (what it was waiting on) goes just before the request for READY; again: the brief once more, mid-run."""
+    policy_for(config)  # A relay under rules this program does not run gets no brief from it.
+    if relay_shape(config) == 'four':
+        return four_setup_text(config, role, extra, again)
+    other = policy_for(config).partner(role)
+    brief = role_brief(role, config['roles'][role]['agent'], config['folder'], config['roles'][other]['label'])
+    ending = (SETUP_AGAIN[role] if again else
+              SETUP_END['orchestrator-task'].format(task=task) if task and role == 'orchestrator' else SETUP_END[role])
+    return JOINED.format(role=role, token=config['roles'][role]['token']) + brief + extra + ending

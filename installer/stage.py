@@ -11,7 +11,8 @@ from pathlib import Path
 import pwd
 import re
 
-from .fsops import Home
+from . import generation
+from .fsops import Home, sha
 from .manifest import load
 from .plan import link_target
 
@@ -26,6 +27,24 @@ def values_for(home):
     return {'HOME': str(home), 'CLAUDE_BIN': str(home / '.local/bin/claude'), 'GHOSTTY_BIN': '/usr/bin/ghostty'}
 
 
+def stage_generation(target, entries, render):
+    """The library entries as an installation lays them out: a generation folder, then lib/current switched to
+    it (installer/generation.py). Returns the paths written."""
+    files, _, _ = generation.wanted(target, entries, render)
+    name = generation.name_for(files)
+    written = []
+    for rel, (data, mode) in sorted(files.items()):
+        path = generation.LIB / name / rel
+        state = target.state(path)
+        if state.kind != 'file' or state.sha256 != sha(data) or state.mode != mode:
+            target.write(path, data, mode)
+            written.append(str(path))
+    if target.state(generation.CURRENT).link != name:
+        target.symlink(generation.CURRENT, name)
+        written.append(str(generation.CURRENT))
+    return written
+
+
 def stage(home, components=None, manifest=None, values=None):
     """Install the selected components' plain files into home; returns the target paths written."""
     manifest = manifest or load()
@@ -38,8 +57,11 @@ def stage(home, components=None, manifest=None, values=None):
     home.mkdir(parents=True, exist_ok=True)
     target = Home(home)
     values = values or values_for(home)
-    written = []
+    written, libraries = [], []
     for entry in manifest.select(components):
+        if entry.library:
+            libraries.append(entry)
+            continue
         if entry.kind == 'merge':
             continue
         state = target.state(entry.target)
@@ -53,6 +75,8 @@ def stage(home, components=None, manifest=None, values=None):
         else:
             target.write(entry.target, manifest.render(entry, values), entry.mode)
         written.append(entry.target)
+    if libraries:
+        written += stage_generation(target, libraries, lambda entry: manifest.render(entry, values))
     chosen = manifest.closure(components or manifest.default)
     target.write(MARKER, (json.dumps({'repository': str(manifest.repo), 'components': chosen}, indent=2) + '\n').encode(),
                  0o644)

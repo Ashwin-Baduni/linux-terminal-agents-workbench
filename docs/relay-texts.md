@@ -302,7 +302,7 @@ The relay adds this line, unseen by the human, to what the human types into an a
 
 ### At the start
 
-Each agent gets its brief and answers READY. Once all four have answered, the task arrives at the orchestrator as its own message. Each brief points to that role's reference files. Today a relay writes them itself to `~/.local/share/agent-pair/relay-controls/<role>/` and names that folder, as the briefs below show. The installer also puts the same files in `~/ai-memory/relay-controls/v3/four/<role>/`, and the next release points new relays there.
+Each agent gets its brief and answers READY. Once all four have answered, the task arrives at the orchestrator as its own message. When the relay was started without a task, the orchestrator's brief says the relay will tell it when everyone is ready, and after the last READY it hears once: "The relay is ready. Continue the task already agreed in this conversation. Send work under its relay header. If you have no task yet, reply PAIR-NOTHING and wait for the human." Each brief points to that role's reference files. A relay started now names the copies the installer keeps in `~/ai-memory/relay-controls/v3/four/<role>/` (or the folder `AGENT_PAIR_CONTROLS` names), saved in its config, as the briefs below show. A relay started before v3.0.2 keeps naming `~/.local/share/agent-pair/relay-controls/<role>/`, which it writes itself.
 
 <details>
 <summary>Orchestrator (773 words)</summary>
@@ -344,7 +344,7 @@ Check each file, then send me the result.
 Every message you get starts with a bracket that says who sent it, to whom, and what it is, for example [auditor · Agent 3 → orchestrator · Agent 1 · request #41 · a reply is expected]. The number is that request on the relay's list. A bracket starting [relay is the relay itself; a message with no bracket is the human, and your answer to them stays with them.
 Waiting for another agent needs no word and no timer: send your part and end your turn; the relay brings the answer and watches that the other agent is working. PAIR-WAIT is only for a job you started yourself: give it the time the job needs (a 40-minute training: PAIR-WAIT #41 40m), not a few minutes at a time; a message for you still arrives at once.
 Most messages end with a line from the relay, "[relay → orchestrator] ...": it says what closes that request.
-If you forget a rule, read /home/you/.local/share/agent-pair/relay-controls/orchestrator/2-your-words.md (examples and what the relay's notes mean are in the same folder). `/home/you/.local/bin/agent-pair status` shows who holds what.
+If you forget a rule, read /home/you/ai-memory/relay-controls/v3/four/orchestrator/2-your-words.md (examples and what the relay's notes mean are in the same folder). `/home/you/.local/bin/agent-pair status` shows who holds what.
 Background work: plan a check-in rather than a timeout that kills it, make sure failures reach you, restart only clear stalls. Never shut down the computer or start another agent.
 
 Reply READY. The task comes once all four agents are ready.
@@ -385,7 +385,7 @@ Per site is safer: one busy stream cannot starve the others. Source: the vendor 
 Every message you get starts with a bracket that says who sent it, to whom, and what it is, for example [orchestrator · Agent 1 → researcher · Agent 2 · request #41 · a reply is expected]. The number is that request on the relay's list. A bracket starting [relay is the relay itself; a message with no bracket is the human, and your answer to them stays with them.
 Waiting for another agent needs no word and no timer: send your part and end your turn; the relay brings the answer and watches that the other agent is working. PAIR-WAIT is only for a job you started yourself: give it the time the job needs (a 40-minute training: PAIR-WAIT #41 40m), not a few minutes at a time; a message for you still arrives at once.
 Most messages end with a line from the relay, "[relay → researcher] ...": it says what closes that request.
-If you forget a rule, read /home/you/.local/share/agent-pair/relay-controls/researcher/2-your-words.md (examples and what the relay's notes mean are in the same folder). `/home/you/.local/bin/agent-pair status` shows who holds what.
+If you forget a rule, read /home/you/ai-memory/relay-controls/v3/four/researcher/2-your-words.md (examples and what the relay's notes mean are in the same folder). `/home/you/.local/bin/agent-pair status` shows who holds what.
 Background work: plan a check-in rather than a timeout that kills it, make sure failures reach you, restart only clear stalls. Never shut down the computer or start another agent.
 
 Reply READY.
@@ -434,7 +434,7 @@ Part two waits on a decision.
 Every message you get starts with a bracket that says who sent it, to whom, and what it is, for example [orchestrator · Agent 1 → auditor · Agent 3 · request #41 · a reply is expected]. The number is that request on the relay's list. A bracket starting [relay is the relay itself; a message with no bracket is the human, and your answer to them stays with them.
 Waiting for another agent needs no word and no timer: send your part and end your turn; the relay brings the answer and watches that the other agent is working. PAIR-WAIT is only for a job you started yourself: give it the time the job needs (a 40-minute training: PAIR-WAIT #41 40m), not a few minutes at a time; a message for you still arrives at once.
 Most messages end with a line from the relay, "[relay → auditor] ...": it says what closes that request.
-If you forget a rule, read /home/you/.local/share/agent-pair/relay-controls/auditor/2-your-words.md (examples and what the relay's notes mean are in the same folder). `/home/you/.local/bin/agent-pair status` shows who holds what.
+If you forget a rule, read /home/you/ai-memory/relay-controls/v3/four/auditor/2-your-words.md (examples and what the relay's notes mean are in the same folder). `/home/you/.local/bin/agent-pair status` shows who holds what.
 Background work: plan a check-in rather than a timeout that kills it, make sure failures reach you, restart only clear stalls. Never shut down the computer or start another agent.
 
 Reply READY.
@@ -478,7 +478,7 @@ Training started and the first checkpoint passed.
 Every message you get starts with a bracket that says who sent it, to whom, and what it is, for example [auditor · Agent 3 → coder · Agent 4 · request #41 · a reply is expected]. The number is that request on the relay's list. A bracket starting [relay is the relay itself; a message with no bracket is the human, and your answer to them stays with them.
 Waiting for another agent needs no word and no timer: send your part and end your turn; the relay brings the answer and watches that the other agent is working. PAIR-WAIT is only for a job you started yourself: give it the time the job needs (a 40-minute training: PAIR-WAIT #41 40m), not a few minutes at a time; a message for you still arrives at once.
 Most messages end with a line from the relay, "[relay → coder] ...": it says what closes that request.
-If you forget a rule, read /home/you/.local/share/agent-pair/relay-controls/coder/2-your-words.md (examples and what the relay's notes mean are in the same folder). `/home/you/.local/bin/agent-pair status` shows who holds what.
+If you forget a rule, read /home/you/ai-memory/relay-controls/v3/four/coder/2-your-words.md (examples and what the relay's notes mean are in the same folder). `/home/you/.local/bin/agent-pair status` shows who holds what.
 Background work: plan a check-in rather than a timeout that kills it, make sure failures reach you, restart only clear stalls. Never shut down the computer or start another agent.
 
 Reply READY.
@@ -691,7 +691,7 @@ An agent compacted in the middle of a turn gets a reminder under its next messag
 <summary>Reminder for the orchestrator · small model (26 words)</summary>
 
 ````text
-(Relay reminder: you are the orchestrator in a relay of four agents. Your words and what the relay's notes mean are in /home/you/.local/share/agent-pair/relay-controls/orchestrator. You hold: #3.)
+(Relay reminder: you are the orchestrator in a relay of four agents. Your words and what the relay's notes mean are in /home/you/ai-memory/relay-controls/v3/four/orchestrator. You hold: #3.)
 ````
 
 </details>
@@ -699,7 +699,7 @@ An agent compacted in the middle of a turn gets a reminder under its next messag
 <summary>Reminder for the orchestrator · big model (26 words)</summary>
 
 ````text
-(Relay reminder: you are the orchestrator in a relay of four agents. Your words and what the relay's notes mean are in /home/you/.local/share/agent-pair/relay-controls/orchestrator. You hold: #3.)
+(Relay reminder: you are the orchestrator in a relay of four agents. Your words and what the relay's notes mean are in /home/you/ai-memory/relay-controls/v3/four/orchestrator. You hold: #3.)
 ````
 
 </details>
@@ -707,7 +707,7 @@ An agent compacted in the middle of a turn gets a reminder under its next messag
 <summary>Reminder for the researcher · small model (84 words)</summary>
 
 ````text
-(Relay reminder: you are the researcher in a relay of four agents. Your words and what the relay's notes mean are in /home/you/.local/share/agent-pair/relay-controls/researcher. You hold: #3. Closing a request. When you finish a request, put PAIR-REPLY #41 on its own line and your answer below it, with the number from the request. Use PAIR-FYI orchestrator #41 for progress: an FYI leaves the request open. Plain text alone can answer the request that started your turn. Plain text above PAIR-WAIT reports progress and closes nothing.)
+(Relay reminder: you are the researcher in a relay of four agents. Your words and what the relay's notes mean are in /home/you/ai-memory/relay-controls/v3/four/researcher. You hold: #3. Closing a request. When you finish a request, put PAIR-REPLY #41 on its own line and your answer below it, with the number from the request. Use PAIR-FYI orchestrator #41 for progress: an FYI leaves the request open. Plain text alone can answer the request that started your turn. Plain text above PAIR-WAIT reports progress and closes nothing.)
 ````
 
 </details>
@@ -715,7 +715,7 @@ An agent compacted in the middle of a turn gets a reminder under its next messag
 <summary>Reminder for the researcher · big model (26 words)</summary>
 
 ````text
-(Relay reminder: you are the researcher in a relay of four agents. Your words and what the relay's notes mean are in /home/you/.local/share/agent-pair/relay-controls/researcher. You hold: #3.)
+(Relay reminder: you are the researcher in a relay of four agents. Your words and what the relay's notes mean are in /home/you/ai-memory/relay-controls/v3/four/researcher. You hold: #3.)
 ````
 
 </details>
@@ -723,7 +723,7 @@ An agent compacted in the middle of a turn gets a reminder under its next messag
 <summary>Reminder for the auditor · small model (26 words)</summary>
 
 ````text
-(Relay reminder: you are the auditor in a relay of four agents. Your words and what the relay's notes mean are in /home/you/.local/share/agent-pair/relay-controls/auditor. You hold: #3.)
+(Relay reminder: you are the auditor in a relay of four agents. Your words and what the relay's notes mean are in /home/you/ai-memory/relay-controls/v3/four/auditor. You hold: #3.)
 ````
 
 </details>
@@ -731,7 +731,7 @@ An agent compacted in the middle of a turn gets a reminder under its next messag
 <summary>Reminder for the auditor · big model (26 words)</summary>
 
 ````text
-(Relay reminder: you are the auditor in a relay of four agents. Your words and what the relay's notes mean are in /home/you/.local/share/agent-pair/relay-controls/auditor. You hold: #3.)
+(Relay reminder: you are the auditor in a relay of four agents. Your words and what the relay's notes mean are in /home/you/ai-memory/relay-controls/v3/four/auditor. You hold: #3.)
 ````
 
 </details>
@@ -739,7 +739,7 @@ An agent compacted in the middle of a turn gets a reminder under its next messag
 <summary>Reminder for the coder · small model (84 words)</summary>
 
 ````text
-(Relay reminder: you are the coder in a relay of four agents. Your words and what the relay's notes mean are in /home/you/.local/share/agent-pair/relay-controls/coder. You hold: #3. Closing a request. When you finish a request, put PAIR-REPLY #41 on its own line and your answer below it, with the number from the request. Use PAIR-FYI auditor #41 for progress: an FYI leaves the request open. Plain text alone can answer the request that started your turn. Plain text above PAIR-WAIT reports progress and closes nothing.)
+(Relay reminder: you are the coder in a relay of four agents. Your words and what the relay's notes mean are in /home/you/ai-memory/relay-controls/v3/four/coder. You hold: #3. Closing a request. When you finish a request, put PAIR-REPLY #41 on its own line and your answer below it, with the number from the request. Use PAIR-FYI auditor #41 for progress: an FYI leaves the request open. Plain text alone can answer the request that started your turn. Plain text above PAIR-WAIT reports progress and closes nothing.)
 ````
 
 </details>
@@ -747,7 +747,7 @@ An agent compacted in the middle of a turn gets a reminder under its next messag
 <summary>Reminder for the coder · big model (26 words)</summary>
 
 ````text
-(Relay reminder: you are the coder in a relay of four agents. Your words and what the relay's notes mean are in /home/you/.local/share/agent-pair/relay-controls/coder. You hold: #3.)
+(Relay reminder: you are the coder in a relay of four agents. Your words and what the relay's notes mean are in /home/you/ai-memory/relay-controls/v3/four/coder. You hold: #3.)
 ````
 
 </details>
@@ -791,7 +791,7 @@ Check each file, then send me the result.
 Every message you get starts with a bracket that says who sent it, to whom, and what it is, for example [auditor · Agent 3 → orchestrator · Agent 1 · request #41 · a reply is expected]. The number is that request on the relay's list. A bracket starting [relay is the relay itself; a message with no bracket is the human, and your answer to them stays with them.
 Waiting for another agent needs no word and no timer: send your part and end your turn; the relay brings the answer and watches that the other agent is working. PAIR-WAIT is only for a job you started yourself: give it the time the job needs (a 40-minute training: PAIR-WAIT #41 40m), not a few minutes at a time; a message for you still arrives at once.
 Most messages end with a line from the relay, "[relay → orchestrator] ...": it says what closes that request.
-If you forget a rule, read /home/you/.local/share/agent-pair/relay-controls/orchestrator/2-your-words.md (examples and what the relay's notes mean are in the same folder). `/home/you/.local/bin/agent-pair status` shows who holds what.
+If you forget a rule, read /home/you/ai-memory/relay-controls/v3/four/orchestrator/2-your-words.md (examples and what the relay's notes mean are in the same folder). `/home/you/.local/bin/agent-pair status` shows who holds what.
 Background work: plan a check-in rather than a timeout that kills it, make sure failures reach you, restart only clear stalls. Never shut down the computer or start another agent.
 
 Your conversation was compacted, so this is the brief again. Carry on where you were. A reply of only READY is not passed on.
@@ -832,7 +832,7 @@ Per site is safer: one busy stream cannot starve the others. Source: the vendor 
 Every message you get starts with a bracket that says who sent it, to whom, and what it is, for example [orchestrator · Agent 1 → researcher · Agent 2 · request #41 · a reply is expected]. The number is that request on the relay's list. A bracket starting [relay is the relay itself; a message with no bracket is the human, and your answer to them stays with them.
 Waiting for another agent needs no word and no timer: send your part and end your turn; the relay brings the answer and watches that the other agent is working. PAIR-WAIT is only for a job you started yourself: give it the time the job needs (a 40-minute training: PAIR-WAIT #41 40m), not a few minutes at a time; a message for you still arrives at once.
 Most messages end with a line from the relay, "[relay → researcher] ...": it says what closes that request.
-If you forget a rule, read /home/you/.local/share/agent-pair/relay-controls/researcher/2-your-words.md (examples and what the relay's notes mean are in the same folder). `/home/you/.local/bin/agent-pair status` shows who holds what.
+If you forget a rule, read /home/you/ai-memory/relay-controls/v3/four/researcher/2-your-words.md (examples and what the relay's notes mean are in the same folder). `/home/you/.local/bin/agent-pair status` shows who holds what.
 Background work: plan a check-in rather than a timeout that kills it, make sure failures reach you, restart only clear stalls. Never shut down the computer or start another agent.
 
 Your conversation was compacted, so this is the brief again. Carry on where you were. A reply of only READY is not passed on.
@@ -881,7 +881,7 @@ Part two waits on a decision.
 Every message you get starts with a bracket that says who sent it, to whom, and what it is, for example [orchestrator · Agent 1 → auditor · Agent 3 · request #41 · a reply is expected]. The number is that request on the relay's list. A bracket starting [relay is the relay itself; a message with no bracket is the human, and your answer to them stays with them.
 Waiting for another agent needs no word and no timer: send your part and end your turn; the relay brings the answer and watches that the other agent is working. PAIR-WAIT is only for a job you started yourself: give it the time the job needs (a 40-minute training: PAIR-WAIT #41 40m), not a few minutes at a time; a message for you still arrives at once.
 Most messages end with a line from the relay, "[relay → auditor] ...": it says what closes that request.
-If you forget a rule, read /home/you/.local/share/agent-pair/relay-controls/auditor/2-your-words.md (examples and what the relay's notes mean are in the same folder). `/home/you/.local/bin/agent-pair status` shows who holds what.
+If you forget a rule, read /home/you/ai-memory/relay-controls/v3/four/auditor/2-your-words.md (examples and what the relay's notes mean are in the same folder). `/home/you/.local/bin/agent-pair status` shows who holds what.
 Background work: plan a check-in rather than a timeout that kills it, make sure failures reach you, restart only clear stalls. Never shut down the computer or start another agent.
 
 Your conversation was compacted, so this is the brief again. Carry on where you were. A reply of only READY is not passed on.
@@ -925,7 +925,7 @@ Training started and the first checkpoint passed.
 Every message you get starts with a bracket that says who sent it, to whom, and what it is, for example [auditor · Agent 3 → coder · Agent 4 · request #41 · a reply is expected]. The number is that request on the relay's list. A bracket starting [relay is the relay itself; a message with no bracket is the human, and your answer to them stays with them.
 Waiting for another agent needs no word and no timer: send your part and end your turn; the relay brings the answer and watches that the other agent is working. PAIR-WAIT is only for a job you started yourself: give it the time the job needs (a 40-minute training: PAIR-WAIT #41 40m), not a few minutes at a time; a message for you still arrives at once.
 Most messages end with a line from the relay, "[relay → coder] ...": it says what closes that request.
-If you forget a rule, read /home/you/.local/share/agent-pair/relay-controls/coder/2-your-words.md (examples and what the relay's notes mean are in the same folder). `/home/you/.local/bin/agent-pair status` shows who holds what.
+If you forget a rule, read /home/you/ai-memory/relay-controls/v3/four/coder/2-your-words.md (examples and what the relay's notes mean are in the same folder). `/home/you/.local/bin/agent-pair status` shows who holds what.
 Background work: plan a check-in rather than a timeout that kills it, make sure failures reach you, restart only clear stalls. Never shut down the computer or start another agent.
 
 (You hold: #3.)
@@ -940,34 +940,34 @@ Your conversation was compacted, so this is the brief again. Carry on where you 
 Today four agents get the same hidden line as a relay of four on version 2. It does not mention the addressed parts of version 3. This is a known fault, to be fixed in the next relay version.
 
 <details>
-<summary>To the orchestrator (20 words)</summary>
+<summary>To the orchestrator (34 words)</summary>
 
 ````text
-(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent.)
+(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent. To pass something on, put it under its header, for example PAIR-FYI or PAIR-REQUEST.)
 ````
 
 </details>
 <details>
-<summary>To the researcher (20 words)</summary>
+<summary>To the researcher (34 words)</summary>
 
 ````text
-(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent.)
+(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent. To pass something on, put it under its header, for example PAIR-FYI or PAIR-REQUEST.)
 ````
 
 </details>
 <details>
-<summary>To the auditor (20 words)</summary>
+<summary>To the auditor (34 words)</summary>
 
 ````text
-(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent.)
+(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent. To pass something on, put it under its header, for example PAIR-FYI or PAIR-REQUEST.)
 ````
 
 </details>
 <details>
-<summary>To the coder (20 words)</summary>
+<summary>To the coder (34 words)</summary>
 
 ````text
-(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent.)
+(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent. To pass something on, put it under its header, for example PAIR-FYI or PAIR-REQUEST.)
 ````
 
 </details>

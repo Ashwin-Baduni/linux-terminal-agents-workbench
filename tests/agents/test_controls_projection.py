@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The public relay reference files (payload/agents/relay-controls/, installed under ~/ai-memory/relay-controls/) are
+"""The public relay reference files (templates/memory/relay-controls/, installed under ~/ai-memory/relay-controls/) are
 exactly what the relay's own code produces: the four-agent version 3 files byte for byte what controls.py writes,
 the pair's legacy brief what agent-pair's setup_text() types. A change to either generator fails here until
 scripts/build-relay-controls.py is run and the new files are checked in, so every text change is deliberate.
@@ -20,7 +20,7 @@ import support  # noqa: E402
 
 support.home()
 REPO = support.REPO
-OUT = REPO / 'payload/agents/relay-controls'
+OUT = REPO / 'templates/memory/relay-controls'
 SCRIPT = REPO / 'scripts/build-relay-controls.py'
 
 

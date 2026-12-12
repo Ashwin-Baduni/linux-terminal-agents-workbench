@@ -405,7 +405,10 @@ class Preservation(Scratch):
         added = sorted(set(memory_after) - set(memory_before))
         self.assertTrue(added)
         self.assertEqual([p for p in added if not p.startswith(('ai-memory/rules', 'ai-memory/relay-controls',
-                                                                'ai-memory/repo-visibility.md'))], [])
+                                                                'ai-memory/repo-visibility.md', 'ai-memory/global'))], [])
+        # global/ comes as an empty folder; the installer moves no note into it (ai-memory tidy does).
+        self.assertEqual([(p, memory_after[p][0]) for p in added if p.startswith('ai-memory/global')],
+                         [('ai-memory/global', 'dir')])
         self.assertEqual([p for p in added if p.startswith('ai-memory/relay-controls/')
                           and not p.startswith(('ai-memory/relay-controls/v3', 'ai-memory/relay-controls/legacy'))], [])
         installed = snapshot(self.home)
@@ -602,6 +605,63 @@ rollback(Options(home=Path({str(self.home)!r}), real=False), 'last', log=lambda 
         result = self.cli('--rollback', 'last', ok=False)
         self.assertIn('damaged', result.stderr)
         self.assertEqual(snapshot(self.home), installed)
+
+
+# The bind v3.0.2's OpenCode sandbox adds: the library the relay launcher imports. v3.0.1's wrapper lacks only it.
+LIBRARY_BIND = "HOME / '.local/share/workbench/lib',"
+
+
+class OpenCodeUpgrade(Scratch):
+    """A home with OpenCode from v3.0.1, whose sandbox binds the relay launcher but not the library it now imports.
+    OpenCode is not in the default set, so a default upgrade must still reach it."""
+
+    def earlier_opencode(self):
+        stage(self.home, list(load(REPO).components))           # every component, OpenCode included
+        sandbox = self.home / '.local/bin/opencode-sandbox'
+        text = sandbox.read_text()
+        self.assertEqual(text.count(LIBRARY_BIND), 1, 'the sandbox no longer binds the library as this test expects')
+        sandbox.write_text(text.replace(LIBRARY_BIND, ''))      # the v3.0.1 wrapper
+        return sandbox
+
+    def hook_in_the_sandbox(self):
+        """The plugin's call, `agent-pair hook`, inside this home's own OpenCode sandbox."""
+        project = self.root / 'project'
+        project.mkdir(exist_ok=True)
+        # A short private runtime folder of its own: the sandbox's proxy socket must fit a unix socket path.
+        runtime = Path(tempfile.mkdtemp(prefix='ocsb-', dir='/tmp'))
+        self.addCleanup(shutil.rmtree, runtime, ignore_errors=True)
+        env = dict(support.environment(self.home), XDG_RUNTIME_DIR=str(runtime))
+        return subprocess.run([str(self.home / '.local/bin/opencode-sandbox'), '--roots', str(project), '--cwd',
+                               str(project), '--', str(self.home / '.local/bin/agent-pair'), 'hook'],
+                              input='{}', env=env, capture_output=True, text=True, timeout=90)
+
+    @unittest.skipUnless(shutil.which('bwrap'), 'bubblewrap is not installed, so the sandbox cannot run')
+    def test_a_default_upgrade_also_upgrades_an_installed_opencode(self):
+        sandbox = self.earlier_opencode()
+        out = self.cli('--install').stdout
+        result = self.hook_in_the_sandbox()
+        self.assertNotIn('No module named', result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('opencode is installed here, so it is upgraded with agents', out)
+        self.assertEqual(sandbox.read_bytes(), (REPO / 'payload/opencode/bin/opencode-sandbox').read_bytes())
+
+    def test_an_opencode_that_cannot_be_upgraded_stops_before_the_launcher_changes(self):
+        self.cli('--install', '--only', 'opencode')
+        launcher = self.write('.local/bin/agent-pair', '#!/bin/sh\necho an earlier launcher\n', 0o755)
+        sandbox = self.home / '.local/bin/opencode-sandbox'
+        sandbox.unlink()
+        sandbox.mkdir()                                         # in the way of the new wrapper
+        before = snapshot(self.home)
+        result = self.cli('--install', ok=False)
+        self.assertIn('opencode', result.stderr)
+        self.assertIn('upgraded with agents', result.stderr)
+        self.assertEqual(launcher.read_text(), '#!/bin/sh\necho an earlier launcher\n')
+        self.assertEqual(snapshot(self.home), before)
+
+    def test_a_home_without_opencode_does_not_get_it(self):
+        out = self.cli('--install').stdout
+        self.assertNotIn('opencode is installed here', out)
+        self.assertFalse((self.home / '.local/bin/opencode-sandbox').exists())
 
 
 FAKE_GSETTINGS = '''#!/usr/bin/env python3

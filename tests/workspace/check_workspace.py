@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Exercise the staged workspace on a disposable tmux socket and test folder."""
-import importlib.util
 import os
 from pathlib import Path
 import signal
@@ -12,11 +11,11 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import support  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import workspace_loader  # noqa: E402
 
 root = support.home()
-spec = importlib.util.spec_from_file_location('workspace', os.environ.get('WORKSPACE_PY', root / '.local/share/workspace/workspace.py'))
-w = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(w)
+w = workspace_loader.load('workspace', os.environ.get('WORKSPACE_PY', root / '.local/share/workspace/workspace.py'))
 
 assert w.codex_title_name('⠇ Example task | Project') == 'Example task'
 assert w.codex_title_name('[ ! ] Action Required | Example task | Project') == 'Example task'

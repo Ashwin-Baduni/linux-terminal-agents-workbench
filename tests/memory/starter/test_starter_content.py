@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The memory starter's shape: the managed block and the fresh index within their size budgets, the block identical in
-both files between the agreed markers, the eleven rule notes well formed and all reachable from the block, and the
+both files between the agreed markers, the sixteen rule notes well formed and all reachable from the block, global
+notes in global/ wherever the starter says where a note goes, a fresh install with its empty global/ folder, and the
 index still usable by the staged ai-memory helper."""
 import os
 from pathlib import Path
@@ -26,9 +27,13 @@ BEGIN = '<!-- BEGIN LINUX TERMINAL AGENTS WORKBENCH: memory rules -->'
 END = '<!-- END LINUX TERMINAL AGENTS WORKBENCH: memory rules -->'
 BLOCK_BUDGET = 4 * 1024
 INDEX_BUDGET = 6 * 1024
-RULES = ['heavy-and-long-jobs', 'keep-earlier-work', 'memory-scopes', 'one-command-at-a-time', 'plan-before-bigger-work',
-         'private-by-default', 'project-files-stay-in-project', 'showing-results', 'times-from-the-clock',
-         'visible-agents', 'workbench-development']
+RULES = ['debate-big-decisions', 'heavy-and-long-jobs', 'keep-earlier-work', 'live-tests-smallest-models',
+         'memory-scopes', 'menu-and-dialog-design', 'one-command-at-a-time', 'plan-before-bigger-work',
+         'private-by-default', 'project-files-stay-in-project', 'quick-test-over-research',
+         'research-before-lasting-fixes', 'showing-results', 'times-from-the-clock', 'visible-agents',
+         'workbench-development']
+# The top level of ~/ai-memory: the structure only. Notes not tied to a project live in global/.
+TOP_LEVEL = ['MEMORY.md', 'global', 'projects', 'repo-visibility.md', 'rules']
 HELPER = (REPO / 'payload/memory/bin/ai-memory').read_text()
 INTRO = re.search(r"^INTRO = '(.*)'$", HELPER, re.M).group(1)
 PROJECT_LINE = re.compile(re.search(r"^LINE = re\.compile\(r'(.*)'\)$", HELPER, re.M).group(1))
@@ -95,7 +100,7 @@ class Block(unittest.TestCase):
 
 
 class Rules(unittest.TestCase):
-    def test_there_are_eleven_rules_and_a_readme(self):
+    def test_there_are_sixteen_rules_and_a_readme(self):
         names = sorted(p.name for p in (TEMPLATES / 'rules').iterdir())
         self.assertEqual(names, sorted([f'{rule}.md' for rule in RULES] + ['README.md']))
 
@@ -154,6 +159,58 @@ class WithTheHelper(unittest.TestCase):
         after = (home / 'ai-memory/MEMORY.md').read_text()
         self.assertEqual(between(after), block())
         self.assertEqual(after, index() + '- [example-project](projects/example-project/MEMORY.md) — `~/example-project`\n')
+
+
+class GlobalNotes(unittest.TestCase):
+    """Wherever the starter says where a note goes, a note not tied to a project goes in global/."""
+
+    def test_the_block_names_the_top_level_and_the_global_index_line(self):
+        text = block()
+        for part in ('`MEMORY.md`', '`repo-visibility.md`', '`global/`', '`projects/`', '`rules/`', '`relay-controls/`'):
+            self.assertIn(part, text)
+        self.assertIn('`- [Title](global/file.md) — hook`', text)
+        self.assertIn('`ai-memory tidy`', text)
+
+    def test_the_memory_rule_puts_global_notes_in_global(self):
+        text = (TEMPLATES / 'rules/memory-scopes.md').read_text()
+        self.assertIn('`~/ai-memory/global/<note>.md`', text)
+        self.assertIn('`- [Title](global/file.md) — what it is about`', text)
+        self.assertIn('ai-memory tidy', text)
+
+    def test_no_starter_text_sends_a_note_to_the_top_level(self):
+        texts = {'managed-block.md': block(), 'README.md': (TEMPLATES / 'README.md').read_text()}
+        texts.update({f'rules/{p.name}': p.read_text() for p in (TEMPLATES / 'rules').glob('*.md')})
+        for name, text in texts.items():
+            # The wording the starter used before global/ ("are top-level notes here", "is a top-level note").
+            self.assertNotRegex(text, r'(?i)\b(?:is|as) a top-level note|are top-level notes here', name)
+        for name in ('rules/README.md', 'rules/workbench-development.md', 'rules/memory-scopes.md'):
+            self.assertIn('global/', texts[name], name)
+
+
+class FreshInstall(unittest.TestCase):
+    """A fresh install of the memory holds the structure only, with an empty global/ beside projects/."""
+
+    def test_the_fresh_memory_has_its_structure_only(self):
+        from installer.manifest import load
+        from installer.stage import stage
+        home = Path(tempfile.mkdtemp(prefix='starter-fresh-')) / 'home'
+        self.addCleanup(shutil.rmtree, home.parent, ignore_errors=True)
+        stage(home, ['memory'], manifest=load(REPO))
+        memory = home / 'ai-memory'
+        self.assertEqual(sorted(p.name for p in memory.iterdir()), TOP_LEVEL)
+        # The one-line READMEs that show global/ and projects/ in templates/memory/ are never installed.
+        self.assertEqual(list((memory / 'global').iterdir()), [])
+        self.assertEqual(list((memory / 'projects').iterdir()), [])
+        self.assertTrue((TEMPLATES / 'global/README.md').is_file())
+        self.assertTrue((TEMPLATES / 'projects/README.md').is_file())
+        env = dict(os.environ, HOME=str(home), GIT_CONFIG_NOSYSTEM='1')
+        tool = str(home / '.local/bin/ai-memory')
+        status = subprocess.run([tool, 'status'], env=env, capture_output=True, text=True)
+        self.assertEqual(status.returncode, 0, status.stdout + status.stderr)
+        self.assertNotIn('top level', status.stdout)
+        tidy = subprocess.run([tool, 'tidy', '--dry-run'], env=env, capture_output=True, text=True)
+        self.assertEqual(tidy.returncode, 0, tidy.stdout + tidy.stderr)
+        self.assertIn('Nothing to tidy', tidy.stdout)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,52 @@
+# The roles every surface knows: the relay's members and the person at the screen. One entry each, in the order
+# lists and samples show them.
+#
+# palette.py reads this file (installed beside it as ~/.local/share/workspace/roles.toml) and builds from it the
+# words its painters colour: pango() for dialogs, tmux() for menus and labels, ansi() and terminal() for a terminal.
+# To add a role: give its colour key a colour in palette.py's ROLE_COLOURS (a new meaning, a colour no other meaning
+# has), then add its entry here. Every painted surface then colours it; nothing else needs an edit for that. Copies
+# that cannot read this file (the tmux pane labels in workspace.conf) are checked against it by
+# tests/workspace/test_palette.py, and tests/workspace/test_role_paint.py checks the relay knows no role missing here.
+#
+# Fields of [[role]]:
+#   id       the stable id relay configs, journals and pane options store; never renamed
+#   name     how a label shows it ("Orchestrator 1 · Agent 1")
+#   colour   its key in palette.ROLE_COLOURS: one colour per role, and a colour means one thing
+#   aliases  other spellings of the role in words, coloured and read as the role (the id and the name count already).
+#            A pane name such as "Agent 3" is never an alias: a pane holds a different role in each relay.
+#   legacy   ids older relay folders stored for it, read when such a relay reopens; never coloured in words
+#   person   true for the person at the screen: painters leave its words plain where "you" is an agent (you=False)
+#   except   phrases that start with one of its words but do not mean it
+# Words match in any case. A role's words are also coloured in the plural and possessive ("auditors", "the coder's");
+# the person's words only in the forms listed.
+
+format = 1
+
+[[role]]
+id = "orchestrator"
+name = "Orchestrator"
+colour = "orchestrator"
+legacy = ["top"]   # the four-agent relay's first protocol called the orchestrator "top"
+
+[[role]]
+id = "researcher"
+name = "Researcher"
+colour = "researcher"
+
+[[role]]
+id = "auditor"
+name = "Auditor"
+colour = "auditor"
+
+[[role]]
+id = "coder"
+name = "Coder"
+colour = "coder"
+
+[[role]]
+id = "you"
+name = "You"
+colour = "you"
+person = true
+aliases = ["your", "yours", "human"]
+except = ["your request"]   # in an agent's words, "your request" is that agent's own request

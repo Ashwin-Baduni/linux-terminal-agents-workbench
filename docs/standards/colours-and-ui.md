@@ -9,11 +9,11 @@ A person reads this setup by colour: who said it, when, and whether it needs the
 | Meaning | Name in `palette.py` | Colour |
 |---|---|---|
 | A clock time or a length of time (also Working and Active in labels) | `TIME` | `#89b4fa` blue |
-| Orchestrator | `ROLES['orchestrator']` | `#cba6f7` purple |
-| Researcher | `ROLES['researcher']` | `#6cf3dc` teal |
-| Auditor | `ROLES['auditor']` | `#f5c451` gold |
-| Coder | `ROLES['coder']` | `#ffa891` light coral |
-| You, the person at the screen | `ROLES['you']` | `#ff91c8` rose |
+| Orchestrator | `ROLE_COLOURS['orchestrator']` | `#cba6f7` purple |
+| Researcher | `ROLE_COLOURS['researcher']` | `#6cf3dc` teal |
+| Auditor | `ROLE_COLOURS['auditor']` | `#f5c451` gold |
+| Coder | `ROLE_COLOURS['coder']` | `#ffa891` light coral |
+| You, the person at the screen | `ROLE_COLOURS['you']` | `#ff91c8` rose |
 | Finished | `DONE` | `#a6e3a1` green |
 | Needs you, a problem | `PROBLEM` | `#ff5555` red |
 | Paused, the PC shutdown | `PAUSED` | `#f9e2af` pale amber |
@@ -25,13 +25,21 @@ A person reads this setup by colour: who said it, when, and whether it needs the
 
 The terminal's 16 colours carry the same meanings (`palette.TERMINAL`), so any program that prints in colour agrees: red problem, green finished, yellow paused, blue time, magenta orchestrator, cyan researcher, bright red coder, bright yellow auditor, bright magenta you.
 
+## The roles
+
+Who the roles are is written once, in the role catalogue `payload/shared/roles.toml` (installed beside the palette as `~/.local/share/workspace/roles.toml`). Each entry has a stable `id` (what relay configs and journals store), a `name` (what a label shows), a `colour` key into `ROLE_COLOURS`, and optionally `aliases` (other spellings), `legacy` (ids older relay folders stored), `person` (the human) and `except` (phrases that start with its word but do not mean it, such as "your request"). A pane name such as "Agent 3" is never an alias.
+
+The palette builds the words its painters colour from the catalogue: `palette.ROLES` maps each id to its colour, `palette.CATALOGUE` lists the roles and `palette.role(word)` finds one by id, name, alias or old id. No list of role words is written by hand anywhere else.
+
+To add a role: give it a colour in `ROLE_COLOURS` (rule 4 below), add its entry to the catalogue, then run `tests/run.py palette`. Every painter colours it with no other edit. The tests then name each place that still needs the role: the tmux pane labels in `workspace.conf` and the relay's own strip painter. A catalogue the palette cannot use (a role without a colour, a word two roles claim) stops the palette's import with an `ImportError`, so a program that loads the palette carries on as it does without one, uncoloured, rather than colouring a word wrongly.
+
 ## Rules (pass or fail)
 
 1. **No colour outside the palette.** Code never writes a colour literal: no hex, no escape, no RGB tuple, no named terminal colour. It imports `palette.py` or calls its painters. `scripts/check-colours.py` fails on any literal outside the palette and its declared copies.
-2. **Copies are declared and hold palette values only.** A file that cannot import Python is a copy listed in `manifests/standards-allowlist.toml` as `kind = "copy"`: the tmux configs, the GTK stylesheet, the Ghostty, Claude Code, micro and Yazi themes, the Starship prompt, the clipboard stylesheet and the dock icon. Every colour in a copy must be one the palette defines, and `verified_by` names the test that checks the copy means the same thing (`tests/workspace/test_palette.py`, class `Agreement`). A copy without such a test is reported. Today's exceptions, mostly neutral greys the palette does not name, are counted by a `max` on the copy's entry; a `max` only goes down.
-3. **No fallback copies in code.** Code that can import the palette does not keep a second table "in case the palette is missing". The workspace component ships `palette.py`. A tool that can run without it prints plain text when it is missing, as `agent-budget` and `ai-memory` do. Today `agent-pair`, `menu.py` and the demo generator `docs/media/make_demos.py` still keep tables of their own; the allow-list counts them as debt (`kind = "baseline"`). Decision: [no-palette-fallback-copies](../decisions/README.md).
+2. **Copies are declared and hold palette values only.** A file that cannot import Python is a copy listed in `manifests/standards-allowlist.toml` as `kind = "copy"`: the tmux configs, the GTK stylesheet, the Ghostty, Claude Code, micro and Yazi themes, the Starship prompt, the clipboard stylesheet and the dock icon. Every colour in a copy must be one the palette defines, and `verified_by` names the tests that check the copy means the same thing (`tests/workspace/test_palette.py`, classes `Agreement` and `CopiesMeanTheSame`); the check fails when a named test does not exist, and reports a copy without one. Today's exceptions, mostly neutral greys the palette does not name, are pinned to their lines: `allow` on the copy's entry lists the exact text of each line. A finding on any other line fails, and so does a pin whose line no longer has one, so a fixed exception never makes room for a new one. `scripts/check-colours.py --pins PATH` prints a file's pins after a reviewed change.
+3. **No fallback copies in code.** Code that can import the palette does not keep a second table "in case the palette is missing". The workspace component ships `palette.py`. A tool that can run without it prints plain text when it is missing, as `agent-budget` and `ai-memory` do. Today the relay (`payload/agents/lib/wb_relay/views.py`) and the demo generator `docs/media/make_demos.py` still keep tables of their own (`menu.py` dropped its own in v3.0.2 and takes its role names from the role catalogue); the allow-list counts them as debt (`kind = "baseline"`). Decision: [no-palette-fallback-copies](../decisions/README.md).
 4. **One meaning per colour, one colour per meaning.** A new meaning gets a new palette entry first, with a comment that says what it means, chosen so it is not close in hue to an existing meaning. An existing meaning never gets a second colour. A colour is never reused for something else. Review checks this. The palette table in this file and in `docs/appearance.md` must list every entry; the colour check fails on a doc that quotes a value the palette does not have.
-5. **Paint every word, by meaning.** Text shown to a person goes through a painter: `pango()` for dialogs, `tmux()` for tmux menus and labels, `ansi()` or `terminal()` for a terminal. Every role word is coloured in any form ("Orchestrator", "the coder's", "auditors"), as is "you", "your" and "yours" meaning the person, and every time ("14:30", "20 minutes", "40m"). Times stay blue even inside another colour.
+5. **Paint every word, by meaning.** Text shown to a person goes through a painter: `pango()` for dialogs, `tmux()` for tmux menus and labels, `ansi()` or `terminal()` for a terminal. Every role word is coloured in any form ("Orchestrator", "the coder's", "auditors"), as is "you", "your", "yours" and "human" meaning the person, and every time ("14:30", "20 minutes", "40m"). Times stay blue even inside another colour.
 6. **"You" is the person only.** In words one agent writes to another, "you" is that agent: paint with `you=False`.
 7. **Terminal colour only for a person.** Colour goes to a terminal only when `palette.wanted(stream)` is true. Pipes, files, an agent's captured output and `NO_COLOR` stay plain; `CLICOLOR_FORCE=1` forces colour. Text typed into an agent's chat is never coloured, because escape codes would reach the model.
 8. **Headings read the same everywhere:** the time (blue), then who (role colour, bold), then what happened ("asks you" and "cannot go on without you" in red), then the text in white.

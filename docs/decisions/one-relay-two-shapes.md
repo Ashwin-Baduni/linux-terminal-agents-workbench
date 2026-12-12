@@ -29,3 +29,9 @@ The four-agent relay was first built as a separate program, then merged into `ag
 ## How to check
 
 For a relay change, review the plan's "Pair and four" section, the tests for each shape (today `tests/run.py relay` for the pair and `tests/run.py four` for the four agents) and the commit's `Shapes:` line. Once the conformance suite exists, each behaviour test there passes for both shapes or names the decision record that limits it to one.
+
+## Update, release v3.0.2
+
+One temporary exception is added to the list above. A delivery whose receipt is uncertain is held for the human and never typed twice (relay failure R55), but only for four agents on version 3, whose journal can hold it. The pair keeps no journal, so after the human checks the pane and presses Resume it types a paused delivery once more. The exception ends with the one engine (relay protocol version 4), where both shapes share the journal and the same rule.
+
+The supported four on version 2 is in the same exception: its orchestrator's delivery that started no turn pauses the relay and is typed again on Resume (`four2_route.py` `undelivered`); it also ends with version 4.

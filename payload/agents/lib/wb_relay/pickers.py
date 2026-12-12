@@ -1,0 +1,350 @@
+"""The relay's dialogs and pickers: the Workspace's own dialog (listbox.py) or zenity in the Workspace look, the form
+for a new pair, the right-click Pair menu (pair the running agents, or open a running relay's controls), the
+relay controls (pause, resume, answer, notes, move, the PC-wide shutdown, unpair) and the partner picker."""
+from __future__ import annotations
+
+import contextlib
+import html
+import json
+import os
+from pathlib import Path
+import sys
+
+from . import panes
+from . import shutdown
+from . import system
+from .dispatch import policy_for
+from .legacy.four2_route import FourRoute
+from .legacy.grammar import clock, wrapped
+from .legacy.settings import relay_members, relay_shape
+from .lifecycle import create, end, join
+from .models import EFFORTS, choices, parse_spec
+from .panes import move_relay, pair_of, send_control
+from .system import HOME, Late, SEP, STATE, atomic_json, clean, read_json
+from .views import LABEL_COLOURS, PALETTE, plain_title, relay_label
+
+pane_info = Late(panes, 'pane_info')
+run = Late(system, 'run')
+running_agent = Late(panes, 'running_agent')
+shutdown_plan = Late(shutdown, 'shutdown_plan')
+spawn = Late(system, 'spawn')
+tmux = Late(system, 'tmux')
+window_panes = Late(panes, 'window_panes')
+
+
+THEME = HOME / '.local/share/workspace/dialog-theme'  # The Workspace's dialog look, shared with workspace-control.
+
+
+def themed():
+    """zenity in the Workspace look: GTK reads a user stylesheet from its config folder, so the dialogs get
+    a folder of their own that borrows the real settings, fonts and dconf."""
+    if not (THEME / 'gtk-4.0/gtk.css').is_file():
+        return None
+    config = Path(os.environ.get('XDG_CONFIG_HOME') or HOME / '.config')
+    for name in ('dconf', 'glib-2.0', 'fontconfig'):
+        link = THEME / name
+        if not link.is_symlink() and (config / name).exists() and config != THEME:
+            with contextlib.suppress(OSError):
+                link.symlink_to(config / name)
+    return dict(os.environ, XDG_CONFIG_HOME=str(THEME))
+
+
+def own_dialog(args):
+    """A zenity --list, or a --forms of typing boxes only, shown in the Workspace's own dialog (listbox.py), whose
+    heading and rows show role words and times in their colours (zenity's rows cannot). Returns the same
+    as dialog(), or False when it does not apply or cannot run (then zenity shows it)."""
+    listbox = Path(os.environ.get('WORKSPACE_LISTBOX', Path.home() / '.local/share/workspace/listbox.py'))
+    if not PALETTE or not listbox.is_file() or not args or args[0] not in ('--list', '--forms', '--question', '--info',
+                                                                        '--error'):
+        return False
+    options, values = {}, []
+    columns, extra, fields = 0, [], []
+    for arg in args[1:]:
+        if arg.startswith('--'):
+            name, _, value = arg[2:].partition('=')
+            if name == 'column':
+                columns += 1
+            elif name == 'extra-button':
+                extra.append(value)
+            elif name == 'add-multiline-entry':
+                fields.append({'label': PALETTE.pango(value), 'multiline': True})
+            elif name == 'add-entry':
+                fields.append({'label': PALETTE.pango(value)})
+            elif name in ('title', 'text', 'width', 'height', 'ok-label', 'cancel-label', 'separator'):
+                options[name] = value
+            elif name not in ('hide-column', 'print-column', 'hide-header'):
+                return False  # A combo box or another zenity feature the own dialog does not have.
+        else:
+            values.append(arg)
+    title = options.get('title', 'Agent pair')
+    spec = {'title': PALETTE.pango(title), 'window_title': title, 'text': options.get('text', ''),
+            'ok': options.get('ok-label', 'OK'), 'cancel': options.get('cancel-label', 'Cancel'), 'extra': extra,
+            'width': int(options.get('width', 600)), 'height': int(options.get('height', 400))}
+    if args[0] in ('--question', '--info', '--error'):
+        # A message with its buttons (so they carry their colours too): a question asks Yes or No by
+        # default, a note or an error has only OK; its words go under the heading, like zenity's.
+        if values or columns or fields or extra:
+            return False
+        spec.update(title='', text=options.get('text', ''), width=int(options.get('width', 440)))
+        spec.pop('height')
+        if args[0] == '--question':
+            spec.update(ok=options.get('ok-label', 'Yes'), cancel=options.get('cancel-label', 'No'))
+        else:
+            spec['cancel'] = None
+    elif args[0] == '--forms':
+        if not fields:
+            return False
+        spec.update(fields=fields, separator=options.get('separator', '|'))
+    else:
+        if not columns:
+            return False
+        spec['rows'] = [[values[i]] + [PALETTE.pango(clean(v)) for v in values[i + 1:i + columns]]
+                        for i in range(0, len(values), columns)]
+    try:
+        result = run([sys.executable, str(listbox)], check=False, env=themed(), input=json.dumps(spec))
+    except OSError:
+        return False
+    if result.returncode not in (0, 1):
+        return False
+    return result.stdout.rstrip('\n') if result.returncode == 0 or result.stdout.strip() else None
+
+
+def dialog(*args):
+    shown = own_dialog(args)
+    if shown is not False:
+        return shown
+    result = run(['zenity', *args], check=False, env=themed())
+    return result.stdout.rstrip('\n') if result.returncode == 0 else None
+
+
+def markup(text, colour=None):
+    """Words for zenity's --text, which reads Pango markup; optionally in one of the Workspace colours, and every role
+    word, mention of the human and time in its own."""
+    if PALETTE:
+        return PALETTE.pango(clean(text), base=colour, bold=False)
+    text = html.escape(clean(text), quote=False)
+    return f'<span foreground="{colour}">{text}</span>' if colour else text
+
+
+# One choice for every pair; the form starts from it, and what is chosen there applies to every pair.
+WHEN_DONE = ('Keep the PC on', 'Shut down the PC once every pair is done (15-minute warning you can cancel)')
+
+
+def start_dialog(folder):
+    """Clickable form for a new pair window: Claude or Codex for each role, and an optional task. No model or effort
+    (anyone can pick a model with /model, and model lists kept breaking), and no
+    PC setting here: that is the relay's right-click (When all relays finish)."""
+    last = read_json(STATE / 'last.json', {})
+    agents = ['Claude', 'Codex']
+
+    def ordered(role, fallback):
+        preferred = str(last.get(role, fallback)).split(':')[0].title()
+        return [preferred] + [a for a in agents if a != preferred] if preferred in agents else agents
+    result = dialog('--forms', '--title=New pair window', '--width=560', '--separator=' + SEP,
+                    '--text=The ' + markup('orchestrator', LABEL_COLOURS['orchestrator']) + ' plans and checks; the '
+                    + markup('coder', LABEL_COLOURS['coder']) + ' edits files.\nFolder: ' + markup(folder.replace(str(HOME), '~')),
+                    '--add-combo=Orchestrator', '--combo-values=' + '|'.join(ordered('orchestrator', 'codex')),
+                    '--add-combo=Coder', '--combo-values=' + '|'.join(ordered('coder', 'claude')),
+                    '--add-multiline-entry=Task (optional)', '--ok-label=Start pair')
+    if result is None:
+        return None
+    fields = (result.split(SEP) + [''] * 3)[:3]
+    orchestrator = (fields[0].strip() or ordered('orchestrator', 'codex')[0]).lower()
+    coder = (fields[1].strip() or ordered('coder', 'claude')[0]).lower()
+    last.pop('max_rounds', None)  # Older versions had a round limit.
+    atomic_json(STATE / 'last.json', {**last, 'orchestrator': orchestrator, 'coder': coder})
+    return {'orchestrator': parse_spec(orchestrator), 'coder': parse_spec(coder), 'task': fields[2], 'shutdown': None}
+
+
+def action(pane_id):
+    """Right-click → Pair: the clicked pane's own pair (a member or its relay strip), otherwise pair the agents
+    already running here. Before 2026-12-09 any pane opened the window's first pair, so a second pair was impossible."""
+    directory = pair_of(pane_id)
+    if directory:
+        controls(pane_id, directory)
+    else:
+        choose_pairing(pane_id)
+
+
+def controls(pane_id, directory):
+    status = read_json(directory / 'status.json', {})
+    config = read_json(directory / 'config.json', {})
+    mode = status.get('mode', 'running')
+    if mode == 'stopped' and status.get('shutdown_due'):
+        rows = [('shutdown-cancel', f"Keep the PC on (it shuts down at {clock(status['shutdown_due'])})"),
+                ('read', 'Read the pair conversation in Text Editor')]
+    else:
+        waiting = status.get('held', 0) + len(status.get('held_notes') or [])
+        # Resume only where the relay accepts it (paused or waiting); a stopped pair offered it and then refused.
+        rows = [('pause', 'Pause the relay (talk to either agent privately)')] if mode == 'running' else \
+               [('resume', 'Resume the relay' + (f' ({waiting} waiting message{"s" if waiting != 1 else ""} go out)'
+                                                 if waiting else ''))] if mode in ('paused', 'waiting') else []
+        rows += policy_for(config).control_rows(status)  # The shape's own: answer its question, Skip a report.
+        rows += [('read', 'Read the pair conversation in Text Editor')]
+        if status.get('notes'):
+            rows += [('notes', f"Read the notes the agents left for you ({status['notes']})")]
+        if mode != 'stopped':
+            rows += [('shutdown-off', 'Keep the PC on when the pairs finish (now: shut down; for every pair)')
+                     if shutdown_plan()['on'] else ('shutdown-on', 'Shut down the PC once every pair is done (for every pair)')]
+    if mode == 'stopped' and status.get('shutdown_due'):
+        pass
+    elif config.get('relay_position', 'bottom') == 'left':
+        rows += [('move-bottom', 'Move the relay to the bottom')]
+    else:
+        rows += [('move-left', 'Move the relay to the left column')]
+    four = relay_shape(config) == 'four'
+    if not (mode == 'stopped' and status.get('shutdown_due')):
+        rows += [('end', 'Unpair (all four agents keep running here)' if four else
+                  'Unpair (both agents keep running here)' if config.get('joined') else 'End this pair (close its window)'),
+                 ('new', 'Start another pair in a new window')]
+    word, colour = relay_label(status, relay_members(config))
+    shutdown = (f"⏻ PC off at {clock(status['shutdown_due'])}" if status.get('shutdown_due') else
+                '⏻ PC off when done' if status.get('shutdown') else '')
+    # The Relay's own label, in its colours: the state word, the round (four agents: the phase), the shutdown in amber.
+    text = (markup('Relay — ', LABEL_COLOURS['white']) + markup(word, LABEL_COLOURS[colour])
+            + markup(f" · {FourRoute.phase_words(status)}" if four else f" · round {status.get('round', 0)}",
+                     LABEL_COLOURS['grey'])
+            + (markup(' · ', LABEL_COLOURS['grey']) + markup(shutdown, LABEL_COLOURS['amber']) if shutdown else ''))
+    args = ['--list', '--title=Relay controls', '--width=600', f'--height={185 + 33 * len(rows)}', '--text=' + text,
+            '--column=ID', '--column=Action', '--hide-column=1', '--print-column=1', '--hide-header', '--ok-label=Choose']
+    for key, label in rows:
+        args += [key, label]
+    selected = dialog(*args)
+    if selected in ('pause', 'resume', 'skip', 'shutdown-on', 'shutdown-off', 'shutdown-cancel'):
+        send_control(directory, selected)
+    elif selected == 'answer':
+        # The number of the question shown goes with the answer (four agents): if it expires while the dialog is open,
+        # the answer still goes to its asker and to no one else (review finding 6). A pair's question has no number.
+        asked = status.get('question') or {}
+        question = asked.get('text', '')
+        shown = question if len(question) <= 1500 else question[:1500] + '…'
+        answer = dialog('--forms', '--title=The orchestrator asks', '--width=640',
+                        '--text=' + markup(wrapped(shown), LABEL_COLOURS['white']),
+                        '--add-multiline-entry=Your answer', '--ok-label=Send answer')
+        if answer and answer.strip():
+            send_control(directory, 'answer', text=answer.strip(),
+                         **({'question': asked['id']} if asked.get('id') is not None else {}))
+    elif selected == 'notes':
+        spawn(['gnome-text-editor', directory / 'notes.md'])
+    elif selected == 'read':
+        spawn(['gnome-text-editor', directory / 'conversation.md'])
+    elif selected in ('move-left', 'move-bottom'):
+        move_relay(directory, selected.split('-')[1])
+    elif selected == 'end':
+        if four:
+            confirm = ('--title=Unpair', '--text=End this relay? All four agents keep running as normal chats.',
+                       '--ok-label=Unpair', '--cancel-label=Keep the relay')
+        elif config.get('joined'):
+            confirm = ('--title=Unpair', '--text=Unpair these agents? Both keep running as normal chats.',
+                       '--ok-label=Unpair', '--cancel-label=Keep the pair')
+        else:
+            confirm = ('--title=End this pair', '--text=Close this pair window and stop both agents?',
+                       '--ok-label=Stop both agents', '--cancel-label=Keep them')
+        if dialog('--question', '--width=440', *confirm) is not None:
+            end(directory)
+    elif selected == 'new':
+        start_from_pane(pane_id)
+
+
+def choose_pairing(pane_id):
+    """Two running agents pair in one click; with one, a partner starts next to it; with none, the full form."""
+    info = pane_info(pane_id)
+    agents = sorted((p for p in window_panes(info['window_id']) if running_agent(p) and not p['@pair_dir']),
+                    key=lambda p: p['pane_id'] != pane_id)
+
+    def name(p):
+        return running_agent(p).title() + ' (' + (p['@name'] or p['pane_id']) + ')'
+
+    rows = []
+    if len(agents) >= 2:
+        clicked = [p for p in agents if p['pane_id'] == pane_id]
+        pairs = [(a, b) for a in agents for b in agents if a is not b and (not clicked or pane_id in (a['pane_id'], b['pane_id']))]
+        # Codex usually orchestrates, so Codex directing Claude is offered first.
+        pairs.sort(key=lambda ab: (not (running_agent(ab[0]) == 'codex' and running_agent(ab[1]) == 'claude'),
+                                   ab[0]['pane_id'] != pane_id))
+        rows = [('join:' + a['pane_id'] + ':' + b['pane_id'], name(a) + ' orchestrates · ' + name(b) + ' codes')
+                for a, b in pairs]
+        text = 'Pair the agents already running in this window. Their conversations carry over.'
+    elif len(agents) == 1:
+        a = agents[0]
+        rows = [('one:orchestrator:' + a['pane_id'], name(a) + ' orchestrates · start a new coder next to it…'),
+                ('one:coder:' + a['pane_id'], name(a) + ' codes · start a new orchestrator next to it…')]
+        text = 'One agent is running in this window. Its conversation carries over.'
+    # The pairs already running in this window (two pairs per window); their controls are one click away.
+    running = []
+    for p in window_panes(info['window_id']):
+        directory = pair_of(p['pane_id']) if p['@pair_dir'] else None
+        if directory and directory not in running and read_json(directory / 'status.json', {}).get('mode') != 'stopped':
+            running.append(directory)
+    pair_rows = []
+    for directory in running:
+        config = read_json(directory / 'config.json', {}) or {}
+        title = plain_title(tmux('show-option', '-p', '-v', '-t', config.get('relay_pane', ''), '@relay_title',
+                                 check=False).stdout.strip())
+        pair_rows.append(('controls:' + str(directory), (title or 'Relay') + ' · its controls…'))
+    if not rows and not pair_rows:
+        start_from_pane(pane_id)
+        return
+    if not rows:
+        text = 'No free agent in this window. Open a running pair\'s controls, or start a new pair.'
+    rows += pair_rows
+    rows.append(('new', 'Start two new agents in a new Pair window…'))
+    shutdown = shutdown_plan()['on']
+    while True:
+        args = ['--list', '--title=Pair two agents', '--width=640', f'--height={185 + 33 * (len(rows) + 1)}',
+                '--text=' + markup(text, LABEL_COLOURS['grey']), '--column=ID', '--column=Pairing', '--hide-column=1',
+                '--print-column=1', '--hide-header', '--ok-label=Pair']
+        switch = ('When every pair finishes: shut down the PC, for all pairs (choose this row to keep it on)' if shutdown else
+                  'When every pair finishes: keep the PC on (choose this row to shut it down, for all pairs)')
+        for key, label in rows + [('when-done', switch)]:
+            args += [key, label]
+        selected = dialog(*args)
+        if selected != 'when-done':
+            break
+        shutdown = not shutdown
+    if not selected:
+        return
+    if selected == 'new':
+        start_from_pane(pane_id)
+    elif selected.startswith('controls:'):
+        controls(pane_id, Path(selected.split(':', 1)[1]))
+    elif selected.startswith('join:'):
+        _, orchestrator, coder = selected.split(':')
+        join({'orchestrator': {'pane': orchestrator}, 'coder': {'pane': coder}}, shutdown=shutdown)
+    else:
+        _, role, pane = selected.split(':')
+        other = 'coder' if role == 'orchestrator' else 'orchestrator'
+        spec = partner_dialog(other, running_agent(pane_info(pane)))
+        if spec:
+            join({role: {'pane': pane}, other: {'spec': spec}}, shutdown=shutdown)
+
+
+def partner_dialog(role, existing):
+    """Pick the agent to start next to a running one; the other vendor comes first, since mixing models is the point."""
+    last = read_json(STATE / 'last.json', {})
+    rows = choices()
+    preferred = last.get(role, '')
+    if preferred.split(':')[0] in ('', existing) or preferred not in dict(rows):
+        preferred = next((spec for spec, _ in rows if not spec.startswith(existing + ':')), rows[0][0])
+    labels = [dict(rows)[preferred]] + [label for spec, label in rows if spec != preferred]
+    efforts = ['Default'] + list(EFFORTS)
+    result = dialog('--forms', '--title=Start the ' + role, '--width=520', '--separator=' + SEP,
+                    '--text=The new ' + markup(role, LABEL_COLOURS[role]) + ' opens in an idle shell pane in this window, '
+                    'or beside the running agent.',
+                    '--add-combo=' + role.title(), '--combo-values=' + '|'.join(labels),
+                    '--add-combo=Effort', '--combo-values=' + '|'.join(efforts), '--ok-label=Start and pair')
+    if result is None:
+        return None
+    fields = (result.split(SEP) + ['', ''])[:2]
+    spec = {label: spec for spec, label in rows}.get(fields[0].strip(), preferred)
+    effort = fields[1].strip()
+    atomic_json(STATE / 'last.json', {**last, role: spec})
+    return parse_spec(spec + (':' + effort if effort and effort != 'Default' else ''))
+
+
+def start_from_pane(pane_id):
+    session, folder = tmux('display-message', '-p', '-t', pane_id,
+                           '#{session_id}' + SEP + '#{?@workspace_path,#{@workspace_path},#{pane_current_path}}').stdout.strip().split(SEP)
+    chosen = start_dialog(folder)
+    if chosen:
+        create(folder, chosen['orchestrator'], chosen['coder'], chosen['task'], session=session, shutdown=chosen['shutdown'])

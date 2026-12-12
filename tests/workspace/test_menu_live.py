@@ -149,11 +149,12 @@ print(match)
             return []
         return [c[1:] for c in map(json.loads, self.calls.read_text().splitlines()) if c[0] == tool]
 
-    def wait_call(self, tool, timeout=8):
+    def wait_call(self, tool, timeout=8, command=None):
+        """The calls of tool once there is one (with command as its first argument, when given)."""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             found = self.calls_of(tool)
-            if found:
+            if found and (command is None or any(c[:1] == [command] for c in found)):
                 return found
             time.sleep(0.1)
         self.fail(f'{tool} was not called; screen:\n{self.client.text()}')
@@ -204,7 +205,7 @@ print(match)
         self.script('Pair four agents', 'Agent 4 · Codex', 'Agent 2 · Codex', 'Agent 1 · Claude')
         self.right_click()
         self.client.click_label('Pairing agents')
-        call = [c for c in self.wait_call('agent-pair') if c[0] == 'join'][0]
+        call = [c for c in self.wait_call('agent-pair', command='join') if c[0] == 'join'][0]
         p = self.panes
         self.assertEqual(call, ['join', '--task', 'Do the thing', '--orchestrator-pane', p[3], '--researcher-pane', p[1],
                                 '--auditor-pane', p[0], '--coder-pane', p[2]])
@@ -280,7 +281,7 @@ print(match)
         self.script('Pair two agents', 'Agent 2 · Codex', 'Back', 'Agent 3 · Claude', 'Agent 1 · Claude')
         self.right_click()
         self.client.click_label('Pairing agents')
-        joins = [c for c in self.wait_call('agent-pair') if c[0] == 'join']
+        joins = [c for c in self.wait_call('agent-pair', command='join') if c[0] == 'join']
         self.assertEqual(joins[0], ['join', '--task', 'Do the thing', '--orchestrator-pane', self.panes[2],
                                     '--coder-pane', self.panes[0]])
 
@@ -290,9 +291,11 @@ print(match)
         self.script('Pair two agents', 'Agent 1 · Claude', 'New agent', 'Codex')
         self.right_click()
         self.client.click_label('Pairing agents')
-        joins = [c for c in self.wait_call('agent-pair') if c[0] == 'join']
+        joins = [c for c in self.wait_call('agent-pair', command='join') if c[0] == 'join']
         self.assertEqual(joins[0], ['join', '--task', 'Do the thing', '--orchestrator-pane', self.panes[0],
                                     '--coder', 'codex'])
+        # The relay's model lists come from its own command, not from loading its file.
+        self.assertIn(['models', '--json'], self.calls_of('agent-pair'))
 
     def test_open_names_a_clicked_path_with_spaces(self):
         folder = self.tmp / 'Fresh entrance crowds'

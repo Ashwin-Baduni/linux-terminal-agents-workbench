@@ -36,7 +36,7 @@ try:
     import gi
     gi.require_version('Gtk', '4.0')
     gi.require_version('Adw', '1')
-    from gi.repository import Adw, Gio, GObject, Gtk
+    from gi.repository import Adw, Gio, GLib, GObject, Gtk
 except (ImportError, ValueError) as exc:  # No GTK 4 for Python: exit 3, and the caller shows zenity instead.
     print(f'listbox: {exc}', file=sys.stderr)
     sys.exit(3)
@@ -67,6 +67,26 @@ def tint(dialog, labels):
             kind = palette.button_kind(label)
             button.add_css_class('tint-' + kind)
             found[label] = kind
+    return found
+
+
+def row_colours(view):
+    """The text colour GTK computed for each drawn row's labels, as [(selected, '#rrggbb')]: what the stylesheet gives
+    the plain words of a row (a role word keeps its own colour from its markup). For the tests (LISTBOX_REPORT)."""
+    found = []
+
+    def walk(widget, row, selected):
+        row = row or widget.get_css_name() == 'row'
+        selected = selected or bool(widget.get_state_flags() & Gtk.StateFlags.SELECTED)
+        if row and isinstance(widget, Gtk.Label):
+            colour = widget.get_color()
+            found.append((selected, '#%02x%02x%02x' % tuple(round(part * 255) for part in
+                                                            (colour.red, colour.green, colour.blue))))
+        child = widget.get_first_child()
+        while child is not None:
+            walk(child, row, selected)
+            child = child.get_next_sibling()
+    walk(view, False, False)
     return found
 
 
@@ -185,6 +205,16 @@ def run(spec):
         dialog.present()
         if fields or view is not None:
             (fields[0] if fields else view).grab_focus()
+        if os.environ.get('LISTBOX_REPORT') and view is not None:  # For the tests: each drawn row's text colour.
+            tries = iter(range(40))
+
+            def report():
+                colours = row_colours(view)
+                if any(selected for selected, _ in colours) or next(tries, None) is None:
+                    print('rows: ' + json.dumps(colours), file=sys.stderr, flush=True)
+                    return GLib.SOURCE_REMOVE
+                return GLib.SOURCE_CONTINUE  # The rows are drawn a frame or two after the window maps.
+            GLib.timeout_add(50, report)
 
     app.connect('activate', activate)
     app.run([sys.argv[0]])

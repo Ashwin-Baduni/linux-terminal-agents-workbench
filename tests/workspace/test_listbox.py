@@ -3,6 +3,7 @@
 virtual display (an Xvfb of its own from support.virtual_display(), never the live screen; needs xvfb and xdotool,
 and skips without them).
 Run: tests/run.py palette (or run this file directly)."""
+import collections
 import importlib.util
 import json
 import os
@@ -19,6 +20,10 @@ import support  # noqa: E402
 HOME = support.home()   # the staged home, never the real one
 LISTBOX = Path(os.environ.get('WORKSPACE_LISTBOX', HOME / '.local/share/workspace/listbox.py'))
 DISPLAY = None   # the class's own virtual display, set in setUpClass
+SCREEN = (900, 600)
+_spec = importlib.util.spec_from_file_location('palette_for_listbox', HOME / '.local/share/workspace/palette.py')
+palette = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(palette)
 
 
 def themed_env():
@@ -35,7 +40,7 @@ class Listbox(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         global DISPLAY
-        DISPLAY = cls.enterClassContext(support.virtual_display('900x600x24')).name   # stopped after the class
+        DISPLAY = cls.enterClassContext(support.virtual_display(f'{SCREEN[0]}x{SCREEN[1]}x24')).name   # stopped after the class
         cls.env = themed_env()
 
     def run_dialog(self, keys=(), click=None, spec=None, typed=None):
@@ -90,22 +95,33 @@ class Listbox(unittest.TestCase):
         spec = {'title': 'Task', 'fields': [{'label': 'Task', 'multiline': True}], 'ok': 'Start', 'width': 640}
         self.assertEqual(self.run_dialog(['Escape'], spec=spec), (1, ''))
 
-    def buttons_of(self, spec):
-        """The class each button got (LISTBOX_REPORT), then Escape."""
+    def reported(self, spec, what='buttons', photograph=False):
+        """What the dialog reports about itself (LISTBOX_REPORT): 'buttons', the class each button got, or 'rows', the
+        text colour GTK computed for each drawn row. With photograph, also the screen as raw RGB. Then Escape."""
         env = dict(self.env, LISTBOX_REPORT='1')
         proc = subprocess.Popen([sys.executable, str(LISTBOX)], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True)
         proc.stdin.write(json.dumps(spec))
         proc.stdin.close()
+        xenv = dict(os.environ, DISPLAY=DISPLAY)
+        subprocess.run(['xdotool', 'mousemove', '899', '599'], env=xenv, check=False)  # No button under the pointer.
         time.sleep(2.0)
-        subprocess.run(['xdotool', 'key', 'Escape'], env=dict(os.environ, DISPLAY=DISPLAY), check=False)
+        frame = photograph and subprocess.run(
+            ['ffmpeg', '-loglevel', 'error', '-f', 'x11grab', '-video_size', f'{SCREEN[0]}x{SCREEN[1]}', '-draw_mouse', '0',
+             '-i', DISPLAY, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+            env=xenv, capture_output=True, timeout=30, check=True).stdout
+        subprocess.run(['xdotool', 'key', 'Escape'], env=xenv, check=False)
         try:
             _, err = proc.communicate(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
             self.fail('the dialog did not close')
-        line = next((l for l in err.splitlines() if l.startswith('buttons: ')), 'buttons: {}')
-        return json.loads(line[len('buttons: '):])
+        line = next((l for l in err.splitlines() if l.startswith(what + ': ')), what + ': {}')
+        found = json.loads(line[len(what) + 2:])
+        return (found, frame) if photograph else found
+
+    def buttons_of(self, spec):
+        return self.reported(spec)
 
     def test_each_button_gets_the_colour_of_what_it_does(self):
         # Open/Choose/Start/Send blue, New/Create/OK/Yes green, Cancel/No/Close/Keep amber,
@@ -114,6 +130,33 @@ class Listbox(unittest.TestCase):
         self.assertEqual(found, {'Cancel': 'hold', 'Open': 'go', 'New': 'yes'})
         found = self.buttons_of({'title': 'Step', 'rows': [['a', 'A']], 'ok': 'Choose', 'extra': ['Back']})
         self.assertEqual(found, {'Cancel': 'hold', 'Choose': 'go', 'Back': 'plain'})
+
+    def test_the_chosen_row_reads_in_rose_and_the_others_in_white(self):
+        # The plain words of the chosen row are rose like its bar, as the standard and the README demos show. The
+        # stylesheet's rule for the message area's labels once outranked the row's colour and left them white
+        # (photographs of the real dialogs, 2026-12-12); GTK's computed colour shows which rule won.
+        spec = {'title': 'Pick', 'rows': [['a', 'First row'], ['b', 'Second row'], ['c', 'Third row']], 'ok': 'Choose'}
+        rows = self.reported(spec, 'rows')
+        self.assertEqual({colour for selected, colour in rows if selected}, {palette.ROLES['you']}, rows)
+        self.assertEqual({colour for selected, colour in rows if not selected}, {palette.TEXT}, rows)
+
+    @unittest.skipUnless(shutil.which('ffmpeg'), 'needs ffmpeg to photograph the virtual display')
+    def test_a_photograph_shows_the_chosen_rows_words_in_rose(self):
+        # The same on the screen itself: right of the chosen row's rose bar, its words are rose too.
+        spec = {'title': 'Pick', 'rows': [['a', 'Chosen words here'], ['b', 'Other']], 'ok': 'Choose'}
+        _, frame = self.reported(spec, 'rows', photograph=True)
+        pixels = [tuple(frame[i:i + 3]) for i in range(0, len(frame), 3)]
+        rose = palette.rgb(palette.ROLES['you'])
+        points = [(n % SCREEN[0], n // SCREEN[0]) for n, pixel in enumerate(pixels)
+                  if sum(abs(a - b) for a, b in zip(pixel, rose)) <= 30]
+        self.assertTrue(points, 'no rose on the screen: the chosen row has no bar')
+        left = min(x for x, _ in points)
+        bar = [y for x, y in points if x <= left + 2]
+        words = [(x, y) for x, y in points if x > left + 5 and min(bar) <= y <= max(bar)]
+        ink = collections.Counter(pixels[y * SCREEN[0] + x] for x in range(left + 6, left + 240)
+                                  for y in range(min(bar), max(bar) + 1) if sum(pixels[y * SCREEN[0] + x]) > 450)
+        shown = '#%02x%02x%02x' % ink.most_common(1)[0][0] if ink else 'nothing'
+        self.assertGreater(len(words), 30, f'the chosen row\'s words are drawn mostly in {shown}, not rose')
 
     def test_a_question_answers_with_its_two_buttons(self):
         spec = {'title': '', 'text': 'End this relay?', 'ok': 'Unpair', 'cancel': 'Keep the relay'}

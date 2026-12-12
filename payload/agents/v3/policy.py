@@ -38,6 +38,7 @@ WAIT_MIN, WAIT_MAX = 60 * SCALE, 60 * 60
 AWAY_AFTER = 30 * 60 * SCALE     # With the PC set to shut down, a blocking question waits this long for the human.
 LOOSE_WORDS = 12         # A hub's header-less reply longer than this gets the relay's note; shorter is a quiet turn.
 MAX_REPAIRS = 3          # Notes at once for the same broken reply in a row; after that the ladder takes over.
+NO_QUESTION = 'no such question'  # human_answered: the answer named a question nobody asked, so it reached nobody.
 LOOP_REPEATS = 3         # Near-identical exchanges on one link before the next message is held.
 DUPLICATE = 'duplicate event'
 
@@ -69,9 +70,14 @@ NOTES = {
              'it was for nobody, write PAIR-NOTHING.',
     'probe': 'Are you OK on {item}? You hold it and nothing is running. {ways}',
     'probe2': 'Second check-in on {item}: nothing has moved for {minutes} minutes. {ways}',
-    'lead': 'The {role} ({name}) has not moved on {item} for {minutes} minutes. {probes} Its last words: "{last}". Send it a '
-            'clearer request, withdraw {number} (PAIR-CANCEL {number}) and do it another way, or {up}.',
+    'lead': 'The {role} ({name}) has not moved on {item} for {minutes} minutes. {probes}{last} Send it a clearer request, '
+            'withdraw {number} (PAIR-CANCEL {number}) and do it another way, or {up}.',
+    'lead-last': ' Its last message to you on {item} (#{id}): "{excerpt}".',
     'wake': 'Your PAIR-WAIT is over.',
+    'unsaid': 'Your last reply answered the human, so {words} in it reached only the human{why}. The relay acts on '
+              'relay words only in a relay turn: if one was meant for the relay, send it again in your next relay turn.',
+    'activate': 'The relay is ready. Continue the task already agreed in this conversation. Send work under its relay '
+                'header. If you have no task yet, reply PAIR-NOTHING and wait for the human.',
     'waits': 'The {role} ({name}) renewed {count} checks on {item}. No new progress report reached the {issuer} for {minutes} '
              'minutes. Check the job. If it is healthy, write PAIR-NOTHING.',
     'confirm-result': 'Plan {plan} still has open work: {open}. Check each item. If all are complete, send PAIR-RESULT {plan} '
@@ -87,10 +93,13 @@ NOTES = {
                     'If the job is finished anyway, send PAIR-DONE again with what stays open; otherwise carry on.',
     'confirm-handoff': 'Plan {number} is still open with the auditor and PAIR-HANDOFF replaces it. For a question use '
                        'PAIR-REQUEST auditor, for a correction PAIR-FYI auditor. To replace the plan, send the PAIR-HANDOFF again.',
-    'loop': 'The {a} and the {b} have exchanged {count} near-identical messages. The next one is held. Last two: "{one}" / '
-            '"{two}". Tell them what to do next.',
+    'loop': 'The {a} and the {b} have exchanged {count} near-identical messages. The next one is held. Tell them what to '
+            'do next.',
     'undelivered': 'A message to the {role} ({name}) did not start a turn: its pane may be waiting on a question or a '
-                   'permission. It is not typed again. Message: "{text}". Decide what next.',
+                   'permission. It is not typed again.{message} Decide what next.',
+    'unsure': 'A message to the {role} ({name}), #{id} from the {sender}, started a turn that {why}, so it may not have '
+              'been acted on. It is not typed again. Ask the {role} about it, or decide what next.',
+    'undelivered-from': ' It was #{id}, from the {sender}.',
     'failed': 'The turn of the {role} ({name}) {what} without a reply. It held: {items}. Decide what next.',
     'checkpoint': 'The human paused the work: "{reason}". Finish only what is already running and start nothing new, then '
                   'write a short checkpoint as plain text: what is done, what is running or stopped, how to resume.',
@@ -408,12 +417,14 @@ class Relay4:
 
     # --- starting --------------------------------------------------------------------------------------------
     def setup(self, briefs, task=None, event_id=None):
-        """Queue each member's brief ({role: text}); every READY is counted, and the task goes out after the fourth."""
+        """Queue each member's brief ({role: text}); every READY is counted, and the task goes out after the fourth.
+        task='' (four agents started without a task): after the fourth READY the orchestrator is told once that the
+        relay is ready (NOTES['activate']); task=None: the task comes later (start())."""
         def work():
             for role in ROLES:
                 if role in briefs:
                     self.send(role, 'relay', 'setup', briefs[role])
-            if task:
+            if task is not None:
                 self.put('task', task)
             return 'setup'
         return self.event(event_id, work)
@@ -427,7 +438,17 @@ class Relay4:
         if len(ready) == len(ROLES) and self.get('life') == 'setup' and self.get('task'):
             self._begin(self.get('task'))
             return 'all ready: task to orchestrator'
+        if len(ready) == len(ROLES) and self.get('life') == 'setup' and self.get('task') == '':
+            self._activate()
+            return 'all ready: the orchestrator is told'
         return 'ready'
+
+    def _activate(self):
+        """Four agents started without a task: the relay runs, and the orchestrator hears once that it is ready. No task is invented; leaving setup makes a second READY, a re-brief or a resume
+        send nothing more."""
+        self.put('life', 'running')
+        self.note_to(TOP, 'info', NOTES['activate'], what='the relay is ready')
+        self.record('activated', 'relay', NOTES['activate'])
 
     def start(self, task, event_id=None):
         """The human's task (given after the briefs): it goes out once all four are ready."""
@@ -447,22 +468,67 @@ class Relay4:
         self.record('task', 'human', task)
 
     # --- a turn ended ----------------------------------------------------------------------------------------
-    def turn_ended(self, event_id, role, origin, text, answering=None, mixed=False):
+    def turn_ended(self, event_id, role, origin, text, answering=None, mixed=False, sure=True):
         """An agent's turn ended. origin: 'relay' (a relay message started it; answering is that message's number),
-        'auto' (its own job's notice) or 'you' (the human typed to it). Returns a list of outcomes, each a dict with
-        'what' ('sent', 'note', 'question', 'stuck', 'waiting', 'quiet', 'held', 'private', 'done', 'ignored', …) for
-        the strip and the tests."""
+        'auto' (its own job's notice) or 'you' (the human typed to it). sure=False: answering is only the message in
+        flight for that role, not one the runtime saw start this turn. Only evidence settles it, a part of this reply
+        that closes its request by number; otherwise it is kept for reconciliation and never settled by the guess
+        (receipt_unsure; audit finding 1). Returns a list of outcomes, each a dict with 'what' ('sent', 'note',
+        'question', 'stuck', 'waiting', 'quiet', 'held', 'private', 'done', 'ignored', …) for the strip and the tests."""
         assert role in ROLES, role
-        result = self.event(event_id, lambda: self._turn(role, origin, text or '', answering, mixed))
+
+        def work():
+            outcomes = self._turn(role, origin, text or '', answering, mixed, sure)
+            message = self.message(answering) if answering is not None and not sure else None
+            if message and message['state'] in ('typed', 'started'):
+                named = {part.arg for part in words.read_reply(text or '', self.names()).parts
+                         if part.word in ('REPLY', 'RESULT')}   # PAIR-REPLY #41: its number, as written
+                # Only the request or plan message itself (its number is the request's): a check-in, a wake-up or a note
+                # about #41 has a number of its own and carries 41, and a reply to #41 shows nothing about its receipt.
+                original = message['kind'] in ('request', 'plan') and message['request'] == message['id']
+                if original and message['id'] in named and any(
+                        outcome.get('what') == 'sent' and outcome.get('closes') == message['request'] for outcome in outcomes):
+                    self.db.execute("UPDATE messages SET state = 'done', changed = ? WHERE id = ?", (self.now(), answering))
+                else:
+                    why = ('ended with a reply the relay held' if any(o.get('what') == 'held' for o in outcomes) else
+                           'ended with a reply that does not name it')
+                    outcomes.append({'what': 'unsure', 'number': answering, 'told': self._unsure(answering, why)})
+            return outcomes
+        result = self.event(event_id, work)
         return [{'what': 'ignored', 'why': DUPLICATE}] if result == DUPLICATE else result
 
-    def _turn(self, role, origin, text, answering, mixed):
+    def receipt_unsure(self, message_id, event_id=None, why='ended without an answer to it'):
+        """A message whose turn ended in a way that says nothing of whether it was acted on (it stopped on an error and
+        the human took over): kept, never typed again, and its receiver's lead told (the human, for the orchestrator).
+        Mail behind it can flow."""
+        def work():
+            message = self.message(message_id)
+            if not message or message['state'] not in ('typed', 'started'):
+                return 'nothing to do'
+            return self._unsure(message_id, why)
+        return self.event(event_id, work)
+
+    def _unsure(self, message_id, why):
+        message = self.message(message_id)
+        self.mark(message_id, 'held')
+        role = message['to_role']
+        self.record('unsure', role, f'#{message_id} {why}')
+        if role == TOP:
+            return 'needs the human'
+        self.note_to(LEAD_OF[role], 'lead', NOTES['unsure'].format(role=role, name=self.name(role), id=message_id,
+                                                                   sender=message['sender'], why=why),
+                     what=f'about the {role}', request=message['request'])
+        return 'told the ' + LEAD_OF[role]
+
+    def _turn(self, role, origin, text, answering, mixed, sure=True):
         envelope = self.message(answering) if answering is not None else None
         if envelope is not None and (envelope['to_role'] != role or envelope['state'] in ('done', 'dropped')):
             self.record('unmatched reply', role, text)
             return [{'what': 'ignored', 'why': 'answers no open relay message'}]
-        if envelope is not None:
+        if envelope is not None and sure:
             self.db.execute("UPDATE messages SET state = 'done', changed = ? WHERE id = ?", (self.now(), envelope['id']))
+        elif envelope is not None:
+            envelope = None  # A guess is no context: the reply is read as one no delivery started (turn_ended).
         # The human's words stay with them: such a turn is kept as 'private', and only 'reply' is ever quoted to another
         # agent (Codex, 2026-12-11: the lead's note quoted a private turn as the holder's "last words").
         self.record('private' if origin == 'you' or mixed else 'reply', role, text)
@@ -999,7 +1065,8 @@ class Relay4:
             return True
         self.put('loop:' + pair, True)
         lead = TOP
-        self.note_to(lead, 'lead', NOTES['loop'].format(a=sender, b=to, count=LOOP_REPEATS, one=back[-1][:200], two=body[:200]),
+        # The facts only: what the two wrote to each other was addressed to each other, not to the lead (round 2, D4).
+        self.note_to(lead, 'lead', NOTES['loop'].format(a=sender, b=to, count=LOOP_REPEATS),
                      what=f'about the {sender} and the {to}')
         self.record('loop', sender, body[:200])
         return True
@@ -1056,34 +1123,69 @@ class Relay4:
         return self.event(event_id, work)
 
     def _human_turn(self, role, text):
-        """A turn the human started stays with them. Only parts the agent addressed on purpose leave it; a word that
-        ends or stops the relay does nothing here."""
+        """A turn the human started stays with them. Only parts the agent addressed on purpose leave it, and the top's
+        PAIR-DONE, which ends the relay as in a relay turn and as in a pair (its text under the header is the closing
+        note; the human asked for the end). Any other relay word here does nothing, and the agent hears so once
+        (unsaid(): it vanished silently before)."""
         reply = words.read_reply(text, self.names())
+        done = [part for part in reply.parts if part.word == 'DONE']
+        if done and role == TOP and not reply.faults and not reply.sends:
+            return [{'what': 'private'}] + self._done(role, done[-1].body, None)
         sending = [part for part in reply.parts if part.word in words.SENDING + ('CANCEL', 'ACCEPT')]
         if not sending or reply.faults:
-            return [{'what': 'private'}]
+            return [{'what': 'private'}] + self.unsaid(role, reply, reply.faults)
         if any(part.word == 'NOTHING' for part in reply.parts):
-            return [{'what': 'private', 'why': 'PAIR-NOTHING came with parts for the team; nothing was sent'}]
+            return [{'what': 'private', 'why': 'PAIR-NOTHING came with parts for the team; nothing was sent'}] + self.unsaid(
+                role, reply, ['PAIR-NOTHING came with parts for the team'])
         faults, effects = self._decide(role, words.Reply(parts=sending), None, self._context(role, None))
         if faults:
-            return [{'what': 'private', 'why': 'its parts for the team were not valid: ' + '; '.join(faults)}]
+            return [{'what': 'private', 'why': 'its parts for the team were not valid: ' + '; '.join(faults)}] + self.unsaid(
+                role, reply, faults)
         return [{'what': 'private'}] + self._apply(role, [e for e in effects if e['do'] in ('send', 'cancel', 'accept', 'confirm-result')],
-                                                    self._context(role, None))
+                                                    self._context(role, None)) + self.unsaid(role, reply, [])
+
+    def unsaid(self, role, reply, faults):
+        """One note to an agent whose reply to the human held relay words the relay did not act on: a reply to the
+        human passes on only valid addressed parts (and the top's PAIR-DONE). With faults nothing was acted on. A
+        PAIR-NOTE or PAIR-NOTHING asks the relay for nothing, and prose the reader took for a word is not one, so
+        neither gets a note."""
+        found = [part.word for part in reply.parts if part.word not in ('NOTE', 'NOTHING', 'UNKNOWN')]
+        left = [word for word in found if faults or word not in words.SENDING + ('CANCEL', 'ACCEPT')]
+        if not left:
+            return []
+        named = ', '.join(dict.fromkeys('PAIR-' + word for word in left))
+        why = (' (' + '; '.join(faults) + ')') if faults else ''
+        self.note_to(role, 'info', NOTES['unsaid'].format(words=named, why=why), what='your reply to the human')
+        return [{'what': 'told', 'why': f'{named} in a reply to the human'}]
 
     def questions(self, state='open'):
         return self.rows('SELECT * FROM questions WHERE state = ? ORDER BY id', (state,))
 
     def human_answered(self, event_id, text, question=None):
-        """The human's answer goes to the agent that asked, with its question quoted (it may come hours later)."""
+        """The human's answer goes to the agent that asked, with its question quoted (it may come hours later).
+        question: the number of the question the human was shown. Given, the answer goes to that question's asker
+        only, even when it expired or was answered meanwhile, and a number that names no question (0 included) reaches
+        nobody (NO_QUESTION). Not given (an older menu): the first open question's asker, else the top. A further
+        answer to a question already answered reaches the asker as well, but the saved answer stays the first."""
         def work():
-            found = self.one('SELECT * FROM questions WHERE id = ?', (question,)) if question else (self.questions() or [None])[0]
-            if not found or found['state'] != 'open' and question is None:
+            if question is not None and not (type(question) is int and -(1 << 63) <= question < (1 << 63)):
+                found = None   # No SQLite integer: no question has it (the lookup would raise OverflowError).
+            else:
+                found = (self.one('SELECT * FROM questions WHERE id = ?', (question,)) if question is not None else
+                         (self.questions() or [None])[0])
+            if question is not None and not found:
+                self.record('answer to no question', 'human', text)
+                return NO_QUESTION
+            if not found:
                 self.send(TOP, 'human', 'answer', text, what='a message from the human')
                 return TOP
-            self.db.execute("UPDATE questions SET state = 'answered', answer = ?, answered = ? WHERE id = ?", (text, self.now(), found['id']))
+            if found['state'] != 'answered':
+                self.db.execute("UPDATE questions SET state = 'answered', answer = ?, answered = ? WHERE id = ?",
+                                (text, self.now(), found['id']))
             quoted = ' '.join(found['text'].split())
             self.send(found['role'], 'human', 'answer', f'Your question was: "{quoted[:300]}"\n\n{text}',
-                      what='answer to your question' + (' (you have decided meanwhile)' if found['state'] == 'expired' else ''))
+                      what='answer to your question' + (' (you have decided meanwhile)' if found['state'] == 'expired' else
+                                                        ' (another answer)' if found['state'] == 'answered' else ''))
             self.record('answer', 'human', text)
             return found['role']
         return self.event(event_id, work)
@@ -1168,8 +1270,12 @@ class Relay4:
             role = message['to_role']
             if role == TOP:
                 return 'needs the human'
-            self.note_to(LEAD_OF[role], 'lead', NOTES['undelivered'].format(role=role, name=self.name(role),
-                         text=' '.join(message['body'].split())[:300]), what=f'about the {role}', request=message['request'])
+            # Named, never quoted: a delivery whose receipt is uncertain is no confirmed part for the lead, and even a
+            # relay notice can carry words for someone else (the away notice repeats a question for the human).
+            lead = LEAD_OF[role]
+            said = NOTES['undelivered-from'].format(id=message_id, sender=message['sender'])
+            self.note_to(lead, 'lead', NOTES['undelivered'].format(role=role, name=self.name(role), message=said),
+                         what=f'about the {role}', request=message['request'])
             return 'told the ' + LEAD_OF[role]
         return self.event(event_id, work)
 
@@ -1307,11 +1413,17 @@ class Relay4:
         how = ('Two check-ins were answered without progress.' if len(seen) >= 2 else
                'The check-ins could not be shown to it (its pane may be busy or waiting on a question).' if unseen and not seen else
                f'{len(seen)} of {len(probes)} check-ins were answered, without progress.')
-        last = self.one("SELECT text FROM log WHERE role = ? AND kind = 'reply' ORDER BY id DESC LIMIT 1", (holder,))
+        # At most one excerpt, and only of a part the holder addressed to this same lead about this same item that
+        # reached it (its turn started): never the holder's whole reply, a held draft, a private turn or a part for
+        # another agent (round 2, D4; the holder's latest reply was quoted whole before, audit finding 2).
+        part = self.one("SELECT id, body FROM messages WHERE sender = ? AND to_role = ? AND request = ? AND kind IN "
+                        "('reply', 'fyi', 'result') AND state IN ('started', 'done') ORDER BY id DESC LIMIT 1",
+                        (holder, target, request['id']))
+        last = NOTES['lead-last'].format(item=item, id=part['id'], excerpt=' '.join(part['body'].split())[:200]) if part else ''
         up = ('ask the human with PAIR-ASK, or end with PAIR-DONE and say what is open' if target == TOP else
               f'raise it with PAIR-REQUEST {LEAD_OF[target]}')
         self.note_to(target, 'lead', NOTES['lead'].format(role=holder, name=self.name(holder), item=item, minutes=minutes, probes=how,
-                     last=' '.join((last or {}).get('text', '').split())[:200] or '(nothing)', number='#%d' % request['id'], up=up),
+                     last=last, number='#%d' % request['id'], up=up),
                      what=f'about the {holder}', request=request['id'])
         return {'what': 'lead told', 'role': holder, 'lead': target, 'number': request['id'], 'minutes': minutes, 'stage': stage + 1}
 

@@ -1,0 +1,32 @@
+# Fixture for tests/installer/test_generations.py: two components with a library package each, entry files that
+# load them through the launcher bootstrap, the monitor service and what it reads, and a component of plain notes.
+
+format = 1
+default = ["workspace", "agents"]
+relay-guard = [".local/bin/agent-pair", ".local/share/workspace/workspace.py", ".local/share/workspace/palette.py",
+               ".local/share/workbench/lib/**"]
+
+[supported]
+os = "ubuntu"
+version = "26.04"
+desktop = "GNOME"
+gnome = "50"
+session = "wayland"
+architectures = ["amd64"]
+python = "3.11"
+
+[component.workspace]
+summary = "An entry file and its library package, and the monitor service that reads them"
+requires = []
+units = ["workspace-monitor.service"]
+restart-on = { "workspace-monitor.service" = [".local/share/workspace/workspace.py", ".local/share/workspace/palette.py",
+                                              ".local/share/workbench/lib/wb_workspace/**"] }
+
+[component.agents]
+summary = "A launcher and its library package"
+requires = ["workspace"]
+
+[component.notes]
+summary = "Plain notes, read by nothing that runs"
+requires = []
+optional = true

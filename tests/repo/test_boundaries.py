@@ -210,8 +210,9 @@ class ThisCheckout(unittest.TestCase):
     def test_the_known_wrong_edges_are_found_where_the_plan_says(self):
         verdicts, _ = check_boundaries.check(REPO)
         excepted = {(why.split(':')[0], e.where.split(':')[0]) for level, e, why in verdicts if level == 'EXCEPTED'}
-        self.assertEqual(excepted, {('W1', 'payload/workspace/menu.py'), ('W2', 'payload/agents/bin/agent-pair'),
-                                    ('W7', 'payload/workspace/menu.py')})
+        # W1 (the menu loading agent-pair by path for its model lists) is gone: it runs `agent-pair models --json`.
+        # W2 (the relay loading workspace.py by path) is gone: it imports wb_workspace.api.
+        self.assertEqual(excepted, {('W7', 'payload/workspace/menu.py')})
 
 
 if __name__ == '__main__':

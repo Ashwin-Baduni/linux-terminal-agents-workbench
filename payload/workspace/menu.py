@@ -11,7 +11,6 @@ it is a dialog in the middle of the screen, all in one process (submenus beside 
 moved with the layout and vanished when the mouse moved). PATH holds the choices so far (pane ids, roles, agent
 kinds; safe tokens only); `workspace-control menu-do PANE CTX PATH` runs an action.
 """
-import importlib.machinery
 import importlib.util
 import json
 import contextlib
@@ -37,10 +36,42 @@ VIEWERS = {'Directory', 'Preview', 'Logs', 'Changes', 'History', 'GPU'}
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 MORE = ''  # No mark on rows that lead on (a half-arrow '›' read as clutter).
 SAFE = re.compile(r'[A-Za-z0-9%@~._:/+,-]*')
+
+
+# The Workspace palette, as on the pane labels and the relay strip (a colour means one thing
+# everywhere and is reused in every terminal-like view): who wrote it in its role's colour, a time in blue, the words
+# to read in pure white; grey only for side remarks. The colours, and the roles' names from the role catalogue it
+# reads, come from palette.py beside this file. Without it the menu shows its words plain: it keeps no copy of the
+# colours (decision: role-catalogue).
+def _load_palette():
+    try:
+        spec = importlib.util.spec_from_file_location('menu_palette', Path(__file__).with_name('palette.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except (OSError, ImportError, AttributeError):
+        return None
+
+
+PALETTE = _load_palette()
+if PALETTE:
+    ROLE_COLOURS = {**PALETTE.ROLES, 'relay': PALETTE.TEXT}
+    TIME_COLOUR, TEXT_COLOUR, SIDE_COLOUR = PALETTE.TIME, PALETTE.READ, PALETTE.SIDE
+    PROBLEM_COLOUR = PALETTE.PROBLEM
+else:
+    ROLE_COLOURS, TIME_COLOUR, TEXT_COLOUR, SIDE_COLOUR, PROBLEM_COLOUR = {}, None, None, None, None
+
+
+def role_name(role):
+    """How a label names a role: its name in the role catalogue; without the palette, the id with a capital."""
+    found = PALETTE.role(role) if PALETTE else None
+    return found.name if found else str(role).capitalize()
+
+
 # One relay, two routes: a pair, or four agents. The lead is the
 # Orchestrator in both; the roles go top of the hierarchy first.
-PAIR_ROLES = (('orchestrator', 'Orchestrator'), ('coder', 'Coder'))
-FOUR_ROLES = (('orchestrator', 'Orchestrator'), ('researcher', 'Researcher'), ('auditor', 'Auditor'), ('coder', 'Coder'))
+PAIR_ROLES = tuple((role, role_name(role)) for role in ('orchestrator', 'coder'))
+FOUR_ROLES = tuple((role, role_name(role)) for role in ('orchestrator', 'researcher', 'auditor', 'coder'))
 SHAPES = {'pair': (PAIR_ROLES, 'Pair'), 'four': (FOUR_ROLES, 'Four agents')}
 # Pair four agents: False dims the row (it stayed dimmed until agent-pair ran four-agent relays).
 FOUR_AGENTS_ON = True  # Switched on 2026-12-10 after every gate and live run passed.
@@ -346,30 +377,19 @@ def question_text(status):
     return str(question or '')
 
 
-# The Workspace palette, as on the pane labels and the relay strip (a colour means one thing
-# everywhere and is reused in every terminal-like view): who wrote it in its role's colour, a time in blue, the words
-# to read in pure white; grey only for side remarks.
-# Since 2026-12-12 the colours come from the one palette module (palette.py beside this file).
-def _load_palette():
-    try:
-        spec = importlib.util.spec_from_file_location('menu_palette', Path(__file__).with_name('palette.py'))
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return module
-    except (OSError, ImportError, AttributeError):
-        return None
+def question_id(status):
+    """The id of the question the status shows ({"id": N}, which a four-agent relay of version 3 gives), or None
+    when it names none (a pair, four agents under version 2, agent-chain). 0 is an id."""
+    question = status.get('question')
+    found = question.get('id') if isinstance(question, dict) else None
+    return found if isinstance(found, int) and not isinstance(found, bool) else None
 
 
-PALETTE = _load_palette()
-if PALETTE:
-    ROLE_COLOURS = {**PALETTE.ROLES, 'relay': PALETTE.TEXT}
-    TIME_COLOUR, TEXT_COLOUR, SIDE_COLOUR = PALETTE.TIME, PALETTE.READ, PALETTE.SIDE
-    PROBLEM_COLOUR = PALETTE.PROBLEM
-else:
-    ROLE_COLOURS = {'orchestrator': '#cba6f7', 'coder': '#ffa891', 'researcher': '#6cf3dc', 'auditor': '#f5c451',
-                    'you': '#ff91c8', 'relay': '#e4e4e4'}
-    TIME_COLOUR, TEXT_COLOUR, SIDE_COLOUR = '#89b4fa', '#ffffff', '#9698a8'
-    PROBLEM_COLOUR = '#ff5555'
+def coloured(markup, colour, bold=True):
+    """Pango markup in a palette colour (bold unless told otherwise); as it is when there is no palette."""
+    if not colour:
+        return markup
+    return f'<span foreground="{colour}">' + (f'<b>{markup}</b>' if bold else markup) + '</span>'
 
 
 def tmux_label(text):
@@ -398,11 +418,11 @@ def headed(ws, when, role, who, said=''):
     """One heading line, the same in every box: the time (blue), who (its role's colour, bold), then what it did, in
     red: the box exists because something needs the human ("asks you", "cannot go on without you"; red = needs
     you in the palette)."""
-    line = f'<span foreground="{TIME_COLOUR}"><b>{ws.markup(when)}</b></span>   ' if when else ''
+    line = coloured(ws.markup(when), TIME_COLOUR) + '   ' if when else ''
     if who:
-        line += f'<span foreground="{ROLE_COLOURS.get(role, TEXT_COLOUR)}"><b>{ws.markup(who)}</b></span>'
+        line += coloured(ws.markup(who), ROLE_COLOURS.get(role, TEXT_COLOUR))
     if said:
-        line += f' <span foreground="{PROBLEM_COLOUR}"><b>{ws.markup(said)}</b></span>'
+        line += ' ' + coloured(ws.markup(said), PROBLEM_COLOUR)
     return line
 
 
@@ -410,7 +430,7 @@ def words(ws, text):
     """The words to read, in pure white, line by line: the Workspace's markup() turns every control character,
     line breaks too, into a space, which put a wrapped question back on one line as wide as the screen (seen on a
     photograph of the real box, 2026-12-10; the tests' stand-in markup had hidden it)."""
-    return '\n'.join(f'<span foreground="{TEXT_COLOUR}">{ws.markup(line)}</span>' if line.strip() else ''
+    return '\n'.join(coloured(ws.markup(line), TEXT_COLOUR, bold=False) if line.strip() else ''
                      for line in text.split('\n'))
 
 
@@ -512,15 +532,6 @@ def paths(facts, start='.', seen=None):
 
 
 # --- facts about the click -------------------------------------------------------------------------------------------
-def load_pair():
-    """agent-pair's code, for its model lists (always the installed program: PAIR_BIN may be a test's stand-in)."""
-    loader = importlib.machinery.SourceFileLoader('agent_pair_for_menu', str(HOME / '.local/bin/agent-pair'))
-    spec = importlib.util.spec_from_loader(loader.name, loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
-
-
 def read_json(path, default=None):
     try:
         return json.loads(Path(path).read_text())
@@ -631,7 +642,11 @@ def gather(ws, pane_id, models=True):
              'git': git_root(me['pane_current_path']) is not None, 'me': me}
     facts['open'] = open_label(ws, me) if kind in ('agent', 'shell', 'viewer', 'directory') else ''
     if models:
-        facts['models'] = model_lists()
+        try:
+            facts['models'] = model_lists()
+        except ValueError as problem:
+            # Said in the step (dialogs()); empty lists, never a list of the menu's own that looks like the relay's.
+            facts['models'] = {'claude': [], 'codex': [], 'error': str(problem)}
     return facts
 
 
@@ -692,12 +707,26 @@ def open_label(ws, me):
 
 
 def model_lists():
+    """The relay's model choices, from its own command: `agent-pair models --json` prints {"claude": [...],
+    "codex": [...]}. Raises ValueError saying why when it cannot run or gives something else; there is no list of
+    the menu's own to fall back on, since a plausible one would hide that the relay could not be read."""
+    command = [str(PAIR_BIN), 'models', '--json']
     try:
-        pair = load_pair()
-        return {'claude': list(pair.CLAUDE_MODELS), 'codex': list(pair.codex_models())}
-    except Exception:  # noqa: BLE001  The model steps still work with the defaults.
-        return {'claude': [('claude-opus-5-5', 'Opus 5.5'), ('claude-sonnet-5-5', 'Sonnet 5.5')],
-                'codex': [('gpt-6-astra', 'GPT-6-Astra')]}
+        done = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=15)
+    except (OSError, subprocess.SubprocessError) as problem:
+        raise ValueError(f'Model lists unavailable: {PAIR_BIN.name} could not run ({problem})') from None
+    said = (done.stderr or done.stdout).strip().splitlines()
+    if done.returncode:
+        raise ValueError(f'Model lists unavailable: {PAIR_BIN.name} models --json failed'
+                         + (f': {said[-1]}' if said else f' (exit {done.returncode})'))
+    try:
+        found = json.loads(done.stdout)
+        lists = {agent: found[agent] for agent in ('claude', 'codex')}
+    except (ValueError, KeyError, TypeError):
+        lists = None
+    if lists is None or not all(isinstance(value, list) for value in lists.values()):
+        raise ValueError(f'Model lists unavailable: {PAIR_BIN.name} models --json printed something that is not a model list')
+    return lists
 
 
 # --- drawing ---------------------------------------------------------------------------------------------------------
@@ -779,6 +808,8 @@ def dialogs(ws, pane_id, ctx, path):
         text = ws.markup(where) if path != '.' else ''
         if unavailable:
             text += ('\n' if text else '') + ws.grey('Not here: ' + ', '.join(unavailable))
+        if facts['models'].get('error'):
+            text += ('\n' if text else '') + ws.markup(facts['models']['error'])
         extra = () if path == '.' else ('--extra-button=Back',)
         chosen = ws.choose(menu.title, [(key, row.label) for key, row in usable.items()], extra=extra,
                            ok_label='Choose', text=text, width=520)
@@ -925,7 +956,7 @@ def notes_markup(ws, relay, notes, budget=30):
         used += lines
     older = len(notes) - len(blocks)
     if older:
-        blocks.append(f'<span foreground="{SIDE_COLOUR}">{older} older note{"s" if older != 1 else ""} in the notes file.</span>')
+        blocks.append(coloured(f'{older} older note{"s" if older != 1 else ""} in the notes file.', SIDE_COLOUR, bold=False))
         used += 2
     return '\n\n'.join(blocks), used
 
@@ -973,9 +1004,12 @@ def relay_action(ws, facts, what):
         run_tool([PAIR_BIN, 'skip', directory])
     elif parts[0] == 'answer':
         question = question_text(relay['status'])
+        # The question shown, by its id: if it expires while the box is open, the answer still goes to the agent that
+        # asked it, never to another asker or the orchestrator.
+        asked = question_id(relay['status'])
         shown = question if len(question) <= 1500 else question[:1500] + '…'
         role, name, when = question_from(relay)
-        who = role.title() + (' · ' + name if name else '')
+        who = role_name(role) + (' · ' + name if name else '')
         # The same heading as a note: time, who, then what it did. A relay that waits for the human says so.
         stuck = relay['status'].get('mode') == 'waiting' and 'need' in str(relay['status'].get('reason') or '')
         head = headed(ws, when, role, who, 'cannot go on without you' if stuck else 'asks you')
@@ -988,7 +1022,8 @@ def relay_action(ws, facts, what):
                 with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as file:
                     file.write(answer)
                 try:
-                    run_tool([PAIR_BIN, 'control', directory, 'answer', '--text-file', file.name])
+                    run_tool([PAIR_BIN, 'control', directory, 'answer', '--text-file', file.name]
+                             + (['--question', str(asked)] if asked is not None else []))
                 finally:
                     os.unlink(file.name)
     elif parts[0] == 'read' and parts[1] == 'notes':
@@ -1011,13 +1046,14 @@ def relay_action(ws, facts, what):
 
 def start_relay(ws, facts, kind, tokens):
     """agent-pair join for both shapes, one --ROLE-pane (or --ROLE agent:model:effort) per role:
-        agent-pair join --task T --orchestrator-pane P --coder-pane P                (a pair, as today)
+        agent-pair join --task T --orchestrator-pane P --coder-pane P
         agent-pair join --task T --orchestrator-pane P --researcher-pane P --auditor-pane P --coder-pane P
-    The second is what agent-pair accepts once four-agent relays are merged into it; four agents need a
-    task and are always running panes (the steps offer no new agent)."""
+    Four agents are always running panes (the steps offer no new agent). The task is optional for both shapes:
+    Cancel starts nothing, a blank task joins with --task '' (the relay activates the lead once every member is
+    READY), and a typed task is passed on."""
     roles, name = SHAPES[kind]
     lines = [f'{title}: {token_label(t, facts)}' for (_, title), t in zip(roles, tokens)]
-    task = task_box(ws, name + ' · Task', '\n'.join(lines), required=kind == 'four')
+    task = task_box(ws, name + ' · Task', '\n'.join(lines), required=False)
     if task is None:
         return
     args = [PAIR_BIN, 'join', '--task', task]

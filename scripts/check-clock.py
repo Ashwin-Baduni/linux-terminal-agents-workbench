@@ -4,11 +4,15 @@
   scripts/check-clock.py                  every file git would commit
   scripts/check-clock.py PATH ...         only these files
   scripts/check-clock.py --list-allowed   the allow-list with its reasons, and every inline marker
+  scripts/check-clock.py --pins PATH ...  the `allow` list that pins these files' findings today (to paste)
   scripts/check-clock.py --self-test      the check's own tests
 
 What counts:
   directive   a 12-hour strftime directive (%I %l %p %P %r, also with a flag such as %-I) in a time format: a string
-              that holds another time directive, or a line that formats a time (strftime, os.date, date +, format)
+              that holds another time directive, or a line that formats a time (strftime, os.date, date +, format);
+              also a piece of a format kept apart and joined later (fmt = '%I', then strftime(fmt + ':%M')): a string
+              of nothing but directives and separators holding %I %l %p or %P, in a file that formats a time
+              anywhere (not in Lua, where %l and %p are pattern classes)
   locale      a format that follows the locale's clock, which is 12-hour in some locales: %X or %c in a time format,
               JavaScript toLocaleTimeString()/toLocaleString()/Intl.DateTimeFormat without hour12: false or hourCycle h23
   setting     a setting that switches to 12 hours: use_12hr = true, clock-format '12h', hour12: true, hourCycle h11/h12,
@@ -17,16 +21,21 @@ What counts:
               (write "65 minutes" or "1 hour 5 minutes"), or code that builds one ({h}h{m:02d}m)
 Lengths in words ("20 minutes", "1.5 hours") and short waits ("40m") are fine.
 
+What it cannot see: a directive built from pieces that are not themselves directives ('%' + 'I'), a format read
+from a file or a setting, a lone fragment in a file that never formats a time itself (a module handing it to
+another), and a program's own 12-hour output. Rendered output is checked by the tests (test_palette.py
+TwentyFourHourClock, the relay strip tests).
+
 Exceptions live in manifests/standards-allowlist.toml, table [[clock]]:
   fixture      a test reproducing another program's output (an agent CLI prints "try again at 3:05 AM"), or
                asserting that a 12-hour form is absent
-  explains     a comment or doc that names the 12-hour form in order to forbid it; `context` limits it to lines
-               holding that text
+  explains     a comment or doc that names the 12-hour form in order to forbid it
   input        code that reads a form agents or people may write (PAIR-WAIT 1h 30m) and never shows it
   third-party  another project's file: not scanned
-  baseline     known debt: at most `max` findings
+  baseline     known debt: only on the lines pinned in `allow`
   check        this check, its self-test data and the allow-list itself: not scanned
-One line may carry `allow-12-hour: <reason>`. A marker without a reason does not count.
+fixture, explains and input need `context`: the text that marks each line they cover, so an exception never covers
+a whole file. One line may carry `allow-12-hour: <reason>`. A marker without a reason does not count.
 """
 from __future__ import annotations
 
@@ -43,7 +52,7 @@ KINDS = {
     'explains': 'names the 12-hour form to forbid it (limit with context = "text on the line")',
     'input': 'reads a form agents or people may write (PAIR-WAIT 1h 30m); never shown (limit with context)',
     'third-party': "another project's file: not scanned",
-    'baseline': 'known debt: at most `max` findings',
+    'baseline': 'known debt: only on the lines pinned in `allow`',
     'check': 'a standards check, its self-test data or its allow-list: not scanned',
 }
 MARKER = 'allow-12-hour'
@@ -51,6 +60,10 @@ MARKER = 'allow-12-hour'
 TWELVE = re.compile(r'%[-_0^#]?[IlpPr](?![a-zA-Z(])')
 LOCALE = re.compile(r'%[-_0^#]?[Xc](?![a-zA-Z(])')
 OTHER_DIRECTIVE = re.compile(r'%[-_0^#]?[HMSdmyYbBaAejZzTRDFkus](?![a-zA-Z(])')
+# A piece of a format kept in a string of its own: nothing but directives and separators ('%I', ' %p', '%l:').
+# %r alone is left out: in Python it is the repr directive of %-formatting.
+FRAGMENT = re.compile(r'(?:%[-_0^#]?[A-Za-z]|[ :.,/-])+')
+TWELVE_PIECE = re.compile(r'%[-_0^#]?[IlpP](?![a-zA-Z(])')
 TIME_CALL = re.compile(r'strftime|strptime|os\.date|\bdate\s+["\']?\+|time_format|DateTime|\.format\(\s*["\']%|'
                        r'clock|localtime|gmtime|datetime|format_time|tmux.*#\{t:')
 STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'')
@@ -76,11 +89,16 @@ WORDS = [
 def findings_in(name: str, text: str) -> list[tuple[int, str, str, str]]:
     """(line, kind, literal, message) for every 12-hour form in the text."""
     found = []
+    # A file that formats a time anywhere: a string holding only a piece of a format there is part of one.
+    formats = not name.endswith('.lua') and bool(TIME_CALL.search(text))
     for number, line in enumerate(text.splitlines(), 1):
         call = bool(TIME_CALL.search(line))
         for literal in [m[0] for m in STRING.finditer(line)] or ([line] if call else []):
             others = bool(OTHER_DIRECTIVE.search(literal))
             if not (others or call):
+                if formats and FRAGMENT.fullmatch(literal[1:-1]) and TWELVE_PIECE.search(literal):
+                    found.append((number, 'directive', TWELVE_PIECE.search(literal)[0],
+                                  f'a piece of a 12-hour time format {literal!r}, joined into one elsewhere: use %H:%M'))
                 continue
             for match in TWELVE.finditer(literal):
                 found.append((number, 'directive', match[0], f'12-hour directive in a time format {literal[:40]!r}: '
@@ -100,13 +118,22 @@ def findings_in(name: str, text: str) -> list[tuple[int, str, str, str]]:
     return found
 
 
-def check_file(name: str, text: str, entry):
+LIMITED = ('fixture', 'explains', 'input')   # kinds that cover only the lines holding their `context`
+
+
+def contexts_of(entry) -> list[str]:
+    context = entry.extra.get('context') if entry else None
+    return [context] if isinstance(context, str) else list(context or [])
+
+
+def check_file(name: str, text: str, entry, pinned=False):
+    """(findings, notes, markers) for one file under its allow-list entry (None: code). pinned: leave out the entry's
+    `allow`, so every finding shows (for --pins)."""
     kind = entry.kind if entry else 'code'
     if kind in ('third-party', 'check'):
         return [], [], []
     lines = text.splitlines()
-    context = entry.extra.get('context') if entry else None
-    contexts = [context] if isinstance(context, str) else list(context or [])
+    contexts = contexts_of(entry)
     problems, markers, marked = [], [], set()
     for number, what, literal, message in findings_in(name, text):
         line = lines[number - 1]
@@ -116,31 +143,28 @@ def check_file(name: str, text: str, entry):
             marked.add(number)
         if present and reason:
             continue
-        if kind in ('fixture', 'explains', 'input') and (not contexts or any(text in line for text in contexts)):
+        if kind in LIMITED and any(text in line for text in contexts):
             continue
         problems.append(scan.Finding(name, number, what, literal, message))
-    notes = []
-    limit = entry.extra.get('max') if entry else None
-    if limit is not None:
-        if len(problems) <= int(limit):
-            if len(problems) < int(limit):
-                notes.append(f'{name}: {len(problems)} finding(s), below its max of {limit}: lower max in the allow-list')
-            problems = []
-        else:
-            problems = [scan.Finding(p.path, p.line, p.kind, p.literal, p.message + f' [over the max of {limit}]')
-                        for p in problems]
-    return problems, notes, markers
+    if not pinned:
+        problems = scan.apply_pins(name, lines, problems, entry)
+    return problems, [], markers
 
 
-def run(repo: Path, names: list[str], allowlist: Path):
+def run(repo: Path, names: list[str], allowlist: Path, pinned=False):
     entries, failures = scan.load_allowlist(allowlist, 'clock', KINDS)
+    for entry in entries:
+        failures += [problem for problem in [scan.pin_problems(entry)] if problem]
+        if entry.kind in LIMITED and not contexts_of(entry):
+            failures.append(f'{entry.path}: a {entry.kind} exception needs `context`, the text that marks each line it '
+                            'covers; without it, it would cover the whole file')
     findings, notes, markers = [], [], []
     for name in names:
         path = Path(name) if Path(name).is_absolute() else repo / name
         text = scan.read_text(path)
         if text is None:
             continue
-        found, file_notes, file_markers = check_file(name, text, scan.entry_for(entries, name))
+        found, file_notes, file_markers = check_file(name, text, scan.entry_for(entries, name), pinned)
         findings += found
         notes += file_notes
         markers += file_markers
@@ -171,7 +195,21 @@ def self_test() -> int:
     expect('use_12hr = true\n', 1, 'a.toml')
     expect('"clock-format", "\'12h\'"\n', 1, 'a.json')
     expect("msg = 'try again at 3:05 AM'\n", 1)
-    expect("msg = 'try again at 3:05 AM'\n", 0, 't.py', 'fixture')
+    expect("msg = 'try again at 3:05 AM'\n", 0, 't.py', 'fixture', {'context': 'try again at'})
+    expect("msg = 'try again at 3:05 AM'\n", 1, 't.py', 'fixture')        # No context covers no line.
+    # A piece of a format kept apart, in a file that formats a time.
+    expect("fmt = '%I'\nstamp = time.strftime(fmt + ':%M')\n", 1)
+    expect("AMPM = ' %p'\nx = now.strftime('%H:%M' + AMPM)\n", 1)
+    expect("HOUR = '%-l:'\nx = now.strftime(HOUR + '%M')\n", 1)
+    expect("print('%r' % x)\nstamp = time.strftime('%H:%M')\n", 0)       # %r alone: Python's repr.
+    expect("fmt = '%I'\n", 0)                                              # No time formatted here: not told apart.
+    expect("local p = '%p'\nlocal t = os.date('%H:%M')\n", 0, 'a.lua')   # Lua pattern classes.
+    expect("h = '%' + 'I'\nstamp = time.strftime(h)\n", 0)                # Built from pieces that are not directives.
+    # Known debt is pinned to its lines.
+    pins = {'allow': ["x = '4 pm'"]}
+    expect("x = '4 pm'\n", 0, 'a.py', 'baseline', pins)
+    expect("x = '4 pm'\ny = '5 pm'\n", 1, 'a.py', 'baseline', pins)
+    expect("y = '5 pm'\n", 2, 'a.py', 'baseline', pins)                   # The new line, and the stale pin.
     expect("msg = 'the meeting is at 2 pm'\n", 1)
     expect("msg = 'call at two o'clock'\n", 1)
     expect("msg = 'waited 1h05m'\n", 1)
@@ -198,6 +236,8 @@ def main():
     repo = args.repo.resolve()
     allowlist = args.allowlist or repo / scan.ALLOWLIST
     names = scan.targets(args)
+    if args.pins:
+        return scan.print_pins(names, lambda: run(repo, names, allowlist, pinned=True)[0], repo)
     findings, notes, markers, entries, failures = run(repo, names, allowlist)
     if not args.paths:
         failures += scan.stale_entries(entries, names)

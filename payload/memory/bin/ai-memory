@@ -8,18 +8,37 @@
       ~/.claude/projects, keeps both files out of git, and lists the project in
       ~/ai-memory/MEMORY.md. Safe to run again, e.g. after renaming or moving the folder.
   ai-memory where [DIR]   print the project memory that DIR (or a folder above it) uses
-  ai-memory status        check every project's folder and link
+  ai-memory status        check every project's folder and link, and warn about notes at the top level
+  ai-memory tidy [--dry-run]
+      Move every note at the top level of ~/ai-memory (except MEMORY.md and repo-visibility.md) into
+      ~/ai-memory/global/, and fix every relative link to or from a moved note, in the index, the
+      project indexes and any note. Stops before moving anything when global/ already holds a note
+      of the same name, and never replaces a note that appears there while it runs: it stops at that
+      note instead. It changes nothing while a program has a file in ~/ai-memory open for writing, or
+      while it cannot tell (close editors and agent sessions first). Link fixes are swapped in with
+      renameat2 RENAME_EXCHANGE, so a save made meanwhile is put back; without that, tidy moves the
+      notes and stops before fixing links. A journal (~/ai-memory/.tidy-journal.json) lets the next
+      run finish one that was interrupted. A symlink that would lead nowhere afterwards is reported,
+      not changed. --dry-run only shows the plan. Running it again changes nothing.
   ai-memory snapshot      commit changes in ~/ai-memory to its local git history (a timer runs it)
+
+The top level of ~/ai-memory holds the structure only: MEMORY.md (the rules block and the index),
+repo-visibility.md (read there by agent-pair and the opencode wrapper), and the folders global/
+(notes not tied to a project), projects/, rules/ and relay-controls/.
 """
 import argparse
 import contextlib
+import ctypes
 from datetime import datetime
+import errno
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -54,7 +73,33 @@ def print(*args, **kwargs):  # noqa: A001
 HOME = Path.home()
 ROOT = HOME / 'ai-memory'
 PROJECTS = ROOT / 'projects'
+GLOBAL = ROOT / 'global'  # Notes not tied to a project.
 INDEX = ROOT / 'MEMORY.md'
+# The only files that stay at the top level: the index, and the public-folder list that agent-pair is-public (and
+# through it the opencode wrapper) reads at ~/ai-memory/repo-visibility.md.
+TOP_LEVEL_FILES = ('MEMORY.md', 'repo-visibility.md')
+# An unfinished ai-memory tidy: hidden, so no command takes it for a note, and never committed (see record).
+JOURNAL = ROOT / '.tidy-journal.json'
+# renameat2(2): paths relative to the working folder; never replace a file; swap two names in one step.
+AT_FDCWD, RENAME_NOREPLACE, RENAME_EXCHANGE = -100, 1, 2
+# Beside a file whose links tidy fixes: the text its swap took out, kept (journalled) until the end of the run.
+DISPLACED = '.tidy-displaced'
+# Hidden, beside it: tidy's fix while it is being written, before it is published under the name above.
+STAGING = '.tidy-staging'
+# Where tidy reads which programs hold which files open (default /proc; the tests point it at a stand-in table).
+PROC = Path(os.environ.get('AI_MEMORY_PROC') or '/proc')
+# Helpers that hide their open files from /proc and never write notes: they do not stop tidy. Anything else whose
+# files cannot be seen (an agent session, say) does.
+SILENT_HELPERS = ('ssh-agent', 'gpg-agent', '(sd-pam)')
+CLOSE = 'Close editors and agent sessions that write to the memory, then run ai-memory tidy again.'
+NO_EXCHANGE = ('This filesystem cannot swap two names in one step (renameat2 with RENAME_EXCHANGE), which tidy needs to '
+               'fix links without ever overwriting a save, so it stopped before fixing any. The notes are moved; '
+               'their links are not fixed yet. Fix them by hand (an agent can: a link to a note now in global/ needs '
+               'global/ added, a relative link inside a moved note needs ../ added), or run ai-memory tidy again '
+               'where swapping works; ~/ai-memory/.tidy-journal.json lists the moved notes.')
+# A Markdown link's target: ](target), then an optional #anchor or "title" kept as it is.
+LINK_TARGET = re.compile(r'(?P<open>\]\()(?P<target>[^)\s#<>]+)(?P<rest>[^)\n]*\))')
+SCHEME = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*:')
 MARKER = '.ai-memory'
 SETTINGS = '.claude/settings.local.json'
 CLAUDE_PROJECTS = Path(os.environ.get('CLAUDE_CONFIG_DIR') or HOME / '.claude').expanduser() / 'projects'
@@ -78,14 +123,25 @@ def tilde(path):
 
 
 def write(path, text):
-    """Replace a file in one step, so the other agent never reads half of it."""
+    """Replace a file in one step, so the other agent never reads half of it: the new text reaches the disk in a
+    temporary file first, then takes the name, then the folder is synced. After a power cut the file is the old one or
+    the new one, never empty."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(beside(path, text), path)
+    sync_folder(path.parent)
+
+
+def beside(path, text):
+    """A hidden temporary file next to path holding text, synced to disk, with path's permissions (0644 for a new
+    file)."""
     mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
     handle, temp = tempfile.mkstemp(dir=path.parent, prefix='.' + path.name + '.')
     with os.fdopen(handle, 'w') as file:
         file.write(text)
+        file.flush()
+        os.fsync(file.fileno())
     os.chmod(temp, mode)
-    os.replace(temp, path)
+    return Path(temp)
 
 
 def git(folder, *args, check=False):
@@ -334,7 +390,798 @@ def status(args):
             print(f'not linked yet: {tilde(memory)} ({len(notes)} Claude note' + ('s' if len(notes) != 1 else '') + ')')
     if not names:
         print('No project memories yet.')
+    stray = [p.name for p in stray_notes()]
+    if stray:   # A warning, not a problem with a link: the exit status stays as the links decide.
+        shown = ', '.join(stray[:5]) + (f' and {len(stray) - 5} more' if len(stray) > 5 else '')
+        print(f'warning: {len(stray)} note' + ('s' if len(stray) != 1 else '') + f' at the top level of ~/ai-memory '
+              f'({shown}): notes not tied to a project belong in ~/ai-memory/global/; run ai-memory tidy '
+              '(ai-memory tidy --dry-run shows the plan first)')
+    if JOURNAL.exists():
+        print('warning: an ai-memory tidy stopped before it was done, and some links may lead nowhere until it '
+              'finishes: run ai-memory tidy')
+    displaced = sorted(p for p in ROOT.rglob('*' + DISPLACED) if '.git' not in p.relative_to(ROOT).parts) \
+        if ROOT.is_dir() else []
+    for path in displaced:
+        print(f'warning: {tilde(path)} holds a version of a note that ai-memory tidy swapped out; run ai-memory tidy, '
+              'which puts it back or tells you what to compare')
     return 1 if problems else 0
+
+
+def stray_notes():
+    """Notes at the top level of ~/ai-memory that belong in global/: every *.md file there except MEMORY.md and
+    repo-visibility.md. Folders, other files, hidden files and symlinks stay where they are."""
+    if not ROOT.is_dir():
+        return []
+    return sorted(p for p in ROOT.iterdir() if p.suffix == '.md' and p.name not in TOP_LEVEL_FILES
+                  and not p.name.startswith('.') and p.is_file() and not p.is_symlink())
+
+
+def notes_in_memory():
+    """Every Markdown file in ~/ai-memory that may link to a moved note: hidden folders (its git history), hidden
+    files (a write in progress) and symlinks left out."""
+    for folder, dirs, names in os.walk(ROOT):
+        dirs[:] = sorted(d for d in dirs if not d.startswith('.') and not (Path(folder) / d).is_symlink())
+        for name in sorted(names):
+            path = Path(folder) / name
+            if name.endswith('.md') and not name.startswith('.') and path.is_file() and not path.is_symlink():
+                yield path
+
+
+def relink(text, old_folder, new_folder, relocated):
+    """(text, references fixed) for a note that moves from old_folder to new_folder (the same folder when it stays),
+    once the top-level notes named in relocated are in global/. Every relative link keeps leading to the same file;
+    a path written as ~/ai-memory/<note>, or as its absolute form, follows the note too. Web links stay."""
+    fixed = 0
+
+    def fix(match):
+        nonlocal fixed
+        target = match['target']
+        if SCHEME.match(target) or target.startswith(('/', '~')):
+            return match.group(0)
+        old = Path(os.path.normpath(old_folder / target))
+        new = GLOBAL / old.name if old.parent == ROOT and old.name in relocated else old
+        if new == old and new_folder == old_folder:
+            return match.group(0)
+        link = os.path.relpath(new, new_folder)
+        if link == target:
+            return match.group(0)
+        fixed += 1
+        return match['open'] + link + match['rest']
+
+    text = LINK_TARGET.sub(fix, text)
+    for name in sorted(relocated):
+        pattern = r'(~/ai-memory/|' + re.escape(str(ROOT)) + r'/)' + re.escape(name) + r'(?![\w.-])'
+        text, count = re.subn(pattern, lambda match, name=name: match.group(1) + 'global/' + name, text)
+        fixed += count
+    return text, fixed
+
+
+def read_note(path):
+    """A note's text exactly as its bytes say: decoded, with no newline translation (CRLF stays CRLF), so that what tidy
+    writes back differs only in the links it fixed. None for a file that is not UTF-8 text."""
+    try:
+        return path.read_bytes().decode('utf-8')
+    except (UnicodeDecodeError, FileNotFoundError):
+        return None   # Not text (moved like any note, never rewritten), or gone.
+    except OSError as error:
+        raise Stop(f'{tilde(path)} cannot be read ({error.strerror or error}); tidy changed nothing more. Check the '
+                   'disk, then run ai-memory tidy again.') from None
+
+
+def digest(text):
+    """The fingerprint of text as tidy reads and writes it: its UTF-8 bytes, which are the file's bytes exactly."""
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+def relocated_names(moving):
+    """Top-level note names whose links now lead into global/: this run's notes, and notes an earlier run (or a hand)
+    already moved there that no longer exist at the top level."""
+    earlier = {p.name for p in GLOBAL.glob('*.md')} if GLOBAL.is_dir() else set()
+    return (set(moving) | {name for name in earlier if not (ROOT / name).exists()}) - set(TOP_LEVEL_FILES)
+
+
+def renameat2():
+    """The C library's renameat2, or None where it has none."""
+    try:
+        function = ctypes.CDLL(None, use_errno=True).renameat2
+    except (OSError, AttributeError):
+        return None
+    function.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    function.restype = ctypes.c_int
+    return function
+
+
+def move_note(source, target):
+    """Move source to target without ever replacing a file at target (FileExistsError then). An editor may save a
+    note there at any moment, and the index lock does not stop editors. renameat2 with RENAME_NOREPLACE where the
+    kernel and the filesystem have it; otherwise a hard link, which never replaces either, and the old name removed."""
+    rename = renameat2()
+    if rename is not None:
+        if rename(AT_FDCWD, os.fsencode(source), AT_FDCWD, os.fsencode(target), RENAME_NOREPLACE) == 0:
+            synced(source, target)
+            return
+        code = ctypes.get_errno()
+        if code == errno.EEXIST:
+            raise FileExistsError(code, os.strerror(code), str(target))
+        if code not in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+            raise OSError(code, os.strerror(code), str(source))
+    os.link(source, target)
+    sync_folder(Path(target).parent)   # the new name reaches the disk before the old one goes
+    os.unlink(source)
+    synced(source, target)
+
+
+def synced(*paths):
+    """Sync each folder holding one of paths, once: after a rename the journal relies on, and before the journal says
+    what comes next."""
+    for folder in dict.fromkeys(Path(path).parent for path in paths):
+        sync_folder(folder)
+
+
+def exchange(first, second):
+    """Swap two names in one step (renameat2 RENAME_EXCHANGE); False where the C library, kernel or filesystem cannot,
+    and nothing was changed."""
+    rename = renameat2()
+    if rename is None:
+        return False
+    if rename(AT_FDCWD, os.fsencode(first), AT_FDCWD, os.fsencode(second), RENAME_EXCHANGE) == 0:
+        synced(first, second)
+        return True
+    code = ctypes.get_errno()
+    if code in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+        return False
+    raise OSError(code, os.strerror(code), str(second))
+
+
+class Stop(Exception):
+    """Tidy stops here; the journal stays, and the message says what to do."""
+
+
+def entry(path):
+    """os.lstat of path (a symlink is not followed), or None when nothing is there. Raises Stop when the name cannot be
+    looked at: an error is never taken for an absent file."""
+    try:
+        return os.lstat(path)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise Stop(f'{tilde(path)} cannot be looked at ({error.strerror or error}); tidy changed nothing more. Check the '
+                   'disk, then run ai-memory tidy again.') from None
+
+
+def present(path):
+    return entry(path) is not None
+
+
+def sync_folder(folder):
+    """Make the renames, new names and removals in folder reach the disk (fsync on the folder itself), so the journal
+    never describes a change the disk has not kept. A filesystem that cannot sync a folder at all is taken as it is."""
+    handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(handle)
+    except OSError as error:
+        if error.errno not in (errno.EINVAL, errno.EOPNOTSUPP):
+            raise Stop(f'{tilde(folder)} could not be synced to disk ({error.strerror or error}); tidy stopped. Check '
+                       'the disk, then run ai-memory tidy again.') from None
+    finally:
+        os.close(handle)
+
+
+def create(path, data, mode):
+    """A new file at path holding the bytes data, written in full and synced to disk before this returns;
+    FileExistsError when anything is already there."""
+    handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+    try:
+        view = memoryview(data)
+        while view:
+            view = view[os.write(handle, view):]
+        os.fsync(handle)
+    finally:
+        os.close(handle)
+    os.chmod(path, mode)
+
+
+def command_of(folder):
+    try:
+        return (folder / 'comm').read_text().strip() or '?'
+    except OSError:
+        return '?'
+
+
+def scan():
+    """(open, hidden) for this user's other processes: open is [(pid, command, path, (device, inode), flags)] for every
+    file each one holds open, hidden is [(pid, command)] for each process with a file that cannot be seen (its open
+    files cannot be listed, or a listed one, or its details, cannot be read while the process still runs), apart from
+    SILENT_HELPERS. Raises Stop when the process table cannot be read at all: then tidy cannot tell."""
+    try:
+        pids = sorted(int(name) for name in os.listdir(PROC) if name.isdigit())
+    except OSError as error:
+        raise Stop(f'tidy cannot tell whether a program is writing to ~/ai-memory: the process table {PROC} cannot be '
+                   f'read ({error.strerror or error}).') from None
+    found, hidden = [], []
+    for pid in pids:
+        folder = PROC / str(pid)
+        try:
+            if pid == os.getpid() or folder.stat().st_uid != os.getuid():
+                continue
+            descriptors = os.listdir(folder / 'fd')
+        except FileNotFoundError:
+            continue   # Ended meanwhile.
+        except OSError:
+            if command_of(folder) not in SILENT_HELPERS:
+                hidden.append((pid, command_of(folder)))
+            continue
+        for descriptor in descriptors:
+            try:
+                path = os.readlink(folder / 'fd' / descriptor).removesuffix(' (deleted)')
+                held = os.stat(folder / 'fd' / descriptor)   # the open file itself, through its link in /proc
+                flags = next(int(line.split()[1], 8) for line in (folder / 'fdinfo' / descriptor).read_text().splitlines()
+                             if line.startswith('flags:'))
+            except (OSError, StopIteration, ValueError, IndexError):
+                # Not taken for a closed descriptor: only a process that has ended has nothing open.
+                if folder.exists() and command_of(folder) not in SILENT_HELPERS:
+                    hidden.append((pid, command_of(folder)))
+                break
+            found.append((pid, command_of(folder), path, (held.st_dev, held.st_ino), flags))
+    return found, hidden
+
+
+def writes(flags):
+    return flags & os.O_ACCMODE in (os.O_WRONLY, os.O_RDWR)
+
+
+def writers():
+    """(writing, hidden): [(pid, command, path)] for each file in ~/ai-memory (outside its git history) that this user's
+    other processes hold open for writing, and the processes whose open files cannot be seen (scan)."""
+    root = os.path.realpath(ROOT)
+    history = os.path.join(root, '.git')
+    found, hidden = scan()
+    writing = [(pid, name, path) for pid, name, path, _, flags in found
+               if (path == root or path.startswith(root + '/')) and writes(flags)
+               and not (path == history or path.startswith(history + '/'))]
+    return writing, hidden
+
+
+def blocking():
+    """Why tidy may not change anything right now ('' when nothing stops it): a program with a file in the memory open
+    for writing, a program whose open files cannot be seen, or a process table that cannot be read. An editor holding
+    a note open can write into it at any moment, through its name or around it, so tidy only runs when no program
+    can."""
+    try:
+        writing, hidden = writers()
+    except Stop as stop:
+        return f'{stop} {CLOSE}'
+    parts = []
+    if writing:
+        parts.append('These programs have a file in ~/ai-memory open for writing: '
+                     + '; '.join(f'pid {pid} ({name}): {tilde(path)}' for pid, name, path in writing) + '.')
+    if hidden:
+        parts.append('tidy cannot see which files these programs have open, so it cannot tell whether they write to '
+                     '~/ai-memory: ' + '; '.join(f'pid {pid} ({name})' for pid, name in hidden) + '.')
+    return ' '.join(parts + [CLOSE]) if parts else ''
+
+
+def read_journal():
+    try:
+        return json.loads(JOURNAL.read_text())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as error:
+        die(f'{tilde(JOURNAL)} cannot be read ({error}). It records an ai-memory tidy that stopped before it was '
+            'done. Look at it, move it out of ~/ai-memory, then run ai-memory tidy again.')
+
+
+def save_journal(journal):
+    write(JOURNAL, json.dumps(journal, indent=1) + '\n')
+
+
+def symlinks_to(names):
+    """(link, what it says) for every symlink in ~/ai-memory that leads to a top-level note named in names: once that
+    note moves into global/ the link leads nowhere. Reported for the person to decide; never changed."""
+    found = []
+    for folder, dirs, files in os.walk(ROOT):
+        dirs[:] = sorted(d for d in dirs if d != '.git')
+        for name in sorted(dirs + files):
+            path = Path(folder) / name
+            if path.is_symlink():
+                target = Path(os.path.normpath(Path(folder) / os.readlink(path)))
+                if target.parent == ROOT and target.name in names:
+                    found.append((str(path.relative_to(ROOT)), os.readlink(path)))
+    return sorted(found)
+
+
+def tidy(args):
+    """ai-memory tidy: run_tidy, where every Stop (a read error, a conflict, a program writing) ends the run with its
+    message and exit 1, the journal as it is."""
+    try:
+        return run_tidy(args)
+    except Stop as stop:
+        die(str(stop))
+
+
+def run_tidy(args):
+    """Move the top-level notes into global/ and fix every link to or from them (see the help at the top).
+
+    A journal in ~/ai-memory (.tidy-journal.json, never committed) is written before the first move and records each
+    note's state and its text before and after the link fix. An interrupted run, or one whose commit failed, is
+    finished from it by the next ai-memory tidy; only a finished run removes it."""
+    with index_lock():   # ai-memory link waits meanwhile, so neither undoes the other's index change.
+        if not ROOT.is_dir():
+            print('Nothing to tidy: ~/ai-memory does not exist.')
+            return 0
+        if GLOBAL.is_symlink() or (GLOBAL.exists() and not GLOBAL.is_dir()):
+            die(f'{tilde(GLOBAL)} is not a folder. Move it aside, then run ai-memory tidy again. Nothing was moved.')
+        earlier = read_journal()
+        if earlier is not None and args.dry_run:
+            print('An earlier ai-memory tidy stopped before it was done; ai-memory tidy finishes it first:')
+            for move in earlier['moves']:
+                print(f"  {move['name']}: {move['state']}")
+        elif earlier is not None:
+            print('Finishing an earlier ai-memory tidy that stopped before it was done.')
+            finish(earlier)
+        moves = stray_notes()
+        clashes = [p.name for p in moves if (GLOBAL / p.name).exists() or (GLOBAL / p.name).is_symlink()]
+        if clashes:
+            die('~/ai-memory/global/ already holds a note of the same name as ' + ', '.join(clashes) + ' at the top '
+                'level. Compare each pair, keep one (merge them by hand into the one in global/), then run ai-memory '
+                'tidy again. Nothing was moved.')
+        moving = {p.name for p in moves}
+        relocated = relocated_names(moving)
+        plan = []   # (where the file is, where it goes, references to fix)
+        for path in notes_in_memory():
+            new = GLOBAL / path.name if path.parent == ROOT and path.name in moving else path
+            text = read_note(path)
+            fixed = relink(text, path.parent, new.parent, relocated)[1] if text is not None else 0
+            if fixed or new != path:
+                plan.append((path, new, fixed))
+        symlinks = symlinks_to(moving)
+        if not plan:
+            print('Nothing ' + ('else ' if earlier is not None else '') + 'to tidy: no note at the top level of '
+                  '~/ai-memory besides MEMORY.md and repo-visibility.md, and no link to fix.')
+            return 0
+        if args.dry_run:
+            report([new.name for path, new, _ in plan if new != path], [(new, fixed) for _, new, fixed in plan if fixed],
+                   [], symlinks, dry=True)
+            message = blocking()
+            if message:
+                print('warning: tidy would refuse to run now. ' + message)
+            return 0
+        message = blocking()   # Nothing changes while a program writes to the memory, or might.
+        if message:
+            die(message + ' Nothing was changed.')
+        GLOBAL.mkdir(exist_ok=True)
+        sync_folder(ROOT)
+        # Each note's fingerprint is taken here, before anything moves: a note the person edits after its move (say,
+        # fixing a link by hand before a retry) never passes for the text it was moved with.
+        journal = {'version': 3, 'moves': [{'name': p.name, 'state': 'pending', 'before': fingerprint(p)} for p in moves]}
+        save_journal(journal)
+        finish(journal, symlinks)
+    return 0
+
+
+def look(path):
+    """What a file holds, as one of three outcomes kept apart: ('ok', the SHA-256 of its raw bytes), ('absent', None)
+    when nothing is there, or ('error', why) when something is there but cannot be read. A failed read is never taken
+    for a change: a save that changes only line endings, or any single byte, differs; a disk error does not."""
+    try:
+        return 'ok', hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except FileNotFoundError:
+        return 'absent', None
+    except OSError as error:
+        return 'error', error.strerror or str(error)
+
+
+def fingerprint(path):
+    """The SHA-256 of a file's raw bytes, None when nothing is there. Raises Stop when it is there but cannot be read:
+    then tidy swaps and releases nothing, and the journal stays."""
+    state, value = look(path)
+    if state == 'error':
+        raise Stop(f'{tilde(path)} cannot be read ({value}), so tidy cannot tell what it holds; it swapped and released '
+                   'nothing. Check the disk, then run ai-memory tidy again.')
+    return value
+
+
+def finish(journal, symlinks=()):
+    """Carry a tidy through from its journal: a swap left unresolved, the moves still pending, the commit of the moves,
+    the links. Run again after any interruption it picks up where that one stopped; the journal goes only once
+    everything is done."""
+    message = blocking()
+    if message:
+        die(message)
+    if 'exchange' in journal:   # An interruption during a swap: resolved before anything else.
+        step = dict(journal['exchange'])
+        try:
+            outcome = settle(journal)
+        except Stop as stop:
+            die(str(stop))
+        if outcome == 'restored':
+            print(f"Restored the version of {step['file']} saved while an earlier tidy ran: that tidy had swapped its "
+                  f"fix in and the saved version out, to {step['aside']}.")
+        elif outcome == 'saved':
+            print(f"{step['file']} was saved after an earlier tidy swapped its fix in; the saved version stays.")
+    kept = release(journal)     # Copies an earlier run took out: each must be safe to delete before anything else.
+    if kept:
+        die(kept_message(kept))
+    stopped = move_notes(journal)
+    moved = [move['name'] for move in journal['moves'] if move['state'] == 'moved']
+    refused = [move['name'] for move in journal['moves'] if move['state'] == 'refused']
+    if 'relocated' not in journal:   # Fixed once every move is done: a note kept at the top level is not relocated.
+        journal['relocated'] = sorted(relocated_names(moved))
+        for move in journal['moves']:
+            # The fixed text's fingerprint, from the note as moved; a note already changed gets none, and stays as is.
+            text = read_note(GLOBAL / move['name']) if move['state'] == 'moved' else None
+            if text is not None and move.get('before') and digest(text) == move['before']:
+                move['after'] = digest(relink(text, ROOT, GLOBAL, set(journal['relocated']))[0])
+        save_journal(journal)
+    commit_moves(journal, len(moved))
+    results = {'fixed': [], 'unsure': [], 'saved': []}
+    problems = []
+    if refused:
+        one = len(refused) == 1
+        problems.append(', '.join(refused) + (' is' if one else ' are') + ' no longer a plain file at the top level '
+                        '(a symlink, perhaps), so tidy left ' + ('it where it is' if one else 'them where they are')
+                        + ' and did not read ' + ('it' if one else 'them') + ': moved into global/, a relative link '
+                        'would lead somewhere else.')
+    if stopped:
+        problems.append(f'~/ai-memory/global/{stopped} appeared while tidy ran, so {stopped} stays at the top level '
+                        'and tidy stopped there: the notes moved before it have working links, and the notes after it '
+                        f'stayed where they were. Compare the two {stopped} files, merge them into the one in global/, '
+                        'then run ai-memory tidy again.')
+    try:
+        fix_links(journal, results)
+    except Stop as stop:
+        # Up to the caller before any cleanup: no copy is released and the journal stays, so the retry starts from
+        # exactly what is on disk now. What was done so far is still reported.
+        report(moved, results['fixed'], results['unsure'], symlinks, dry=False, saved=results['saved'])
+        raise Stop(' '.join([str(stop)] + problems)) from None
+    # The copies the swaps took out are released only now, at the end, after the full preflight in release().
+    kept = release(journal)
+    if not results['saved'] and not kept:
+        JOURNAL.unlink()   # Everything is done. Otherwise the journal stays, and the next run finishes.
+    report(moved, results['fixed'], results['unsure'], symlinks, dry=False, saved=results['saved'])
+    if results['saved']:
+        names = [str(path.relative_to(ROOT)) for path in results['saved']]
+        problems.insert(0, ', '.join(names) + ' changed while tidy fixed ' + ('its' if len(names) == 1 else 'their')
+                        + ' links, so tidy put the saved version back and left it exactly as saved. Run ai-memory tidy '
+                        'again to fix the links that remain.')
+    if kept:
+        problems.insert(0, kept_message(kept))
+    if problems:
+        die(' '.join(problems))
+
+
+def move_notes(journal):
+    """Move the notes the journal still has pending, one at a time, saving the journal after each. Returns the note
+    a late collision stopped at (it and the notes after it stay at the top level), or None."""
+    stopped = None
+    for move in journal['moves']:
+        if move['state'] != 'pending':
+            continue
+        source, target = ROOT / move['name'], GLOBAL / move['name']
+        # Both names are looked at without following symlinks: a symlink in global/ that leads back to the note is
+        # not the note, and taking it for one would delete the only copy.
+        here, there = entry(source), entry(target)
+        regular = there is not None and stat.S_ISREG(there.st_mode)
+        if stopped:
+            move['state'] = 'kept'
+        elif here is None and regular:
+            move['state'] = 'moved'   # Moved just before an interruption.
+        elif here is None:
+            move['state'] = 'gone'      # Deleted meanwhile.
+        elif not stat.S_ISREG(here.st_mode):
+            move['state'] = 'refused'   # No longer a plain file (a symlink, say): left where it is, and never read.
+        elif regular and (here.st_dev, here.st_ino) == (there.st_dev, there.st_ino):
+            os.unlink(source)           # The link fallback was cut between its two steps: one file, two names.
+            sync_folder(ROOT)
+            move['state'] = 'moved'
+        else:
+            try:
+                move_note(source, target)
+                move['state'] = 'moved'
+            except FileExistsError:
+                move['state'] = 'kept'
+                stopped = move['name']
+        save_journal(journal)
+    return stopped
+
+
+def commit_moves(journal, count):
+    """The history records the moves before any link is fixed, so git sees each one as a pure rename (a short note
+    whose links change would otherwise look like one note deleted and another added). A memory with no history gets
+    none from tidy: the snapshot timer starts it. A failed commit is reported and the links are fixed all the same."""
+    if journal.get('committed') or not count or not (ROOT / '.git').is_dir():
+        return
+    try:
+        record(f'ai-memory tidy: moved {count} note' + ('s' if count != 1 else '') + ' into global/')
+    except SystemExit as failure:
+        print(f'warning: the history did not take the moves as a commit of their own ({failure}); the next snapshot '
+              'records them together with the fixed links.')
+    journal['committed'] = True
+    save_journal(journal)
+
+
+def fix_links(journal, results):
+    """Fix every link to a moved note, and the links inside each moved note, for the journal's moves, adding to results
+    ('fixed': [(file, references)], 'unsure': moved notes changed since tidy began and left alone, 'saved': files
+    saved during their repair and put back as saved). Safe to run again: links to a note in global/ are left as they
+    are, and a moved note is rewritten only while it holds exactly the text it was moved with (its fingerprint from
+    before the move). Right before each rewrite the process table is checked again, and each rewrite is a journalled
+    swap (repair). Raises Stop to halt with the journal kept."""
+    relocated = set(journal['relocated'])
+    moved = {move['name']: move for move in journal['moves'] if move['state'] == 'moved'}
+    for path in notes_in_memory():
+        read = read_note(path)
+        if read is None:
+            continue
+        move = moved.get(path.name) if path.parent == GLOBAL else None
+        if move:
+            now = digest(read)
+            if move.get('after') and now == move['after']:
+                continue                          # Fixed before an interruption (or nothing to fix).
+            if not move.get('before') or now != move['before']:
+                results['unsure'].append(path)    # Edited since tidy began: which of its links are new is unknowable.
+                continue
+            text, count = relink(read, ROOT, GLOBAL, relocated)
+        else:
+            text, count = relink(read, path.parent, path.parent, relocated)
+        if not count:
+            continue
+        message = blocking()
+        if message:
+            raise Stop(message)
+        if repair(path, read, text, journal) == 'done':
+            results['fixed'].append((path, count))
+        else:
+            results['saved'].append(path)
+
+
+def repair(path, read, text, journal):
+    """Put text in place of path, which held read when the fix was made, without ever losing a save.
+
+    1. The swap is journalled (state 'staging'): the file, the staging file .<name>.tidy-staging, the name the
+       swapped-out text will get (<name>.tidy-displaced, beside it), and the fingerprints of what was read and of the
+       fix, over raw bytes.
+    2. The fix is written in full to the staging file and synced to disk, then published under the displaced name in
+       one step that never replaces anything, and only then is the journal marked 'ready'. An interruption before that
+       leaves the live file untouched, and a retry discards the staging (settle).
+    3. The two names are swapped in one step (RENAME_EXCHANGE), and settle() decides.
+    Returns 'done', or 'saved' when the person had saved path meanwhile (their version is back in place). Raises Stop
+    when the filesystem cannot swap two names (the notes are moved, no link is fixed), or on a conflict."""
+    aside = path.with_name(path.name + DISPLACED)
+    staging = path.with_name('.' + path.name + STAGING)
+    for left in (aside, staging):
+        if present(left):
+            raise Stop(f'{tilde(left)} is left from an earlier tidy and holds a version of {tilde(path)}. Compare the '
+                       f'two, keep what you want in {path.name}, remove {left.name}, then run ai-memory tidy again.')
+    step = {'file': str(path.relative_to(ROOT)), 'aside': str(aside.relative_to(ROOT)),
+            'staging': str(staging.relative_to(ROOT)), 'read': digest(read), 'text': digest(text), 'state': 'staging'}
+    journal['exchange'] = step
+    save_journal(journal)
+    create(staging, text.encode('utf-8'), path.stat().st_mode & 0o777)
+    move_note(staging, aside)
+    step['state'] = 'ready'
+    save_journal(journal)
+    if not exchange(aside, path):
+        aside.unlink()                 # Tidy's own fix, never swapped in.
+        sync_folder(aside.parent)
+        del journal['exchange']
+        save_journal(journal)
+        raise Stop(NO_EXCHANGE)
+    return 'done' if settle(journal) == 'done' else 'saved'
+
+
+def settle(journal):
+    """Resolve the journalled swap, right after it or on the next run after an interruption, looking at both names
+    (raw bytes) before any swap.
+
+    - Not marked 'ready': the live file was never touched. The staging file (complete or not) is discarded, and so is
+      a published copy that holds exactly tidy's fix; anything else under that name is left and named. 'redo'.
+    - Ready, and the file holds tidy's fix: the swap happened. The swapped-out copy is the text that was read ('done'),
+      or a save (or a late write) that the swap took out, which is swapped straight back, once ('restored').
+    - Ready, and the file does not hold tidy's fix: the swap never happened ('redo', tidy's published copy is the only
+      thing removed), or a save replaced the fix afterwards ('saved'), or both names hold a save: a conflict, reported
+      and left exactly as it is, never swapped (Stop, journal kept).
+    A copy that the swap took out is never deleted here: it is kept under its journalled name until release() finds no
+    program writing to it and its bytes exactly what they should be. Returns 'done', 'restored', 'saved' or 'redo'."""
+    step = journal['exchange']
+    path, aside = ROOT / step['file'], ROOT / step['aside']
+    staging = ROOT / step.get('staging', '.' + step['file'] + STAGING)
+    outcome = 'redo'
+    # A record from before staging had no state; read as 'ready', where nothing is ever swapped over a conflict.
+    if step.get('state', 'ready') != 'ready':
+        published = fingerprint(aside) if present(aside) else None   # read before anything is removed
+        if published is not None and published != step['text']:
+            raise Stop(f'{tilde(aside)} holds something tidy did not write, and tidy had not swapped anything yet: '
+                       f'{tilde(path)} is untouched. Look at {aside.name}, keep what you want, remove it, then run '
+                       'ai-memory tidy again.')
+        if present(staging):
+            staging.unlink()           # Tidy's own fix, perhaps half written; never shown under any name.
+        if published is not None:
+            aside.unlink()             # Tidy's own complete fix, published but never swapped in.
+        sync_folder(path.parent)
+    elif present(aside):
+        # Both names are read before anything is decided: a name that cannot be read stops tidy here (Stop), before
+        # any swap or release, with the journal as it was.
+        here, there = fingerprint(path), fingerprint(aside)
+        if here == step['text']:       # The swap happened: path holds tidy's fix.
+            if there == step['read']:
+                keep_displaced(journal, step, step['read'])
+                outcome = 'done'
+            else:                      # A save, or a late write, that the swap took out: it goes back, once.
+                try:
+                    swapped = exchange(aside, path)
+                except OSError:
+                    swapped = False
+                if not swapped:
+                    raise Stop(f"{tilde(path)} holds tidy's fix of its links, and the version saved while tidy ran is "
+                               f'in {tilde(aside)}: swapping them back failed. Put the saved version back by hand (move '
+                               f'{aside.name} over {path.name}), then run ai-memory tidy again.')
+                keep_displaced(journal, step, step['text'])
+                outcome = 'restored'
+        elif there == step['text']:
+            aside.unlink()             # Tidy's own fix, never swapped in (or swapped back out on an earlier run).
+            sync_folder(aside.parent)
+        elif there == step['read']:
+            keep_displaced(journal, step, step['read'])
+            outcome = 'saved'          # A save replaced tidy's fix at path after the swap; the original is the copy.
+        else:
+            raise Stop(f'{tilde(path)} and {tilde(aside)} hold two different versions saved while tidy ran, and neither '
+                       f'is the one tidy read or its fix. tidy leaves both exactly as they are. Compare the two, keep '
+                       f'what you want in {path.name}, remove {aside.name}, then run ai-memory tidy again.')
+    elif fingerprint(path) == step['text']:
+        outcome = 'done'               # The copy was already released before an interruption.
+    del journal['exchange']
+    save_journal(journal)
+    return outcome
+
+
+def kept_message(kept):
+    """kept: [(copy, why it stays, what to do or '')]. Each reason brings its own advice, given once."""
+    advice = ' '.join(dict.fromkeys(what for _, _, what in kept if what))
+    return ('tidy kept ' + ('this copy' if len(kept) == 1 else 'these copies') + ' that a swap took out and deleted '
+            'nothing: ' + '; '.join(f'{tilde(aside)} ({why})' for aside, why, _ in kept) + '. ' + advice)
+
+
+def advice_for(kind, record):
+    """What the person does about a copy kept for this kind of reason."""
+    copy, live = tilde(ROOT / record['aside']), record['file']
+    return {
+        # The copy may be the only good text: never advise removing it.
+        'live': f'Keep {copy}: restore or repair {live} (the copy may be the only readable version), check that '
+                f'{live} opens, then run ai-memory tidy again.',
+        'copy': f'Keep {copy} and check it and the disk, then run ai-memory tidy again.',
+        'holder': 'Close the programs named, then run ai-memory tidy again.',
+        'changed': f'Merge anything new from {copy} into {live}, remove the copy, then run ai-memory tidy again.',
+    }[kind]
+
+
+def keep_displaced(journal, step, expect):
+    """Journal a copy that a swap took out, with the fingerprint its bytes must have for release() to delete it."""
+    journal.setdefault('displaced', []).append({'file': step['file'], 'aside': step['aside'], 'expect': expect})
+
+
+def plain(path):
+    """(the lstat of path when it is a plain file, None, why not): a symlink is not followed and never counts."""
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return None, 'is missing'
+    except OSError as error:
+        return None, f'cannot be looked at ({error.strerror or error})'
+    if not stat.S_ISREG(info.st_mode):
+        return None, 'is no longer a plain file (a symlink, perhaps)'
+    return info, ''
+
+
+def release(journal):
+    """Delete the displaced copies, all of them or none, after a preflight in this order:
+    1. both journalled names of each copy, the copy and the live file it belongs to, are looked at without following
+       symlinks, and both must be plain files: a live file that became a symlink (perhaps to the copy itself) keeps
+       the copy, as tidy never takes a symlink for a note;
+    2. the programs holding each copy (its inode) open are found, before any byte is read, so a writer that flushes
+       and lets go afterwards is caught by the read that follows;
+    3. every copy and every live file are read, and both must still be the plain files step 1 looked at;
+    4. only when every copy passed (no holder writing, tidy able to tell, the live file readable, the copy's raw bytes
+       exactly the ones expected: the text tidy read, or tidy's own fix after a swap back) is any copy deleted.
+    Otherwise nothing is deleted and the journal is left as it is. Returns [(copy, why it stays, what to do)], empty
+    when all went."""
+    records = journal.get('displaced', [])
+    if not records:
+        return []
+    copies, doubts = [], []
+    for record in records:                                    # 1. both names, plain files
+        aside, live = ROOT / record['aside'], ROOT / record['file']
+        info, why = plain(aside)
+        if info is None and why == 'is missing':
+            continue                   # Gone already (released before an interruption, or removed by the person).
+        if info is None:
+            doubts.append((aside, f'it {why}', advice_for('copy', record)))
+            continue
+        live_info, live_why = plain(live)
+        if live_info is None:
+            doubts.append((aside, f'{record["file"]} {live_why}, so this copy may be the only good text',
+                           advice_for('live', record)))
+            continue
+        copies.append((record, aside, live, info, live_info))
+    try:                                                      # 2. who holds the copies
+        found, hidden = scan()
+    except Stop as stop:
+        found, hidden, cannot = [], [], str(stop)
+    else:
+        cannot = ('tidy cannot see which files these programs have open: '
+                  + '; '.join(f'pid {pid} ({name})' for pid, name in hidden)) if hidden else ''
+    checked = []
+    for record, aside, live, info, live_info in copies:      # 3. what every copy and its live file hold, now
+        holders = [f'pid {pid} ({name})' for pid, name, _, inode, flags in found
+                   if inode == (info.st_dev, info.st_ino) and writes(flags)]
+        state, held = look(aside)
+        live_state, live_why = look(live)
+        still = all((now[0] is not None and (now[0].st_dev, now[0].st_ino) == (then.st_dev, then.st_ino))
+                    for now, then in ((plain(aside), info), (plain(live), live_info)))
+        if cannot or holders:
+            why, what = cannot or 'held open for writing by ' + ', '.join(holders), advice_for('holder', record)
+        elif state == 'error':
+            why, what = f'it cannot be read ({held})', advice_for('copy', record)
+        elif live_state != 'ok':
+            why = (f'{record["file"]} cannot be read ({live_why})' if live_state == 'error'
+                   else f'{record["file"]} is missing') + ', so this copy may be the only good text'
+            what = advice_for('live', record)
+        elif not still:
+            why, what = 'it or its live file changed while tidy looked at them', advice_for('copy', record)
+        elif held != record['expect']:
+            why = f'it holds text written to {record["file"]} after tidy read it; compare it with {record["file"]}'
+            what = advice_for('changed', record)
+        else:
+            why, what = None, ''
+        checked.append((aside, why, what))
+    if doubts or any(why for _, why, _ in checked):           # 4. all or nothing
+        return doubts + [(aside, why or 'not released while another copy is in doubt', what)
+                         for aside, why, what in checked]
+    for aside, _, _ in checked:
+        aside.unlink()
+    for folder in dict.fromkeys(aside.parent for aside, _, _ in checked):
+        sync_folder(folder)
+    journal['displaced'] = []
+    save_journal(journal)
+    return []
+
+
+def report(moved, fixed, unsure, symlinks, dry, saved=()):
+    """What a tidy did (or, with dry, would do)."""
+    if moved:
+        print(('Would move' if dry else 'Moved') + f' {len(moved)} note' + ('s' if len(moved) != 1 else '')
+              + ' into ~/ai-memory/global/:')
+        for name in moved:
+            print('  ' + name)
+    if fixed:
+        total = sum(count for _, count in fixed)
+        print(('Would fix' if dry else 'Fixed') + f' {total} link' + ('s' if total != 1 else '') + f' in {len(fixed)} file'
+              + ('s' if len(fixed) != 1 else '') + ':')
+        for path, count in sorted(fixed, key=lambda item: str(item[0].relative_to(ROOT))):
+            print(f'  {path.relative_to(ROOT)} ({count})')
+    if unsure:
+        print('warning: changed since tidy moved it, so its links were left as they are; check them by hand:')
+        for path in unsure:
+            print(f'  {path.relative_to(ROOT)}')
+    if saved:
+        print('warning: saved while tidy fixed its links, so the saved version is back in place, exactly as saved (run '
+              'ai-memory tidy again):')
+        for path in saved:
+            print(f'  {path.relative_to(ROOT)}')
+    if symlinks:
+        one = len(symlinks) == 1
+        print(f'warning: {len(symlinks)} symlink' + ('' if one else 's') + ' in ~/ai-memory '
+              + ('lead' + ('s' if one else '') + ' to a note that would move into global/ and would then lead' if dry
+                 else 'led to a note that moved into global/ and now lead' + ('s' if one else ''))
+              + ' nowhere (left as ' + ('it is' if one else 'they are') + '; point '
+              + ('it' if one else 'each') + ' at the note in global/ or remove ' + ('it' if one else 'them') + '):')
+        for link, says in symlinks:
+            print(f'  {link} -> {says}')
+    if dry:
+        print('Nothing was changed (--dry-run).')
+    elif moved:
+        print('Outside ~/ai-memory nothing was changed: a path to one of these notes written in a repository or a '
+              'setting now needs global/ in it.')
 
 
 def snapshot(args):
@@ -343,22 +1190,28 @@ def snapshot(args):
         return 0
     if not (ROOT / '.git').exists():
         git(ROOT, 'init', '-q', '-b', 'main', check=True)
+    changes = record('Snapshot ' + datetime.now().strftime('%Y-%m-%d %H:%M'))
+    if args.verbose and changes:
+        print(changes)
+    return 0
+
+
+def record(title):
+    """Commit every change in ~/ai-memory under title; returns the changes ('' when there were none or git is busy)."""
     if (ROOT / '.git/index.lock').exists():
-        return 0  # Another git command is busy here; the next run picks the changes up.
-    git(ROOT, 'add', '-A', check=True)
+        return ''  # Another git command is busy here; the next run picks the changes up.
+    git(ROOT, 'add', '-A', '--', '.', ':(exclude)' + JOURNAL.name, check=True)   # An unfinished tidy's journal stays out.
     changes = git(ROOT, 'diff', '--cached', '--name-status', check=True).stdout.strip()
     if not changes:
-        return 0
+        return ''
     identity = [] if git(ROOT, 'config', 'user.email').stdout.strip() else \
         ['-c', 'user.name=ai-memory', '-c', 'user.email=ai-memory@localhost']
-    message = 'Snapshot ' + datetime.now().strftime('%Y-%m-%d %H:%M') + '\n\n' + changes + '\n'
+    message = title + '\n\n' + changes + '\n'
     result = subprocess.run(['git', '-C', str(ROOT), *identity, '-c', 'commit.gpgsign=false',
                              'commit', '-q', '--no-verify', '-F', '-'], input=message, capture_output=True, text=True)
     if result.returncode:
         die('git commit failed: ' + (result.stderr.strip() or result.stdout.strip()))
-    if args.verbose:
-        print(changes)
-    return 0
+    return changes
 
 
 def main():
@@ -374,6 +1227,9 @@ def main():
     command.add_argument('dir', nargs='?')
     command.set_defaults(run=where)
     commands.add_parser('status', help='check every project link').set_defaults(run=status)
+    command = commands.add_parser('tidy', help='move top-level notes into global/ and fix the links to them')
+    command.add_argument('--dry-run', action='store_true', help='show what would move and change, change nothing')
+    command.set_defaults(run=tidy)
     command = commands.add_parser('snapshot', help='commit changes to the local git history')
     command.add_argument('-v', '--verbose', action='store_true')
     command.set_defaults(run=snapshot)

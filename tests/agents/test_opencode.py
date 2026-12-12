@@ -15,6 +15,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import support  # noqa: E402
+from relay.legacy_split import relay_loader  # noqa: E402
 
 STAGE = support.home()
 PAIR = STAGE / '.local/bin/agent-pair'
@@ -29,11 +30,7 @@ def private_folder(test):
 
 
 def load():
-    loader = importlib.machinery.SourceFileLoader('agent_pair_oc', str(PAIR))
-    spec = importlib.util.spec_from_loader('agent_pair_oc', loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
+    return relay_loader.load(PAIR, 'agent_pair_oc')
 
 
 ap = load()

@@ -1,0 +1,369 @@
+$ agent-pair --help
+exit 0
+--- stdout
+usage: agent-pair [-h]
+                  {start,join,pause,resume,skip,stop,end,cancel-shutdown,shutdown,control,status,move-relay,relay,run-agent,revive,action,new-pair-window,hook,human-context,models,colours,view,is-public,public-data} ...
+
+Pair two agents in one tmux window: an orchestrator directs and checks, a coder edits.
+
+Either side may be Claude or Codex with any model, so Astra + Luna or Fable + Opus
+pair as well as mixed vendors. Each agent's own turn-end hook drops its final reply
+into the pair folder; the Relay pane pastes it into the other agent's terminal.
+Nothing is screen-scraped and the human can type into either agent at any time.
+
+positional arguments:
+  {start,join,pause,resume,skip,stop,end,cancel-shutdown,shutdown,control,status,move-relay,relay,run-agent,revive,action,new-pair-window,hook,human-context,models,colours,view,is-public,public-data}
+    start               Start a pair (no options: open the clickable form)
+    join                Pair agents already running in tmux panes (prints the
+                        relay folder); four agents: all four --ROLE-pane
+                        options, and --task if the orchestrator has none yet
+    pause               Pause (a pair)
+    resume              Resume (a pair)
+    skip                Skip (a pair)
+    stop                Stop (a pair)
+    end                 End (a pair)
+    cancel-shutdown     Cancel shutdown (a pair)
+    shutdown            PC-wide: shut down once every pair and chain is done
+                        (on), or keep the PC on (off; also cancels a running
+                        countdown). No argument: print the setting
+    control             Send a control to a pair (the right-click menu uses
+                        this)
+    status              The relay's state; inside an agent's pane, its own
+                        pair
+    move-relay          Put the relay pane in the left column or along the
+                        bottom
+    revive              Bring back a relay in reopened panes, paused (used by
+                        the Workspace): a pair with --orchestrator/--coder,
+                        any relay with one --member ROLE=PANE per member
+    new-pair-window     The form for a new pair in a new window of this
+                        workspace
+    human-context       The line added to the human's message (the prompt on
+                        stdin); the Workspace's hook asks it for a joined
+                        Claude
+    models              List the agent:model choices
+    colours             Show a sample of the relay strip in its colours
+    view                The relay log or the conversation in colours (the menu
+                        opens it as a tab)
+    is-public           Exit 0 when a folder is on the public list (the
+                        OpenCode wrapper asks this)
+    public-data         Print the public dataset folders (one per line); the
+                        OpenCode wrapper mounts them read-only
+
+options:
+  -h, --help            show this help message and exit
+
+$ agent-pair start --help
+exit 0
+--- stdout
+usage: agent-pair start [-h] [--folder FOLDER] [--orchestrator ORCHESTRATOR]
+                        [--coder CODER] [--task TASK] [--task-file TASK_FILE]
+                        [--detached] [--shutdown-when-done]
+
+options:
+  -h, --help            show this help message and exit
+  --folder FOLDER
+  --orchestrator ORCHESTRATOR
+                        codex:gpt-6-astra[:effort], claude:claude-
+                        fable-5-1[:effort] or
+                        opencode:opencode/deepseek-v4.1-flash-free
+  --coder CODER         Same format as --orchestrator
+  --task TASK
+  --task-file TASK_FILE
+  --detached            Print the pair folder instead of attaching
+  --shutdown-when-done  Shut the PC down 15 minutes after PAIR-DONE
+
+$ agent-pair join --help
+exit 0
+--- stdout
+usage: agent-pair join [-h] [--orchestrator-pane ORCHESTRATOR_PANE]
+                       [--researcher-pane RESEARCHER_PANE]
+                       [--auditor-pane AUDITOR_PANE] [--coder-pane CODER_PANE]
+                       [--orchestrator ORCHESTRATOR] [--coder CODER]
+                       [--task TASK] [--shutdown-when-done]
+
+options:
+  -h, --help            show this help message and exit
+  --orchestrator-pane ORCHESTRATOR_PANE
+  --researcher-pane RESEARCHER_PANE
+                        Four agents: the researcher
+  --auditor-pane AUDITOR_PANE
+                        Four agents: the auditor
+  --coder-pane CODER_PANE
+  --orchestrator ORCHESTRATOR
+                        Start a new orchestrator instead
+                        (agent:model[:effort])
+  --coder CODER         Start a new coder instead (agent:model[:effort])
+  --task TASK
+  --shutdown-when-done  Shut the PC down 15 minutes after PAIR-DONE
+
+$ agent-pair pause --help
+exit 0
+--- stdout
+usage: agent-pair pause [-h] pair
+
+positional arguments:
+  pair
+
+options:
+  -h, --help  show this help message and exit
+
+$ agent-pair resume --help
+exit 0
+--- stdout
+usage: agent-pair resume [-h] pair
+
+positional arguments:
+  pair
+
+options:
+  -h, --help  show this help message and exit
+
+$ agent-pair skip --help
+exit 0
+--- stdout
+usage: agent-pair skip [-h] pair
+
+positional arguments:
+  pair
+
+options:
+  -h, --help  show this help message and exit
+
+$ agent-pair stop --help
+exit 0
+--- stdout
+usage: agent-pair stop [-h] pair
+
+positional arguments:
+  pair
+
+options:
+  -h, --help  show this help message and exit
+
+$ agent-pair end --help
+exit 0
+--- stdout
+usage: agent-pair end [-h] pair
+
+positional arguments:
+  pair
+
+options:
+  -h, --help  show this help message and exit
+
+$ agent-pair cancel-shutdown --help
+exit 0
+--- stdout
+usage: agent-pair cancel-shutdown [-h] pair
+
+positional arguments:
+  pair
+
+options:
+  -h, --help  show this help message and exit
+
+$ agent-pair shutdown --help
+exit 0
+--- stdout
+usage: agent-pair shutdown [-h] [{on,off}]
+
+positional arguments:
+  {on,off}
+
+options:
+  -h, --help  show this help message and exit
+
+$ agent-pair control --help
+exit 0
+--- stdout
+usage: agent-pair control [-h] [--text-file TEXT_FILE] [--question N]
+                          pair {pause,resume,skip,answer}
+
+positional arguments:
+  pair
+  {pause,resume,skip,answer}
+
+options:
+  -h, --help            show this help message and exit
+  --text-file TEXT_FILE
+                        The answer, for answer
+  --question N          For answer (four agents, version 3): the number of the
+                        question you were shown (status --json: question.id).
+                        The answer then goes only to that question's asker, or
+                        to nobody when there is no question N. Without it, the
+                        first open question's asker gets it. Refused for a
+                        relay whose questions have no numbers
+
+$ agent-pair status --help
+exit 0
+--- stdout
+usage: agent-pair status [-h] [--json] [pair]
+
+positional arguments:
+  pair
+
+options:
+  -h, --help  show this help message and exit
+  --json
+
+$ agent-pair move-relay --help
+exit 0
+--- stdout
+usage: agent-pair move-relay [-h] pair {top,bottom,left,right}
+
+positional arguments:
+  pair
+  {top,bottom,left,right}
+
+options:
+  -h, --help            show this help message and exit
+
+$ agent-pair relay --help
+exit 0
+--- stdout
+usage: agent-pair relay [-h] pair
+
+positional arguments:
+  pair
+
+options:
+  -h, --help  show this help message and exit
+
+$ agent-pair run-agent --help
+exit 0
+--- stdout
+usage: agent-pair run-agent [-h]
+                            --role {orchestrator,researcher,auditor,coder}
+                            [--resume RESUME]
+                            pair
+
+positional arguments:
+  pair
+
+options:
+  -h, --help            show this help message and exit
+  --role {orchestrator,researcher,auditor,coder}
+  --resume RESUME
+
+$ agent-pair revive --help
+exit 0
+--- stdout
+usage: agent-pair revive [-h] [--orchestrator PANE]
+                         [--orchestrator-session ID] [--researcher PANE]
+                         [--researcher-session ID] [--auditor PANE]
+                         [--auditor-session ID] [--coder PANE]
+                         [--coder-session ID] [--member ROLE=PANE]
+                         [--member-session ROLE=ID] --relay PANE
+                         pair
+
+positional arguments:
+  pair
+
+options:
+  -h, --help            show this help message and exit
+  --orchestrator PANE
+  --orchestrator-session ID
+  --researcher PANE
+  --researcher-session ID
+  --auditor PANE
+  --auditor-session ID
+  --coder PANE
+  --coder-session ID
+  --member ROLE=PANE    A member of the relay and its new pane (one per
+                        member, any shape)
+  --member-session ROLE=ID
+                        A member's conversation to carry on
+  --relay PANE
+
+$ agent-pair action --help
+exit 0
+--- stdout
+usage: agent-pair action [-h] pane
+
+positional arguments:
+  pane
+
+options:
+  -h, --help  show this help message and exit
+
+$ agent-pair new-pair-window --help
+exit 0
+--- stdout
+usage: agent-pair new-pair-window [-h] pane
+
+positional arguments:
+  pane
+
+options:
+  -h, --help  show this help message and exit
+
+$ agent-pair hook --help
+exit 0
+--- stdout
+usage: agent-pair hook [-h]
+
+options:
+  -h, --help  show this help message and exit
+
+$ agent-pair human-context --help
+exit 0
+--- stdout
+usage: agent-pair human-context [-h] pair role
+
+positional arguments:
+  pair
+  role
+
+options:
+  -h, --help  show this help message and exit
+
+$ agent-pair models --help
+exit 0
+--- stdout
+usage: agent-pair models [-h] [--json]
+
+options:
+  -h, --help  show this help message and exit
+  --json      Claude's and Codex's model lists as JSON: {"claude": [[model,
+              name], ...], "codex": [...]} (the Workspace menu reads this)
+
+$ agent-pair colours --help
+exit 0
+--- stdout
+usage: agent-pair colours [-h]
+
+options:
+  -h, --help  show this help message and exit
+
+$ agent-pair view --help
+exit 0
+--- stdout
+usage: agent-pair view [-h] [--follow] pair {log,conversation}
+
+positional arguments:
+  pair
+  {log,conversation}
+
+options:
+  -h, --help          show this help message and exit
+  --follow
+
+$ agent-pair is-public --help
+exit 0
+--- stdout
+usage: agent-pair is-public [-h] [folder]
+
+positional arguments:
+  folder
+
+options:
+  -h, --help  show this help message and exit
+
+$ agent-pair public-data --help
+exit 0
+--- stdout
+usage: agent-pair public-data [-h]
+
+options:
+  -h, --help  show this help message and exit
+

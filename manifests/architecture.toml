@@ -32,9 +32,10 @@ format = 1
 [component.palette]
 install = "workspace"
 layer = 0
-paths = ["payload/workspace/palette.py"]
-tests = ["tests/workspace/test_palette.py"]
-public = ["the module palette at ~/.local/share/workspace/palette.py: ROLES, TIME, painters pango, tmux, ansi, button_kind, TERMINAL, TIMES"]
+paths = ["payload/workspace/palette.py", "payload/shared/roles.toml"]
+tests = ["tests/workspace/test_palette.py", "tests/workspace/test_role_paint.py"]
+public = ["the module palette at ~/.local/share/workspace/palette.py: ROLES, ROLE_COLOURS, CATALOGUE, role(), TIME, painters pango, tmux, ansi, button_kind, TERMINAL, TIMES",
+          "the role catalogue ~/.local/share/workspace/roles.toml (format 1: id, name, colour, aliases, legacy, person, except)"]
 modules = ["payload/workspace/palette.py"]
 uses = {}
 
@@ -72,7 +73,8 @@ install = "memory"
 layer = 2
 paths = ["payload/memory/**", "templates/memory/AGENTS-reference.md", "templates/memory/CLAUDE.md",
          "templates/memory/MEMORY.md", "templates/memory/README.md", "templates/memory/managed-block.md",
-         "templates/memory/rules/**", "templates/memory/repo-visibility.md"]
+         "templates/memory/rules/**", "templates/memory/repo-visibility.md", "templates/memory/global/README.md",
+         "templates/memory/projects/README.md"]
 tests = ["tests/memory/**"]
 public = ["the ai-memory command", "the ~/ai-memory layout",
           "the public-folder list ~/ai-memory/repo-visibility.md (read by OpenCode)",
@@ -97,7 +99,8 @@ contracts = { relay = "tests/agents/test_opencode.py" }
 install = "workspace"
 layer = 2
 paths = ["payload/workspace/menu.py"]
-tests = ["tests/workspace/test_menu.py", "tests/workspace/test_menu_live.py", "tests/workspace/menu_harness.py"]
+tests = ["tests/workspace/test_menu.py", "tests/workspace/test_menu_live.py", "tests/workspace/menu_harness.py",
+         "tests/workspace/optional_task/**"]
 public = ["workspace-control menu / menu-do"]
 modules = ["payload/workspace/menu.py"]
 uses = { palette = "import", workspace = "cli", relay = "cli+files", budget = "cli" }
@@ -106,16 +109,18 @@ contracts = { relay = "tests/workspace/test_menu.py" }
 [component.workspace]
 install = "workspace"
 layer = 3
-paths = ["payload/workspace/workspace.py", "payload/workspace/bin/**", "payload/workspace/tmux/**",
+paths = ["payload/workspace/workspace.py", "payload/workspace/lib/**", "payload/workspace/bin/**", "payload/workspace/tmux/**",
          "payload/workspace/yazi-sidebar/**", "payload/workspace/systemd/**", "payload/workspace/applications/**",
          "payload/workspace/nautilus/**", "payload/workspace/icons/**", "payload/workspace/gsettings.json",
          "vendor/yazi-plugins/**", "licenses/yazi-plugins.LICENSE", "licenses/tabler-icons.LICENSE"]
 tests = ["tests/workspace/check_workspace.py", "tests/workspace/test_reopen.py", "tests/workspace/test_agent_names.py",
          "tests/workspace/test_open_path.py", "tests/workspace/test_foreign_agent.py",
-         "tests/workspace/test_copy_everything.py"]
+         "tests/workspace/test_copy_everything.py", "tests/workspace/workspace_loader.py",
+         "tests/workspace/package_api/**"]
 public = ["commands work, workspace-control, open-path, agent-terminal",
           "tmux pane options @name, @workspace_*",
-          "the module API the relay uses (7 names; today by loading workspace.py by path, see W2)"]
+          "the module wb_workspace.api in ~/.local/share/workbench/lib: the 7 names the relay uses (it imports them from the generation its launcher chose)"]
+modules = ["payload/workspace/lib/wb_workspace/api.py"]
 state = [".local/state/workspace"]
 uses = { palette = "import+copy", dialogs = "cli+files", menu = "import", relay = "cli+files", budget = "cli" }
 contracts = { relay = "tests/workspace/test_reopen.py" }
@@ -125,10 +130,11 @@ agreements = { palette = "tests/workspace/test_palette.py" }
 [component.relay]
 install = "agents"
 layer = 4
-paths = ["payload/agents/bin/agent-pair", "payload/agents/v3/**", "payload/agents/claude-settings.json",
+paths = ["payload/agents/bin/agent-pair", "payload/agents/lib/wb_relay/**", "payload/agents/v3/**",
+         "payload/agents/claude-settings.json",
          "payload/agents/codex-config.json", "payload/agents/mime-defaults.json", "payload/agents/policy/**",
          "payload/agents/applications/**", "payload/opencode/plugin/agent-pair.js",
-         "payload/agents/relay-controls/**"]
+         "templates/memory/relay-controls/**"]   # rendered from the relay's code; shown with the memory it lands in
 tests = ["tests/agents/test_offline.py", "tests/agents/test_four_fake.py", "tests/agents/test_four_policy.py",
          "tests/agents/test_safety_gaps.py", "tests/agents/fake_agent.py", "tests/agents/README.md",
          "tests/agents/v3/**", "tests/agents/test_controls_projection.py", "tests/relay/**"]
@@ -181,24 +187,6 @@ public = ["the test runner (a change here runs every test)"]
 uses = {}
 
 # --- known wrong edges (plan section 1.3) --------------------------------------------------------------------
-
-[[exception]]
-id = "W1"
-from = "menu"
-to = "relay"
-kind = "import"
-where = "payload/workspace/menu.py"
-reason = "the menu loads all of agent-pair by path to read its two model lists"
-until = "phase 3 S22: agent-pair models --json (interim S11: the launcher answers attribute reads)"
-
-[[exception]]
-id = "W2"
-from = "relay"
-to = "workspace"
-kind = "import"
-where = "payload/agents/bin/agent-pair"
-reason = "the relay loads the whole workspace.py entry script by path for 7 functions"
-until = "phase 3 S22: wb_workspace.api"
 
 [[exception]]
 id = "W3"

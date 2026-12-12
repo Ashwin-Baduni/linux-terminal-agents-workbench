@@ -1,7 +1,10 @@
 # Reviewed exceptions for scripts/check-colours.py ([[colour]]) and scripts/check-clock.py ([[clock]]).
 #
 # Every entry: path (a glob; the first matching entry wins, so specific paths go before globs), kind, reason.
-# `max` tolerates that many findings for now: it is debt, and it only goes down (the check says when to lower it).
+# `allow` pins known debt to its lines: the exact text of each line whose findings are tolerated for now (spaces at
+# either end ignored; a text listed twice allows two such lines). A finding on any other line fails, and so does a pin
+# whose line no longer has a finding, so the list only shrinks and a fixed line never makes room for a new one. After
+# a reviewed change to a pinned line, print its new pins with `scripts/check-colours.py --pins PATH` (or check-clock).
 # An entry that matches no file fails the check: an exception must not outlive its file.
 # See each kind with `scripts/check-colours.py --list-allowed` and `scripts/check-clock.py --list-allowed`.
 # Standards: docs/standards/colours-and-ui.md (colours), docs/standards/coding.md (the clock).
@@ -21,102 +24,202 @@ path = "payload/terminal/ghostty/themes/amoled-black"
 kind = "copy"
 reason = "Ghostty reads a theme file; its 16 slots are palette.TERMINAL."
 verified_by = "tests/workspace/test_palette.py Agreement.test_the_terminal_theme_is_the_palette"
-max = 1   # selection #3f3f3f: a neutral grey the palette does not name (open question)
+# selection #3f3f3f: a neutral grey the palette does not name (open question)
+allow = [
+  "selection-background = #3f3f3f",
+]
 
 [[colour]]
 path = "payload/workspace/tmux/workspace.conf"
 kind = "copy"
 reason = "tmux cannot import Python; the pane labels, menus and tab strip copy the palette."
-verified_by = "tests/workspace/test_palette.py Agreement.test_the_pane_labels_use_the_role_colours (pane labels only)"
-max = 6   # stopped #6c7086, dimmed flag #4a4a4a, row #1c1c1c (x2), tab text #8a8a8a and #b4b4b4
+verified_by = "tests/workspace/test_palette.py Agreement.test_the_pane_labels_use_the_role_colours, CopiesMeanTheSame.test_the_pane_labels_show_states_in_their_colours, CopiesMeanTheSame.test_both_tmux_configs_draw_the_menus_alike (the tab strip's greys have no meaning yet)"
+# stopped #6c7086, dimmed flag #4a4a4a, row #1c1c1c (x2), tab text #8a8a8a and #b4b4b4
+allow = [
+  "set -g pane-border-format ' #[bold,fg=#e4e4e4]#{?#{@role_label},#{?#{==:#{@role_label},Orchestrator},#[fg=#cba6f7],#{?#{==:#{@role_label},Researcher},#[fg=#6cf3dc],#{?#{==:#{@role_label},Auditor},#[fg=#f5c451],#[fg=#ffa891]}}}#{@role_label}#{?#{@relay_no}, #{@relay_no},}#[fg=#e4e4e4] · ,}#{?#{@relay_title},#{@relay_title},#{?#{@name},#{@name},#{pane_current_command}}}#{?#{@workspace_status}, — #{?#{m/r:^(Working|Starting|Active|Round ),#{@workspace_status}},#[fg=#89b4fa],#{?#{==:#{@workspace_status},Finished},#[fg=#a6e3a1],#{?#{m/r:^(Needs input|Error|Permission required|Clarification requested|Stuck|Stalled|Unreachable)$,#{@workspace_status}},#[fg=#ff5555],#{?#{==:#{@workspace_status},Stopped},#[fg=#6c7086],#{?#{==:#{@workspace_status},Paused},#[fg=#f9e2af],#[fg=#9698a8]}}}}}#{s/Needs input/Needs you/:@workspace_status},}#{?#{@pair_flag}, #[fg=#e4e4e4]· #{?#{@pair_flag_dim},#[fg=#4a4a4a]#{@pair_flag},#[fg=#f9e2af]#{?#{@pair_flag_lit},#{@pair_flag_lit},#{@pair_flag}}},}#[default] '",
+  "set -g menu-selected-style 'bg=#1c1c1c,fg=#ff91c8,bold'",
+  "set -g status-style 'bg=#000000,fg=#8a8a8a'",
+  "set -g window-status-format '#[fg=#b4b4b4,bg=#1c1c1c] #{?#{==:#{window_name},Resources},System usage,#{?#{||:#{==:#{window_name},Agent jobs},#{||:#{m:Relay log*,#{window_name}},#{m:Conversation*,#{window_name}}}},#{window_name},#{?#{==:#{window_name},Pair},Relay,Agents}}} '",
+]
 
 [[colour]]
 path = "payload/workspace/tmux/agent-terminal.conf"
 kind = "copy"
 reason = "tmux menus in ordinary agent tabs; same menu colours as workspace.conf."
-max = 1   # selected row #1c1c1c
+verified_by = "tests/workspace/test_palette.py CopiesMeanTheSame.test_both_tmux_configs_draw_the_menus_alike"
+# selected row #1c1c1c
+allow = [
+  "set -g menu-selected-style 'bg=#1c1c1c,fg=#ff91c8,bold'",
+]
 
 [[colour]]
 path = "payload/workspace/dialog-theme/gtk-4.0/gtk.css"
 kind = "copy"
 reason = "GTK reads CSS; the dialog theme copies the palette."
-verified_by = "tests/workspace/test_palette.py ButtonsAndAges.test_the_stylesheet_tints_at_rest_and_turns_rose_on_hover (buttons only)"
-max = 13  # surfaces #0e0e0e #121212 #1c1c1c, faint edges #4a4a4a, stopped #6c7086
+verified_by = "tests/workspace/test_palette.py ButtonsAndAges.test_the_stylesheet_tints_at_rest_and_turns_rose_on_hover, CopiesMeanTheSame.test_the_dialog_stylesheet_beyond_its_buttons; tests/workspace/test_listbox.py (the chosen row as drawn)"
+# surfaces #0e0e0e #121212 #1c1c1c, faint edges #4a4a4a, stopped #6c7086
+allow = [
+  "text #e4e4e4 · particulars #9698a8 · quiet #6c7086 · edges #2f2f2f · red #ff5555",
+  "--popover-bg-color: #0e0e0e;",
+  "--card-bg-color: #0e0e0e;",
+  "columnview > listview > row:hover { background-color: #121212; }",
+  "columnview > listview > row:selected { background-color: #1c1c1c; color: #ff91c8; box-shadow: inset 3px 0 #ff91c8; }",
+  "background-color: #0e0e0e;",
+  "window.messagedialog .response-area > button:focus:focus-visible { outline: 2px solid #4a4a4a; outline-offset: 1px; }",
+  "background-color: #0e0e0e;",
+  "textview text { background-color: #0e0e0e; color: #e4e4e4; }",
+  "entry:focus-within, textview:focus-within, dropdown > button:focus-visible { border-color: #4a4a4a; outline: none; }",
+  "popover > contents { background-color: #0e0e0e; border: 1px solid #2f2f2f; color: #e4e4e4; }",
+  "popover listview > row:selected, popover listview > row:hover { background-color: #1c1c1c; color: #ff91c8; }",
+  "scrollbar slider { background-color: #4a4a4a; }",
+]
 
 [[colour]]
 path = "payload/clipboard/clipboard-list@linux-terminal-agents-workbench/stylesheet.css"
 kind = "copy"
 reason = "GNOME Shell reads CSS; the clipboard list uses the Workspace colours."
-max = 10  # stopped #6c7086, surfaces #0e0e0e #1c1c1c, edge #4a4a4a; also: orchestrator purple marks the kind of copy, a second meaning (open)
+verified_by = "tests/workspace/test_palette.py CopiesMeanTheSame.test_the_clipboard_list"
+# stopped #6c7086, surfaces #0e0e0e #1c1c1c, edge #4a4a4a; also: orchestrator purple marks the kind of copy, a second meaning (open)
+allow = [
+  "details        grey     #9698a8, quieter text #6c7086",
+  "background-color: #0e0e0e;",
+  "background-color: #0e0e0e;",
+  "border: 1px solid #4a4a4a;",
+  "color: #6c7086;",
+  "color: #6c7086;",
+  "background-color: #1c1c1c;",
+  ".clipboard-list-dot { color: #6c7086; font-weight: bold; }",
+  "color: #6c7086;",
+  "color: #6c7086;",
+]
 
 [[colour]]
 path = "payload/terminal/claude/themes/amoled.json"
 kind = "copy"
 reason = "Claude Code reads a JSON theme."
 verified_by = "tests/workspace/test_palette.py TwentyFourHourClock.test_claudes_theme_uses_the_meaning_colours (4 keys)"
-max = 4   # surfaces #1a1a1a (x3), selection #3f3f3f
+# surfaces #1a1a1a (x3), selection #3f3f3f
+allow = [
+  "\"userMessageBackground\": \"#1a1a1a\",",
+  "\"bashMessageBackgroundColor\": \"#1a1a1a\",",
+  "\"memoryBackgroundColor\": \"#1a1a1a\",",
+  "\"selectionBg\": \"#3f3f3f\",",
+]
 
 [[colour]]
 path = "payload/terminal/starship.toml"
 kind = "copy"
 reason = "Starship reads TOML; the prompt colours by meaning."
+verified_by = "tests/workspace/test_palette.py CopiesMeanTheSame.test_the_prompt"
 
 [[colour]]
 path = "payload/terminal/micro/colorschemes/amoled.micro"
 kind = "copy"
 reason = "micro names terminal slots, which are the palette."
-max = 1   # selection "238", a 256-colour index
+verified_by = "tests/workspace/test_palette.py CopiesMeanTheSame.test_the_editor_scheme_uses_the_slots_by_meaning (errors, warnings, diffs, comments, text; syntax slots carry no meaning)"
+# selection "238", a 256-colour index
+allow = [
+  "color-link selection \"brightwhite,238\"",
+]
 
 [[colour]]
 path = "payload/terminal/yazi/init.lua"
 kind = "copy"
 reason = "Yazi plugins are Lua."
-max = 2   # button text #d0d0d0 and background #262626
+verified_by = "tests/workspace/test_palette.py CopiesMeanTheSame.test_the_file_managers_buttons (its buttons carry no meaning colour)"
+# button text #d0d0d0 and background #262626
+allow = [
+  "local BUTTON_STYLE = ui.Style():fg(\"#d0d0d0\"):bg(\"#262626\")",
+]
 
 [[colour]]
 path = "payload/workspace/yazi-sidebar/init.lua"
 kind = "copy"
 reason = "Yazi plugins are Lua; the Directory buttons copy the palette."
-max = 1   # button background #1c1c1c
+verified_by = "tests/workspace/test_palette.py CopiesMeanTheSame.test_the_file_managers_buttons"
+# button background #1c1c1c
+allow = [
+  "spans[#spans + 1] = ui.Span(button.label):style(ui.Style():fg(button.colour):bg(\"#1c1c1c\"):bold())",
+]
 
 [[colour]]
 path = "payload/workspace/icons/workspace-agents.svg"
 kind = "copy"
 reason = "The dock icon is a picture drawn in the palette's colours."
-max = 4   # gradient end #5a7fd6, pane fill #11111b, glyph lines #9399b2 and #585b70: not palette values
+verified_by = "tests/workspace/test_palette.py CopiesMeanTheSame.test_the_dock_icon_draws_the_pair_in_their_colours"
+# gradient end #5a7fd6, pane fill #11111b, glyph lines #9399b2 and #585b70: not palette values
+allow = [
+  "<stop offset=\"1\" stop-color=\"#5a7fd6\"/>",
+  "<g fill=\"#11111b\">",
+  "<g stroke=\"#9399b2\" stroke-width=\"9\" stroke-linecap=\"round\">",
+  "<g stroke=\"#585b70\" stroke-width=\"9\" stroke-linecap=\"round\">",
+]
 
 # Debt in code that can import the palette: fallback copies and a second painter, to be removed
 # (decision: no-palette-fallback-copies).
 [[colour]]
-path = "payload/agents/bin/agent-pair"
+path = "payload/agents/lib/wb_relay/views.py"
 kind = "baseline"
 reason = "Fallback colours for a missing palette.py, LABEL_COLOURS and its own paint(); to import the palette only."
-max = 23
-
+allow = [
+  "WHITE, GREY = (228, 228, 228), (150, 152, 168)",
+  "ROLE_COLOURS = {'orchestrator': (203, 166, 247), 'coder': (255, 168, 145), 'you': (255, 145, 200),",
+  "DIM = (108, 112, 134)  # A passed-on message: the quietest text in the strip.",
+  "AMBER = (249, 226, 175)  # Anything about the shutdown, as on the Relay label's ⏻ flag.",
+  "TONES = {'': WHITE, 'quiet': GREY, 'problem': (255, 85, 85), 'done': (166, 227, 161), 'shutdown': AMBER,",
+  "BLUE = (137, 180, 250)",
+  "FOR_YOU = (255, 255, 255)  # Words the human is meant to read (a note, a question): pure white, never grey.",
+  "return f'\\x1b[{\"1;\" if bold else \"\"}38;2;{rgb[0]};{rgb[1]};{rgb[2]}m{text}\\x1b[0m' if text else ''",
+  "LABEL_COLOURS = {'paused': '#f9e2af', 'blue': '#89b4fa', 'green': '#a6e3a1', 'red': '#ff5555', 'grey': '#9698a8', 'amber': '#f9e2af',",
+  "'white': '#e4e4e4', 'orchestrator': '#cba6f7', 'coder': '#ffa891'}",
+  "names = (f'#[fg={ROLE_HEX.get(role, \"#e4e4e4\")}]{name}#[fg=#e4e4e4]' for role, name in members)",
+]
 [[colour]]
-path = "payload/workspace/menu.py"
-kind = "baseline"
-reason = "Fallback colours for a missing palette.py; palette.py ships beside it."
-max = 10
-
-[[colour]]
-path = "payload/workspace/workspace.py"
+path = "payload/workspace/lib/wb_workspace/dialogs.py"
 kind = "baseline"
 reason = "One grey written by hand in the side-remark markup; to use palette.SIDE."
-max = 1
-
+allow = [
+  "return '<span foreground=\"#9698a8\">' + markup(text) + '</span>'",
+]
 [[colour]]
 path = "docs/media/make_demos.py"
 kind = "baseline"
 reason = "The README demo generator keeps its own colour table and painter; to import palette.py."
-max = 25
-
+allow = [
+  "WHITE, GREY, DARK, EDGE = '#e4e4e4', '#9698a8', '#6c7086', '#2f2f2f'",
+  "BLUE, GREEN, RED, AMBER, ROSE = '#89b4fa', '#a6e3a1', '#ff5555', '#f9e2af', '#ff91c8'",
+  "ROLE = {'orchestrator': '#cba6f7', 'researcher': '#6cf3dc', 'auditor': '#f5c451', 'coder': '#ffa891', 'you': ROSE}",
+  "return (f'<rect x=\"{x - 6}\" y=\"{y - 19}\" width=\"{width(spans) + 12:.0f}\" height=\"20\" fill=\"#000000\"/>'",
+  "f'<rect x=\"0.5\" y=\"0.5\" width=\"{w - 1}\" height=\"{h - 1}\" rx=\"12\" fill=\"#000000\" stroke=\"{EDGE}\"/>\\n'",
+  "'<line x1=\"250\" y1=\"62\" x2=\"625\" y2=\"62\" stroke=\"#ffffff\" stroke-width=\"3\"/>',",
+  "out.append(f'<rect x=\"{x}\" y=\"436\" width=\"{w}\" height=\"20\" fill=\"#1c1c1c\"/>'",
+  "rows.append(f'<rect x=\"{x + 4}\" y=\"{top - 15}\" width=\"{w - 8}\" height=\"20\" rx=\"4\" fill=\"#1c1c1c\"/>')",
+  "return (f'<rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{height}\" rx=\"10\" fill=\"#000000\" stroke=\"{GREY}\"/>'",
+  "out = ['<rect x=\"0\" y=\"37\" width=\"1000\" height=\"432\" fill=\"#000000\" fill-opacity=\"0.55\"/>',",
+  "f'<rect x=\"{x}.5\" y=\"{y}.5\" width=\"{w}\" height=\"{h}\" rx=\"16\" fill=\"#000000\" stroke=\"{EDGE}\"/>',",
+  "out.append(f'<rect x=\"{x + 26}\" y=\"{top}\" width=\"{w - 52}\" height=\"32\" fill=\"#1c1c1c\"/>'",
+  "out.append(f'<rect x=\"{x:.1f}\" y=\"{top}\" width=\"{size:.1f}\" height=\"36\" rx=\"10\" fill=\"#0e0e0e\" {stroke}/>'",
+  "out.append(f'<rect x=\"26\" y=\"{top}\" width=\"708\" height=\"32\" fill=\"#1c1c1c\"/>'",
+  "'<line x1=\"0\" y1=\"282\" x2=\"1000\" y2=\"282\" stroke=\"#ffffff\" stroke-width=\"3\"/>'])",
+]
 [[colour]]
 path = "docs/media/clipboard.svg"
 kind = "docs"
 reason = "A hand-drawn README demo; it should show palette colours only."
-max = 15
-
+allow = [
+  "<rect x=\"14\" y=\"12\" width=\"844\" height=\"34\" rx=\"10\" fill=\"#0e0e0e\" stroke=\"#4a4a4a\"/>",
+  "<text x=\"28\" y=\"34\" font-family=\"Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif\" font-size=\"14\" fill=\"#6c7086\">⌕  Type to search…</text>",
+  "<g class=\"sel\"><rect x=\"1\" y=\"64\" width=\"359\" height=\"50\" fill=\"#1c1c1c\"/><rect x=\"1\" y=\"64\" width=\"3\" height=\"50\" fill=\"#ff91c8\"/></g>",
+  "<text x=\"16\" y=\"104\" font-family=\"Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif\" font-size=\"12\"><tspan fill=\"#cba6f7\">text</tspan><tspan fill=\"#6c7086\"> · </tspan><tspan fill=\"#a6e3a1\">just now</tspan></text>",
+  "<text x=\"16\" y=\"154\" font-family=\"Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif\" font-size=\"12\"><tspan fill=\"#cba6f7\">link</tspan><tspan fill=\"#6c7086\"> · </tspan><tspan fill=\"#a6e3a1\">3 min ago</tspan></text>",
+  "<text x=\"16\" y=\"204\" font-family=\"Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif\" font-size=\"12\"><tspan fill=\"#cba6f7\">path</tspan><tspan fill=\"#6c7086\"> · </tspan><tspan fill=\"#a6e3a1\">12 min ago</tspan></text>",
+  "<text x=\"16\" y=\"254\" font-family=\"Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif\" font-size=\"12\"><tspan fill=\"#cba6f7\">text</tspan><tspan fill=\"#6c7086\"> · </tspan><tspan fill=\"#9698a8\">4 lines</tspan><tspan fill=\"#6c7086\"> · </tspan><tspan fill=\"#89b4fa\">26 min ago</tspan></text>",
+  "<text x=\"16\" y=\"304\" font-family=\"Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif\" font-size=\"12\"><tspan fill=\"#cba6f7\">text</tspan><tspan fill=\"#6c7086\"> · </tspan><tspan fill=\"#89b4fa\">48 min ago</tspan></text>",
+  "<text x=\"16\" y=\"354\" font-family=\"Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif\" font-size=\"12\"><tspan fill=\"#cba6f7\">text</tspan><tspan fill=\"#6c7086\"> · </tspan><tspan fill=\"#9698a8\">3 lines</tspan><tspan fill=\"#6c7086\"> · </tspan><tspan fill=\"#ffa891\">2 h ago</tspan></text>",
+  "<text x=\"16\" y=\"404\" font-family=\"Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif\" font-size=\"12\"><tspan fill=\"#cba6f7\">link</tspan><tspan fill=\"#6c7086\"> · </tspan><tspan fill=\"#ffa891\">5 h ago</tspan></text>",
+  "<text x=\"16\" y=\"455\" font-family=\"Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif\" font-size=\"12\" fill=\"#6c7086\">Click or Enter copies · ↑ ↓ move · Esc closes</text>",
+  "<text x=\"904\" y=\"455\" font-family=\"Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif\" font-size=\"12\" text-anchor=\"end\"><tspan fill=\"#6c7086\">1,284 copies     </tspan><tspan fill=\"#e4e4e4\">Clipboard</tspan></text>",
+]
 [[colour]]
 path = "docs/media/*.svg"
 kind = "generated"
@@ -137,7 +240,10 @@ reason = "Catppuccin Mocha for glow (MIT); listed in manifests/third-party.toml.
 path = "tests/agents/test_offline.py"
 kind = "fixture"
 reason = "Asserts the strip's exact escapes and the PC-off flag's tmux styles."
-max = 1   # the dimmed flag #4a4a4a, until the palette names it
+# the dimmed flag #4a4a4a, until the palette names it
+allow = [
+  "self.assertIn('#[fg=#4a4a4a]#{@pair_flag}', conf)  # Dimmed: the plain flag, all dark.",
+]
 
 [[colour]]
 path = "tests/*"
@@ -148,7 +254,12 @@ reason = "Tests assert exact renderings; better to compare with palette constant
 path = "docs/appearance.md"
 kind = "docs"
 reason = "The appearance table quotes values; each must be the palette's current one."
-max = 3   # selection #3f3f3f, stopped #6c7086, row #1c1c1c
+# selection #3f3f3f, stopped #6c7086, row #1c1c1c
+allow = [
+  "| Selection | `#3f3f3f` with white text | Ghostty theme |",
+  "| Ready / stopped | `#9698a8` / `#6c7086` | Workspace tmux config |",
+  "| Right-click menus | The item under the pointer rose `#ff91c8` and bold on a dark row `#1c1c1c` | Both tmux configs |",
+]
 
 [[colour]]
 path = "*.md"
@@ -185,7 +296,7 @@ reason = "The comment says which locale prints a 12-hour time and why C.UTF-8 is
 context = '"01:02 PM"'
 
 [[clock]]
-path = "payload/agents/bin/agent-pair"
+path = "payload/agents/lib/wb_relay/legacy/grammar.py"
 kind = "input"
 reason = "duration() reads the wait lengths agents write (PAIR-WAIT 1h 30m); the relay shows minutes."
 context = "'1h 30m'"
@@ -217,8 +328,8 @@ context = "1h 30m"
 [[clock]]
 path = "tests/workspace/test_palette.py"
 kind = "fixture"
-reason = "Asserts that the 12-hour setting is absent."
-context = "assertNotIn('use_12hr = true'"
+reason = "Asserts that the 12-hour setting and the 12-hour directives are absent."
+context = ["assertNotIn('use_12hr = true'", "for twelve in ('%I', '%p', '%r', '%l'):"]
 
 [[clock]]
 path = "docs/standards/coding.md"

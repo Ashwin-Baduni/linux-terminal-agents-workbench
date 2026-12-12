@@ -8,6 +8,7 @@ import json
 import os
 import re
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -310,6 +311,46 @@ class RelayFolders(unittest.TestCase):
             menu.relay_action(Ws, {'relay': relay}, what)
         return made
 
+    def test_the_answer_names_the_question_shown_even_when_it_expires_meanwhile(self):
+        # Two agents asked; the box shows the first question. It expires while the box is open, so the status then
+        # names only the second. Without the shown question's id the relay hands the answer to the other asker (or,
+        # with no question open, to the orchestrator).
+        first = {'text': 'Which GPU?', 'by': 'auditor', 'id': 3, 'blocking': True}
+        second = {'text': 'Which branch?', 'by': 'researcher', 'id': 5, 'blocking': False}
+        directory = self.folder('pairs', 'two-askers', {'shape': 'four', 'number': 2},
+                                {'mode': 'waiting', 'reason': 'needs you', 'question': first, 'questions': [first, second]})
+        relay = menu.relay_facts(directory)
+        shown, made = [], []
+
+        class Ws:
+            @staticmethod
+            def run(args, **kwargs):
+                shown.append(next(a for a in args if a.startswith('--text=')))
+                (directory / 'status.json').write_text(json.dumps({'mode': 'running', 'question': second,
+                                                                    'questions': [second]}))
+                return mock.Mock(returncode=0, stdout='The 3090\n')
+
+            markup = staticmethod(lambda text: re.sub(r'[\x00-\x1f\x7f]', ' ', str(text)))  # As the real one.
+            themed = staticmethod(lambda: {})
+
+        def tool(args, **kwargs):
+            args = [str(a) for a in args]
+            made.append(args + [Path(args[args.index('--text-file') + 1]).read_text()])
+            return ''
+        with mock.patch.object(menu, 'run_tool', tool):
+            menu.relay_action(Ws, {'relay': relay}, 'answer')
+            self.assertIn('Which GPU?', shown[0])
+            self.assertEqual(len(made), 1)
+            self.assertEqual(made[0][:5], [str(menu.PAIR_BIN), 'control', str(directory), 'answer', '--text-file'])
+            self.assertEqual(made[0][6:], ['--question', '3', 'The 3090'])
+            # An id of 0 is an id; a status that names none (a pair, four agents under version 2) sends no --question.
+            for question, expected in (({'text': 'Q?', 'id': 0}, ['--question', '0']), ({'text': 'Q?'}, []),
+                                       ({'text': 'Q?', 'id': True}, [])):
+                made.clear()
+                (directory / 'status.json').write_text(json.dumps({'mode': 'running', 'question': question}))
+                menu.relay_action(Ws, {'relay': menu.relay_facts(directory)}, 'answer')
+                self.assertEqual(made[0][6:-1], expected, question)
+
     def test_both_shapes_call_the_same_agent_pair_commands(self):
         p, c = str(menu.PAIR_BIN), str(menu.CHAIN_BIN)
         for name in ('pair', 'four'):
@@ -432,7 +473,7 @@ class RelayFolders(unittest.TestCase):
                                   or 'Do the thing'):
             menu.start_relay(None, f, 'four', ['%4', '%2', '%1', '%3'])
             menu.start_relay(None, f, 'pair', ['%1', 'n~codex~gpt-5.6-luna~low'])
-        self.assertEqual(made[0], ['Four agents · Task', True])
+        self.assertEqual(made[0], ['Four agents · Task', False])   # optional, as for a pair (tests/workspace/optional_task)
         self.assertEqual(made[1], [str(menu.PAIR_BIN), 'join', '--task', 'Do the thing', '--orchestrator-pane', '%4',
                                    '--researcher-pane', '%2', '--auditor-pane', '%1', '--coder-pane', '%3'])
         self.assertEqual(made[2], ['Pair · Task', False])
@@ -506,6 +547,125 @@ class Panes(unittest.TestCase):
         self.assertTrue(row(menu.build('agents/this', facts()), 'Interrupt turn').dim)
         self.assertFalse(row(menu.build('agents/this', facts(busy=True)), 'Interrupt turn').dim)
         self.assertTrue(row(menu.build('agents', facts(kind='shell')), 'This agent').dim)
+
+
+class ModelLists(unittest.TestCase):
+    """The relay's model lists come from its own command, `agent-pair models --json`, never from loading its file.
+    When the command fails the step says so and shows no list of the menu's own: a plausible fallback list would hide
+    that the relay could not be read at all."""
+    FIXTURE = {'claude': [['claude-fixture-zeta-9', 'Fixture Zeta 9']],
+               'codex': [['gpt-fixture-omega-3', 'Fixture Omega 3'], ['gpt-fixture-omega-4', 'Fixture Omega 4']]}
+    REFUSED = 'sys.stderr.write("agent-pair: error: unrecognized arguments: --json\\n")\nsys.exit(2)\n'
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='menu-models-'))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def provider(self, body):
+        """menu.PAIR_BIN pointed at a stand-in agent-pair that runs body (sys and json imported)."""
+        script = self.tmp / 'agent-pair'
+        script.write_text('#!/usr/bin/env python3\nimport json, sys\n' + body)
+        script.chmod(0o755)
+        return mock.patch.object(menu, 'PAIR_BIN', script)
+
+    def test_the_lists_are_exactly_what_the_relay_gives(self):
+        body = f'assert sys.argv[1:] == ["models", "--json"], sys.argv\nprint(json.dumps({self.FIXTURE!r}))\n'
+        with self.provider(body):
+            self.assertEqual(menu.model_lists(), self.FIXTURE)
+
+    def test_a_relay_that_cannot_give_them_is_an_error_never_a_list(self):
+        cases = {'unknown option': (self.REFUSED, 'unrecognized arguments: --json'),
+                 'not JSON': ('print("Codex · GPT")\n', 'not a model list'),
+                 'one agent missing': ('print(json.dumps({"claude": []}))\n', 'not a model list'),
+                 'not lists': ('print(json.dumps({"claude": "x", "codex": []}))\n', 'not a model list')}
+        for case, (body, words) in cases.items():
+            with self.subTest(case), self.provider(body), self.assertRaises(ValueError) as caught:
+                menu.model_lists()
+            self.assertIn(words, str(caught.exception))
+        with mock.patch.object(menu, 'PAIR_BIN', self.tmp / 'no-agent-pair'), self.assertRaises(ValueError) as caught:
+            menu.model_lists()
+        self.assertIn('could not run', str(caught.exception))
+
+    def test_the_step_shows_the_error_and_no_list_of_its_own(self):
+        shown = []
+
+        class Ws:
+            @staticmethod
+            def records(command, fields, *args):
+                found = dict.fromkeys(fields, '')
+                found.update({'pane_id': '%1', 'pane_pid': '1', 'pane_current_command': 'claude', 'pane_left': '0',
+                              'pane_top': '0', 'pane_width': '80', 'pane_height': '24', 'window_id': '@1',
+                              'window_index': '1', 'window_name': 'w', 'window_zoomed_flag': '0', 'session_id': '$1',
+                              'session_path': str(Path.home()), 'pane_current_path': str(Path.home()),
+                              '@name': 'Agent 1'})
+                return [found]
+
+            markup = staticmethod(lambda text: str(text))
+            grey = staticmethod(lambda text: str(text))
+
+            @staticmethod
+            def choose(title, rows, **kwargs):
+                shown.append((title, rows, kwargs.get('text', '')))
+                return None
+
+        with self.provider(self.REFUSED):
+            gathered = menu.gather(Ws, '%1', models=True)
+            menu.dialogs(Ws, '%1', 'c,1,1', 'agents/new')
+        self.assertEqual((gathered['models']['claude'], gathered['models']['codex']), ([], []))
+        self.assertIn('unrecognized arguments: --json', gathered['models']['error'])
+        title, rows, text = shown[0]
+        self.assertEqual([label for _, label in rows], ['Claude', 'Codex'])   # the step itself still works
+        self.assertIn('Model lists unavailable', text)
+        self.assertIn('unrecognized arguments: --json', text)
+        for default in ('claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-6-astra', 'Opus 5.5', 'GPT-6-Astra'):
+            self.assertNotIn(default, json.dumps(gathered['models']))
+
+    def test_the_menu_never_loads_the_relay_by_path(self):
+        source = MODULE.read_text()
+        self.assertNotIn('SourceFileLoader', source)
+        self.assertNotIn('load_pair', source)
+        self.assertEqual(source.count('spec_from_file_location'), 1)   # the palette, beside the menu
+
+
+class RolesFromTheCatalogue(unittest.TestCase):
+    """The menu names roles as the role catalogue does, and keeps no colours of its own (decision: role-catalogue)."""
+
+    class Ws:
+        markup = staticmethod(lambda text: re.sub(r'[\x00-\x1f\x7f]', ' ', str(text)))
+
+    def menu_in(self, files):
+        """menu.py loaded from a folder of its own holding files: {name: text}, beside it."""
+        folder = Path(tempfile.mkdtemp(prefix='menu-alone-'))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        shutil.copy(MODULE, folder / 'menu.py')
+        for name, text in files.items():
+            (folder / name).write_text(text)
+        loaded = importlib.util.spec_from_file_location('menu_alone', folder / 'menu.py')
+        module = importlib.util.module_from_spec(loaded)
+        loaded.loader.exec_module(module)
+        return module
+
+    def test_role_names_come_from_the_catalogue(self):
+        self.assertEqual(menu.SHAPES['four'][0], tuple((r, menu.PALETTE.role(r).name)
+                                                       for r in ('orchestrator', 'researcher', 'auditor', 'coder')))
+        # Renamed in a scratch copy of the catalogue: every step and heading of the menu follows, with no other edit.
+        roles = MODULE.with_name('roles.toml').read_text().replace('name = "Researcher"', 'name = "Scout"')
+        renamed = self.menu_in({'palette.py': MODULE.with_name('palette.py').read_text(), 'roles.toml': roles})
+        self.assertIn(('researcher', 'Scout'), renamed.SHAPES['four'][0])
+        self.assertEqual(renamed.role_name('researcher'), 'Scout')
+
+    def test_without_a_palette_the_menu_writes_no_colour_of_its_own(self):
+        alone = self.menu_in({})
+        self.assertIsNone(alone.PALETTE)
+        head = alone.headed(self.Ws, '17:35', 'orchestrator', 'Orchestrator · Agent 1', 'asks you')
+        body = alone.words(self.Ws, 'Which dataset?')
+        for shown in (head, body):
+            self.assertNotIn('foreground', shown)
+            self.assertNotRegex(shown, r'#[0-9a-fA-F]{6}')
+        self.assertIn('17:35', head)
+        self.assertIn('Orchestrator · Agent 1', head)
+        self.assertIn('Which dataset?', body)
+        self.assertEqual(alone.SHAPES['pair'][0], (('orchestrator', 'Orchestrator'), ('coder', 'Coder')))
 
 
 if __name__ == '__main__':

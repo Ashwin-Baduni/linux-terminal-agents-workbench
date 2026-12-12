@@ -47,8 +47,8 @@ class Four3WithFakes(base.FourWithFakes):
         self.assertRegex(auditor_heard, r'\[coder · Agent 1 → auditor · Agent 2 · reply to your request #\d+\]')
         self.assertRegex(top_heard, r'\[human → orchestrator · Agent 4 · the task #\d+\]')
         self.assertRegex(top_heard, r'\[auditor · Agent 2 → orchestrator · Agent 4 · result of plan #\d+\]')
-        # The brief names the agent's own reference folder.
-        self.assertIn('relay-controls/coder/2-your-words.md', coder)
+        # The brief names the agent's own reference folder: for a new relay, the installed one in the memory folder.
+        self.assertIn('ai-memory/relay-controls/v3/four/coder/2-your-words.md', coder)
         self.assertEqual(self.journal("SELECT COUNT(*) FROM requests WHERE state = 'open'")[0][0], 0)
         talk = (self.relay / 'conversation.md').read_text()
         self.assertRegex(talk, r'Auditor → Coder · request #\d+')

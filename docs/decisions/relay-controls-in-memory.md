@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-12
-- Applies to: `payload/agents/relay-controls/`, `scripts/build-relay-controls.py`, the `relay-controls` tree in `manifests/files.toml`, `~/ai-memory/relay-controls/`
+- Applies to: `templates/memory/relay-controls/` (until v3.0.2: `payload/agents/relay-controls/`), `scripts/build-relay-controls.py`, the `relay-controls` tree in `manifests/files.toml`, `~/ai-memory/relay-controls/`
 - Enforced by: `scripts/build-relay-controls.py --check`; `tests/agents/test_controls_projection.py`; `tests/memory/starter/test_starter_privacy.py` (each file is listed as generated and equals a fresh render); review
 
 ## Decision
@@ -31,3 +31,7 @@ Small models forget the relay's rules in a long job. The role files let an agent
 ## How to check
 
 `scripts/build-relay-controls.py --check` exits 0. `tests/agents/test_controls_projection.py` passes: a fresh render equals the checked-in files, the v3 files equal what the relay writes for itself, the role folders are the relay's roles for both shapes, the legacy brief is the pair's text, and no file holds a home folder. A reviewer checks that `manifests/files.toml` installs only `v3/` and `legacy/` paths.
+
+## Update, release v3.0.2
+
+The next release's work named above is done: a new relay of four names and writes `~/ai-memory/relay-controls/v3/four/` and keeps that path in its configuration, so a relay started earlier goes on naming the folder its brief named. A role file the owner changed is never rewritten, and a reference that could not be written shows on the relay strip. The decision itself is unchanged.

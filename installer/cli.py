@@ -30,6 +30,8 @@ def parse(argv):
     mode.add_argument('--install', action='store_true', help='install the selected components')
     mode.add_argument('--rollback', metavar='BACKUP',
                       help='restore a backup folder printed by an installation, or "last"')
+    parser.add_argument('--force-while-relay-runs', action='store_true',
+                        help='install or roll back even though a running relay reads files this changes')
     parser.add_argument('--keep-changed', action='store_true',
                         help='with --rollback: keep files and settings changed since, restore the rest')
     parser.add_argument('--only', metavar='LIST', help='comma-separated components; their requirements are added')
@@ -53,7 +55,7 @@ def main(argv=None):
     components = [c.strip() for c in args.only.split(',') if c.strip()] if args.only else None
     options = Options(home=home, real=real, components=components, agent_policy=args.agent_policy,
                       versions={k: v for k, v in (('claude', args.claude_version), ('codex', args.codex_version)) if v},
-                      packages=activate, agents=activate, desktop=activate)
+                      packages=activate, agents=activate, desktop=activate, force_relay=args.force_while_relay_runs)
     try:
         if args.target_home is not None:
             if account.is_relative_to(home):

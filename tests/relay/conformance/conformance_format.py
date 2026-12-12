@@ -494,6 +494,26 @@ class Count:
 
 
 @dataclass(frozen=True)
+class Deliveries:
+    """Exactly `times` texts were typed to `to` (whether or not a turn started) after event `after` and no later than
+    event `by`; of that kind and from that sender when given. For what the relay itself says, whose words are not the
+    contract: a notice it must send once, and nothing more for repeats of what caused it."""
+    to: str
+    times: int
+    kind: str = None
+    sender: str = None
+    after: str = None
+    by: str = None
+
+    def check(self, obs):
+        found = [d for d in obs.deliveries if d.to == self.to and (self.kind is None or d.kind == self.kind)
+                 and (self.sender is None or d.sender == self.sender) and _window(obs, d, self.after, self.by)]
+        if len(found) == self.times:
+            return []
+        return [f'{self}: {len(found)}: {_show(type(obs)(obs.engine, deliveries=found, labels=obs.labels), self.to)}']
+
+
+@dataclass(frozen=True)
 class Life:
     """The relay's state at the end: 'running', 'paused', 'waiting' or 'stopped'."""
     value: str
@@ -567,8 +587,8 @@ class Rungs:
         return problems
 
 
-CHECKS = (Got, NeverGot, FirstOf, NoDelivery, Count, Exactly, Selected, Settled, NotSettledBy, Outcome, NoOutcome, Work,
-          Hidden, Refused, QuestionAnswer, Escalated, ReminderHolds, Rungs, Drafts, NoDraftState, Life)
+CHECKS = (Got, NeverGot, FirstOf, NoDelivery, Count, Deliveries, Exactly, Selected, Settled, NotSettledBy, Outcome,
+          NoOutcome, Work, Hidden, Refused, QuestionAnswer, Escalated, ReminderHolds, Rungs, Drafts, NoDraftState, Life)
 
 
 # --- a scenario -----------------------------------------------------------------------------------------------------

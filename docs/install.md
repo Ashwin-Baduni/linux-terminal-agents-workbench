@@ -28,6 +28,7 @@ When it finishes, open a new terminal window. Log out and back in once so GNOME 
 | `--target-home DIR` | Stages the files into a separate folder instead of your home, for trying it out. Nothing on the computer itself changes. Your own home, or a folder that contains it, is refused here. |
 | `--rollback BACKUP` | Restores the state before an installation. `last` means the most recent one. |
 | `--keep-changed` | With `--rollback`: keeps files, settings and services changed since the installation, and restores everything else. |
+| `--force-while-relay-runs` | Installs or rolls back even though a running relay reads a file this changes. Without it the installer stops and names the relay (see [Libraries, services and a running relay](#libraries-services-and-a-running-relay)). |
 
 ## Components
 
@@ -36,7 +37,7 @@ When it finishes, open a new terminal window. Log out and back in once so GNOME 
 | terminal | Ghostty with the pure black theme and JetBrains Mono, the Bash setup, Starship, Atuin, zoxide, fzf, bat, eza, glow, micro, Yazi and their colours, plus the Markdown viewer and Ctrl+Alt+T in Ghostty. It also sets times to the 24-hour clock: `LC_TIME=C.UTF-8` for shells and, through `~/.config/environment.d/`, for the desktop session from the next login, and GNOME's clock to 24h |
 | workspace | The mouse-driven tmux workspace and its right-click menu, the one colour palette and the Workspace's own list and form dialog (GTK 4 through `python3-gi` and `gir1.2-adw-1`; zenity is used where they are missing), the Directory sidebar, the menu-enabled agent tabs, Open Workspace Here in Files, the dock launcher and the two services that watch agents and save layouts |
 | agents | The agent relay for two or four agents, each relay role's rules and words in `~/ai-memory/relay-controls/`, Claude Code and Codex when they are missing, their theme, voice, copy and hook settings, and `agent-budget`. It brings the memory along. |
-| memory | A shared memory in `~/ai-memory` with no notes in it: the working rules (one block in `MEMORY.md` and one note each in `rules/`), an empty index, an empty list of public folders, the `ai-memory` helper and its snapshot timer, and the links both agents read. See [memory.md](memory.md). |
+| memory | A shared memory in `~/ai-memory` with no notes in it: the working rules (one block in `MEMORY.md` and one note each in `rules/`), an empty index, an empty `global/` for notes not tied to a project, an empty list of public folders, the `ai-memory` helper and its snapshot timer, and the links both agents read. See [memory.md](memory.md). |
 | clipboard | The Super+V clipboard history: search, a full preview of the selected copy, and how long ago each one was copied. It keeps text only and forgets it at logout. |
 | gnome-look | Dark Yaru blue style and a bottom dock that hides itself |
 | opencode (optional) | OpenCode as a pair agent: the `opencode` wrapper, its bubblewrap sandbox and the relay plugin. It reads the memory's public-folder list. Install it with `--only opencode`. |
@@ -62,6 +63,8 @@ npm install --prefix ~/.local/opt/opencode opencode-ai
 
 Then add a public folder to the list and choose an OpenCode model as the coder or orchestrator when you start a pair.
 
+Once installed, the opencode component is upgraded together with the relay (`upgrade-with = ["agents"]` in `components.toml`). A later default installation that changes the relay takes an installed OpenCode along and says so. It counts as installed when its files are in place, or when a completed installation listed it and some of its files remain. The sandbox then always binds the relay's library. If it cannot be upgraded, the installation stops before it changes the relay's launcher.
+
 ## What happens to your existing files
 
 Nothing is overwritten without a backup. The plan names every file before anything changes.
@@ -80,6 +83,7 @@ Nothing is overwritten without a backup. The plan names every file before anythi
   - `rules/` gets the rule notes it lacks. A note is updated only while it is still what the installer last wrote; one you changed, or one that was there first, stays yours and is listed under `kept`.
   - `relay-controls/v3/` and `relay-controls/legacy/` (with the agents component) are installed like any other file. An unversioned `relay-controls/<role>/` folder or `README.md` from an older relay is left alone.
   - `repo-visibility.md` is added only when it is missing.
+  - `global/` is added as an empty folder when it is missing. Notes already at the top level stay where they are; `ai-memory tidy` moves them into it when you choose (see [memory.md](memory.md)).
 
   [memory.md](memory.md) has the details.
 - **Symlinks:** a symlink where a file goes is replaced by the file, and the file it pointed to is left alone. A symlinked folder is followed only when it stays inside your home. The installer refuses one that leads elsewhere. The links it creates are worked out from where their folder really is, so they still work inside a symlinked `~/.codex` or `~/.config/yazi-sidebar`.
@@ -139,6 +143,24 @@ On a real installation the installer applies the GNOME settings in `payload/*/gs
 Lists such as enabled extensions are added to, never replaced. Another installed extension that uses the same clipboard settings schema is switched off, not deleted. The extension's settings schema is compiled during installation.
 
 It enables and starts the selected user services: `workspace-monitor.service`, `workspace-save.timer` and `ai-memory-snapshot.timer`. It refreshes bat's theme cache and the desktop database.
+
+## Libraries, services and a running relay
+
+**Library generations.** The relay and the Workspace are Python packages, `wb_relay` and `wb_workspace`, that `agent-pair` and `workspace.py` import from `~/.local/share/workbench/lib/`. They are installed together as one complete set, a generation, in `lib/gen-<id>/`. The id comes from the files, so a reinstall that changes no library makes no new generation.
+- A new generation is written beside the one in use and checked right before `lib/current` switches to it: every file is there as written and every module compiles. The switch renames a new link over the old one, so `current` always names a complete generation, even after a killed installation or rollback. A module that does not compile stops the plan.
+- Libraries and the switch come first in the plan, the program files after, so a rollback, going backwards, puts the program files back before it switches back.
+- A program reads `lib/current` once, when it starts. A hook, the relay or the Workspace monitor started before an installation keeps its generation to the end.
+- The generation in use before stays, for a rollback and for programs still running on it. Older ones are removed after the next switch, and a rollback removes the generation it emptied. A rollback that would need a generation no longer kept refuses.
+- `--check` shows one line for the generation.
+
+**Services restart on what they read.** `components.toml` names, for each service, the files its running program reads (`restart-on`). The Workspace monitor restarts once when `workspace.py`, `workspace-control`, `palette.py`, `roles.toml` or any `wb_workspace` file changes, and not for anything else.
+
+**A running relay.** An installation or a rollback that changes a file a running relay, its agents' hooks or the Workspace monitor read stops before it changes anything. Those files are listed in `components.toml` (`relay-guard`): `agent-pair` and its rules, `workspace-control` and `workspace.py`, `palette.py` and `roles.toml`, every library generation and `lib/current`, and Claude Code's settings with their hooks. The message names each relay: the folder its agents work in, its process, and the command that ends it, `agent-pair end <folder>`. Notes, memory and documents are not on the list, so an installation of the memory alone goes ahead.
+- **How a relay is found:** from the running processes. A process of yours counts when it is `agent-pair relay <folder>`: the launcher as the program, or right after a Python interpreter, with `relay` right after it. It counts wherever its folder is, including a relay started with another `AGENT_PAIR_STATE`. A file viewer or editor given those words as operands is not a relay.
+- **Which relays count:** a relay belongs to the home being installed when its folder lies in that home or its process runs with that `HOME`. It counts as running when its `status.json` does not say stopped. How long ago it saved its status does not count.
+- **When it cannot tell:** if `/proc`, one of your processes or a relay's status cannot be read, the answer is "cannot tell" rather than "none". The installation or rollback stops and names what it could not read, unless `--force-while-relay-runs` is given.
+- An installation checks before any package, agent CLI or file is touched, and again under its locks right before the changes. A rollback checks before it restores anything, against what the installation recorded. `--check` names a running relay and says that `--install` would stop.
+- End the relay, or unpair it from its strip, then run it again. `--force-while-relay-runs` goes ahead with a warning; the relay may then fail at its next hook or reply, and starting it again fixes that.
 
 ## Rollback
 

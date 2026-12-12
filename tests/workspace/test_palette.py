@@ -15,11 +15,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import support  # noqa: E402
+from relay.legacy_split import relay_loader  # noqa: E402
 
 HOME = support.home()   # the staged home, never the real one
 WS = HOME / '.local/share/workspace'
 sys.path.insert(0, str(WS))
 import palette  # noqa: E402
+sys.path.insert(0, str(HERE))
+import workspace_loader  # noqa: E402
 
 
 def load(name, path):
@@ -97,12 +100,18 @@ class Agreement(unittest.TestCase):
     """The places that cannot import palette.py hold copies; they must say the same."""
 
     def test_the_pane_labels_use_the_role_colours(self):
+        # Every role in the catalogue (roles.toml) has its label's colour: a branch of its own by name, or the last
+        # branch, which takes whatever label is left. A role added to the catalogue fails here until tmux knows it.
         conf = (HOME / '.config/tmux/workspace.conf').read_text()
         line = next(l for l in conf.splitlines() if l.startswith('set -g pane-border-format'))
-        for label, role in (('Orchestrator', 'orchestrator'), ('Researcher', 'researcher'), ('Auditor', 'auditor')):
-            found = re.search(r'#\{==:#\{@role_label\},' + label + r'\},#\[fg=(#[0-9a-f]{6})\]', line)
-            self.assertEqual(found[1], palette.ROLES[role], label)
-        self.assertIn('#[fg=' + palette.ROLES['coder'] + ']', line)  # The last branch: the coder.
+        branches = dict(re.findall(r'#\{==:#\{@role_label\},([^}]+)\},#\[fg=(#[0-9a-f]{6})\]', line))
+        last = re.search(r',#\[fg=(#[0-9a-f]{6})\]\}+#\{@role_label\}', line)[1]
+        roles = [role for role in palette.CATALOGUE if not role.person]
+        named = {role.name: role.colour for role in roles if role.name in branches}
+        self.assertEqual(branches, named, 'a label branch for a name the catalogue does not have, or in another colour')
+        left = [role for role in roles if role.name not in branches]
+        self.assertEqual([(role.id, role.colour) for role in left], [(left[0].id, last)] if left else [],
+                         'more than one role falls to the last branch, or it has another colour')
 
     def test_the_terminal_theme_is_the_palette(self):
         theme = (HOME / '.config/ghostty/themes/amoled-black').read_text()
@@ -110,7 +119,7 @@ class Agreement(unittest.TestCase):
         self.assertEqual({int(k): v for k, v in slots.items()}, palette.TERMINAL)
 
     def test_the_relay_takes_its_colours_from_the_palette(self):
-        relay = load('agent_pair_under_test', HOME / '.local/bin/agent-pair')
+        relay = relay_loader.load(HOME / '.local/bin/agent-pair', 'agent_pair_under_test')
         self.assertEqual(relay.ROLE_HEX, palette.ROLES)
         self.assertEqual(relay.BLUE, palette.rgb(palette.TIME))
         self.assertEqual(relay.TONES['problem'], palette.rgb(palette.PROBLEM))
@@ -133,6 +142,135 @@ class Agreement(unittest.TestCase):
         self.assertIn(f'<span foreground="{palette.ROLES["auditor"]}">', head)
         self.assertIn(f'<span foreground="{palette.PROBLEM}"><b>cannot go on without ', head)
         self.assertIn(palette.ROLES['you'], head.rsplit('without', 1)[1])  # "you" keeps the human's rose.
+
+
+# The terminal's 16 colour slots by name (tmux, micro): palette.TERMINAL gives each its colour.
+SLOTS = {name: number for number, name in enumerate(('black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'))}
+SLOTS.update({'bright' + name: number + 8 for name, number in list(SLOTS.items())})
+
+
+def css_rules(text):
+    """{selector: {property: value}} of a stylesheet, comments dropped, each selector of a group on its own."""
+    rules = {}
+    for selectors, body in re.findall(r'([^{}]+)\{([^}]*)\}', re.sub(r'/\*.*?\*/', '', text, flags=re.S)):
+        declarations = dict((key.strip(), value.strip()) for key, value in
+                            (part.split(':', 1) for part in body.split(';') if ':' in part))
+        for selector in selectors.split(','):
+            rules.setdefault(' '.join(selector.split()), {}).update(declarations)
+    return rules
+
+
+def tmux_style(value):
+    return dict(part.split('=', 1) for part in value.split(',') if '=' in part)
+
+
+class CopiesMeanTheSame(unittest.TestCase):
+    """Each declared copy (manifests/standards-allowlist.toml, kind "copy") holds the palette's colour for each meaning
+    it shows: a palette value in the wrong place passes the colour check, but not these."""
+
+    def test_the_pane_labels_show_states_in_their_colours(self):
+        conf = (HOME / '.config/tmux/workspace.conf').read_text()
+        line = next(l for l in conf.splitlines() if l.startswith('set -g pane-border-format'))
+        working = re.search(r'#\{m/r:\^\(Working\|[^)]*\),#\{@workspace_status\}\},#\[fg=(#[0-9a-f]{6})\]', line)[1]
+        finished = re.search(r'#\{==:#\{@workspace_status\},Finished\},#\[fg=(#[0-9a-f]{6})\]', line)[1]
+        needs = re.search(r'#\{m/r:\^\(Needs input\|[^)]*\)\$,#\{@workspace_status\}\},#\[fg=(#[0-9a-f]{6})\]', line)[1]
+        paused, rest = re.search(r'#\{==:#\{@workspace_status\},Paused\},#\[fg=(#[0-9a-f]{6})\],#\[fg=(#[0-9a-f]{6})\]',
+                                 line).groups()
+        flag = re.search(r'#\{@pair_flag\},#\[fg=(#[0-9a-f]{6})\]#\{\?#\{@pair_flag_lit\}', line)[1]
+        self.assertEqual((working, finished, needs, paused, rest, flag),
+                         (palette.ACTIVE, palette.DONE, palette.PROBLEM, palette.PAUSED, palette.SIDE, palette.PAUSED))
+        borders = dict(re.findall(r"^set -g (pane(?:-active)?-border-style) '([^']*)'", conf, re.M))
+        self.assertEqual(tmux_style(borders['pane-border-style'])['fg'], palette.EDGE)
+        self.assertEqual(tmux_style(borders['pane-active-border-style'])['fg'], palette.READ)
+
+    def test_both_tmux_configs_draw_the_menus_alike(self):
+        # The right-click menus: white words on black, the row under the pointer rose, the border in the grey slot.
+        for name in ('workspace.conf', 'agent-terminal.conf'):
+            conf = (HOME / '.config/tmux' / name).read_text()
+            styles = {key: tmux_style(value) for key, value in
+                      re.findall(r"^set -g (menu(?:-selected|-border)?-style) '([^']*)'", conf, re.M)}
+            self.assertEqual(styles['menu-style'], {'bg': palette.BACKGROUND, 'fg': palette.READ}, name)
+            self.assertEqual(styles['menu-selected-style']['fg'], palette.ROLES['you'], name)
+            self.assertEqual(palette.TERMINAL[SLOTS[styles['menu-border-style']['fg']]], palette.SIDE, name)
+
+    def test_the_dialog_stylesheet_beyond_its_buttons(self):
+        rules = css_rules((WS / 'dialog-theme/gtk-4.0/gtk.css').read_text())
+        root, window = rules[':root'], rules['window.messagedialog']
+        self.assertEqual((root['--accent-color'], root['--accent-bg-color'], root['--destructive-color'],
+                          root['--border-color'], root['--window-bg-color'], root['--window-fg-color']),
+                         (palette.ROLES['you'], palette.ROLES['you'], palette.PROBLEM, palette.EDGE, palette.BACKGROUND,
+                          palette.TEXT))
+        self.assertEqual((window['background-color'], window['color']), (palette.BACKGROUND, palette.TEXT))
+        chosen = rules['columnview > listview > row:selected']
+        self.assertEqual(chosen['color'], palette.ROLES['you'])
+        self.assertIn(palette.ROLES['you'], chosen['box-shadow'])   # The chosen row's bar.
+        self.assertEqual(rules['columnview > listview > row']['color'], palette.TEXT)
+        self.assertEqual(rules['window.messagedialog .message-area box > label']['color'], palette.SIDE)  # Explanations.
+
+    def test_the_clipboard_list(self):
+        css = (HOME / '.local/share/gnome-shell/extensions/clipboard-list@linux-terminal-agents-workbench/'
+                      'stylesheet.css').read_text()
+        rules = css_rules(css)
+        colour = {selector: rules[selector].get('color') for selector in rules}
+        self.assertEqual(rules['.clipboard-list-dialog']['background-color'], palette.BACKGROUND)
+        self.assertEqual(rules['.clipboard-list-item:selected .clipboard-list-bar']['background-color'], palette.ROLES['you'])
+        self.assertEqual((colour['.clipboard-list-item:selected .clipboard-list-text'], colour['.clipboard-list-text'],
+                          colour['.clipboard-list-size'], colour['.clipboard-list-close']),
+                         (palette.ROLES['you'], palette.TEXT, palette.SIDE, palette.PROBLEM))
+        # Ages: the last 15 minutes green, the last hour blue, older coral (the Workspaces list's older ages).
+        self.assertEqual((colour['.clipboard-list-age.fresh'], colour['.clipboard-list-age.recent'],
+                          colour['.clipboard-list-age.older']), (palette.DONE, palette.TIME, palette.AGE_OLDER))
+        # The kind of copy is in the orchestrator's purple: a second meaning, recorded as an open question (P3).
+        self.assertEqual(colour['.clipboard-list-kind'], palette.ROLES['orchestrator'])
+
+    def test_the_prompt(self):
+        import tomllib
+        prompt = tomllib.loads((HOME / '.config/starship.toml').read_text())
+
+        def colour(style):
+            return re.search(r'#[0-9a-f]{6}', style)[0]
+        self.assertEqual((colour(prompt['character']['success_symbol']), colour(prompt['character']['error_symbol'])),
+                         (palette.DONE, palette.PROBLEM))
+        self.assertEqual((colour(prompt['time']['style']), colour(prompt['cmd_duration']['style'])),
+                         (palette.TIME, palette.TIME))
+        self.assertEqual((colour(prompt['username']['style_user']), colour(prompt['username']['style_root'])),
+                         (palette.ROLES['you'], palette.PROBLEM))
+        for part in ('directory', 'git_branch', 'hostname'):
+            self.assertEqual(colour(prompt[part]['style']), palette.TEXT, part)
+
+    def test_the_editor_scheme_uses_the_slots_by_meaning(self):
+        links = dict(re.findall(r'^color-link (\S+) "([^"]*)"', (HOME / '.config/micro/colorschemes/amoled.micro')
+                                .read_text(), re.M))
+
+        def slot(name):
+            return palette.TERMINAL[SLOTS[links[name].split()[-1].split(',')[0]]]
+        for name, meaning in (('error', palette.PROBLEM), ('error-message', palette.PROBLEM),
+                              ('gutter-error', palette.PROBLEM), ('diff-deleted', palette.PROBLEM),
+                              ('gutter-warning', palette.PAUSED), ('diff-added', palette.DONE),
+                              ('comment', palette.SIDE), ('default', palette.READ)):
+            self.assertEqual(slot(name), meaning, name)
+
+    def test_the_file_managers_buttons(self):
+        # The Directory's buttons: Up green, Actions rose, Close amber. The plain Yazi's buttons carry no meaning, so
+        # they hold no meaning colour.
+        sidebar = (HOME / '.config/yazi-sidebar/init.lua').read_text()
+        buttons = dict(re.findall(r'label = "[^"]*?(\w+) ", action = "\w+", colour = "(#[0-9a-f]{6})"', sidebar))
+        # Close leaves things as they are: the palette's colour for such a button (amber, as on the dialogs' Close),
+        # never red, which means needs you.
+        self.assertEqual(buttons, {'Up': palette.DONE, 'Actions': palette.ROLES['you'],
+                                   'Close': palette.BUTTON_COLOURS[palette.button_kind('Close')]})
+        self.assertEqual(buttons['Close'], palette.PAUSED)
+        plain = (HOME / '.config/yazi/init.lua').read_text()
+        meanings = {palette.TIME, palette.DONE, palette.PROBLEM, palette.PAUSED, *palette.ROLES.values()}
+        self.assertFalse(meanings & set(re.findall(r'#[0-9a-f]{6}', plain)))
+
+    def test_the_dock_icon_draws_the_pair_in_their_colours(self):
+        svg = (HOME / '.local/share/icons/hicolor/scalable/apps/workspace-agents.svg').read_text()
+        prompts = re.findall(r'<path d="M8 9l3 3l-3 3M13 15l3 0"[^>]*stroke="(#[0-9a-f]{6})"', svg)
+        dots = re.findall(r'<circle [^>]*fill="(#[0-9a-f]{6})"', svg)
+        pair = [palette.ROLES['orchestrator'], palette.ROLES['coder']]
+        self.assertEqual((prompts, dots), (pair, pair))
+        self.assertIn(f'stroke="{palette.TEXT}"', svg)   # The message passing between them.
 
 
 class TwentyFourHourClock(unittest.TestCase):
@@ -178,7 +316,7 @@ class Lists(unittest.TestCase):
     def workspace(self, listbox):
         os.environ['WORKSPACE_LISTBOX'] = str(listbox)
         try:
-            return load('workspace_under_test', WS / 'workspace.py')
+            return workspace_loader.load('workspace_under_test', WS / 'workspace.py')
         finally:
             del os.environ['WORKSPACE_LISTBOX']
 
@@ -225,7 +363,7 @@ class Lists(unittest.TestCase):
         script, seen = self.fake(0)
         os.environ['WORKSPACE_LISTBOX'] = str(script)
         try:
-            relay = load('agent_pair_question', HOME / '.local/bin/agent-pair')
+            relay = relay_loader.load(HOME / '.local/bin/agent-pair', 'agent_pair_question')
             self.assertEqual(relay.dialog('--question', '--width=440', '--title=Unpair', '--text=End this relay?',
                                           '--ok-label=Unpair', '--cancel-label=Keep the relay'), '')
         finally:
@@ -264,7 +402,7 @@ class ButtonsAndAges(unittest.TestCase):
         self.assertIn('label.message-words { color: #e4e4e4; }', css)  # A note's words are white.
 
     def test_the_workspaces_list_colours_active_and_ages(self):
-        ws = load('workspace_ages', WS / 'workspace.py')
+        ws = workspace_loader.load('workspace_ages', WS / 'workspace.py')
         now = __import__('time').time()
         active = ws.active_label('Workspace 2')
         self.assertEqual(active, 'Active · Workspace 2')  # Plain words for zenity and the tests.

@@ -129,7 +129,7 @@ def workspace_base(labels):
     for row, (name, colour) in enumerate([('src/', BLUE), ('docs/', BLUE), ('tests/', BLUE), ('index.html', WHITE),
                                           ('package.json', WHITE), ('README.md', WHITE), ('styles.css', WHITE)]):
         out.append(mono(18, 130 + 26 * row, [(name, colour)]))
-    for x, w, text, colour in ((16, 44, '↑ Up', GREEN), (80, 84, '⋯ Actions', ROSE), (172, 68, '✕ Close', RED)):
+    for x, w, text, colour in ((16, 44, '↑ Up', GREEN), (80, 84, '⋯ Actions', ROSE), (172, 68, '✕ Close', AMBER)):
         out.append(f'<rect x="{x}" y="436" width="{w}" height="20" fill="#1c1c1c"/>'
                    f'<text x="{x + 6}" y="451" font-family="{MONO}" font-size="12" fill="{colour}">{text}</text>')
     places = {1: (266, 67), 2: (641, 67), 3: (266, 271), 4: (641, 271)}

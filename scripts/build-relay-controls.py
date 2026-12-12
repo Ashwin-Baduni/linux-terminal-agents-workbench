@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Render the public relay reference files from the relay's own code into payload/agents/relay-controls/.
+"""Render the public relay reference files from the relay's own code into templates/memory/relay-controls/, where they
+sit beside the rest of what ~/ai-memory gets (templates/memory/ mirrors the installed memory).
 
   scripts/build-relay-controls.py              rewrite the checked-in files
   scripts/build-relay-controls.py --check      exit 1 when a checked-in file differs, is missing or is extra
@@ -19,6 +20,7 @@ folder: the relay's own writer (controls.write) is never called, and no bytecode
 A file the render no longer produces is reported, never deleted.
 """
 import argparse
+import ast
 import contextlib
 import importlib.machinery
 import importlib.util
@@ -27,9 +29,10 @@ from pathlib import Path
 import sys
 
 REPO = Path(__file__).resolve().parent.parent
-OUT = REPO / 'payload/agents/relay-controls'
+OUT = REPO / 'templates/memory/relay-controls'
 CONTROLS = REPO / 'payload/agents/v3/controls.py'
 PAIR = REPO / 'payload/agents/bin/agent-pair'
+LIB = REPO / 'payload/agents/lib'
 PALETTE = REPO / 'payload/workspace/palette.py'
 
 # Sample values for what differs from relay to relay. Portable forms only: the rendered files are public, so they
@@ -88,10 +91,50 @@ def load_controls(path=CONTROLS):
     return load('workbench_build_v3_controls', path)
 
 
+class Relay:
+    """agent-pair's names over the program and its package's modules: a name is read from the module that defines it,
+    and set there (STATUS_COMMAND is read by the brief in its own module)."""
+
+    def __init__(self, modules):
+        owners = {}
+        for module in modules:
+            for node in ast.parse(Path(module.__file__).read_text()).body:
+                targets = [node.name] if isinstance(node, (ast.FunctionDef, ast.ClassDef)) else [
+                    n.id for t in getattr(node, 'targets', []) for n in ast.walk(t) if isinstance(n, ast.Name)]
+                for name in targets:
+                    owners.setdefault(name, module)
+        object.__setattr__(self, '_owners', owners)
+
+    def __getattr__(self, name):
+        try:
+            return getattr(self._owners[name], name)
+        except KeyError:
+            raise AttributeError(name) from None
+
+    def __setattr__(self, name, value):
+        setattr(self._owners[name], name, value)
+
+
 def load_pair(path=PAIR):
-    """agent-pair, reading the palette from this checkout rather than from an installed copy."""
+    """agent-pair and its relay package, both from this checkout (payload/agents/lib/wb_relay, never an installed
+    copy: the package is imported from here first, so the program's own bootstrap finds it loaded), reading the palette
+    from this checkout."""
+    for name in [name for name in sys.modules if name.split('.')[0] == 'wb_relay']:
+        del sys.modules[name]
+    before = sys.dont_write_bytecode
     with environment(WORKSPACE_PALETTE=str(PALETTE), AGENT_PAIR_V3=str(Path(CONTROLS).parent)):
-        return load('workbench_build_agent_pair', path)
+        sys.path.insert(0, str(LIB))
+        sys.dont_write_bytecode = True      # no bytecode cache beside the checkout's sources
+        try:
+            importlib.import_module('wb_relay')
+            program = load('workbench_build_agent_pair', path)
+        finally:
+            sys.path.remove(str(LIB))
+            sys.dont_write_bytecode = before
+    package = [module for name, module in sorted(sys.modules.items()) if name.split('.')[0] == 'wb_relay']
+    if any(not Path(module.__file__).resolve().is_relative_to(LIB) for module in package):
+        raise SystemExit('the relay package was not loaded from this checkout')
+    return Relay([program, *package])
 
 
 def sample_config(pair):
@@ -190,7 +233,7 @@ def write(folder, wanted):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--check', action='store_true', help='compare only; exit 1 on any difference')
-    parser.add_argument('--out', type=Path, default=OUT, help='output folder (default: payload/agents/relay-controls)')
+    parser.add_argument('--out', type=Path, default=OUT, help='output folder (default: templates/memory/relay-controls)')
     args = parser.parse_args()
     wanted = render()
     missing, changed, extra = differences(args.out, wanted)

@@ -15,4 +15,4 @@ The workbench checkout (the folder `./install.sh` was run from) is the only sour
 - The relay is one relay with two shapes, the two-agent pair and the four agents. A change to its behaviour (words, waits, alarms, prompts, robustness, controls, colours) is designed, built and tested for both shapes in the same change, unless it truly cannot apply to one; name such an exception in the plan.
 - While a relay runs, install only changes that are compatible with it, or wait until none runs.
 - While working on the workbench, never run anything that can open a window on the person's screen (a menu, a dialog, the relay's pickers, `xdg-open`) against the real display: run it with no display, as the checkout's `AGENTS.md` shows.
-- A rule here that should hold for everyone is changed in the checkout (`templates/memory/rules/`). A personal rule is a top-level note in `~/ai-memory/`.
+- A rule here that should hold for everyone is changed in the checkout (`templates/memory/rules/`). A personal rule is a note in `~/ai-memory/global/`.

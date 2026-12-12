@@ -69,6 +69,7 @@ Agents write made-up markers (`MARK-REQ`, `MARK-PRE`). Checks look for markers, 
 | `NoDelivery(to, kind, sender, after)` | nothing of that kind or sender was typed to `to` |
 | `FirstOf(to, first, then, first_kind, then_kind)` | the first reaches `to` no later than the other |
 | `Count(to, marker, times)` | the marker reaches `to` in exactly that many deliveries (nothing lost or doubled) |
+| `Deliveries(to, times, kind, sender, after, by)` | exactly that many texts were typed to `to` in the window (a turn started or not): for what the relay itself must say once, whose words carry no marker |
 | `Exactly(to, markers, after)` | after the event, what reached `to` was exactly one delivery per marker, each holding its own marker and no other: nothing else, and no two messages merged into one |
 | `Selected(to, marker, at)` | just after the event, that message waited for `to` untyped; on an engine that selects mail ahead of typing (`selects_ahead`), it had been selected |
 | `Rungs(about, sequence, forbidden, allowed)` | the quiet ladder for the item asked these recipients in this order, and no rung's text quotes a forbidden marker or one allowed only to another recipient; a rung of facts alone passes |
@@ -153,7 +154,7 @@ the task, coder, again after a compaction), the four's version-3 briefs and re-b
 reminders, the four's relay line under each kind of message (small and big models), the pair's message framing and
 the hook's line on what the human types. `golden_render.py` renders them from the code with neutral values (folder
 `/home/you/project`, relay id `20260101-000000-sample`, panes Agent 1..4). They pin today's texts as they are,
-faults included (the four's hook line is still the version-2 one, audit finding 10). A text change updates them
+faults included. A text change updates them
 deliberately: `python3 tests/relay/legacy_golden/golden_render.py --write`, then read the diff.
 
 ## What the legacy adapter drives, and what it does not

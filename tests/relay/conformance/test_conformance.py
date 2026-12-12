@@ -345,6 +345,21 @@ class Checks(unittest.TestCase):
         self.assertTrue(check.check(self.observation(deliveries=[one, two])))
         self.assertTrue(check.check(self.observation(deliveries=[])))
 
+    def test_deliveries_counts_what_was_typed_in_its_window(self):
+        before = fmt.Delivery(1, 'orchestrator', 'brief', 'relay', 'brief', 'start', 0, confirmed=True)
+        notice = fmt.Delivery(2, 'orchestrator', 'The relay is ready.', 'relay', 'notice', 'human', 60, confirmed=True)
+        again = fmt.Delivery(3, 'orchestrator', 'The relay is ready.', 'relay', 'notice', 'silence', 120)
+        once = fmt.Deliveries('orchestrator', 1, after='ask', by='human')
+        self.assertEqual(once.check(self.observation(deliveries=[before, notice])), [])
+        self.assertTrue(once.check(self.observation(deliveries=[before])))                  # lost
+        doubled = fmt.Delivery(4, 'orchestrator', 'The relay is ready.', 'relay', 'notice', 'human', 60)
+        self.assertTrue(once.check(self.observation(deliveries=[notice, doubled])))         # typed twice
+        # Typed but never started a turn still counts: a repeat is a repeat.
+        self.assertTrue(fmt.Deliveries('orchestrator', 0, after='human').check(self.observation(deliveries=[again])))
+        self.assertEqual(fmt.Deliveries('orchestrator', 0, after='human').check(self.observation(deliveries=[notice])), [])
+        self.assertEqual(fmt.Deliveries('orchestrator', 0, kind='work').check(self.observation(deliveries=[notice])), [])
+        self.assertEqual(fmt.Deliveries('coder', 0).check(self.observation(deliveries=[notice])), [])
+
 
 # --- the format itself ----------------------------------------------------------------------------------------------
 

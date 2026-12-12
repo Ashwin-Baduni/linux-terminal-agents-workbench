@@ -2,7 +2,8 @@
 
 The allow-list is manifests/standards-allowlist.toml. Each check reads its own table ([[colour]] or [[clock]]); every
 entry names a path (a glob), a kind and a reason, so `--list-allowed` can show why each exception exists. An entry that
-matches no file is itself a problem: exceptions must not outlive the file they were made for.
+matches no file is itself a problem: exceptions must not outlive the file they were made for. Known debt is pinned to
+its lines (`allow`, the exact text of each line), never counted: a count lets one fixed finding make room for a new one.
 
 A single line may carry an inline marker instead, for example `allow-colour: the README quotes the old value`. The
 marker needs a reason after the colon; `--list-allowed` lists every marker found, so none hides.
@@ -91,6 +92,65 @@ def load_allowlist(path: Path, table: str, kinds: dict[str, str]) -> tuple[list[
     return entries, problems
 
 
+PIN_HELP = 'pin each line with `allow` (its exact text; --pins prints them)'
+
+
+def pin_problems(entry: Entry | None) -> str | None:
+    """What is wrong with an entry's exceptions: `max` (a count) is no longer read, and `allow` must be a list of lines."""
+    if entry is None:
+        return None
+    if 'max' in entry.extra:
+        return f'{entry.path}: max counts findings, so a fixed one makes room for a new one; {PIN_HELP}'
+    allow = entry.extra.get('allow', [])
+    if not isinstance(allow, list) or not all(isinstance(text, str) and text.strip() for text in allow):
+        return f'{entry.path}: allow is a list of line texts'
+    return None
+
+
+def apply_pins(name: str, lines: list[str], problems: list[Finding], entry: Entry | None) -> list[Finding]:
+    """The findings left once the entry's pinned lines are allowed. `allow` lists the exact text of each line (spaces
+    at either end ignored) whose findings are tolerated; a text listed twice allows two such lines. A finding on any
+    other line stays, a third copy of a line pinned twice included. A pin with no finding on its line any more is
+    itself a finding, so an exception never outlives its line and one fixed line never makes room for a new one."""
+    pins: dict[str, int] = {}
+    for text in (entry.extra.get('allow', []) if entry else []):
+        pins[text.strip()] = pins.get(text.strip(), 0) + 1
+    if not pins:
+        return problems
+    used = set()
+    for number in sorted({finding.line for finding in problems}):
+        text = lines[number - 1].strip() if 0 < number <= len(lines) else ''
+        if pins.get(text, 0) > 0:
+            pins[text] -= 1
+            used.add(number)
+    kept = [finding for finding in problems if finding.line not in used]
+    for text, left in pins.items():
+        kept += [Finding(name, 0, 'pin', text, 'allowed in the allow-list, but no such line has a finding any more: '
+                         'remove it from allow')] * left
+    return kept
+
+
+def pins_for(problems: list[Finding], lines: list[str]) -> str:
+    """The `allow` list that pins these findings' lines, as TOML (for --pins): one entry per line, in file order."""
+    import json
+    numbers = sorted({finding.line for finding in problems if finding.line > 0})
+    return 'allow = [\n' + ''.join(f'  {json.dumps(lines[n - 1].strip(), ensure_ascii=False)},\n' for n in numbers) + ']'
+
+
+def print_pins(names: list[str], findings, repo: Path) -> int:
+    """--pins: for each file named, the `allow` list that pins every finding it has today, to paste into its entry
+    after review. findings() returns every finding with no pin applied."""
+    if not names:
+        print('--pins needs the files to pin, by path')
+        return 2
+    found = findings()
+    for name in names:
+        mine = [finding for finding in found if finding.path == name]
+        lines = (read_text(Path(name) if Path(name).is_absolute() else repo / name) or '').splitlines()
+        print(f'# {name}: {len(mine)} finding(s)\n' + pins_for(mine, lines) + '\n')
+    return 0
+
+
 def entry_for(entries: list[Entry], name: str) -> Entry | None:
     """The first entry whose path matches; order in the file decides, so put specific paths before globs."""
     return next((entry for entry in entries if entry.matches(name)), None)
@@ -151,6 +211,8 @@ def main_args(parser):
     parser.add_argument('--allowlist', type=Path, default=None,
                         help=f'the allow-list (default: REPO/{ALLOWLIST})')
     parser.add_argument('--summary', action='store_true', help='one line per file: how many findings of each kind')
+    parser.add_argument('--pins', action='store_true',
+                        help="print the `allow` list that pins the named files' findings today, to paste after review")
     return parser
 
 

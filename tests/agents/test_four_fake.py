@@ -6,8 +6,6 @@ Each test has its own tmux server, state, claims, notify-send and power-off. Run
     tests/run.py four        (or run this file directly)
     AGENT_PAIR_UNDER_TEST=<agent-pair copy> AGENT_PAIR_WORKSPACE_PY=<workspace.py copy> python3 test_four_fake.py
 """
-import importlib.machinery
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -23,6 +21,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import support  # noqa: E402
+from relay.legacy_split import relay_loader  # noqa: E402
 
 HOME = support.home()   # the staged home, never the real one
 HERE = Path(__file__).resolve().parent
@@ -35,10 +34,7 @@ ORDER = ('orchestrator', 'researcher', 'auditor', 'coder')
 
 
 def load_pair():
-    loader = importlib.machinery.SourceFileLoader('agent_pair_under_test', str(PAIR))
-    module = importlib.util.module_from_spec(importlib.util.spec_from_loader('agent_pair_under_test', loader))
-    loader.exec_module(module)
-    return module
+    return relay_loader.load(PAIR, 'agent_pair_under_test')
 
 
 class FourWithFakes(unittest.TestCase):
@@ -63,7 +59,7 @@ class FourWithFakes(unittest.TestCase):
         self.env.setdefault('AGENT_PAIR_FOUR_PROTOCOL', '2')  # These are the version-2 tests; version 3's are in v3/tests.
         self.env.update(WORKSPACE_TMUX_SOCKET=self.socket, AGENT_PAIR_STATE=str(self.tmp / 'state'),
                         AGENT_PAIR_CLAIMS=str(self.tmp / 'claims'), AGENT_PAIR_BIN=str(PAIR),
-                        AGENT_PAIR_WORKSPACE_PY=str(WORKSPACE), WORKSPACE_AGENT_PAIR=str(PAIR),
+                        WORKSPACE_AGENT_PAIR=str(PAIR),
                         AGENT_PAIR_CLAUDE_BIN=str(quiet / 'claude'), AGENT_PAIR_CODEX_BIN=str(quiet / 'codex'),
                         AGENT_PAIR_POWEROFF=str(poweroff), AGENT_PAIR_SAVE_COMMAND='true',
                         PATH=str(quiet) + ':' + os.environ['PATH'])
@@ -406,11 +402,16 @@ class FourUnits(unittest.TestCase):
         env.pop('DISPLAY', None)
         env.pop('WAYLAND_DISPLAY', None)
         self.addCleanup(shutil.rmtree, env['AGENT_PAIR_STATE'], ignore_errors=True)
-        result = subprocess.run([sys.executable, str(PAIR), 'join', '--orchestrator-pane', '%1', '--researcher-pane', '%2',
-                                 '--auditor-pane', '%3', '--coder-pane', '%4'], env=env, capture_output=True, text=True,
+        four = [sys.executable, str(PAIR), 'join', '--orchestrator-pane', '%1', '--researcher-pane', '%2', '--auditor-pane',
+                '%3', '--coder-pane', '%4']
+        result = subprocess.run(four, env=dict(env, AGENT_PAIR_FOUR_PROTOCOL='2'), capture_output=True, text=True,
                                 stdin=subprocess.DEVNULL, timeout=30)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('need a task', result.stderr)
+        self.assertIn('need a task', result.stderr)                   # version 2 still needs one
+        result = subprocess.run(four, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('need a task', result.stderr)                # version 3 may start without one (amendment 1)
+        self.assertIn('is not an open pane', result.stderr)
         result = subprocess.run([sys.executable, str(PAIR), 'join', '--task', 'T', '--orchestrator-pane', '%1',
                                  '--researcher-pane', '%2', '--auditor-pane', '%3'], env=env, capture_output=True,
                                 text=True, stdin=subprocess.DEVNULL, timeout=30)

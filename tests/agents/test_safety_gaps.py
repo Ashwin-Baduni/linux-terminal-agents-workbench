@@ -5,8 +5,7 @@ removed before it was applied, so a crash or an error between the two lost it wi
 
 These tests drive the real Relay.take_events and Relay.control of the staged agent-pair with a stand-in for
 everything around them. Run (under a second): tests/run.py relay, or this file directly."""
-import importlib.machinery
-import importlib.util
+import inspect
 import json
 import os
 import shutil
@@ -18,16 +17,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import support  # noqa: E402
+from relay.legacy_split import relay_loader  # noqa: E402
 
 HOME = support.home()   # the staged home, never the real one
 PAIR = Path(os.environ.get('AGENT_PAIR_UNDER_TEST', HOME / '.local/bin/agent-pair'))
 
 
 def load_pair():
-    loader = importlib.machinery.SourceFileLoader('agent_pair_safety', str(PAIR))
-    module = importlib.util.module_from_spec(importlib.util.spec_from_loader('agent_pair_safety', loader))
-    loader.exec_module(module)
-    return module
+    return relay_loader.load(PAIR, 'agent_pair_safety')
 
 
 class Died(BaseException):
@@ -206,7 +203,8 @@ class Gaps(unittest.TestCase):
 
     # --- reopening: what was still waiting is kept apart and reported ------------------------------------------------
     def test_reopening_keeps_unapplied_input_apart_and_says_which_click_never_took(self):
-        source = PAIR.read_text()
+        # The code of revive() (which files the inputs) and of the runtime (which reports them), wherever each is.
+        source = inspect.getsource(self.pair.revive) + inspect.getsource(self.pair.Relay)
         self.assertIn("path.replace(events / 'unapplied' / path.name)", source)
         self.assertIn("path.replace(directory / 'control' / 'unapplied' / path.name)", source)
         self.assertNotIn("for path in (directory / 'control').glob('*.json'):\n        path.unlink(missing_ok=True)", source)

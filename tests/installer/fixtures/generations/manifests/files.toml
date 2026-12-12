@@ -1,0 +1,48 @@
+# Fixture for tests/installer/test_generations.py (read by installer.manifest.load).
+
+format = 1
+
+[[file]]
+component = "workspace"
+source = "payload/workspace/workspace.py"
+target = ".local/share/workspace/workspace.py"
+
+[[file]]
+component = "workspace"
+source = "payload/workspace/palette.py"
+target = ".local/share/workspace/palette.py"
+
+[[file]]
+component = "workspace"
+source = "payload/workspace/other.txt"
+target = ".local/share/workspace/other.txt"
+
+[[file]]
+component = "workspace"
+source = "payload/workspace/workspace-monitor.service"
+target = ".config/systemd/user/workspace-monitor.service"
+
+[[tree]]
+component = "workspace"
+source = "payload/workspace/lib/wb_workspace"
+target = ".local/share/workbench/lib/wb_workspace"
+include = ["*.py"]
+library = true
+
+[[file]]
+component = "agents"
+source = "payload/agents/agent-pair"
+target = ".local/bin/agent-pair"
+mode = "755"
+
+[[tree]]
+component = "agents"
+source = "payload/agents/lib/wb_relay"
+target = ".local/share/workbench/lib/wb_relay"
+include = ["*.py"]
+library = true
+
+[[file]]
+component = "notes"
+source = "payload/notes/readme.md"
+target = ".local/share/notes/readme.md"

@@ -79,10 +79,14 @@ def page():
     out += ['\n## Four agents (version 3)\n\n',
             '### At the start\n\n',
             'Each agent gets its brief and answers READY. Once all four have answered, the task arrives at the '
-            'orchestrator as its own message. Each brief points to that role\'s reference files. Today a relay writes '
-            'them itself to `~/.local/share/agent-pair/relay-controls/<role>/` and names that folder, as the briefs '
-            'below show. The installer also puts the same files in `~/ai-memory/relay-controls/v3/four/<role>/`, and '
-            'the next release points new relays there.\n\n']
+            'orchestrator as its own message. When the relay was started without a task, the orchestrator\'s brief '
+            'says the relay will tell it when everyone is ready, and after the last READY it hears once: "The relay is '
+            'ready. Continue the task already agreed in this conversation. Send work under its relay header. If you '
+            'have no task yet, reply PAIR-NOTHING and wait for the human." Each brief points to that role\'s reference '
+            'files. A relay started now names the copies the installer keeps in '
+            '`~/ai-memory/relay-controls/v3/four/<role>/` (or the folder `AGENT_PAIR_CONTROLS` names), saved in its '
+            'config, as the briefs below show. A relay started before v3.0.2 keeps naming '
+            '`~/.local/share/agent-pair/relay-controls/<role>/`, which it writes itself.\n\n']
     out += [folded(f'{role.title()}', read(f'four3-{role}-brief.txt')) for role in ROLES]
     out += ['\n### With every message\n\n',
             'Every message starts with a bracket naming both agents, what the message is and its number, for example '

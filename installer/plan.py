@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import tempfile
 
-from . import memory_rules, merges
+from . import generation, memory_rules, merges
 from .fsops import State, Unsafe, relative, sha
 from .transaction import journals
 
@@ -43,6 +43,7 @@ class Change:
     why: str = ''
     keep_if_changed: bool = False   # rollback leaves it in place if the user changed it since
     block: dict | None = None       # the memory rules region it writes (memory_rules.Merged.record()), journaled
+    library: dict | None = None     # the lib/current switch: the generation checked right before it, and the one before
 
     @property
     def after(self):
@@ -61,6 +62,12 @@ class Plan:
     kept: list = field(default_factory=list)       # (path, reason) left exactly as found
     notes: list = field(default_factory=list)
     masked: set = field(default_factory=set)       # units left alone because they are masked
+    # The library generation: {generation, previous, packages, files, changed (library paths, lib/<package>/...)}.
+    libraries: dict = field(default_factory=dict)
+
+    def changed(self):
+        """Every home path this plan changes, a library file by its path in lib/<package>/... too."""
+        return {change.path for change in self.changes} | set(self.libraries.get('changed', ()))
 
     def add(self, change):
         self.changes.append(change)
@@ -294,6 +301,34 @@ def plan_memory_rules(context, plan, target, body, receipt):
         change.why = 'update rules block'
 
 
+def plan_libraries(manifest, context, plan, entries):
+    """The library generation (installer/generation.py) for the library entries chosen: its files, then the switch
+    of lib/current to it, in that order and ahead of every other change. No change when the generation in use already
+    holds exactly these files."""
+    home = context.home
+    try:
+        files, current, in_use = generation.wanted(home, entries, lambda entry: manifest.render(entry, context.values))
+        name = generation.name_for(files)
+        generation.compile_all(files, f'the library generation {name}')
+    except generation.LibraryError as error:
+        raise PlanError(str(error)) from error
+    changes = Plan(home=plan.home, components=plan.components)
+    for rel, (data, mode) in sorted(files.items()):
+        file_change(context, changes, str(generation.LIB / name / rel), data, mode, 'create', preserve_mode=False)
+    plan.libraries = {'generation': name, 'previous': current, 'files': len(files),
+                      'packages': sorted({rel.split('/', 1)[0] for rel in files}),
+                      'changed': sorted(str(generation.LIB / rel) for rel in set(files) | set(in_use)
+                                        if files.get(rel) != in_use.get(rel))}
+    if current != name:
+        def digests(found):
+            return {rel: sha(data) for rel, (data, _) in found.items()}
+        record = {'generation': name, 'files': digests(files), 'previous': current,
+                  'previous_files': digests(in_use) if current else None}
+        changes.add(Change(str(generation.CURRENT), 'symlink', home.state(generation.CURRENT), link=name,
+                           why='switch', library=record))
+    return changes.changes
+
+
 def compiled_schema(xml_by_name):
     """glib-compile-schemas output for the given schema files, or None when the tool is missing."""
     tool = shutil.which('glib-compile-schemas')
@@ -317,6 +352,8 @@ def build(manifest, context, components=None):
         entry.kind == 'seed-or-managed' or entry.strategy == memory_rules.STRATEGY for entry in entries) else {}
     merged = {}
     for entry in entries:
+        if entry.library:               # into a generation, below
+            continue
         target = context.remap(entry.target)
         if entry.kind == 'merge':
             merged.setdefault(target, []).append(entry)
@@ -394,6 +431,11 @@ def build(manifest, context, components=None):
             change.why = 'merge'
     if 'clipboard' in chosen:
         plan_compiled_schema(manifest, context, plan)
+    libraries = [entry for entry in entries if entry.library]
+    if libraries:
+        # The libraries and the switch to them come first, the entry files that import them after; a rollback,
+        # going backwards, puts the entry files back before it switches back.
+        plan.changes[0:0] = plan_libraries(manifest, context, plan, libraries)
     add_folders(context, plan)
     return plan
 
@@ -425,13 +467,25 @@ def add_folders(context, plan):
 
 
 def describe(plan):
-    lines, folders = [], 0
+    lines, folders, inside = [], 0, 0
+    generations = f'{generation.LIB}/gen-'
     for change in plan.changes:
         if change.kind == 'dir' and change.before.kind == 'absent' and not change.path.startswith(MEMORY_ROOT):
             folders += 1
             continue
+        if change.path.startswith(generations) and change.kind == 'file':
+            inside += 1         # one line for the whole generation, below
+            continue
+        if change.library:
+            found = plan.libraries
+            lines.append(f'  generation     ~/{generation.LIB}/{found["generation"]} ({found["files"]} files: '
+                         + ', '.join(found['packages']) + f'), then ~/{change.path} switches to it from '
+                         + (found['previous'] or 'none') + f'; {len(found["changed"])} library files differ')
+            continue
         label = {'file': '', 'symlink': ' (symlink)', 'dir': '/'}[change.kind]
         lines.append(f'  {change.why:<14} ~/{change.path}{label}')
+    if inside and not any(change.library for change in plan.changes):
+        lines.append(f'  repair         ~/{generation.LIB}/{plan.libraries["generation"]} ({inside} files)')
     if folders:
         lines.append(f'  create         {folders} folders for these files')
     return lines

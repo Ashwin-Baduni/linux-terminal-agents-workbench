@@ -9,6 +9,7 @@ decision: installer-index-lock-order
 import contextlib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from fnmatch import fnmatchcase
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -16,14 +17,14 @@ import pwd
 import re
 import shutil
 
-from . import memory_rules, packages, preflight
+from . import generation, memory_rules, packages, preflight, relays
 from .desktop import Desktop, extensions_with_schema, refresh_caches
 from .fsops import Home, Unsafe
 from .manifest import load
 from .plan import UNIT_FOLDER, Context, PlanError, build, describe, masked_note
 from .stage import SAFE_HOME
-from .transaction import (STATE_DIR, Interrupted, RollbackRefused, Transaction, install_lock, latest, load_journal,
-                          rollback as undo, unfinished)
+from .transaction import (STATE_DIR, Interrupted, RollbackRefused, Transaction, install_lock, journals, latest,
+                          load_journal, rollback as undo, unfinished)
 
 SAFE_VALUE = re.compile(r'/[A-Za-z0-9_./+-]+')
 
@@ -42,6 +43,7 @@ class Options:
     packages: bool = False              # install missing Ubuntu packages and snaps
     agents: bool = False                # install missing agent CLIs
     desktop: bool = False               # GNOME settings, user units and caches
+    force_relay: bool = False           # change what a running relay reads anyway (--force-while-relay-runs)
 
 
 def account_home():
@@ -76,6 +78,66 @@ def desktop_operations(manifest, chosen, home):
     return operations
 
 
+def restarts(manifest, chosen, changed):
+    """The services to restart because a file their program reads changed: restart-on in components.toml, matched
+    against changed (home paths, library files by their lib/<package>/... path)."""
+    return {unit for name in chosen for unit, patterns in manifest.components[name].get('restart-on', {}).items()
+            if any(fnmatchcase(path, pattern) for path in changed for pattern in patterns)}
+
+
+def relay_guard(patterns, paths, home, options, log, doing):
+    """Refuse (Refused) to change, while a relay runs, a file it, its hooks or the Workspace monitor read (patterns:
+    relay-guard in components.toml), naming each relay and how to proceed. --force-while-relay-runs warns instead.
+    Returns the relays found when going ahead."""
+    touched = sorted(path for path in paths if any(fnmatchcase(path, pattern) for pattern in patterns))
+    if not touched:
+        return []
+    shown = ', '.join('~/' + path for path in touched[:3]) + (f' and {len(touched) - 3} more' if len(touched) > 3 else '')
+    try:
+        found = relays.running(home)
+    except relays.Uncertain as error:
+        unknown = (f'the installer cannot tell whether a relay is running ({error}), and this {doing} changes files a '
+                   f'running relay, its hooks or the Workspace monitor read ({shown})')
+        if options.force_relay:
+            log(f'Warning: {unknown}; going ahead (--force-while-relay-runs).')
+            return [unknown]
+        raise Refused(unknown[0].upper() + unknown[1:] + '. Make it readable and run this again, or add '
+                      '--force-while-relay-runs to go ahead anyway.') from error
+    if not found:
+        return []
+    running = '\n'.join(relays.described(found, home))
+    if options.force_relay:
+        log(f'Warning: {doing} goes ahead while a relay runs (--force-while-relay-runs), changing {shown}:\n{running}\n'
+            'That relay may fail at its next hook or reply; end it and start it again if it does.')
+        return found
+    raise Refused(f'A relay is running, and this {doing} changes files it, its hooks or the Workspace monitor read '
+                  f'({shown}):\n{running}\nEnd it first, then run this again. To go ahead anyway, add '
+                  '--force-while-relay-runs; the relay may then fail at its next hook or reply.')
+
+
+def installed(manifest, home, name):
+    """True when component name is installed in home: every file it installs (seeds and libraries aside) is in
+    place, or a completed installation listed it and at least one of those files is still there."""
+    files = [entry.target for entry in manifest.entries
+             if entry.component == name and entry.kind == 'file' and not entry.library]
+    present = [target for target in files if home.state(target).kind == 'file']
+    if files and len(present) == len(files):
+        return True
+    return bool(present) and any(journal.get('status') == 'complete' and name in journal.get('components', [])
+                                 for _, journal in journals(home))
+
+
+def followers(manifest, home, chosen):
+    """[(component, the chosen one it follows)] for components installed in home that are upgraded with one of
+    chosen (upgrade-with in components.toml) but not chosen themselves."""
+    found = []
+    for name, component in manifest.components.items():
+        leaders = [leader for leader in component.get('upgrade-with', []) if leader in chosen]
+        if name not in chosen and leaders and installed(manifest, home, name):
+            found.append((name, leaders[0]))
+    return found
+
+
 def units_for(manifest, chosen):
     return [unit for name in chosen for unit in manifest.components[name].get('units', [])]
 
@@ -93,6 +155,10 @@ class Run:
             raise Refused(f'{options.home} is your own home or contains it; staging needs a separate folder.')
         self.home = Home(options.home)
         self.chosen = self.manifest.closure(options.components or self.manifest.default)
+        # A component installed here that is upgraded with a chosen one comes along (OpenCode with the relay).
+        self.followers = followers(self.manifest, self.home, self.chosen)
+        if self.followers:
+            self.chosen = self.manifest.closure(self.chosen + [name for name, _ in self.followers])
         self.desktop = desktop or (Desktop() if options.desktop else None)
         self.agents = packages.agents_from(self.manifest.components['agents'], options.versions) \
             if 'agents' in self.chosen else []
@@ -138,21 +204,24 @@ class Run:
         values = resolve_values(self.home.root, self.options.real)
         context = Context(home=self.home, values=values, real=self.options.real, env=dict(os.environ),
                           agent_policy=self.options.agent_policy, masked=self.masked_units())
+        following = [f'{name} is installed here, so it is upgraded with {leader}' for name, leader in self.followers]
         try:
-            return build(self.manifest, context, self.chosen)
+            plan = build(self.manifest, context, self.chosen)
         except (PlanError, Unsafe) as error:
-            raise Refused(str(error)) from error
+            # Planned before anything changes: a follower that cannot be upgraded stops the whole installation.
+            raise Refused(str(error) + ''.join(f'\n({line}; nothing was changed.)' for line in following)) from error
+        plan.notes[0:0] = [line + '.' for line in following]
+        return plan
 
     def desktop_steps(self, plan):
         if not self.desktop:
             return [], [], []
         settings, skipped = self.desktop.plan_settings(desktop_operations(self.manifest, self.chosen, self.home.root))
-        changed = {c.path for c in plan.changes}
+        changed = plan.changed()
         names = [name for name in units_for(self.manifest, self.chosen) if name not in plan.masked]
         restart = {name for name in names if f'.config/systemd/user/{name}' in changed or
                    (name.endswith('.timer') and f'.config/systemd/user/{name[:-6]}.service' in changed)}
-        if changed & {'.local/share/workspace/workspace.py', '.local/bin/workspace-control'}:
-            restart.add('workspace-monitor.service')
+        restart |= restarts(self.manifest, self.chosen, changed) & set(names)
         units = self.desktop.plan_units(names, restart)
         for name in self.desktop.masked:
             plan.notes.append(masked_note(name, 'systemd reports it as masked'))
@@ -180,6 +249,10 @@ class Run:
         plan = self.plan()
         settings, units, skipped = self.desktop_steps(plan)
         self.report_plan(plan, settings, units, skipped)
+        try:
+            relay_guard(self.manifest.relay_guard, plan.changed(), self.home.root, self.options, log, 'installation')
+        except Refused as refused:
+            log(f'\n--install would stop here. {refused}')
         if problems:
             log('\nThis system is not the tested target, so --install would stop here:')
             for reason in problems:
@@ -216,9 +289,12 @@ class Run:
                           + '\n'.join('  ' + p for p in problems))
         with install_lock(self.home):
             self.refuse_unfinished()
-            # Settle every file change first: a broken setting or an unsafe symlink stops the
-            # installation before any package or agent CLI is installed.
-            memory = memory_rules.touches_memory(c.path for c in self.plan().changes)
+            # Settle every file change first: a broken setting, an unsafe symlink or a running relay whose files
+            # would change stops the installation before any package or agent CLI is installed.
+            first = self.plan()
+            warned = relay_guard(self.manifest.relay_guard, first.changed(), self.home.root, self.options, log,
+                                 'installation')
+            memory = memory_rules.touches_memory(c.path for c in first.changes)
             apt, snaps = self.missing()
             packages.install_apt(apt, log)
             packages.install_snaps(snaps, log)
@@ -236,6 +312,9 @@ class Run:
                 self.refuse_unfinished()
                 plan = self.plan()        # again, now that the agent CLIs' paths are known
                 if memory or not memory_rules.touches_memory(c.path for c in plan.changes):
+                    # Once more right before the changes: a relay may have started meanwhile.
+                    relay_guard(self.manifest.relay_guard, plan.changed(), self.home.root, self.options,
+                                (lambda *_: None) if warned else log, 'installation')
                     return self.transact(plan, apt, snaps, versions)
             memory = True                 # ~/ai-memory changed since the first plan: plan again with its lock held
 
@@ -270,17 +349,25 @@ class Run:
             self.final_notes(plan, None, versions)
             return 0
         meta = {'components': self.chosen, 'agent_policy': self.options.agent_policy, 'agents': versions,
-                'packages_installed': apt + [s['name'] for s in snaps]}
+                'packages_installed': apt + [s['name'] for s in snaps],
+                'relay_guard': self.manifest.relay_guard}       # what a rollback of it must not change under a relay
         transaction = Transaction(self.home, plan, self.desktop, meta)
         folder = transaction.prepare(settings, units)
         try:
             transaction.apply()
         except BaseException:
+            generation.tidy(self.home)
             self.report_failure(transaction.journal, folder)
             raise
         if self.options.desktop:
             for cache in refresh_caches(self.home.root, None, {c.path for c in plan.changes}):
                 log(f'Refreshed the {cache}.')
+        switched = plan.libraries and plan.libraries['previous'] != plan.libraries['generation']
+        if switched:
+            removed = generation.prune(self.home, {plan.libraries['generation'], plan.libraries['previous']})
+            if removed:
+                log(f'Removed {len(removed)} older library generation(s), keeping the one in use and the one '
+                    'before it: ' + ', '.join(removed))
         log(f'\nInstalled. Backup and journal: {folder}')
         self.final_notes(plan, folder, versions)
         return 0
@@ -382,7 +469,12 @@ def rollback(options, folder, log=print, desktop=None, keep_changed=False):
             if not options.real:
                 raise Refused('This backup also changed GNOME settings and services; roll it back from that account.')
             desktop = Desktop()
+        # A journal from before the guard has no patterns of its own: this checkout's are used.
+        patterns = journal['relay_guard'] if 'relay_guard' in journal else load().relay_guard
+        relay_guard(patterns, [step['path'] for step in journal.get('steps', []) if step.get('type') == 'path'],
+                    home.root, options, log, 'rollback')
         outcome = undo(home, target, desktop, keep_changed=keep_changed)
+        generation.tidy(home)           # a generation the rollback emptied goes, with what Python cached in it
         log(f'Rolled back {target}: {len(outcome.restored)} item(s) restored.')
         for item in outcome.left:
             log('  left in place: ' + item)

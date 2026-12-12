@@ -4,8 +4,6 @@
 Run:  tests/run.py workspace          (under a second for this file; or run it directly)
       WORKSPACE_PY=<copy> to test another copy.
 """
-import importlib.machinery
-import importlib.util
 import os
 from pathlib import Path
 import shutil
@@ -15,16 +13,14 @@ import unittest
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import support  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import workspace_loader  # noqa: E402
 
 WORKSPACE_PY = Path(os.environ.get('WORKSPACE_PY', support.home() / '.local/share/workspace/workspace.py'))
 
 
 def load():
-    loader = importlib.machinery.SourceFileLoader('workspace_under_test', str(WORKSPACE_PY))
-    spec = importlib.util.spec_from_loader('workspace_under_test', loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
+    return workspace_loader.load('workspace_under_test', WORKSPACE_PY)
 
 
 class ClickedReference(unittest.TestCase):

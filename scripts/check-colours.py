@@ -5,6 +5,7 @@
   scripts/check-colours.py PATH ...         only these files
   scripts/check-colours.py --summary        one line per file instead of one per finding
   scripts/check-colours.py --list-allowed   the allow-list with its reasons, and every inline marker
+  scripts/check-colours.py --pins PATH ...  the `allow` list that pins these files' findings today (to paste)
   scripts/check-colours.py --self-test      the check's own tests
 
 A colour literal is any of:
@@ -18,14 +19,16 @@ Where a literal may stand is listed in manifests/standards-allowlist.toml, table
   palette      the palette itself: anything
   copy         a file that cannot import the palette (tmux, GTK CSS, terminal themes): only colours the palette
                defines, and named terminal colours (the terminal's 16 slots are the palette); verified_by names the
-               test that checks each copy means the same as the palette
+               test that checks each copy means the same as the palette, and must name tests that exist
   docs         documentation quoting a colour: only colours the palette defines, so a doc never shows a stale value
   fixture      a test asserting an exact rendering: only colours the palette defines
   generated    written by a generator (named in `generator`): not scanned; the generator itself is
   third-party  taken from another project (also in manifests/third-party.toml): not scanned
-  baseline     known debt, scanned like code: at most `max` findings; more fails, fewer asks to lower `max`
+  baseline     known debt, scanned like code: only on the lines pinned in `allow`
   check        this check and its self-test data: not scanned
-Any entry may carry `max`: that many findings are tolerated for now (a ratchet that only goes down).
+Any entry may carry `allow`: the exact text of each line whose findings are tolerated for now (a text listed twice
+allows two such lines). A finding on any other line fails, and so does a pinned line that no longer has one: one
+fixed exception never makes room for a new one, and the list only shrinks. `max` (a count) is no longer read.
 A file with no entry is code: no colour literal at all. Take colours from palette.py: import it (Python), or use
 its painters pango(), tmux(), ansi(), terminal() and its constants.
 
@@ -51,7 +54,7 @@ KINDS = {
     'fixture': 'a test asserting an exact rendering: only palette colours',
     'generated': 'written by a generator (generator = its source): not scanned',
     'third-party': "another project's theme (listed in manifests/third-party.toml): not scanned",
-    'baseline': 'known debt, scanned like code: at most `max` findings',
+    'baseline': 'known debt, scanned like code: only on the lines pinned in `allow`',
     'check': "a standards check and its self-test data: not scanned",
 }
 MARKER = 'allow-colour'
@@ -180,8 +183,9 @@ def literals(name: str, text: str) -> list[tuple[int, str, str, str | None]]:
     return found
 
 
-def check_file(name: str, text: str, entry, palette: dict[str, str]):
-    """(findings, notes, markers) for one file under its allow-list entry (None: code)."""
+def check_file(name: str, text: str, entry, palette: dict[str, str], pinned=False):
+    """(findings, notes, markers) for one file under its allow-list entry (None: code). pinned: leave out the entry's
+    `allow`, so every finding shows (for --pins)."""
     kind = entry.kind if entry else 'code'
     if kind in ('palette', 'generated', 'third-party', 'check'):
         return [], [], []
@@ -217,33 +221,51 @@ def check_file(name: str, text: str, entry, palette: dict[str, str]):
                        'pango()/tmux()/ansi()/terminal())')
         problems.append(scan.Finding(name, number, what, literal, message))
     notes = []
-    limit = entry.extra.get('max') if entry else None
-    if limit is not None:
-        if len(problems) <= int(limit):
-            if len(problems) < int(limit):
-                notes.append(f'{name}: {len(problems)} finding(s), below its max of {limit}: lower max in the allow-list')
-            problems = []
-        else:
-            problems = [scan.Finding(p.path, p.line, p.kind, p.literal, p.message + f' [over the max of {limit}]')
-                        for p in problems]
+    if not pinned:
+        problems = scan.apply_pins(name, lines, problems, entry)
     if entry and entry.kind == 'copy' and not entry.extra.get('verified_by'):
         notes.append(f'{name}: a copy with no verified_by test: nothing checks that its colours mean the same')
     return problems, notes, markers
 
 
-def run(repo: Path, names: list[str], allowlist: Path):
+def missing_tests(repo: Path, verified_by: str) -> list[str]:
+    """The tests a copy's verified_by names that do not exist. It reads 'tests/x.py Class.test_a, Class.test_b (note);
+    tests/y.py': each part a test file, then the Class.test names in it (none: the file itself is the evidence)."""
+    missing = []
+    for part in re.sub(r'\([^)]*\)', '', verified_by).split(';'):   # Notes in brackets are words, not tests.
+        found = re.search(r'\S+\.py\b', part)
+        if not found:
+            missing.append(f'{part.strip()!r} names no test file')
+            continue
+        source = scan.read_text(repo / found[0])
+        if source is None:
+            missing.append(f'{found[0]} does not exist')
+            continue
+        for cls, test in re.findall(r'\b([A-Z]\w*)\.(test_\w+)', part):
+            body = re.search(rf'^class {cls}\b.*?(?=^class |\Z)', source, re.M | re.S)
+            if not body or not re.search(rf'^\s+def {test}\(', body[0], re.M):
+                missing.append(f'{found[0]} has no {cls}.{test}')
+    return missing
+
+
+def run(repo: Path, names: list[str], allowlist: Path, pinned=False):
+    """pinned=False: the allow-list's pinned lines are allowed; True: every finding, as --pins shows them."""
     entries, failures = scan.load_allowlist(allowlist, 'colour', KINDS)
     palette_text = scan.read_text(repo / PALETTE_FILE) or ''
     palette = palette_values(palette_text)
     findings, notes, markers = [], [], []
     if not palette:
         failures.append(f'{PALETTE_FILE} not found or holds no colours')
+    for entry in entries:
+        failures += [problem for problem in [scan.pin_problems(entry)] if problem]
+        if entry.kind == 'copy' and entry.extra.get('verified_by'):
+            failures += [f'{entry.path}: verified_by: {problem}' for problem in missing_tests(repo, entry.extra['verified_by'])]
     for name in names:
         path = Path(name) if Path(name).is_absolute() else repo / name
         text = scan.read_text(path)
         if text is None:
             continue
-        found, file_notes, file_markers = check_file(name, text, scan.entry_for(entries, name), palette)
+        found, file_notes, file_markers = check_file(name, text, scan.entry_for(entries, name), palette, pinned)
         findings += found
         notes += file_notes
         markers += file_markers
@@ -288,15 +310,30 @@ def self_test() -> int:
     expect('a.md', 'Time is blue `#89b4fa`, old rose `#ff00ff`.\n', 'docs', 1)
     expect('a.py', "X = '#89b4fa'  # allow-colour: fallback when the palette is missing\n", None, 0)
     expect('a.py', "X = '#89b4fa'  # allow-colour:\n", None, 1)            # A marker needs a reason.
-    expect('a.py', "A = '#111111'\nB = '#222222'\n", 'baseline', 0, {'max': 2})
-    expect('a.py', "A = '#111111'\nB = '#222222'\nC = '#333333'\n", 'baseline', 3, {'max': 2})
+    pins = {'allow': ["A = '#111111'", "B = '#222222'"]}
+    expect('a.py', "A = '#111111'\nB = '#222222'\n", 'baseline', 0, pins)                 # Each pinned line.
+    expect('a.py', "A = '#111111'\nB = '#222222'\nC = '#333333'\n", 'baseline', 1, pins)  # A new line fails...
+    expect('a.py', "A = '#111111'\nC = '#333333'\n", 'baseline', 2, pins)                # ...also when one went (C; B's pin).
+    expect('a.py', "A = '#111111'\nA = '#111111'\n", 'baseline', 1, {'allow': ["A = '#111111'"]})  # A copy of a pin.
+    expect('a.py', "A = '#111111'\nA = '#111111'\n", 'baseline', 0, {'allow': ["A = '#111111'"] * 2})
+    expect('a.py', "    A = '#111111'  \n", 'baseline', 0, {'allow': ["A = '#111111'"]})  # Spaces at the ends.
+    expect('a.py', "A = '#111111' \n", 'baseline', 2, {'allow': ["A = '#11111'"]})        # Exact text only; a stale pin.
+    expect('a.css', 'a { color: #123456; }\n', 'copy', 0, {'allow': ['a { color: #123456; }']})
     expect('a.svg', '<rect fill="#123456"/>\n', 'generated', 0)
+    assert 'allow' in scan.pin_problems(scan.Entry('a.py', 'baseline', 'test', {'max': 2})), 'max is refused'
+    cases += 1
     with tempfile.TemporaryDirectory() as folder:
         toml = Path(folder) / 'allow.toml'
         toml.write_text('[[colour]]\npath = "x"\nkind = "copy"\n')
         _, problems = scan.load_allowlist(toml, 'colour', KINDS)
         assert problems and 'reason' in problems[0], problems
-        cases += 1
+        tests = Path(folder) / 'tests'
+        tests.mkdir()
+        (tests / 't.py').write_text('class A:\n    def test_a(self):\n        pass\n\n\nclass B:\n    def test_b(self):\n'
+                                    '        pass\n')
+        assert missing_tests(Path(folder), 'tests/t.py A.test_a, B.test_b (two); tests/t.py') == []
+        assert len(missing_tests(Path(folder), 'tests/t.py A.test_b, C.test_a; tests/none.py; review')) == 4
+        cases += 3
     print(f'self-test: {cases} cases passed')
     return 0
 
@@ -309,6 +346,8 @@ def main():
     repo = args.repo.resolve()
     allowlist = args.allowlist or repo / scan.ALLOWLIST
     names = scan.targets(args)
+    if args.pins:
+        return scan.print_pins(names, lambda: run(repo, names, allowlist, pinned=True)[0], repo)
     findings, notes, markers, entries, palette, failures = run(repo, names, allowlist)
     if not args.paths:
         failures += scan.stale_entries(entries, names)

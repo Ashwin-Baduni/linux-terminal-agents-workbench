@@ -32,6 +32,7 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 |---|---|---|
 | [memory-rules-block](memory-rules-block.md) | The working rules live in one managed block of `~/ai-memory/MEMORY.md` and one note each in `~/ai-memory/rules/`; everything else in the memory is its owner's. | accepted |
 | [installer-index-lock-order](installer-index-lock-order.md) | The installer takes the index lock `ai-memory link` takes, before its own, and installs packages before files. | accepted |
+| [library-generations](library-generations.md) | The relay's and the Workspace's packages are installed as whole generations under `~/.local/share/workbench/lib/`, switched in through `lib/current`; services restart on what they read, and nothing a running relay reads is changed without `--force-while-relay-runs`. | accepted |
 
 ### The relay
 
@@ -45,6 +46,7 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 | Record | Decision | Status |
 |---|---|---|
 | [one-palette](one-palette.md) | One palette defines every colour; every word is painted by meaning. | accepted |
+| [role-catalogue](role-catalogue.md) | One role catalogue (`payload/shared/roles.toml`) names every role; the palette builds its role words from it. | accepted |
 
 ### The Workspace
 

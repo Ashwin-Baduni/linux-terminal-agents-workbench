@@ -44,7 +44,7 @@ Most new tests belong in the logic layer. Add an end-to-end test only for what o
 |---|---|
 | Any change | the suites of the parts you touched, `scripts/check-colours.py`, `scripts/check-clock.py` |
 | Installer, manifests, configuration | `tests/run.py --quick` |
-| Relay behaviour | `tests/run.py relay four safety`, for both shapes |
+| Relay behaviour | `tests/run.py relay four safety conformance legacy-split`, for both shapes |
 | Colours, dialogs, menus | `tests/run.py palette menu menu-live` |
 | Before a release | `WORKBENCH_ONLINE=1 tests/run.py --require-all --report <file>`, `scripts/check-public.py --history --patterns <private file>`, and `tests/memory/starter/starter_checks.py --patterns <private file>` |
 

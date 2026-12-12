@@ -35,7 +35,7 @@ import starter_checks as checks  # noqa: E402
 REPO = support.REPO
 RENDERED = checks.render()
 RULE = 'templates/memory/rules/visible-agents.md'
-GENERATED = 'payload/agents/relay-controls/v3/four/coder/2-your-words.md'
+GENERATED = 'templates/memory/relay-controls/v3/four/coder/2-your-words.md'
 
 
 class Repository(unittest.TestCase):
@@ -126,10 +126,10 @@ class Injected(unittest.TestCase):
 
     def test_a_symlink(self):
         (self.root / 'templates/memory/rules/linked.md').symlink_to('../repo-visibility.md')
-        (self.root / 'payload/agents/relay-controls/elsewhere').symlink_to(self.root)
+        (self.root / 'templates/memory/relay-controls/elsewhere').symlink_to(self.root)
         found = self.findings()
         self.assertFound(r'templates/memory/rules/linked\.md: a symlink', found)
-        self.assertFound(r'payload/agents/relay-controls/elsewhere: a symlink', found)
+        self.assertFound(r'templates/memory/relay-controls/elsewhere: a symlink', found)
 
     def test_a_link_to_a_note_that_does_not_ship(self):
         self.append(RULE, '\nSee [[user-profile]] and [the machine](../machine.md).\n', reviewed=True)

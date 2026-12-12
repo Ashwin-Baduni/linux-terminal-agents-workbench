@@ -4,7 +4,6 @@ Run: tests/run.py four (under a second for this file; or run it directly).
 
 The first 18 tests cover the routing rules; a reply names the message it answers. The rest cover the bugs a review
 by Codex reproduced, and the contract the policy shares with the pair."""
-import importlib.util
 import itertools
 import os
 from pathlib import Path
@@ -14,18 +13,16 @@ import sys
 import tempfile
 import unittest
 
-import importlib.machinery
 import types
 
 # Since 2026-12-09 (integration) the four-agent core lives inside agent-pair, its names prefixed FOUR_; this test sees
 # it under its old module names. AGENT_PAIR_UNDER_TEST picks the file (default: the integration copy beside tests/).
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import support  # noqa: E402
+from relay.legacy_split import relay_loader  # noqa: E402
 
 MODULE = Path(os.environ.get('AGENT_PAIR_UNDER_TEST', support.home() / '.local/bin/agent-pair'))
-_loader = importlib.machinery.SourceFileLoader('agent_pair_four', str(MODULE))
-_pair = importlib.util.module_from_spec(importlib.util.spec_from_loader('agent_pair_four', _loader))
-_loader.exec_module(_pair)
+_pair = relay_loader.load(MODULE, 'agent_pair_four')
 policy = types.SimpleNamespace(FourPolicy=_pair.FourPolicy, ROLES=_pair.FOUR_ROLES, DUPLICATE=_pair.FOUR_DUPLICATE,
                                CRASH_POINTS=_pair.FOUR_CRASH_POINTS, REVIEW_AFTER=_pair.FOUR_REVIEW_AFTER)
 
@@ -579,10 +576,13 @@ class PolicyTest(unittest.TestCase):
         self.assertEqual(self.c.human_answered('answer-1', 'It is in Bitwarden.'), policy.DUPLICATE)
         self.assertEqual(len([m for m in self.c.outbox() if m['kind'] == 'answer']), 1)
 
-    CHILD = ('import importlib.machinery, importlib.util, os, sys\n'
-             'loader = importlib.machinery.SourceFileLoader("agent_pair_four", sys.argv[1])\n'
-             'm = importlib.util.module_from_spec(importlib.util.spec_from_loader("agent_pair_four", loader))\n'
-             'loader.exec_module(m)\n'
+    # -I drops PYTHONDONTWRITEBYTECODE, so the child says it itself: a bytecode cache beside the staged agent-pair
+    # (~/.local/bin/__pycache__) broke the repo suite's checks of that folder when it ran after this one.
+    CHILD = ('import os, sys\n'
+             'sys.dont_write_bytecode = True\n'
+             'sys.path.insert(0, sys.argv[5])\n'
+             'import relay_loader\n'
+             'm = relay_loader.load(sys.argv[1], "agent_pair_four")\n'
              'p = m.FourPolicy(sys.argv[2], now=lambda: 2_000_000.0)\n'
              'p.crash_at = lambda where: os._exit(17) if where == sys.argv[4] else None\n'
              'p.reply("stop-9", "orchestrator", int(sys.argv[3]), "Plan: raise the limit.\\nPAIR-HANDOFF")\n')
@@ -601,7 +601,8 @@ class PolicyTest(unittest.TestCase):
                 # -B: -I ignores PYTHONDONTWRITEBYTECODE, and a cache written beside the staged agent-pair would make
                 # the repository's staged-file checks fail when they run after this suite.
                 child = subprocess.run([sys.executable, '-I', '-B', '-c', self.CHILD, str(MODULE), str(path),
-                                        str(task['id']), point], capture_output=True, text=True, timeout=30)
+                                        str(task['id']), point, str(Path(relay_loader.__file__).parent)],
+                                       capture_output=True, text=True, timeout=30)
                 self.assertEqual(child.returncode, 17, child.stderr)
                 again = policy.FourPolicy(path, now=self.clock)
                 self.assertEqual(self.dump(again.db), before)

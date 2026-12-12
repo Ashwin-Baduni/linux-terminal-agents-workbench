@@ -14,7 +14,7 @@ import os
 from pathlib import Path, PurePosixPath
 import stat
 
-from . import memory_rules
+from . import generation, memory_rules
 from .fsops import Home, State, Unsafe, sha
 
 STATE_DIR = PurePosixPath('.local/state/workbench')
@@ -103,6 +103,8 @@ class Transaction:
                     'why': change.why, 'keep_if_changed': change.keep_if_changed}
             if change.block:
                 step['block'] = change.block        # the memory rules region: a receipt, and a region rollback
+            if change.library:
+                step['library'] = change.library    # the generation checked before the switch, and the one before
             if before.kind == 'file':
                 data = self.home.read(change.path)
                 if sha(data) != before.sha256:
@@ -157,6 +159,8 @@ class Transaction:
             if change.kind == 'dir':
                 self.home.mkdir(change.path, change.mode)
             elif change.kind == 'symlink':
+                if change.library:              # lib/current switches only to a complete generation that compiles
+                    generation.check(self.home, change.library)
                 self.home.symlink(change.path, change.link)
             else:
                 self.home.write(change.path, change.data, change.mode)
@@ -183,6 +187,8 @@ class Recovery:
     settings: list = field(default_factory=list)    # GNOME settings to set back
     units: list = field(default_factory=list)       # {unit, stop, disable, restart}
     problems: list = field(default_factory=list)    # changes made since, which a rollback would overwrite
+    # What makes the rollback impossible whatever is kept: --keep-changed does not waive these.
+    blockers: list = field(default_factory=list)
     left: list = field(default_factory=list)        # things deliberately left as they are
     restored: list = field(default_factory=list)
 
@@ -201,6 +207,14 @@ def _path(home, step, partial, plan):
     if current == before:
         return
     if current == after or (after.kind == 'dir' and current.kind == 'dir'):
+        library = step.get('library') or {}
+        if library.get('previous') and not generation.complete(home, library['previous'], library['previous_files']):
+            # Not a change made since, which --keep-changed may keep: going on would leave current on the
+            # generation in use while removing its files.
+            plan.blockers.append(f'~/{step["path"]}: the library generation it pointed to before, '
+                                 f'{library["previous"]}, is no longer kept (an installation keeps the one in use and '
+                                 'the one before it), so this rollback cannot switch back to it')
+            return
         if 'blob' in step:
             try:
                 _blob(home, step)
@@ -378,6 +392,14 @@ def preflight(home, journal, desktop):
             _setting(desktop, step, plan)
         elif step['type'] == 'unit':
             _unit(desktop, step, plan, number == in_flight, step['unit'] in intended)
+    # Before any library file goes, the generation in use must be known; a lib/current the installer cannot place
+    # could be the one the launchers use, and --keep-changed does not waive that.
+    if any(generation.inside_generation(step['path']) and step['before'].get('kind') == 'absent'
+           for step in plan.paths):
+        try:
+            generation.active(home)
+        except generation.LibraryError as error:
+            plan.blockers.append(f'{error} This rollback would remove library files, so nothing was restored.')
     return plan
 
 
@@ -390,6 +412,8 @@ def restore(home, journal, desktop, automatic=False, keep_changed=False, progres
     stopped or disabled. plan is a Recovery already worked out by preflight().
     """
     plan = plan or preflight(home, journal, desktop)
+    if plan.blockers:                            # before anything changes, whatever is kept or automatic
+        raise RollbackRefused(plan.blockers)
     if plan.problems and not (automatic or keep_changed):
         raise RollbackRefused(plan.problems)
     if keep_changed:
@@ -416,6 +440,15 @@ def restore(home, journal, desktop, automatic=False, keep_changed=False, progres
         if 'region' in step:                      # also for an index the installation created: it stays
             home.write(step['path'], step['region'], State.from_dict(step['current']).mode)
         elif before.kind == 'absent':
+            in_use = False
+            if generation.inside_generation(step['path']):   # only a library file asks which generation is in use
+                try:
+                    in_use = generation.in_use(home, step['path'])
+                except generation.LibraryError as error:     # current changed meanwhile to something unplaceable
+                    raise Unsafe(f'{error} ~/{step["path"]} was left as it is; run the rollback again.') from error
+            if in_use:
+                plan.left.append(f'~/{step["path"]} (part of the library generation in use, so it stays)')
+                continue
             index = None if 'block' in step else _linked_from(home, indexes, step['path'])
             if index:
                 plan.left.append(f'~/{step["path"]} (~/{index} still links to it, so it stays)')
@@ -489,9 +522,9 @@ def rollback(home, folder, desktop=None, keep_changed=False):
         # Decided before anything changes: a refusal leaves the journal as it was, and the services this
         # attempt will bring back are recorded, so a retry restarts those and no service the user stopped.
         plan = preflight(home, journal, desktop)
-        if plan.problems and not keep_changed:
+        if plan.blockers or (plan.problems and not keep_changed):
             journal['rollbacks'].pop()
-            raise RollbackRefused(plan.problems)
+            raise RollbackRefused(plan.blockers + (plan.problems if not keep_changed else []))
         attempt['services'] = [a['unit'] for a in plan.units if a['restart'] or a['start']]
         journal['status'] = 'rolling-back'
         save()

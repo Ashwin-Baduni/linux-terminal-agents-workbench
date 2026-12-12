@@ -6,10 +6,10 @@ Sources of the expected outcomes: the Codex audit of 2026-12-12, round 1 section
 defects), round 2 (D4, the ladder rule) and the review of the conformance suite. Every case is synthetic: made-up
 words, neutral pane names (Agent 1..4), markers like MARK-1, invented timing. This module imports nothing but the
 format, so no expected outcome comes from the code under test."""
-from conformance_format import (Answer, Behave, Compact, Count, Drafts, Escalated, Exactly, Fail, FirstOf, Got, Hidden,
-                                Human, Life, NeverGot, NoDelivery, NoDraftState, NoOutcome, NotSettledBy, Outcome, OwnTurn,
-                                QuestionAnswer, Refused, ReminderHolds, Reply, Rungs, Scenario, Selected, Settled, Tick,
-                                Work)
+from conformance_format import (Answer, Behave, Compact, Count, Deliveries, Drafts, Escalated, Exactly, Fail, FirstOf,
+                                Got, Hidden, Human, Life, NeverGot, NoDelivery, NoDraftState, NoOutcome, NotSettledBy,
+                                Outcome, OwnTurn, QuestionAnswer, Refused, ReminderHolds, Reply, Rungs, Scenario, Selected,
+                                Settled, Tick, Work)
 
 # --- the topologies, as data ---------------------------------------------------------------------------------------
 # Written by hand from the design (one relay, two shapes; a synthetic third with renamed roles for the next engine).
@@ -167,12 +167,7 @@ case(name='four_failed_delivery_is_not_settled_by_an_unrelated_turn', shape='fou
              Tick(1, label='after')),
      expected=(Got('orchestrator', has=('MARK-BEHIND',), after='human', by='compact'),
                NotSettledBy('MARK-FAILED', ('human', 'rebrief-reply')),
-               NeverGot(('MARK-HUMAN', 'MARK-PRIVATE'))),
-     known_fault='the inbox stays blocked by the failed message until the reply to the re-brief, which the journal takes '
-                 'as its answer (FourRoute3.answered falls back to any message in flight)',
-     legacy_observed=(Got('orchestrator', has=('MARK-BEHIND',), after='compact', by='rebrief-reply'),
-                      Settled('MARK-FAILED', by='rebrief-reply'),
-                      NeverGot(('MARK-HUMAN', 'MARK-PRIVATE'))))
+               NeverGot(('MARK-HUMAN', 'MARK-PRIVATE'))))
 
 case(name='pair_failed_delivery_is_not_settled_by_an_unrelated_turn', shape='pair',
      finding='audit 1', title="A round whose turn failed is not answered by the human's turn or by the reply to a later "
@@ -183,11 +178,7 @@ case(name='pair_failed_delivery_is_not_settled_by_an_unrelated_turn', shape='pai
              Compact('coder', label='compact'),
              Reply('coder', 'Back and standing by. MARK-UNRELATED', label='rebrief-reply'),
              Tick(1, label='after')),
-     expected=(NotSettledBy('MARK-FAILED', ('human', 'rebrief-reply')), NeverGot(('MARK-HUMAN', 'MARK-PRIVATE'))),
-     known_fault="a substantive reply to the re-brief is taken as the coder's report on the open round",
-     legacy_observed=(Settled('MARK-FAILED', by='rebrief-reply'),
-                      Got('orchestrator', has=('MARK-UNRELATED',), sender='coder', after='compact'),
-                      NeverGot(('MARK-HUMAN', 'MARK-PRIVATE'))))
+     expected=(NotSettledBy('MARK-FAILED', ('human', 'rebrief-reply')), NeverGot(('MARK-HUMAN', 'MARK-PRIVATE'))))
 
 # === audit 2 · an escalation quotes only what was addressed to its reader (round 2, D4) ===============================
 
@@ -226,14 +217,7 @@ case(name='four_ladder_quotes_only_addressed_parts', shape='four', finding='audi
                NeverGot(('MARK-PRE', 'MARK-NOTE', 'MARK-ASKED', 'MARK-PRIVATE')),
                NeverGot(('MARK-OTHER-ITEM', 'MARK-UNSENT'), kind='escalation'),
                NeverGot(('MARK-QUOTABLE', 'MARK-OTHER-ITEM', 'MARK-UNSENT'), to='orchestrator'),
-               NeverGot(('MARK-QUOTABLE', 'MARK-OTHER-ITEM', 'MARK-UNSENT'), to='researcher')),
-     known_fault="the lead's note quotes the holder's whole latest relay turn as its last words, here a part never "
-                 'confirmed delivered, and the note about an undelivered message quotes that part to the top '
-                 '(policy.py _climb and delivery_unsure)',
-     legacy_observed=(Rungs('MARK-REQ1', ('coder', 'coder', 'auditor', 'orchestrator')),
-                      Got('auditor', kind='escalation', has=('{#MARK-REQ1}', 'MARK-UNSENT')),
-                      Got('orchestrator', kind='escalation', has=('MARK-UNSENT',)),
-                      NeverGot(('MARK-ASKED', 'MARK-PRIVATE'))))
+               NeverGot(('MARK-QUOTABLE', 'MARK-OTHER-ITEM', 'MARK-UNSENT'), to='researcher')))
 
 case(name='four_ladder_never_quotes_a_held_draft', shape='four', finding='audit 2',
      title='A held draft addressed to the lead about the very item is never quoted to it, or to anyone, when the '
@@ -248,10 +232,7 @@ case(name='four_ladder_never_quotes_a_held_draft', shape='four', finding='audit 
              Tick(40, label='silence')),
      expected=(Outcome('draft', 'held', role='coder'), NeverGot(('MARK-HELD', 'MARK-HELD-2')),
                Rungs('MARK-REQ', ('coder', 'coder', 'auditor', 'orchestrator'), forbidden=('MARK-HELD', 'MARK-HELD-2')),
-               Got('auditor', kind='escalation', has=('{#MARK-REQ}',))),
-     known_fault="the lead's note quotes the held draft as the holder's last words",
-     legacy_observed=(Outcome('draft', 'held', role='coder'), Rungs('MARK-REQ', ('coder', 'coder', 'auditor', 'orchestrator')),
-                      Got('auditor', kind='escalation', has=('{#MARK-REQ}', 'MARK-HELD'))))
+               Got('auditor', kind='escalation', has=('{#MARK-REQ}',))))
 
 # === audits 2 and 3 · a loop between the auditor and the coder ======================================================
 
@@ -269,9 +250,7 @@ case(name='four_loop_warning_quotes_no_conversation', shape='four', finding='aud
      title='The top hears that the auditor and the coder loop, without quotes of their messages to each other.',
      events=LOOP_EVENTS,
      expected=(Got('orchestrator', kind='escalation', after='c2'),
-               NeverGot(('MARK-A1', 'MARK-A2', 'MARK-C1', 'MARK-C2', 'MARK-C3'), to='orchestrator')),
-     known_fault="the loop warning quotes the last message of each side of the link to the top (policy.py _loop)",
-     legacy_observed=(Got('orchestrator', kind='escalation', has=('MARK-A2', 'MARK-C3')),))
+               NeverGot(('MARK-A1', 'MARK-A2', 'MARK-C1', 'MARK-C2', 'MARK-C3'), to='orchestrator')))
 
 case(name='four_loop_held_result_keeps_its_request_open', shape='four', finding='audit 3',
      title="A result the loop check holds back does not close its request: the issuer never saw it.",
@@ -356,9 +335,10 @@ case(name='four_blocked_inbox_is_escalated', shape='four', finding='audit 5',
              Tick(30, label='silence')),
      expected=(Escalated(after='human', minutes=30, about='MARK-FAILED', holder='orchestrator', to='human'),),
      known_fault='a message in flight to the holder counts as cover for all its work (policy.py covered), so the '
-                 'ladder never starts and nobody is told',
-     legacy_observed=(Escalated(after='human', minutes=30, about='MARK-FAILED', holder='orchestrator', happened=False),
-                      NoDelivery('orchestrator', after='human')))
+                 'ladder never starts; the human taking over releases the inbox (the mail queued behind is typed) and '
+                 'the strip names the item at that moment, but nobody is told afterwards',
+     legacy_observed=(Escalated(after='limit', minutes=30, about='MARK-FAILED', holder='orchestrator'),
+                      Escalated(after='human', minutes=30, about='MARK-FAILED', holder='orchestrator', happened=False)))
 
 case(name='four_retry_is_not_a_quiet_holder', shape='four', finding='audit 5',
      title="While a coder's turn waits for its usage-limit retry, the relay does not check in on it as a quiet holder or "
@@ -536,9 +516,7 @@ case(name='four_hidden_line_teaches_addressed_parts', shape='four', finding='aud
      events=(Reply('orchestrator', PLAN, label='plan'),
              Reply('auditor', 'PAIR-REQUEST coder\nCreate alpha.txt MARK-1', label='ask'),
              Human('auditor', 'How is it going? MARK-ASKED', reply='Fine. MARK-PRIVATE', label='human')),
-     expected=(Hidden('human', has=('PAIR-FYI',)),),
-     known_fault='the hook uses the version-2 line for every four-agent relay (agent-pair human_context)',
-     legacy_observed=(Hidden('human', has=('reaches no other agent',), lacks=('PAIR-FYI',)),))
+     expected=(Hidden('human', has=('PAIR-FYI',)),))
 
 case(name='pair_hidden_line_says_where_the_answer_goes', shape='pair', finding='audit 10',
      title="The line added to what the human types to the coder says its answer stays with the human and how to pass "
@@ -552,9 +530,7 @@ case(name='four_unknown_protocol_is_refused', shape='four', finding='audit 10', 
      title='A saved four-agent relay with a protocol number this program does not know is refused before anything '
            'changes, not run under other rules.',
      events=(),
-     expected=(Refused(True),),
-     known_fault='every four-agent protocol of 3 or more is run as version 3 (agent-pair policy_for)',
-     legacy_observed=(Refused(False), Got('orchestrator', kind='task')))
+     expected=(Refused(True),))
 
 # === the two smaller defects: answers to questions ====================================================================
 
@@ -564,9 +540,7 @@ case(name='four_answer_with_an_invalid_question_number_is_refused', shape='four'
      events=(Reply('orchestrator', 'PAIR-ASK\nShould the export include archived rows? MARK-Q', label='ask'),
              Answer('Yes, include them. MARK-ANS', question='id:999', label='answer'),
              Tick(1, label='after')),
-     expected=(NeverGot(('MARK-ANS',)),),
-     known_fault='an unknown explicit question number falls through to a message for the orchestrator',
-     legacy_observed=(Got('orchestrator', has=('MARK-ANS',), kind='answer'),))
+     expected=(NeverGot(('MARK-ANS',)),))
 
 case(name='four_second_answer_keeps_the_first', shape='four', finding='small: second answer',
      title='A second answer to a question already answered does not overwrite the saved answer.',
@@ -575,9 +549,7 @@ case(name='four_second_answer_keeps_the_first', shape='four', finding='small: se
              Reply('orchestrator', 'PAIR-NOTHING', label='noted'),
              Answer('No, leave them out. MARK-SECOND', question='MARK-Q', label='second'),
              Tick(1, label='after')),
-     expected=(QuestionAnswer('MARK-Q', has=('MARK-FIRST',), lacks=('MARK-SECOND',)),),
-     known_fault='the second answer overwrites the saved one',
-     legacy_observed=(QuestionAnswer('MARK-Q', has=('MARK-SECOND',)),))
+     expected=(QuestionAnswer('MARK-Q', has=('MARK-FIRST',), lacks=('MARK-SECOND',)),))
 
 # === usage change 1 · an issuer may FYI work it issued ================================================================
 
@@ -591,6 +563,63 @@ case(name='four_issuer_may_fyi_work_it_issued', shape='four', finding='fault: is
      known_fault='an FYI may name only work the sender holds, so the issuer of the plan is refused',
      legacy_observed=(Outcome('correction', 'held', role='orchestrator', why_has=('not a request you hold',)),
                       NeverGot(('MARK-CORR',))))
+
+# === PAIR-DONE in the top's reply to the human ========================================================================
+# The human asks the four's orchestrator to end the relay, and its reply ends with PAIR-DONE, which the relay ignored
+# because the turn was the human's. The top's PAIR-DONE ends the relay whoever started the turn; the rest of that turn
+# is the human's and reaches no agent.
+
+case(name='pair_done_in_a_reply_to_the_human_ends_the_relay', shape='pair', finding='fault: done in a reply to the human',
+     title="PAIR-DONE at the end of the orchestrator's reply to the human ends the relay, once: nothing reaches the coder "
+           'afterwards, and neither what the human typed nor the rest of that reply reaches it.',
+     events=(Reply('orchestrator', 'Create alpha.txt MARK-1', label='ask'),
+             Reply('coder', 'Created alpha.txt MARK-2', label='report'),
+             Human('orchestrator', 'End the relay, I am rebooting. MARK-ASKED',
+                   reply='Ending it now. MARK-PRIVATE\n\nPAIR-DONE', label='human'),
+             OwnTurn('coder', 'Also: the tests pass. MARK-LATE', label='late'),
+             Tick(2, label='after')),
+     expected=(Outcome('human', 'done', role='orchestrator'), NoOutcome('late', 'done'), NoOutcome('after', 'done'),
+               Life('stopped'), NeverGot(('MARK-ASKED', 'MARK-PRIVATE', 'MARK-LATE')),
+               Deliveries('coder', 0, kind='work', after='report'), Deliveries('orchestrator', 0, kind='work', after='report')))
+
+case(name='four_done_in_a_reply_to_the_human_ends_the_relay', shape='four', finding='fault: done in a reply to the human',
+     title="PAIR-DONE in the orchestrator's reply to the human ends the relay, once: no agent gets work afterwards, and "
+           'neither what the human typed nor the private part of that reply reaches any agent.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST researcher\nLook up the sizes. MARK-R', label='ask'),
+             Reply('researcher', 'PAIR-REPLY\nSizes: 3 GB. MARK-RR', label='answered'),
+             Human('orchestrator', 'End the relay, I am rebooting. MARK-ASKED',
+                   reply='Ending it now. MARK-PRIVATE\n---\nPAIR-DONE\nThanks, all: we stop for a reboot. MARK-CLOSE',
+                   label='human'),
+             OwnTurn('coder', 'PAIR-FYI auditor\nAlso: the tests pass. MARK-LATE', label='late'),
+             Tick(2, label='after')),
+     expected=(Outcome('human', 'done', role='orchestrator'), NoOutcome('late', 'done'), NoOutcome('after', 'done'),
+               Life('stopped'), NeverGot(('MARK-ASKED', 'MARK-PRIVATE', 'MARK-LATE')),
+               *(Deliveries(role, 0, kind='work', after='answered')
+                 for role in ('orchestrator', 'researcher', 'auditor', 'coder'))))
+
+# === four agents may start without a task =============================================================================
+
+case(name='four_without_a_task_hears_once_that_the_relay_is_ready', shape='four', finding='feature: optional task',
+     task='', ready=False,
+     title='Four agents started with a blank task: after the last READY the orchestrator hears once that the relay is '
+           'ready, and nothing more for a duplicate READY or a re-brief; what the human and the orchestrator said before '
+           'the last READY stays with the human.',
+     events=(Reply('orchestrator', 'READY', label='ready-top'),
+             Human('orchestrator', 'What will you do first? MARK-EARLY', reply='I wait for the relay. MARK-EARLY-REPLY',
+                   label='early'),
+             Reply('researcher', 'READY', label='ready-researcher'),
+             Reply('auditor', 'READY', label='ready-auditor'),
+             Reply('coder', 'READY', label='last-ready'),
+             Reply('orchestrator', 'PAIR-NOTHING', label='nothing'),
+             OwnTurn('coder', 'READY', label='ready-again'),
+             Compact('auditor', label='rebrief'),
+             Reply('auditor', 'READY', label='rebrief-ready'),
+             Tick(2, label='after')),
+     expected=(Deliveries('orchestrator', 0, after='start', by='ready-auditor'),       # its brief only, until then
+               Deliveries('orchestrator', 1, sender='relay', after='ready-auditor', by='last-ready'),
+               Deliveries('orchestrator', 0, after='last-ready'),                      # no repeat, no invented task
+               Deliveries('coder', 0, after='last-ready', by='ready-again'),
+               NeverGot(('MARK-EARLY', 'MARK-EARLY-REPLY')), Life('running')))
 
 # === the synthetic third topology: data for the next engine ===========================================================
 
@@ -749,6 +778,9 @@ FINDINGS = {
     'fault: issuer FYI refused': ['four_issuer_may_fyi_work_it_issued'],
     'fault: stale compaction reminder': ['four_compaction_reminder_is_current'],
     'fault: ladder quote (D4)': ['four_ladder_quotes_only_addressed_parts', 'four_ladder_never_quotes_a_held_draft'],
+    'fault: done in a reply to the human': ['pair_done_in_a_reply_to_the_human_ends_the_relay',
+                                            'four_done_in_a_reply_to_the_human_ends_the_relay'],
+    'feature: optional task': ['four_without_a_task_hears_once_that_the_relay_is_ready'],
 }
 
 # The cases written ahead for an engine that does not exist yet: the only ones no engine may run. Any other case

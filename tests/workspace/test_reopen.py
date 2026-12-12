@@ -5,8 +5,6 @@ a throwaway home folder: no tokens, and open Workspaces are not touched.
 Run:  tests/run.py workspace        (about a minute; or run this file directly)
       WORKSPACE_PY=… AGENT_PAIR=… to test other copies.
 """
-import importlib.machinery
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -25,6 +23,8 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import support  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import workspace_loader  # noqa: E402
 
 STAGE = support.home()   # the staged home, never the real one
 WORKSPACE_PY = Path(os.environ.get('WORKSPACE_PY', STAGE / '.local/share/workspace/workspace.py'))
@@ -41,12 +41,7 @@ time.sleep(100000)
 '''
 
 
-def load(name, path):
-    loader = importlib.machinery.SourceFileLoader(name, str(path))
-    spec = importlib.util.spec_from_loader(name, loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
+load = workspace_loader.load
 
 
 def wait_for(check, timeout=15, what='condition'):
@@ -78,6 +73,9 @@ class Reopen(unittest.TestCase):
         (bin_dir / 'workspace-control').write_text(f'#!/bin/sh\nexec {sys.executable} {shlex.quote(str(WORKSPACE_PY))} "$@"\n')
         for path in bin_dir.iterdir():
             path.chmod(0o755)
+        # workspace.py and agent-pair import their packages from the home they run in (~/.local/share/workbench/lib);
+        # this home lends the staged one's.
+        workspace_loader.link_library(self.home, STAGE)
         self.socket = str(self.tmp / 'socket')
         self.env = {key: value for key, value in os.environ.items() if key not in ('TMUX', 'TMUX_PANE')}
         self.env.update(HOME=str(self.home), PATH=str(bin_dir) + ':' + os.environ['PATH'],

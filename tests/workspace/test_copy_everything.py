@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Tests for Right-click → Copy everything (workspace.py), on a disposable tmux server."""
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -13,10 +12,10 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import support  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import workspace_loader  # noqa: E402
 
-spec = importlib.util.spec_from_file_location('workspace', support.home() / '.local/share/workspace/workspace.py')
-w = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(w)
+w = workspace_loader.load('workspace', support.home() / '.local/share/workspace/workspace.py')
 
 
 def line(**record):

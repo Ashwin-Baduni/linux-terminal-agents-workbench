@@ -42,7 +42,7 @@ Working on a shared machine: run one shell action per command. Never chain a del
 
 ```bash
 tests/run.py --quick                  # every suite but the slow relay one, in a scratch home
-tests/run.py relay four safety conformance   # when relay behaviour changes
+tests/run.py relay four safety conformance legacy-split   # when relay behaviour changes
 WORKBENCH_ONLINE=1 tests/run.py --require-all --report <file>   # before a release: every suite, release mode
 scripts/check-colours.py              # S3, S4 (--self-test checks the check itself)
 scripts/check-clock.py                # S5

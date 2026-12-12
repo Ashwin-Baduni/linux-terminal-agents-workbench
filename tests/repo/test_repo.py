@@ -23,6 +23,12 @@ MANIFEST = load(REPO)
 REAL_HOME = pwd.getpwuid(os.getuid()).pw_dir
 
 
+def staged_at(entry):
+    """Where an entry's file sits in the staged home: a library file in the generation lib/current names
+    (installer/generation.py), every other entry at its target."""
+    return entry.live if entry.library else entry.target
+
+
 def scratch(test):
     folder = Path(tempfile.mkdtemp(prefix='workbench-repo-'))
     test.addCleanup(shutil.rmtree, folder, ignore_errors=True)
@@ -90,7 +96,7 @@ class Staged(unittest.TestCase):
 
     def test_every_entry_landed(self):
         for entry in MANIFEST.select(list(MANIFEST.components)):
-            path = HOME / entry.target
+            path = HOME / staged_at(entry)
             if entry.kind == 'merge':
                 continue
             if entry.kind == 'link':
@@ -108,7 +114,7 @@ class Staged(unittest.TestCase):
         for entry in MANIFEST.select(list(MANIFEST.components)):
             if not entry.source or entry.kind == 'merge':
                 continue
-            data = (HOME / entry.target).read_bytes()
+            data = (HOME / staged_at(entry)).read_bytes()
             self.assertFalse(set(TOKEN.findall(data)) & {n.encode() for n in MANIFEST.placeholders}, entry.target)
             if entry.render and b'@HOME@' in (REPO / entry.source).read_bytes():
                 self.assertIn(str(HOME).encode(), data, entry.target)
@@ -225,7 +231,7 @@ class MemoryTemplates(unittest.TestCase):
         template = (REPO / 'templates/memory/MEMORY.md').read_text()
         self.assertEqual((home / 'ai-memory/MEMORY.md').read_text(), template)
         self.assertEqual(sorted(p.name for p in (home / 'ai-memory').iterdir()),
-                         ['MEMORY.md', 'projects', 'repo-visibility.md', 'rules'])
+                         ['MEMORY.md', 'global', 'projects', 'repo-visibility.md', 'rules'])
         self.assertEqual(sorted(p.name for p in (home / 'ai-memory/rules').iterdir()),
                          sorted(p.name for p in (REPO / 'templates/memory/rules').iterdir()))
         folder = home / 'Project'

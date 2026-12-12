@@ -4,8 +4,6 @@
 Run:  tests/run.py relay        (several minutes; or run this file directly)
 """
 import atexit
-import importlib.machinery
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -23,6 +21,7 @@ import uuid
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import support  # noqa: E402
+from relay.legacy_split import relay_loader  # noqa: E402
 
 STAGE = support.home()
 PAIR = STAGE / '.local/bin/agent-pair'
@@ -37,11 +36,8 @@ CONF = STAGE / '.config/tmux/workspace.conf'
 
 
 def load_pair_module():
-    loader = importlib.machinery.SourceFileLoader('agent_pair', str(PAIR))
-    spec = importlib.util.spec_from_loader('agent_pair', loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
+    """A fresh relay from the staged home: its names, read and replaced where they are defined (relay_loader)."""
+    return relay_loader.load(PAIR, 'agent_pair')
 
 
 class PairTest(unittest.TestCase):

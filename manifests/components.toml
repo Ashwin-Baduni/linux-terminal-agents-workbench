@@ -6,11 +6,22 @@
 #              a snap is {name, classic}
 #   cli        agent command-line tools installed with their vendors' installers when missing
 #   units      systemd user units enabled after installing
+#   restart-on {unit = [home paths]}: what the unit's running program reads; an installation that changes one
+#              restarts it (globs; a library file by its path in lib/<package>/, whatever generation holds it)
 #   gsettings  GNOME settings applied (see the file for its operations)
 #   optional   left out of the default set; chosen with --only
+#   upgrade-with  [components]: once installed here (a completed installation listed it, or all its files are in
+#              place), it is upgraded whenever one of these is, chosen or not
 
 format = 1
 default = ["terminal", "workspace", "agents", "memory", "clipboard", "gnome-look"]
+
+# What a running relay, the hooks the agents run for it, or the Workspace monitor read. An installation or
+# rollback that changes one of these refuses while a relay is running (a live relay process and a status that
+# is not stopped); --force-while-relay-runs goes ahead with a warning. Notes, memory and documents are not here.
+relay-guard = [".local/bin/agent-pair", ".local/share/agent-pair/**", ".local/bin/workspace-control",
+               ".local/share/workspace/workspace.py", ".local/share/workspace/palette.py",
+               ".local/share/workspace/roles.toml", ".local/share/workbench/lib/**", ".claude/settings.json"]
 
 # The tested target. Elsewhere the installer stops with an explanation.
 [supported]
@@ -37,6 +48,11 @@ summary = "Mouse-driven tmux workspace for two agents, with Directory, menus and
 requires = ["terminal"]
 apt = ["tmux", "zenity", "htop", "meld", "libnotify-bin", "python3-gi", "gir1.2-adw-1"]  # GTK 4 for the own dialog
 units = ["workspace-monitor.service", "workspace-save.timer"]
+# The monitor runs workspace.py (through workspace-control), which loads palette.py and its role catalogue, and
+# imports the wb_workspace package.
+restart-on = { "workspace-monitor.service" = [".local/share/workspace/workspace.py", ".local/bin/workspace-control",
+                                              ".local/share/workspace/palette.py", ".local/share/workspace/roles.toml",
+                                              ".local/share/workbench/lib/wb_workspace/**"] }
 gsettings = "payload/workspace/gsettings.json"
 
 [component.agents]
@@ -74,6 +90,8 @@ summary = "OpenCode as a pair agent: its wrapper, a bubblewrap sandbox and the r
 requires = ["agents", "memory"]
 apt = ["bubblewrap", "npm"]
 optional = true
+# Its sandbox must bind what the relay launcher imports: a new launcher without a new sandbox breaks its hook.
+upgrade-with = ["agents"]
 
 [component.memory]
 summary = "Shared memory for Claude Code and Codex: an empty index with the working rules, the ai-memory helper and local snapshots"

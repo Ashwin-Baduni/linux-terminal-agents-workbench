@@ -22,11 +22,12 @@ function Entity:click(event, up)
 end
 
 -- The buttons take the bottom row in place of yazi's file details, so the top row has the whole width for
--- the folder's path. In the Workspace colours: Up green, Actions rose, Close red.
+-- the folder's path. In the Workspace colours: Up green, Actions rose, Close amber (a button that leaves things as
+-- they are, like the dialogs' Close; red means needs you).
 local BUTTONS = {
 	{ label = " ↑ Up ", action = "leave", colour = "#a6e3a1" },
 	{ label = " ⋯ Actions ", action = "actions", colour = "#ff91c8" },
-	{ label = " ✕ Close ", action = "close", colour = "#ff5555" },
+	{ label = " ✕ Close ", action = "close", colour = "#f9e2af" },
 }
 
 function Status:redraw()

@@ -362,9 +362,10 @@ def sandbox_command(roots, cwd, socket_dir, command, environment, hosts=(), ro_r
         args += ['--ro-bind-try', str(path), str(path)]
     for path in state:
         args += ['--bind', str(path), str(path)]
-    # The agent-pair relay's plugin and hook: the program, the plugin, the brief and this pair's own folder only.
-    for path in (HOME / '.local/bin/agent-pair', HOME / '.local/share/agent-pair/opencode-plugin',
-                 HOME / '.local/state/agent-pair/briefs', SELF):
+    # The agent-pair relay's plugin and hook: the program and the library it imports (read-only), the plugin, the
+    # brief and this pair's own folder only.
+    for path in (HOME / '.local/bin/agent-pair', HOME / '.local/share/workbench/lib',
+                 HOME / '.local/share/agent-pair/opencode-plugin', HOME / '.local/state/agent-pair/briefs', SELF):
         args += ['--ro-bind-try', str(path), str(path)]
     if environment.get('AGENT_PAIR_DIR'):
         pair = environment['AGENT_PAIR_DIR']

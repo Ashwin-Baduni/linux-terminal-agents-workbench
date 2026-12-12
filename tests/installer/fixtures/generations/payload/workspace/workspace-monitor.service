@@ -1,0 +1,5 @@
+[Unit]
+Description=Fixture monitor service
+
+[Service]
+ExecStart=%h/.local/share/workspace/workspace.py monitor

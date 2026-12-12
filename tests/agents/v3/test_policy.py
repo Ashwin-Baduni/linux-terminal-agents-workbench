@@ -511,8 +511,12 @@ class Human(unittest.TestCase):
         t.got('auditor')
         self.assertEqual(t.relay.human_typed(t.key(), 'auditor', 'How is it going?'), 'private')
         out = t.say('auditor', 'It is going well; the coder has step one.\n\nPAIR-DONE', origin='you')
-        self.assertEqual(whats(out), ['private'])
+        # Not the auditor's word to end the relay; it hears once that the word reached only the human.
+        self.assertEqual(whats(out), ['private', 'told'])
         self.assertEqual(t.relay.status_view()['mode'], 'running')
+        notes = t.relay.rows("SELECT body FROM messages WHERE to_role = 'auditor' AND kind = 'info'")
+        self.assertEqual(len(notes), 1)
+        self.assertIn('PAIR-DONE in it reached only the human', notes[0]['body'])
         out = t.say('auditor', 'I will pass it on.\n\nPAIR-FYI orchestrator\nThe human wants the December sample.', origin='you')
         self.assertEqual([(o['what'], o.get('to')) for o in out], [('private', None), ('sent', 'orchestrator')])
 
