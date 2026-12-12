@@ -43,9 +43,17 @@ licence = "licenses/catppuccin.LICENSE"
 modified = "colour values only; the themes themselves are original to this project"
 
 [[material]]
+name = "Tabler Icons glyphs (folder and prompt) in the dock icon"
+upstream = "https://github.com/tabler/tabler-icons"
+spdx = "MIT"
+files = ["payload/workspace/icons/workspace-agents.svg"]
+licence = "licenses/tabler-icons.LICENSE"
+modified = "yes; two glyphs redrawn into one original icon in the Workspace palette's colours"
+
+[[material]]
 name = "Starship Nerd Font Symbols preset"
 upstream = "https://github.com/starship/starship"
 spdx = "ISC"
 files = ["payload/terminal/starship.toml"]
 licence = "licenses/starship.LICENSE"
-modified = "no; identical to the output of `starship preset nerd-font-symbols`"
+modified = "yes; the output of `starship preset nerd-font-symbols` plus colours from the Workspace palette: a style for directory, git_branch and hostname, and the character, cmd_duration, username and time sections (time as %H:%M)"

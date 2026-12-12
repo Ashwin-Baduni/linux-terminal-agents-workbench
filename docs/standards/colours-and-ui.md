@@ -1,0 +1,76 @@
+# Colours and UI
+
+A person reads this setup by colour: who said it, when, and whether it needs them, at a glance and across windows. That only works if a colour means one thing everywhere and every new surface uses the same meanings. Decision: [one-palette](../decisions/one-palette.md).
+
+## The palette
+
+`payload/workspace/palette.py` is the only place a colour is written for programs. The background is pure black and text is bold.
+
+| Meaning | Name in `palette.py` | Colour |
+|---|---|---|
+| A clock time or a length of time (also Working and Active in labels) | `TIME` | `#89b4fa` blue |
+| Orchestrator | `ROLES['orchestrator']` | `#cba6f7` purple |
+| Researcher | `ROLES['researcher']` | `#6cf3dc` teal |
+| Auditor | `ROLES['auditor']` | `#f5c451` gold |
+| Coder | `ROLES['coder']` | `#ffa891` light coral |
+| You, the person at the screen | `ROLES['you']` | `#ff91c8` rose |
+| Finished | `DONE` | `#a6e3a1` green |
+| Needs you, a problem | `PROBLEM` | `#ff5555` red |
+| Paused, the PC shutdown | `PAUSED` | `#f9e2af` pale amber |
+| Words meant to be read | `READ` | `#ffffff` white |
+| Ordinary text | `TEXT` | `#e4e4e4` |
+| Side remarks only | `SIDE` | `#9698a8` grey |
+| Faint edges | `EDGE` | `#2f2f2f` |
+| Background | `BACKGROUND` | `#000000` |
+
+The terminal's 16 colours carry the same meanings (`palette.TERMINAL`), so any program that prints in colour agrees: red problem, green finished, yellow paused, blue time, magenta orchestrator, cyan researcher, bright red coder, bright yellow auditor, bright magenta you.
+
+## Rules (pass or fail)
+
+1. **No colour outside the palette.** Code never writes a colour literal: no hex, no escape, no RGB tuple, no named terminal colour. It imports `palette.py` or calls its painters. `scripts/check-colours.py` fails on any literal outside the palette and its declared copies.
+2. **Copies are declared and hold palette values only.** A file that cannot import Python is a copy listed in `manifests/standards-allowlist.toml` as `kind = "copy"`: the tmux configs, the GTK stylesheet, the Ghostty, Claude Code, micro and Yazi themes, the Starship prompt, the clipboard stylesheet and the dock icon. Every colour in a copy must be one the palette defines, and `verified_by` names the test that checks the copy means the same thing (`tests/workspace/test_palette.py`, class `Agreement`). A copy without such a test is reported. Today's exceptions, mostly neutral greys the palette does not name, are counted by a `max` on the copy's entry; a `max` only goes down.
+3. **No fallback copies in code.** Code that can import the palette does not keep a second table "in case the palette is missing". The workspace component ships `palette.py`. A tool that can run without it prints plain text when it is missing, as `agent-budget` and `ai-memory` do. Today `agent-pair`, `menu.py` and the demo generator `docs/media/make_demos.py` still keep tables of their own; the allow-list counts them as debt (`kind = "baseline"`). Decision: [no-palette-fallback-copies](../decisions/README.md).
+4. **One meaning per colour, one colour per meaning.** A new meaning gets a new palette entry first, with a comment that says what it means, chosen so it is not close in hue to an existing meaning. An existing meaning never gets a second colour. A colour is never reused for something else. Review checks this. The palette table in this file and in `docs/appearance.md` must list every entry; the colour check fails on a doc that quotes a value the palette does not have.
+5. **Paint every word, by meaning.** Text shown to a person goes through a painter: `pango()` for dialogs, `tmux()` for tmux menus and labels, `ansi()` or `terminal()` for a terminal. Every role word is coloured in any form ("Orchestrator", "the coder's", "auditors"), as is "you", "your" and "yours" meaning the person, and every time ("14:30", "20 minutes", "40m"). Times stay blue even inside another colour.
+6. **"You" is the person only.** In words one agent writes to another, "you" is that agent: paint with `you=False`.
+7. **Terminal colour only for a person.** Colour goes to a terminal only when `palette.wanted(stream)` is true. Pipes, files, an agent's captured output and `NO_COLOR` stay plain; `CLICOLOR_FORCE=1` forces colour. Text typed into an agent's chat is never coloured, because escape codes would reach the model.
+8. **Headings read the same everywhere:** the time (blue), then who (role colour, bold), then what happened ("asks you" and "cannot go on without you" in red), then the text in white.
+9. **Grey is for side remarks only.** Never grey for words a person must read.
+10. **Red means only "needs you".** A label that needs the person says what for: Permission required, Clarification requested, Stuck, Stalled, Unreachable, Error.
+11. **What cannot be coloured stays plain.** Desktop notifications, window titles (they use coloured dots instead), zenity drop-down forms and text typed into an agent's chat. Listed in `SUMMARY.md` under "Known and left open".
+
+## Buttons and rows
+
+- At rest a button is dark with plain words and a faint edge by what it does (`palette.button_kind(label)`):
+  - blue for the action the box offers (Open, Choose, Start, Send, Pair, Unpair, Stop);
+  - green for New, Create, OK and Yes;
+  - amber for Cancel, No, Close and Keep: amber means held back, and red is kept for needs you;
+  - plain for Back and Other.
+- Under the pointer a button is fully rose. It is never rose at rest.
+- List rows are faint grey under the pointer and rose only when selected, so it is never in doubt which row Enter picks.
+- A new label: choose its kind by the rule above and add its first word to `_BUTTON_WORDS` in `palette.py`. `tests/workspace/test_palette.py` lists every label's kind.
+
+Decision: [buttons-by-kind](../decisions/README.md).
+
+## Menus and dialogs
+
+1. **Inventory first.** Before a menu or dialog is built or rearranged, its plan lists every action in every situation, then groups them.
+2. **A short first list.** It holds only the everyday one-click actions plus groups whose names say where they lead. Rows carry no arrows or marks.
+3. **One decision per step.** Each later step asks one thing about one aspect, and choices already made drop out. When only one choice is left, it is not asked.
+4. **You always know where you are.** Every step after the first list is one dialog in the middle of the screen. It shows the steps so far as a path, with Back and Cancel. Steps are not tmux submenus beside the list, which moved with the layout and vanished.
+5. **Nothing is cut off,** with few or many agents and in a narrow pane. Tests run each path.
+6. **Plain labels:** no trailing "…" on buttons and no `›` on rows.
+7. **Mouse first:** add no keyboard shortcut unless asked. Lead docs with the mouse path.
+8. **The Workspace's own dialog** (`payload/workspace/listbox.py`) shows lists, forms, messages and questions, because zenity cannot colour a row. Zenity is the fallback (exit code 3). The dialog refuses to start without a named display.
+9. **Agents are only "Agent N".** A new agent is asked only as Claude or Codex: no model or effort step, since `/model` in the agent does that.
+
+Decision: [menus-narrow-down](../decisions/README.md).
+
+## Adding a surface (a menu, a dialog, a view, a tool's output)
+
+- [ ] Every text goes through a painter, and every colour comes from the palette.
+- [ ] A test shows that a role word, "you" and a time in it are coloured, and that a pipe stays plain where that applies.
+- [ ] If the surface cannot be coloured, add it to the line on what the palette does not reach in `SUMMARY.md` ("Known and left open").
+- [ ] Photograph the real dialog on a virtual display before calling it done; a stand-in once hid a real bug (the rendered markup turned line breaks into spaces).
+- [ ] Show a look change as a coloured sample in the terminal (`agent-pair colours`, `python3 payload/workspace/palette.py`), not as a web page.
+- [ ] Redraw the README demos (`python3 docs/media/make_demos.py`) when a label, a strip line or a colour they show changes.

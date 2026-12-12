@@ -337,6 +337,12 @@ component = "workspace"
 source = "payload/workspace/icons/workspace-agents.svg"
 target = ".local/share/icons/hicolor/scalable/apps/workspace-agents.svg"
 
+[[file]]
+component = "workspace"
+source = "licenses/tabler-icons.LICENSE"
+target = ".local/share/workspace/licenses/tabler-icons.LICENSE"
+live = false
+
 # The Workspace's own dialog look; dialogs load it through a folder of their own.
 [[file]]
 component = "workspace"

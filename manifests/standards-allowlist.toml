@@ -1,0 +1,249 @@
+# Reviewed exceptions for scripts/check-colours.py ([[colour]]) and scripts/check-clock.py ([[clock]]).
+#
+# Every entry: path (a glob; the first matching entry wins, so specific paths go before globs), kind, reason.
+# `max` tolerates that many findings for now: it is debt, and it only goes down (the check says when to lower it).
+# An entry that matches no file fails the check: an exception must not outlive its file.
+# See each kind with `scripts/check-colours.py --list-allowed` and `scripts/check-clock.py --list-allowed`.
+# Standards: docs/standards/colours-and-ui.md (colours), docs/standards/coding.md (the clock).
+
+format = 1
+
+# --- colours -------------------------------------------------------------------------------------------------------
+
+[[colour]]
+path = "payload/workspace/palette.py"
+kind = "palette"
+reason = "The one palette: the only place a colour is defined."
+
+# Copies: files that cannot import Python. Values must be palette values; verified_by is the test that checks meaning.
+[[colour]]
+path = "payload/terminal/ghostty/themes/amoled-black"
+kind = "copy"
+reason = "Ghostty reads a theme file; its 16 slots are palette.TERMINAL."
+verified_by = "tests/workspace/test_palette.py Agreement.test_the_terminal_theme_is_the_palette"
+max = 1   # selection #3f3f3f: a neutral grey the palette does not name (open question)
+
+[[colour]]
+path = "payload/workspace/tmux/workspace.conf"
+kind = "copy"
+reason = "tmux cannot import Python; the pane labels, menus and tab strip copy the palette."
+verified_by = "tests/workspace/test_palette.py Agreement.test_the_pane_labels_use_the_role_colours (pane labels only)"
+max = 6   # stopped #6c7086, dimmed flag #4a4a4a, row #1c1c1c (x2), tab text #8a8a8a and #b4b4b4
+
+[[colour]]
+path = "payload/workspace/tmux/agent-terminal.conf"
+kind = "copy"
+reason = "tmux menus in ordinary agent tabs; same menu colours as workspace.conf."
+max = 1   # selected row #1c1c1c
+
+[[colour]]
+path = "payload/workspace/dialog-theme/gtk-4.0/gtk.css"
+kind = "copy"
+reason = "GTK reads CSS; the dialog theme copies the palette."
+verified_by = "tests/workspace/test_palette.py ButtonsAndAges.test_the_stylesheet_tints_at_rest_and_turns_rose_on_hover (buttons only)"
+max = 13  # surfaces #0e0e0e #121212 #1c1c1c, faint edges #4a4a4a, stopped #6c7086
+
+[[colour]]
+path = "payload/clipboard/clipboard-list@linux-terminal-agents-workbench/stylesheet.css"
+kind = "copy"
+reason = "GNOME Shell reads CSS; the clipboard list uses the Workspace colours."
+max = 10  # stopped #6c7086, surfaces #0e0e0e #1c1c1c, edge #4a4a4a; also: orchestrator purple marks the kind of copy, a second meaning (open)
+
+[[colour]]
+path = "payload/terminal/claude/themes/amoled.json"
+kind = "copy"
+reason = "Claude Code reads a JSON theme."
+verified_by = "tests/workspace/test_palette.py TwentyFourHourClock.test_claudes_theme_uses_the_meaning_colours (4 keys)"
+max = 4   # surfaces #1a1a1a (x3), selection #3f3f3f
+
+[[colour]]
+path = "payload/terminal/starship.toml"
+kind = "copy"
+reason = "Starship reads TOML; the prompt colours by meaning."
+
+[[colour]]
+path = "payload/terminal/micro/colorschemes/amoled.micro"
+kind = "copy"
+reason = "micro names terminal slots, which are the palette."
+max = 1   # selection "238", a 256-colour index
+
+[[colour]]
+path = "payload/terminal/yazi/init.lua"
+kind = "copy"
+reason = "Yazi plugins are Lua."
+max = 2   # button text #d0d0d0 and background #262626
+
+[[colour]]
+path = "payload/workspace/yazi-sidebar/init.lua"
+kind = "copy"
+reason = "Yazi plugins are Lua; the Directory buttons copy the palette."
+max = 1   # button background #1c1c1c
+
+[[colour]]
+path = "payload/workspace/icons/workspace-agents.svg"
+kind = "copy"
+reason = "The dock icon is a picture drawn in the palette's colours."
+max = 4   # gradient end #5a7fd6, pane fill #11111b, glyph lines #9399b2 and #585b70: not palette values
+
+# Debt in code that can import the palette: fallback copies and a second painter, to be removed
+# (decision: no-palette-fallback-copies).
+[[colour]]
+path = "payload/agents/bin/agent-pair"
+kind = "baseline"
+reason = "Fallback colours for a missing palette.py, LABEL_COLOURS and its own paint(); to import the palette only."
+max = 23
+
+[[colour]]
+path = "payload/workspace/menu.py"
+kind = "baseline"
+reason = "Fallback colours for a missing palette.py; palette.py ships beside it."
+max = 10
+
+[[colour]]
+path = "payload/workspace/workspace.py"
+kind = "baseline"
+reason = "One grey written by hand in the side-remark markup; to use palette.SIDE."
+max = 1
+
+[[colour]]
+path = "docs/media/make_demos.py"
+kind = "baseline"
+reason = "The README demo generator keeps its own colour table and painter; to import palette.py."
+max = 25
+
+[[colour]]
+path = "docs/media/clipboard.svg"
+kind = "docs"
+reason = "A hand-drawn README demo; it should show palette colours only."
+max = 15
+
+[[colour]]
+path = "docs/media/*.svg"
+kind = "generated"
+reason = "README demos drawn by docs/media/make_demos.py."
+generator = "docs/media/make_demos.py"
+
+[[colour]]
+path = "payload/terminal/themes/catppuccin-mocha-black.tmTheme"
+kind = "third-party"
+reason = "Catppuccin Mocha (MIT) for code previews; listed in manifests/third-party.toml."
+
+[[colour]]
+path = "payload/terminal/glow/catppuccin-amoled.json"
+kind = "third-party"
+reason = "Catppuccin Mocha for glow (MIT); listed in manifests/third-party.toml."
+
+[[colour]]
+path = "tests/agents/test_offline.py"
+kind = "fixture"
+reason = "Asserts the strip's exact escapes and the PC-off flag's tmux styles."
+max = 1   # the dimmed flag #4a4a4a, until the palette names it
+
+[[colour]]
+path = "tests/*"
+kind = "fixture"
+reason = "Tests assert exact renderings; better to compare with palette constants than to write values."
+
+[[colour]]
+path = "docs/appearance.md"
+kind = "docs"
+reason = "The appearance table quotes values; each must be the palette's current one."
+max = 3   # selection #3f3f3f, stopped #6c7086, row #1c1c1c
+
+[[colour]]
+path = "*.md"
+kind = "docs"
+reason = "Documentation may quote a colour; it must be the palette's current value."
+
+[[colour]]
+path = "manifests/third-party.toml"
+kind = "docs"
+reason = "Describes what was changed in an upstream theme (pure black)."
+
+[[colour]]
+path = "scripts/check-colours.py"
+kind = "check"
+reason = "The check's self-test writes colours on purpose, in and out of the palette."
+
+[[colour]]
+path = "manifests/standards-allowlist.toml"
+kind = "check"
+reason = "This file names the colours each exception tolerates."
+
+# --- the 24-hour clock ---------------------------------------------------------------------------------------------
+
+[[clock]]
+path = "payload/terminal/environment.d/50-time-24h.conf"
+kind = "explains"
+reason = "The comment says which locale prints a 12-hour time and why C.UTF-8 is set."
+context = '"01:02 PM"'
+
+[[clock]]
+path = "payload/terminal/shell/bashrc.sh"
+kind = "explains"
+reason = "The comment says which locale prints a 12-hour time and why C.UTF-8 is set."
+context = '"01:02 PM"'
+
+[[clock]]
+path = "payload/agents/bin/agent-pair"
+kind = "input"
+reason = "duration() reads the wait lengths agents write (PAIR-WAIT 1h 30m); the relay shows minutes."
+context = "'1h 30m'"
+
+[[clock]]
+path = "payload/agents/v3/words.py"
+kind = "input"
+reason = "seconds_of() reads the wait lengths agents write; the relay shows minutes."
+context = "'1h 30m'"
+
+[[clock]]
+path = "tests/agents/fake_agent.py"
+kind = "fixture"
+reason = "A stand-in agent prints Codex's usage-limit message as Codex writes it."
+context = "3:05 AM"
+
+[[clock]]
+path = "tests/agents/test_offline.py"
+kind = "fixture"
+reason = "Agent CLI screens and messages as the vendors print them; the wait lengths agents write."
+context = ["8:40 PM", "6:16 PM", "3:05 AM", "1h 30m"]
+
+[[clock]]
+path = "tests/agents/v3/test_words.py"
+kind = "fixture"
+reason = "The reader must understand wait lengths as agents write them."
+context = "1h 30m"
+
+[[clock]]
+path = "tests/workspace/test_palette.py"
+kind = "fixture"
+reason = "Asserts that the 12-hour setting is absent."
+context = "assertNotIn('use_12hr = true'"
+
+[[clock]]
+path = "docs/standards/coding.md"
+kind = "explains"
+reason = "Rule 4 names the forbidden compound length in order to forbid it."
+context = 'never "1h05m"'
+
+[[clock]]
+path = "AGENTS.md"
+kind = "explains"
+reason = "Rule S5 names the forbidden forms."
+context = "**S5 24-hour clock.**"
+
+[[clock]]
+path = "docs/failure-modes/dialogs-and-palette.md"
+kind = "explains"
+reason = "Row P12 shows what a 12-hour time looks like."
+context = "| P12 |"
+
+[[clock]]
+path = "scripts/check-clock.py"
+kind = "check"
+reason = "The check names every form it looks for, and its self-test writes them."
+
+[[clock]]
+path = "manifests/standards-allowlist.toml"
+kind = "check"
+reason = "This file quotes the lines each exception covers."

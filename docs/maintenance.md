@@ -1,15 +1,22 @@
 # Maintaining the public setup
 
-The manifest is the export boundary. It names the installed files that can become public source. Agent accounts, conversations, memory notes, histories, backups, machine identifiers and hardware configuration are outside it.
+This checkout is the only source of the setup, and a machine runs what it installs ([decisions/single-source.md](decisions/single-source.md)). The manifest names every installed file and where it goes. Agent accounts, conversations, memory notes, histories, backups, machine identifiers and hardware configuration are outside it.
 
-To compare an installed setup with this checkout:
+From an edit to the machine:
 
-```bash
-scripts/import-live.py
-scripts/import-live.py --diff
-```
+1. Edit the files here, never the installed copies, together with their tests and docs.
+2. Run the tests of what changed in a scratch home (below), and the checks.
+3. Read what an install would change, install it, and confirm nothing is left, naming the same components each time (here, for a change to the Workspace and the relay):
 
-Review differences before importing individual files with `--write PATH`. A difference can be an intentional repository fix that the running installation does not have yet. The importer sanitizes only the substitutions recorded in the manifest and checks proposed content before writing. Keep extra private names in a pattern file outside this repository and pass `--patterns /path/to/private-patterns.txt` to both the importer and publication scanner.
+   ```bash
+   ./install.sh --check --only workspace,agents
+   ./install.sh --install --only workspace,agents
+   ./install.sh --check --only workspace,agents
+   ```
+
+4. Commit and push what was installed ([standards/process.md](standards/process.md#commits-and-releases)).
+
+When `./install.sh --check` lists a file this checkout did not change, someone edited the installed copy. Move that change into this checkout and install again; never copy installed files back into the repository. `scripts/import-live.py --diff` shows such a file's differences line by line; its `--write` options belong to the retired live-to-repository direction. Keep extra private names in a pattern file outside this repository and pass `--patterns /path/to/private-patterns.txt` to the publication scanner.
 
 After changing source:
 

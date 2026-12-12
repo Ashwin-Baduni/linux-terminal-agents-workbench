@@ -5,8 +5,8 @@ in a row is shown in its role colour (zenity 4.2 shows markup in a row as raw <s
 Built from the same widget zenity uses (Adw.MessageDialog with a column view under the text), so the Workspace dialog
 stylesheet (dialog-theme/gtk-4.0/gtk.css, picked up through XDG_CONFIG_HOME) styles it the same way, and it behaves the
 same: the first row is chosen at the start, Enter or a double-click picks a row, Esc or closing cancels; buttons are
-Cancel, the main one (rose), then any extra ones (Back). Like zenity it prints the chosen row's id (or the label of an
-extra button) and exits 0 for a row, 1 for Cancel or an extra button.
+Cancel, the main one, then any extra ones (Back), each coloured by what it does (see Buttons below). Like zenity it
+prints the chosen row's id (or the label of an extra button) and exits 0 for a row, 1 for Cancel or an extra button.
 
 Input: one JSON object on stdin:
   {"title": markup, "text": markup, "rows": [[id, cell markup, ...], ...], "ok": "Choose", "cancel": "Cancel",
