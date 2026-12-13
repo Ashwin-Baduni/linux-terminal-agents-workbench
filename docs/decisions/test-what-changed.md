@@ -27,3 +27,16 @@ The owner set this rule. Releases v3.0.1 to v3.0.6 took about twelve hours: each
 ## How to check
 
 The release record names the suites `--changed` chose. In review, look for repeated review rounds or full runs repeated after small fixes.
+
+## Update, release v3.0.7: the owner's full rule
+
+The owner's whole process, for every change:
+1. Research the root cause.
+2. Plan with a second agent, and debate the plan.
+3. One plan review.
+4. Build everything, start to finish, with no tests between the builds.
+5. Test only what changed: `tests/run.py --changed`.
+6. Fix what broke, and rerun only those suites.
+7. Push.
+
+This is a hobby project: a small fix takes 5 to 10 minutes. There are no review rounds on code.

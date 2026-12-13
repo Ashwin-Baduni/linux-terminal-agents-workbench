@@ -78,7 +78,9 @@ options:
   --protocol {4,legacy}
                         The rules this new relay runs: 4 (relay protocol
                         version 4) or legacy. Default: AGENT_PAIR_PROTOCOL,
-                        then the PC-wide `agent-pair protocol`, then legacy
+                        then the PC-wide `agent-pair protocol`, then this
+                        agent-pair's own default (`agent-pair protocol` prints
+                        which applies)
 
 $ agent-pair join --help
 exit 0
@@ -107,7 +109,9 @@ options:
   --protocol {4,legacy}
                         The rules this new relay runs: 4 (relay protocol
                         version 4) or legacy. Default: AGENT_PAIR_PROTOCOL,
-                        then the PC-wide `agent-pair protocol`, then legacy
+                        then the PC-wide `agent-pair protocol`, then this
+                        agent-pair's own default (`agent-pair protocol` prints
+                        which applies)
 
 $ agent-pair pause --help
 exit 0

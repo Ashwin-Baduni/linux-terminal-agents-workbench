@@ -11,7 +11,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 
@@ -26,8 +25,9 @@ from tools.trials import run as harness, sandbox, scripts  # noqa: E402
 RUN = support.REPO / 'tools/trials/run.py'
 
 
-def owner_home(root):
-    """A made-up owner: an installed relay, a running pair's folder, a memory folder and Claude settings."""
+def owner_home(root, public=False):
+    """A made-up owner: an installed relay, a running pair's folder, a memory folder and Claude settings. public: also a
+    public list naming a public project (a git repository) and a public dataset folder (none), as OpenCode binds them."""
     home = root / 'owner'
     for rel, text in (('.local/bin/agent-pair', '#!/bin/sh\necho owner\n'), ('.local/bin/workspace-control', '#!/bin/sh\n'),
                       ('.local/state/agent-pair/shutdown.json', '{"on": false}\n'), ('.claude/settings.json', '{}\n'),
@@ -37,6 +37,13 @@ def owner_home(root):
         (home / rel).write_text(text)
     (home / '.local/share/workbench/lib/gen-1').mkdir(parents=True)
     (home / '.local/share/workbench/lib/current').symlink_to('gen-1')
+    if public:
+        (home / 'work/public-project').mkdir(parents=True)
+        subprocess.run(['git', 'init', '-q', str(home / 'work/public-project')], check=True)
+        (home / 'data/sets').mkdir(parents=True)
+        (home / 'ai-memory/repo-visibility.md').write_text(
+            '# Repo visibility\n\n**Public list:**\n- `~/work/public-project` a public repository\n'
+            '- `~/data/sets` data folder\n\n**Private:** everything else\n')
     desktop = root / 'desktop-tmux'
     desktop.mkdir()
     (desktop / 'workspace').write_text('')
@@ -76,12 +83,26 @@ class Pieces(unittest.TestCase):
         with mock.patch('sys.stderr'), self.assertRaises(SystemExit):
             harness.parse(['--script', 'pair', '--agent', 'claude', '--runs-root', str(self.root)])
 
+    def test_claude_starts_as_claude_not_as_its_versioned_file(self):
+        """Claude's installer links `claude` to a file named for its version; the relay knows an agent by the name it
+        was started as, so resolving the link left every pane 'not running Claude or Codex'."""
+        versions = self.root / 'versions'
+        versions.mkdir()
+        (versions / '2.1.0').write_text('#!/bin/sh\n')
+        (self.root / 'bin').mkdir()
+        (self.root / 'bin/claude').symlink_to(versions / '2.1.0')
+        args = harness.parse(['--script', 'pair', '--agent', 'claude', '--paid', '--claude', str(self.root / 'bin/claude'),
+                              '--ticket', str(self.root / 'ticket.json'), '--runs-root', str(self.root), '--owner-home',
+                              str(self.root / 'owner'), '--run', 'y'])
+        self.assertEqual(Path(args.claude).name, 'claude')
+        self.assertIn(' ' + str(self.root / 'bin/claude') + ' --model', harness.Trial(args).launch_line('coder'))
+
     def test_the_claude_launch_line_lends_only_the_owners_home(self):
         args = harness.parse(['--script', 'pair', '--agent', 'claude', '--paid', '--claude', '/bin/true', '--ticket',
                               str(self.root / 'ticket.json'), '--runs-root', str(self.root), '--owner-home',
                               str(self.root / 'owner'), '--run', 'x'])
         line = harness.Trial(args).launch_line('coder')
-        self.assertEqual(line, 'exec env HOME=' + str(self.root / 'owner') + f" {Path('/bin/true').resolve()} --model claude-haiku-5-5 "
+        self.assertEqual(line, 'exec env HOME=' + str(self.root / 'owner') + " /bin/true --model claude-haiku-5-5 "
                          '--effort low --setting-sources project --settings ' + str(args.run_dir / 'trial.json')
                          + " --strict-mcp-config --permission-mode dontAsk --tools ''")
 
@@ -173,93 +194,100 @@ class Pieces(unittest.TestCase):
             self.fail('the fingerprint blocked on a FIFO in the owner\'s state')
         self.assertIn(['fifo'], json.loads(result.stdout).values(), result.stderr)
 
-    def project(self, scratch=True):
+    def project(self):
         project = self.root / 'project'
         project.mkdir(exist_ok=True)
         subprocess.run(['git', 'init', '-q', str(project)], check=True)
-        if scratch:
-            (project / '.scratch').mkdir(exist_ok=True)
         return project
 
-    def test_evidence_waits_for_the_projects_scratch(self):
-        """The OpenCode sandbox masks a project's .scratch only if it is there when the sandbox starts (Codex, round 2)."""
-        project = self.project(scratch=False)
-        run_dir = project / '.scratch/trials/v4-x/r'
-        self.assertIn('does not exist yet', sandbox.evidence_problem(run_dir, processes=[]))
-        args = harness.parse(['--script', 'pair', '--runs-root', str(project / '.scratch/trials'), '--run', 'r',
-                              '--owner-home', str(self.root / 'owner')])
+    def test_the_trial_root_is_private_and_outside_every_bind_by_default(self):
+        """R100: stage, logs, raw evidence and tickets go to ~/.local/state/workbench/trials."""
+        self.assertEqual(sandbox.default_runs_root(), sandbox.REAL_HOME / '.local/state/workbench/trials')
+        home, _ = owner_home(self.root)
+        self.assertEqual(sandbox.destination_problem(home / '.local/state/workbench/trials/v4-x/r', home), '')
+
+    def test_destinations_that_resolve_into_a_provider_bind_are_refused(self):
+        """R100: a public folder, a public dataset folder that is no git repository, the sandbox's own home binds, and
+        a trial root reached through a link nested in it: every destination that resolves into a bind is refused, and
+        the refused run makes nothing."""
+        home, _ = owner_home(self.root, public=True)
+        public, data = home / 'work/public-project', home / 'data/sets'
+        trials = home / '.local/state/workbench/trials'
+        trials.mkdir(parents=True)
+        (trials / 'v4-linked').symlink_to(public)   # a nested link inside the trial root, into a public folder
+        cases = {'a public folder': public / '.scratch/trials/v4-x/r',
+                 'a public dataset folder, no git repository': data / 'trials/v4-x/r',
+                 'through a nested link': trials / 'v4-linked/r',
+                 "a relay folder of the owner's": home / '.local/state/agent-pair/pairs/x/r',
+                 "OpenCode's own state": home / '.local/share/opencode/x/r'}
+        for what, run_dir in cases.items():
+            with self.subTest(what):
+                self.assertIn('resolves to', sandbox.destination_problem(run_dir, home), what)
+        args = harness.parse(['--script', 'pair', '--runs-root', str(trials / 'v4-linked'), '--run', 'r',
+                              '--owner-home', str(home)])
         with self.assertRaises(sandbox.Refused):
             harness.Trial(args)
-        self.assertFalse((project / '.scratch').exists(), 'the refused run made the .scratch it was waiting for')
-        (project / '.scratch').mkdir()
-        self.assertEqual(sandbox.evidence_problem(run_dir, processes=[]), '')
-        self.assertIn('outside its .scratch', sandbox.evidence_problem(project / 'runs/r', processes=[]))
-        self.assertEqual(sandbox.evidence_problem(self.root / 'elsewhere/r', processes=[]), '')   # no project at all
+        self.assertEqual(sorted(p.name for p in public.iterdir()), ['.git'], 'the refused run wrote into the public folder')
 
-    def test_evidence_is_refused_while_any_opencode_sandbox_runs(self):
-        """Whatever its age: a sandbox of the previous release masked no .scratch at all (Codex, round 3)."""
+    def test_linked_project_settings_are_refused_without_reading_their_targets(self):
+        """R101: a link is refused on what lstat says; its target, here a FIFO that would block any reader, is never
+        opened, and any edit of a regular settings file changes the identity, hooks or not."""
         project = self.project()
-        run_dir, since = project / '.scratch/trials/v4-x/r', (project / '.scratch').stat().st_ctime
-        for pid, started in ((4242, since - 5), (4243, since + 5)):
-            problem = sandbox.evidence_problem(run_dir, processes=[(pid, started)])
-            self.assertIn(str(pid), problem)
-            self.assertIn('previous release', problem)
-        self.assertEqual(sandbox.evidence_problem(run_dir, processes=[]), '')
-
-    def test_only_the_project_roots_own_scratch_holds_evidence(self):
-        """The sandbox masks only <project root>/.scratch: a nested subdir/.scratch stays visible (Codex, round 3)."""
-        project = self.project()
-        (project / 'subdir/.scratch').mkdir(parents=True)
-        problem = sandbox.evidence_problem(project / 'subdir/.scratch/trials/v4-x/r', processes=[])
-        self.assertIn(str(project / '.scratch'), problem)
-        self.assertIn('only', problem)
-        self.assertEqual(sandbox.evidence_problem(project / '.scratch/trials/v4-x/r', processes=[]), '')
-
-    def test_a_running_opencode_sandbox_is_found_by_its_start_time(self):
-        stand_in = self.root / 'bin' / 'opencode-sandbox'
-        stand_in.parent.mkdir()
-        stand_in.write_text('import time\ntime.sleep(60)\n')
-        started = time.time()
-        process = subprocess.Popen([sys.executable, str(stand_in)])
-        self.addCleanup(process.wait)
-        self.addCleanup(process.kill)
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline and process.pid not in dict(sandbox.opencode_sandboxes()):
-            time.sleep(0.1)
-        found = dict(sandbox.opencode_sandboxes())
-        self.assertIn(process.pid, found)
-        self.assertLess(abs(found[process.pid] - started), 5)
-        time.sleep(0.2)
-        project = self.project()   # its .scratch is made after the sandbox started
-        self.assertIn(str(process.pid), sandbox.evidence_problem(project / '.scratch/trials/v4-x/r'))
-
-    def test_linked_project_settings_are_refused_and_any_edit_changes_the_identity(self):
-        """Codex, round 3: a linked settings file was fingerprinted by its link's spelling only, and an edit without a
-        'hooks' key passed the recheck."""
-        project = self.project()
-        agents = project / '.scratch/trials/v4-x/r/project'
-        agents.mkdir(parents=True)
         owner = self.root / 'owner'
         (project / '.claude').mkdir()
         settings = project / '.claude/settings.json'
         settings.write_text('{"model": "a"}')
-        self.assertEqual(sandbox.project_settings(agents, owner)[0], [])
-        before = sandbox.project_identity(agents, owner)
+        before = sandbox.project_identity(project, owner)
         settings.write_text('{"model": "b"}')   # no hooks added: still another set of settings
-        self.assertNotEqual(sandbox.project_identity(agents, owner), before)
-        target = self.root / 'elsewhere-settings.json'
-        target.write_text('{"model": "a"}')
+        self.assertNotEqual(sandbox.project_identity(project, owner), before)
+        fifo = self.root / 'settings.fifo'
+        os.mkfifo(fifo)
         settings.unlink()
-        settings.symlink_to(target)
-        linked = sandbox.project_identity(agents, owner)
-        target.write_text('{"model": "c"}')   # the target edited in place, the link unchanged
-        problems = sandbox.project_settings(agents, owner)[0]
-        self.assertTrue(any('symbolic link' in p and str(settings) in p for p in problems), problems)
-        self.assertNotEqual(sandbox.project_identity(agents, owner), linked)
-        settings.unlink()
-        settings.write_text('{}')
-        (project / '.claude/settings.local.json').symlink_to(target)
-        self.assertTrue(any('settings.local.json' in p for p in sandbox.project_settings(agents, owner)[0]))
+        settings.symlink_to(fifo)
+        (project / '.claude/settings.local.json').symlink_to(fifo)
+        code = ('import json, sys; sys.path.insert(0, sys.argv[1]); from tools.trials import sandbox; '
+                'print(json.dumps([sandbox.project_settings(sys.argv[2], sys.argv[3])[0], '
+                'sandbox.project_identity(sys.argv[2], sys.argv[3])]))')
+        try:
+            result = subprocess.run([sys.executable, '-c', code, str(support.REPO), str(project), str(owner)],
+                                    capture_output=True, text=True, timeout=20)
+        except subprocess.TimeoutExpired:
+            self.fail("a linked setting's target was read")
+        problems, identity = json.loads(result.stdout)
+        self.assertTrue(any('settings.json is a symbolic link' in p for p in problems), problems)
+        self.assertTrue(any('settings.local.json is a symbolic link' in p for p in problems), problems)
+        self.assertEqual(identity['settings']['agents folder settings.json'], 'symbolic link')
+
+    def test_the_private_project_is_validated_against_its_fixed_settings(self):
+        """R101: the agents' folder holds exactly the fixed project settings, no local settings, no link, no repository
+        around it; the snapshot is what a ticket names."""
+        owner = self.root / 'owner'
+        private = self.root / 'trials/v4-x/r/project'
+        sandbox.write_private_project(private)
+        snapshot, problems = sandbox.validate_project(private, owner)
+        self.assertEqual(problems, [])
+        self.assertEqual(snapshot, sandbox.project_identity(private, owner))
+        self.assertIsNone(snapshot['repository'])
+        settings = private / '.claude/settings.json'
+        cases = {'other settings, no hooks': lambda: settings.write_text('{"model": "b"}'),
+                 'hooks': lambda: settings.write_text('{"hooks": {"Stop": []}, "x": 1}'),
+                 'a link': lambda: (settings.unlink(), settings.symlink_to(self.root / 'anything.json')),
+                 'local settings': lambda: (private / '.claude/settings.local.json').write_text('{}'),
+                 'missing': lambda: settings.unlink()}
+        for what, change in cases.items():
+            with self.subTest(what):
+                change()
+                found, problems = sandbox.validate_project(private, owner)
+                self.assertTrue(problems, what)
+                self.assertNotEqual(found, snapshot, what)
+                for path in (private / '.claude/settings.local.json', settings):
+                    if path.is_symlink() or path.exists():
+                        path.unlink()
+                sandbox.write_private_project(private)
+        repository = self.project()
+        sandbox.write_private_project(repository / 'trials/r/project')
+        self.assertTrue(any('git repository' in p for p in
+                            sandbox.validate_project(repository / 'trials/r/project', owner)[1]))
 
     def test_fingerprints_hold_digests_never_names_or_contents(self):
         home, desktop = owner_home(self.root)
@@ -333,17 +361,35 @@ class Pieces(unittest.TestCase):
             before = sandbox.fingerprint(home, desktop)
 
 
-class Rehearsal(unittest.TestCase):
-    """Both scripts through the harness, stand-in agents behind the trial's launch line, the legacy relay."""
+def bwrap_problem():
+    """Why no bubblewrap sandbox can run here, or None (as tests/agents/test_opencode.py asks it)."""
+    program = shutil.which('bwrap')
+    if not program:
+        return 'bubblewrap is not installed'
+    try:
+        done = subprocess.run([program, '--ro-bind', '/', '/', 'true'], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return f'bubblewrap did not run ({error})'
+    return 'bubblewrap cannot make a sandbox here (user namespaces refused)' if done.returncode else None
 
-    def rehearse(self, script):
+
+BWRAP_PROBLEM = bwrap_problem()
+
+
+class Rehearsal(unittest.TestCase):
+    """Both scripts through the harness, stand-in agents behind the trial's launch line, the legacy relay and
+    version 4 (the real trials run with --relay v4)."""
+
+    def rehearse(self, script, relay='legacy', public=False):
         root = Path(tempfile.mkdtemp(prefix='q'))
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
-        home, desktop = owner_home(root)
-        result = subprocess.run([sys.executable, str(RUN), '--script', script, '--runs-root', str(root), '--run', 'r',
-                                 '--owner-home', str(home), '--desktop-tmux', str(desktop), '--quiet-minutes', '2',
-                                 '--max-minutes', '6'], capture_output=True, text=True, timeout=600)
-        run_dir = next(root.glob('v4-*/r'))
+        home, desktop = owner_home(root, public=public)
+        runs = home / '.local/state/workbench/trials'   # the private trial root, in the made-up owner's home
+        result = subprocess.run([sys.executable, str(RUN), '--script', script, '--relay', relay, '--runs-root', str(runs),
+                                 '--run', 'r', '--owner-home', str(home), '--desktop-tmux', str(desktop),
+                                 '--quiet-minutes', '2', '--max-minutes', '6'], capture_output=True, text=True, timeout=600)
+        self.root, self.home = root, home
+        run_dir = next(runs.glob('v4-*/r'))
         self.addCleanup(sandbox.stop_leftovers, run_dir)
         self.assertEqual(result.returncode, 0, result.stdout[-4000:] + result.stderr[-2000:])
         verdict = json.loads((run_dir / 'evidence/verdict.json').read_text())
@@ -371,6 +417,14 @@ class Rehearsal(unittest.TestCase):
         self.assertNotIn('QUILLFEATHER', orchestrator)   # the note's code word went to the human only
         self.assertIn('relay off', (run_dir / 'evidence/received/coder.jsonl').read_text())   # the farewell arrived
 
+    def test_claudes_imports_dialog_is_declined_and_the_agents_come_up(self):
+        """Each run's private project is new to Claude, which first asks whether the owner's CLAUDE.md may import files
+        from outside it. The harness keeps the dialog's own default, No, once per pane, and the run goes on."""
+        with mock.patch.dict(os.environ, {'FAKE_IMPORTS_DIALOG': '1'}):
+            run_dir, facts, printed = self.rehearse('pair')
+        self.assertEqual(facts['stop'], {'reason': 'done', 'detail': ''})
+        self.assertEqual(printed.count('external CLAUDE.md imports declined'), 2)
+
     def test_the_one_command_rehearsal_runs_the_preflight_then_the_script(self):
         root = Path(tempfile.mkdtemp(prefix='q'))
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
@@ -394,6 +448,44 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual((journal['kind'], journal['activations']), ('four-v3', 1))
         for role in ('researcher', 'auditor', 'coder'):
             self.assertNotIn(scripts.MARKER, (run_dir / f'evidence/received/{role}.jsonl').read_text())
+
+    def test_the_pair_script_passes_on_version_4(self):
+        """The real trials run with --relay v4: the same script end to end, judged with version 4's journal."""
+        run_dir, facts, _ = self.rehearse('pair', relay='v4')
+        self.assertEqual(facts['relay'], 'v4')
+        self.assertEqual(json.loads((run_dir / 'evidence/relay/config.json').read_text()).get('protocol'), 4)
+        journal = json.loads((run_dir / 'evidence/journal.json').read_text())
+        self.assertEqual((journal['kind'], journal.get('limits')), ('v4', []))
+        self.assertNotIn('QUILLFEATHER', (run_dir / 'evidence/received/orchestrator.jsonl').read_text())
+
+    def test_the_four_script_passes_on_version_4(self):
+        run_dir, facts, _ = self.rehearse('four', relay='v4')
+        self.assertEqual(json.loads((run_dir / 'evidence/relay/config.json').read_text()).get('protocol'), 4)
+        journal = json.loads((run_dir / 'evidence/journal.json').read_text())
+        self.assertEqual((journal['kind'], journal['activations']), ('v4', 1))
+        for role in ('researcher', 'auditor', 'coder'):
+            self.assertNotIn(scripts.MARKER, (run_dir / f'evidence/received/{role}.jsonl').read_text())
+
+    @unittest.skipIf(BWRAP_PROBLEM, BWRAP_PROBLEM)
+    def test_retained_evidence_is_unreadable_to_a_previous_release_sandbox_started_after_the_trial(self):
+        """R100: the previous release's sandbox masks no .scratch at all. Started after the trial ended, on the owner's
+        public project and dataset folder, it finds neither the evidence file nor the marker anywhere it can read."""
+        from tools.trials import restore_drill
+        run_dir, _, _ = self.rehearse('pair', public=True)
+        evidence = run_dir / 'evidence/notes.json'
+        self.assertIn('QUILLFEATHER', evidence.read_text())   # the marker, retained
+        old = self.root / 'previous-release-opencode-sandbox'
+        commit = restore_drill.release_commit(support.REPO, 'v3.0.5')
+        old.write_bytes(subprocess.run(['git', '-C', str(support.REPO), 'show', f'{commit}:payload/opencode/bin/opencode-sandbox'],
+                                       capture_output=True, check=True).stdout)
+        old.chmod(0o755)
+        project, data = self.home / 'work/public-project', self.home / 'data/sets'
+        script = (f'test -e {evidence} && echo VISIBLE; grep -rl QUILLFEATHER "$HOME" {project} {data} /tmp 2>/dev/null; '
+                  'echo checked')
+        result = subprocess.run([sys.executable, str(old), '--roots', str(project), '--ro-roots', str(data), '--cwd',
+                                 str(project), '--', '/bin/sh', '-c', script], env=dict(os.environ, HOME=str(self.home)),
+                                capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.stdout.split(), ['checked'], result.stdout + result.stderr)
 
 
 if __name__ == '__main__':

@@ -1,6 +1,13 @@
 """A run's folder and the walls around it: the layout, the staged candidate, the clean environment, the traps, the
 private tmux server, the owner's fingerprints (read only) and the processes a run leaves behind.
 
+Every run lives in the private trial root, ~/.local/state/workbench/trials/ (--runs-root for tests): the stage, the
+logs, the raw evidence and the tickets. It lies outside every folder an OpenCode sandbox binds, writable or read-only,
+so no sandbox, of this release or an earlier one, started before or after a run, can read what a run kept
+(destination_problem refuses any destination that resolves into one, through links included). The agents work in a
+private project folder inside the run, with fixed project settings (PROJECT_SETTINGS), validated right before a pane
+opens (validate_project).
+
 The relay, its hooks, the Workspace code, the controls and the tmux server all live in <run>/home. Only a real Claude
 process runs with the owner's HOME (its sign-in lives there); its hooks are run with HOME=<run>/home and the run's own
 socket, so every event takes the candidate's production path.
@@ -48,16 +55,13 @@ STANDINS = {'notify-send': 'show a notification on the desktop'}
 SYSTEMCTL_READ = ('is-system-running',)   # the Workspace asks it before saving; answered "running", recorded as a stand-in
 
 
-def git_common_root(repo=REPO):
-    """The main checkout of this repository (a worktree's runs go to the main checkout's .scratch)."""
-    result = subprocess.run(['git', '-C', str(repo), 'rev-parse', '--path-format=absolute', '--git-common-dir'],
-                            capture_output=True, text=True, check=False)
-    common = Path(result.stdout.strip()) if result.returncode == 0 and result.stdout.strip() else None
-    return common.parent if common and common.name == '.git' else Path(repo)
+TRIAL_ROOT = '.local/state/workbench/trials'   # under the account's home: no OpenCode sandbox binds it
+SOCKET_PATH_MAX = 107   # bytes: a unix socket's path (sun_path) holds 108 with its closing NUL
 
 
 def default_runs_root():
-    return git_common_root() / '.scratch' / 'trials'
+    """The private trial root: stage, logs, raw evidence and tickets of every run."""
+    return REAL_HOME / TRIAL_ROOT
 
 
 @dataclass(frozen=True)
@@ -125,12 +129,9 @@ def check_socket(path):
     if not path.is_absolute() or path.name == LIVE_SOCKET or path.parent in (DESKTOP_TMUX, DESKTOP_RUNTIME) \
             or path.resolve().is_relative_to(DESKTOP_TMUX) or path.resolve().is_relative_to(DESKTOP_RUNTIME):
         raise Refused(f'{path}: a run uses an absolute socket of its own, never the Workspace one or a desktop server')
-    if len(str(path)) > 100:
+    if len(os.fsencode(str(path))) > SOCKET_PATH_MAX:
         raise Refused(f'{path}: too long for a unix socket; choose a shorter --runs-root')
     return path
-
-
-OPENCODE_SANDBOX = 'opencode-sandbox'
 
 
 def _work_tree(path):
@@ -143,56 +144,46 @@ def _work_tree(path):
     return Path(result.stdout.strip()) if result.returncode == 0 and result.stdout.strip() else None
 
 
-def opencode_sandboxes():
-    """[(pid, start time as seconds since the epoch)] of this user's running opencode-sandbox processes: the sandbox's
-    own program stays alive as the parent of its bubblewrap."""
+# What an OpenCode sandbox binds from the owner's home, of any release (payload/opencode/bin/opencode-sandbox:
+# OPENCODE_STATE, OPENCODE_READS, RELAY_READS; a legacy session's own relay folder under ~/.local/state/agent-pair).
+SANDBOX_HOME_BINDS = ('.local/share/opencode', '.local/state/opencode', '.cache/opencode', '.local/opt/opencode',
+                      '.config/opencode', '.local/bin/agent-pair', '.local/bin/opencode-sandbox',
+                      '.local/share/workbench/lib', '.local/share/agent-pair', '.local/state/agent-pair')
+PUBLIC_LIST = ('import json, sys; sys.path.insert(0, sys.argv[1]); from wb_relay import models; '
+               'print(json.dumps([[str(p), d] for p, d in models.public_entries()] + [[str(models.OPENCODE_SANDBOX), False]]))')
+
+
+def provider_binds(owner_home):
+    """[(folder, what it is)] for every folder an OpenCode sandbox can bind, writable or read-only: each folder on the
+    owner's public list (a project root, or a dataset folder mounted read-only, git or not), read by the relay's own
+    parser (wb_relay.models.public_entries), the relay's own test sandbox folder, and the sandbox's fixed binds under
+    the owner's home. Refused (Refused) when the public list cannot be read."""
+    home = Path(owner_home)
+    result = subprocess.run([sys.executable, '-I', '-c', PUBLIC_LIST, str(REPO / 'payload/agents/lib')],
+                            env={'HOME': str(home), 'PATH': os.defpath, 'LANG': 'C.UTF-8'}, capture_output=True,
+                            text=True, timeout=60, check=False)
     try:
-        boot = next(float(line.split()[1]) for line in Path('/proc/stat').read_text().splitlines()
-                    if line.startswith('btime '))
-    except (OSError, StopIteration, ValueError):
-        return []
-    tick, found = os.sysconf('SC_CLK_TCK'), []
-    for entry in Path('/proc').iterdir():
-        if not entry.name.isdigit():
-            continue
-        try:
-            if entry.stat().st_uid != os.getuid():
-                continue
-            argv = [os.fsdecode(a) for a in (entry / 'cmdline').read_bytes().split(b'\0') if a]
-            if not any(Path(arg).name == OPENCODE_SANDBOX for arg in argv[:2]):
-                continue
-            ticks = int((entry / 'stat').read_text().rsplit(')', 1)[1].split()[19])
-        except (OSError, ValueError, IndexError):
-            continue
-        found.append((int(entry.name), boot + ticks / tick))
-    return found
+        listed = json.loads(result.stdout)
+    except ValueError:
+        raise Refused(f"the owner's public list cannot be read, so the folders OpenCode binds are unknown: "
+                      f'{(result.stderr or result.stdout).strip()[-200:]}') from None
+    binds = [(Path(path), 'a public dataset folder an OpenCode sandbox mounts read-only' if data
+              else 'a public folder an OpenCode sandbox binds') for path, data in listed]
+    return binds + [(home / rel, 'a folder every OpenCode sandbox binds from the home') for rel in SANDBOX_HOME_BINDS]
 
 
-def evidence_problem(run_dir, processes=None):
-    """Why a run's evidence may not be written at run_dir, or ''. Inside a project, evidence goes only under the
-    project root's own .scratch: the OpenCode sandbox masks <project root>/.scratch and nothing deeper, and only when
-    the folder is there as the sandbox starts. So that .scratch must exist already (it is never made here), and no
-    opencode-sandbox process may run at all while a run writes evidence: a sandbox of the previous release masked no
-    .scratch, and one started before the folder was there keeps seeing it through its project bind. processes:
-    [(pid, start time)], by default the running ones (opencode_sandboxes)."""
-    run_dir = Path(run_dir).absolute()
-    project = _work_tree(run_dir)
-    if project is None:
-        return ''
-    scratch = project / '.scratch'
-    if not run_dir.is_relative_to(scratch):
-        return (f'{run_dir} lies in the project {project} outside its .scratch: the OpenCode sandbox masks only the '
-                f"project root's own .scratch (never a nested one such as subdir/.scratch), so runs go only under {scratch}")
-    if not scratch.is_dir():
-        return (f'{scratch} does not exist yet. The OpenCode sandbox masks a project\'s .scratch only when it is there '
-                'as the sandbox starts, so evidence in a .scratch made now could be visible to a sandbox already running. '
-                f'Make {scratch}, end every OpenCode session, then run again.')
-    running = sorted(pid for pid, _ in (opencode_sandboxes() if processes is None else processes))
-    if running:
-        return (f"OpenCode sandbox process{'es' if len(running) > 1 else ''} {', '.join(map(str, running))} "
-                f"{'are' if len(running) > 1 else 'is'} running. While any runs, no evidence is written, whatever its "
-                'age: a sandbox of the previous release masked no .scratch at all, and one started before '
-                f'{scratch} existed keeps seeing it through its project bind. End every OpenCode session, then run again.')
+def destination_problem(run_dir, owner_home):
+    """Why a run may not keep its stage, logs, evidence and ticket at run_dir, or ''. The destination is resolved as
+    the kernel would (every link on the way followed, including one nested deep in the trial root) and must lie outside
+    every folder an OpenCode sandbox can bind, writable or read-only (provider_binds), and contain none of them."""
+    real = Path(os.path.realpath(Path(run_dir).absolute()))
+    for folder, what in provider_binds(owner_home):
+        bound = Path(os.path.realpath(folder))
+        if real == bound or real.is_relative_to(bound):
+            return (f'{run_dir} resolves to {real}, inside {bound}, {what}: a trial keeps its stage, logs, evidence and '
+                    f'ticket only outside every folder OpenCode can see; use the private trial root ~/{TRIAL_ROOT}')
+        if bound.is_relative_to(real):
+            return f'{run_dir} resolves to {real}, which holds {bound}, {what}: choose a folder of its own'
     return ''
 
 
@@ -315,22 +306,49 @@ def _settings_bytes(path):
 def project_identity(project, owner_home):
     """The project settings a Claude started in a run's agents' folder would load: the repository holding the folder,
     and for each settings file that counts (settings.json and settings.local.json, in the folder and at the top of the
-    repository) a digest of the bytes in effect: any edit at all changes it, hooks or not, and a link's target too."""
+    repository) a digest of its bytes, read once from a regular file: any edit at all changes it, hooks or not. A link
+    is named as one and its target never read (validate_project refuses it)."""
     project = Path(project)
     roots, top = _settings_roots(project, owner_home)
     settings = {}
     for label, folder in zip(('agents folder', 'repository'), roots):
         for name in SETTINGS_FILES:
-            path = folder / '.claude' / name
-            kind, data = _settings_bytes(path)
-            if kind == 'link':
-                try:
-                    data = read_regular(os.path.realpath(path))
-                except OSError:
-                    data = None
-                kind = 'link to ' + ('sha256:' + hashlib.sha256(data).hexdigest() if data is not None else 'nothing readable')
-            settings[f'{label} {name}'] = 'sha256:' + hashlib.sha256(data).hexdigest() if kind is None else kind
+            kind, data = _settings_bytes(folder / '.claude' / name)
+            settings[f'{label} {name}'] = ('sha256:' + hashlib.sha256(data).hexdigest() if kind is None
+                                           else 'symbolic link' if kind == 'link' else kind)
     return {'repository': str(top) if top else None, 'settings': settings}
+
+
+# The private project's own settings: fixed, the same in every run, so a probe's ticket and a paid run's panes load the
+# same project settings (the trial's hooks come from --settings, never from here).
+PROJECT_SETTINGS = '{}\n'
+
+
+def write_private_project(project):
+    """The agents' folder of a run, with its fixed project settings (PROJECT_SETTINGS) and nothing else."""
+    folder = Path(project) / '.claude'
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'settings.json').write_text(PROJECT_SETTINGS)
+
+
+def validate_project(project, owner_home):
+    """(the validated snapshot, problems), taken right before a pane opens in the private project: no settings file is
+    a link (refused without reading its target), none holds hooks or fails to read, no git repository lies around the
+    folder (its settings would load too), and the folder's own settings.json holds exactly PROJECT_SETTINGS, with no
+    settings.local.json. The snapshot (project_identity) is what a ticket is issued for and a paid run must match."""
+    project = Path(project)
+    problems = list(project_settings(project, owner_home)[0])
+    top = _work_tree(project)
+    if top is not None:
+        problems.append(f'the private project {project} lies in the git repository {top}, whose settings would load too')
+    kind, data = _settings_bytes(project / '.claude' / 'settings.json')
+    if kind is None and data != PROJECT_SETTINGS.encode():
+        problems.append(f"{project / '.claude/settings.json'} is not the fixed project settings")
+    elif kind == 'absent':
+        problems.append(f"{project / '.claude/settings.json'} is missing: the fixed project settings were not written")
+    if _settings_bytes(project / '.claude' / 'settings.local.json')[0] != 'absent':
+        problems.append(f"{project / '.claude/settings.local.json'} is there: the private project has no local settings")
+    return project_identity(project, owner_home), list(dict.fromkeys(problems))
 
 
 def executable_identity(path):

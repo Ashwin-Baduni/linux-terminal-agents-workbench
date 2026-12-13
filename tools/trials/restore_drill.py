@@ -47,8 +47,8 @@ if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.trials.evidence import fingerprint_changes, hooks_from_relay, read_json, read_jsonl, write_json  # noqa: E402
 from tools.trials.sandbox import (  # noqa: E402
-    COMPONENTS, REPO, Layout, Refused, Tmux, clean_env, default_runs_root, evidence_problem, file_tree, leftovers,
-    stop_leftovers, write_traps)
+    COMPONENTS, REAL_HOME, REPO, Layout, Refused, Tmux, clean_env, default_runs_root, destination_problem, file_tree,
+    leftovers, stop_leftovers, write_traps)
 
 FAKE = REPO / 'tests/agents/fake_agent.py'
 DRILL_CONF = '''set -g update-environment ""
@@ -159,7 +159,7 @@ def digest(path):
 class Drill:
     def __init__(self, args):
         self.args = args
-        problem = evidence_problem(args.run_dir)   # before any folder of the drill is made
+        problem = destination_problem(args.run_dir, args.owner_home)   # before any folder of the drill is made
         if problem:
             raise Refused(problem)
         self.layout = Layout(args.run_dir).make()
@@ -548,7 +548,10 @@ def main(argv=None):
     parser.add_argument('--old', default='v3.0.4', help='the version installed first: a release name, a git revision or '
                         'a checkout folder (default v3.0.4)')
     parser.add_argument('--candidate', type=Path, default=REPO, help='the version upgraded to (default: this checkout)')
-    parser.add_argument('--runs-root', type=Path, default=None, help='default: .scratch/trials in the main checkout')
+    parser.add_argument('--runs-root', type=Path, default=None, help='default: the private trial root '
+                        '~/.local/state/workbench/trials, outside every folder OpenCode can bind')
+    parser.add_argument('--owner-home', type=Path, default=REAL_HOME, help="whose public list says which folders "
+                        'OpenCode binds (default: yours)')
     parser.add_argument('--run', help="the drill folder's name (default: restore and the time)")
     parser.add_argument('--with-v4', action='store_true', help='also the version-4 steps, once the candidate has them')
     args = parser.parse_args(argv)

@@ -11,6 +11,13 @@ from .types import KNOWN_PROTOCOLS, PROTOCOL, Effect, ProtocolError, State
 
 READY = re.compile(r'[\W_]*(?:ready[\W_]*)?', re.I)
 SETUP_READY = re.compile(r'[\W_]*ready\b', re.I)  # a reply to the brief that starts with READY joins the relay
+# Small models often put READY under a relay header ("PAIR-REPLY #41" then "READY"): one header line, then READY alone.
+HEADED_READY = re.compile(r'[\W_]*PAIR-[A-Z]+[^\n]*\n[\W_]*ready[\W_]*', re.I)
+
+
+def says_ready(text):
+    """READY to the brief: the reply starts with READY, or READY is its only word under one relay header."""
+    return bool(SETUP_READY.match(text) or HEADED_READY.fullmatch(text.strip()))
 ASK_READY = 3  # notes asking a member for READY; after that only the human is told
 HUMAN_WROTE = 'the human wrote to you'
 # What may leave a turn the human started: the parts the agent addressed on purpose, and the top's PAIR-DONE (with the
@@ -51,7 +58,7 @@ class Relay(Moves):
     def _setup_reply(self, role, text, now):
         """A reply to the brief before the relay runs: READY joins; anything else does not, and the member is asked
         for READY again (a few times; then only the human hears of it)."""
-        if SETUP_READY.match(text):
+        if says_ready(text):
             return self._ready(role, now)
         st = self.state
         asked = sum(1 for m in st.messages.values() if m.to == role and m.kind == 'brief' and m.body == notes.NOT_READY)
@@ -85,7 +92,7 @@ class Relay(Moves):
             return recovery.taken_over(st, self.topo, role, now, HUMAN_WROTE) + self._human_turn(role, text, now)
         found = st.deliveries.get(delivery)
         found = found if found and found.to == role and found.state == 'started' else None
-        if not found and role in st.brief_paused and SETUP_READY.match(text):
+        if not found and role in st.brief_paused and says_ready(text):
             return self._brief_resumed(role, now)  # its brief arrived after all
         if not found:
             return self._agent_turn(role, text, now, origin, None)

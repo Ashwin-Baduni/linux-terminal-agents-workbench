@@ -178,7 +178,9 @@ paths = ["scripts/**", "manifests/*-allowlist.toml", "docs/**", "*.md", "LICENSE
 tests = ["tests/repo/**", "tests/views/**", "tests/qualification/**"]
 public = ["the publication scan", "import-live", "the CI, lint and boundary tools", "the views deck (docs/views)",
           "the relay's qualification tools (tools/trials: the live-trial harness, its checker, the pre-flight, the restore drill)"]
-uses = {}
+# The views deck is built from the relay (protocol, runtime) and the Workspace (menus, dialogs), and the trial tools
+# drive the relay: a change there reruns the views and qualification suites under --changed.
+uses = { relay = "import", workspace = "import" }
 
 [component.harness]
 install = ""

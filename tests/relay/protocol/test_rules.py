@@ -256,6 +256,20 @@ class Setup(unittest.TestCase):
                 relay.turn_ended(role, '**READY.** I have read the brief.', 1.0, delivery=running[role].id)
             self.assertEqual(relay.state.life, 'running', shape)
 
+    def test_ready_alone_under_a_relay_header_is_ready(self):
+        """A small model answered the brief with "PAIR-REPLY #41" then "READY" in a live trial, three times in a row:
+        READY alone under one relay header joins. Anything more under the header is still not READY."""
+        for shape in h.SHAPES:
+            relay, running = briefed(shape)
+            for role in relay.topo.order:
+                relay.turn_ended(role, 'PAIR-REPLY #41\nREADY', 1.0, delivery=running[role].id)
+            self.assertEqual(relay.state.life, 'running', shape)
+            relay, running = briefed(shape)
+            last = relay.topo.order[-1]
+            outcomes = relay.turn_ended(last, 'PAIR-REPLY #41\nReady to start on the loader now.', 1.0,
+                                        delivery=running[last].id)
+            self.assertIn('not ready', [o.what for o in outcomes], shape)
+
 
 class Closure(unittest.TestCase):
     def test_a_supplied_task_is_item_one_and_the_tops_first_request_is_its_child(self):

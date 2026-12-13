@@ -45,8 +45,8 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest offline run, on 2026-12-13 for "Official release v3.0.6", ran every suite in release mode under the test-safety environment, with no safety problem. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
-- 1,745 tests passed, 0 failed, 0 errors;
+The latest offline run, on 2026-12-13 for "Official release v3.0.7", ran every suite the change reached (all of them; `tests/run.py --changed`) under the test-safety environment, with no safety problem. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
+- 1,775 tests passed, 0 failed, 0 errors (1,773 in the single pass; 2 late failures fixed and their suites rerun green);
 - 13 known relay faults failed as expected (the conformance suite records them in advance; 9 of v3.0.1's 22 now pass);
 - 11 tests skipped.
 
@@ -60,7 +60,7 @@ Sign-ins and a pair of authenticated agents still need your accounts. Hardware-s
 
 These are known and not fixed yet:
 
-- Version 4 (opt-in) has two rare runtime cases and the trial tools two gaps, each fixed in v3.0.7 before the trials and before version 4 becomes the default: relay rows R98–R101.
+- Version 4 remains opt-in in v3.0.7: its first real trials passed for the pair and failed for the four (no safety fault; see the record trials-haiku-only). Follow-ups before the default switch: the trial checker reads inside a `<pasted_content>` block; DONE also names open drafts; the version 4 brief gets a plan example, so small models use `PAIR-HANDOFF`.
 
 - Version 3 of the four-agent relay has not been run live through a killed agent or a real reboot.
 - When several questions are open at once, the answer box shows the oldest one, with no way to pick another.
@@ -70,11 +70,9 @@ These are known and not fixed yet:
 - The palette does not reach desktop notifications, window titles, what you type into an agent's chat, or the older forms with drop-down lists (the New pair window form).
 - The relay conformance suite (`tests/relay/conformance/`) records 13 known relay faults as expected failures (22 in v3.0.1; v3.0.2 fixed nine). Among them: an inbox blocked by a failed message is not reported to anyone after you take over, a stale compaction reminder, and repair notes queued behind ordinary mail. They are fixed in the coming relay releases, and each case then turns into an ordinary pass.
 - A relay started before v3.0.2 keeps naming the role files it writes to `~/.local/share/agent-pair/relay-controls/`; only relays started since name the installed copies in `~/ai-memory/relay-controls/v3/four/`.
-- Version 4 is opt-in. The default switches in v3.0.7, after its live qualification trial; [the relay texts page](docs/relay-texts.md) gets the version 4 texts then, and a version 4 pair started from the menu does not show the one-time example of its new words until then.
+- [The relay texts page](docs/relay-texts.md) still shows the legacy texts only, and a version 4 pair started from the menu does not show the one-time example of its new words. Both come with the default switch, which is now the one line `DEFAULT_NEW = '4'` in `selection.py`.
 - A sealed OpenCode sandbox still sees `~/.local/state/agent-pair/briefs` read-only, as a legacy one does. It holds every OpenCode member's brief on the machine.
-- When `agent-pair` is not run from a terminal and `DISPLAY` or `WAYLAND_DISPLAY` is set but no display can be reached, it shows its error in a dialog that fails to open, so the message reaches no one. It should print to standard error then.
 - The test runner cannot clean up after a SIGKILL: what its suite had started keeps running. A helper that leaves its process group and clears its environment cannot be found either; it is listed as left alone.
-- In a version 4 relay, an OpenCode member's provider sends no turn or prompt ids, so after one of its turns ends unseen, each later delivery to it waits for the 300-second still-screen fallback and is closed as interrupted, never settled. The OpenCode plugin can send `prompt_id` in v3.0.7; the sandbox's bridge already passes it.
 - The CI workflow has been checked by simulation (its steps tried in an Ubuntu 26.04 container, and a test that parses it) until its first real run on GitHub.
 - CI's publication check leaves out one known finding, the author address of the old merge commit `3b113f3baa`, which stays in the published history. It is matched by commit and kind and counted, so the same fault anywhere else still fails.
 

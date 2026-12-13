@@ -48,7 +48,7 @@ jobs:
           apt-get install --no-install-recommends --yes \
             ca-certificates git python3 python3-pyte python3-yaml python3-gi \
             gir1.2-gtk-4.0 gir1.2-adw-1 libgl1-mesa-dri glow less ripgrep fd-find fzf bat zenity \
-            tmux xvfb xdotool desktop-file-utils libglib2.0-bin systemd
+            tmux xvfb xdotool desktop-file-utils libglib2.0-bin systemd nodejs
           useradd --create-home --shell /bin/bash --uid 1001 ci
           dpkg-divert --local --rename --add /usr/bin/bwrap
           echo "CI_HOME=$(getent passwd ci | cut -d: -f6)" >> "$GITHUB_ENV"

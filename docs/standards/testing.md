@@ -47,6 +47,8 @@ Most new tests belong in the logic layer. Add an end-to-end test only for what o
 - **`--shards N`** splits the relay's end-to-end scripts (`SHARDABLE`) over N processes, each with a staged home and tmux socket of its own; their counts add up to a serial run's. The relay suite took 877.9 s serially and 257.9 s in 4 shards ([relay-suite-in-shards](../decisions/relay-suite-in-shards.md)).
 - **The `tooling` suite** tests these: ending what a run started, the selection, the shards and the CI workflow.
 - **CI** on GitHub Actions runs the repository checks and `tests/run.py --quick --except views workspace/check_workspace.py` on every push, in an Ubuntu 26.04 container ([ci-on-github-actions](../decisions/ci-on-github-actions.md)).
+- **What `--changed` reaches since v3.0.7.** The `repo` component uses `relay` and `workspace`, because the views deck and the trial tools are built on them. So a relay, Workspace or palette change also runs the `views` and `qualification` suites under `--changed`.
+- **CI installs `nodejs`** for the OpenCode plugin's replay tests (`OpenCodeTurns` in `tests/relay/runtime/test_review.py`).
 
 ## What to run
 

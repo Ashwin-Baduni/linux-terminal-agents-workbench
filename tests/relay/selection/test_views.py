@@ -136,5 +136,30 @@ class ControlsDialog(Views):
         self.assertEqual(sent, [{'command': 'answer', 'text': 'Yes, count them.'}])
 
 
+class PartnerDialog(Views):
+    """Where the dialog that starts a partner for one running agent says it opens: a version 4 pair always splits a
+    pane of its own beside the running agent; a legacy pair may use an idle shell, as its words have always said."""
+
+    def where(self, word):
+        saved = os.environ.get('AGENT_PAIR_PROTOCOL')
+        os.environ['AGENT_PAIR_PROTOCOL'] = word
+        self.addCleanup(lambda: os.environ.pop('AGENT_PAIR_PROTOCOL') if saved is None
+                        else os.environ.update(AGENT_PAIR_PROTOCOL=saved))
+        shown = []
+        self.pair.dialog = lambda *args: shown.append(args)        # Cancel: nothing is started
+        self.assertIsNone(self.pair.partner_dialog('coder', 'codex'))
+        return self.pair.PALETTE.plain(next(a for a in shown[0] if a.startswith('--text=')))
+
+    def test_a_version_4_pair_opens_beside_the_running_agent(self):
+        text = self.where('4')
+        self.assertTrue(text.endswith('The new coder opens beside the running agent.'), text)
+        self.assertNotIn('idle shell', text)
+
+    def test_a_legacy_pair_keeps_its_words(self):
+        text = self.where('legacy')
+        self.assertTrue(text.endswith('The new coder opens in an idle shell pane in this window, or beside the running '
+                                      'agent.'), text)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

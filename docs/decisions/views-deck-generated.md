@@ -37,3 +37,11 @@ The README's animated demos are drawn by hand from copied labels and colours, an
 ## How to check
 
 `tests/run.py views`; `env -u DISPLAY -u TMUX -u TMUX_PANE WAYLAND_DISPLAY=no-screen python3 docs/views/build.py --check`; read `views.json` for each slide's producers and the inventory's exclusions.
+
+## v3.0.7: the interactive deck
+
+- **A menu explorer.** The right-click menus are clickable in the deck. The explorer records the menu's dialogs and actions instead of running them: 210 steps from six right-click places, 89 of them distinct. The four-agent and two-agent pairing walks are in it.
+- **Version 4 sample runs** come from `docs/views/deck_v4.py`, through the real runtime with synthetic replies.
+- **Archify diagrams.** Their sources live in `docs/views/arch/`, and their output is kept in `views.json`. A normal build needs no node or browser. When a source changes, `build.py` refuses until `build.py --arch` has run. Archify is pinned to 3.2.0, in the folder `ARCHIFY` names (dialogs-and-palette failure P23).
+- **Size.** The page holds 50 slides at 962,651 bytes, under the 1,000,000-byte limit. Photographs are stored once and reused.
+- **The default.** The deck reads the default for new relays from `DEFAULT_NEW`, so in v3.0.7 it shows the legacy relay first.

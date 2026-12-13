@@ -75,11 +75,26 @@ class Precedence(Selection):
                             got = self.s.new_protocol(shape, values[requested] if requested else None)
                             self.assertEqual(got, 4 if word == '4' else legacy)
 
+    def default(self, shape):
+        """What a new session of this shape runs when nothing chooses: derived from DEFAULT_NEW, so switching the
+        default is that one line."""
+        return 4 if self.s.DEFAULT_NEW == '4' else {'pair': None, 'four': self.pair.FOUR_PROTOCOL}[shape]
+
     def test_legacy_is_what_each_shape_ran_before_and_saves_no_new_key(self):
-        self.assertIsNone(self.s.new_protocol('pair'))
-        self.assertEqual(self.s.new_protocol('four'), self.pair.FOUR_PROTOCOL)
+        # Chosen explicitly, legacy is the rules each shape ran before version 4, wherever the choice is made.
+        self.assertIsNone(self.s.new_protocol('pair', 'legacy'))
+        self.assertEqual(self.s.new_protocol('four', 'legacy'), self.pair.FOUR_PROTOCOL)
         self.assertEqual(self.s.new_protocol('four', 'legacy'), 3)
-        self.assertEqual(self.s.DEFAULT_NEW, 'legacy')   # version 4 is opt-in in this release
+        os.environ['AGENT_PAIR_PROTOCOL'] = 'legacy'
+        self.assertEqual((self.s.new_protocol('pair'), self.s.new_protocol('four')), (None, 3))
+        os.environ.pop('AGENT_PAIR_PROTOCOL')
+        self.put_setting('legacy')
+        self.assertEqual((self.s.new_protocol('pair'), self.s.new_protocol('four')), (None, 3))
+
+    def test_with_nothing_chosen_a_new_session_runs_the_default(self):
+        self.assertIn(self.s.DEFAULT_NEW, self.s.CHOICES)
+        for shape in ('pair', 'four'):
+            self.assertEqual(self.s.new_protocol(shape), self.default(shape), shape)
 
     def test_an_empty_environment_variable_is_unset(self):
         os.environ['AGENT_PAIR_PROTOCOL'] = ''
@@ -136,7 +151,7 @@ class Precedence(Selection):
             with self.subTest(absent=absent):
                 if absent is not None:
                     path.write_text(absent)
-                self.assertIsNone(self.s.new_protocol('pair'))
+                self.assertEqual(self.s.new_protocol('pair'), self.default('pair'))
                 path.unlink(missing_ok=True)
 
 
@@ -249,10 +264,19 @@ class Program(unittest.TestCase):
         return subprocess.run([sys.executable, str(PAIR), *args], capture_output=True, text=True, timeout=60,
                               env=dict(self.env, **(env or {})))
 
+    def test_a_refusal_is_printed_even_with_a_screen_variable_that_leads_nowhere(self):
+        """A sandbox, a test or a trial sets WAYLAND_DISPLAY to nothing real: the error dialog cannot open there, so the
+        reason must still reach standard error."""
+        refused = self.cli('status', str(self.tmp / 'no-such-relay'), env={'WAYLAND_DISPLAY': 'no-screen'})
+        self.assertEqual(refused.returncode, 1, refused.stdout + refused.stderr)
+        self.assertIn('agent-pair: ', refused.stderr)
+
     def test_it_prints_and_sets_the_choice_for_new_sessions(self):
         shown = self.cli('protocol')
         self.assertEqual(shown.returncode, 0, shown.stderr)
-        self.assertTrue(shown.stdout.startswith('legacy (the default): '), shown.stdout)
+        relay_loader.load(PAIR, 'agent_pair_selection_default')            # the staged program's own default
+        default = sys.modules['wb_relay.selection'].DEFAULT_NEW
+        self.assertTrue(shown.stdout.startswith(f'{default} (the default): '), shown.stdout)
         self.assertIn('saved relays keep their rules', shown.stdout)
         made = self.cli('protocol', '4')
         self.assertEqual(made.returncode, 0, made.stderr)

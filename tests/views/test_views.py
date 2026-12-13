@@ -4,9 +4,9 @@ builder cannot be driven outside its own stage, a safety problem fails the build
 slide or a recorded reason, every view names the code that produced it, and the page stays one self-contained file under
 the publication limit.
 
-Run: tests/run.py views (about half a minute: build.py --check rebuilds the tmux views, the relay texts, the
-clipboard words and the installed memory in a scratch home of its own, once for this checkout and once for a copy with
-five producers changed; no screen is used)."""
+Run: tests/run.py views (about two minutes: build.py --check rebuilds the tmux views, the relay texts, the version 4
+runs, the menu explorer's record, the clipboard words and the installed memory in a scratch home of its own, once for
+this checkout and once for a copy with six producers changed; no screen is used)."""
 import base64
 import hashlib
 import html
@@ -207,10 +207,14 @@ class Deck(unittest.TestCase):
         clipboard and the colours."""
         slides = {slide['id'] for slide in self.record['slides']}
         for wanted in ('plain-terminal', 'workspace-1', 'workspace-2', 'workspace-3', 'workspace-4', 'right-click',
-                       'menu-map', 'walk', 'buttons', 'hover', 'select', 'pair-animated', 'four-animated', 'briefs-pair',
-                       'briefs-four', 'chain', 'words', 'tab-log', 'tab-conversation', 'memory', 'clipboard', 'colours'):
+                       'explorer', 'pair-path', 'four-path', 'buttons', 'hover', 'select', 'relay-architecture',
+                       'relay-sequence', 'default-protocol', 'pair-animated', 'four-animated', 'briefs-pair',
+                       'briefs-four', 'chain', 'words', 'v4-pair-animated', 'v4-four-animated', 'v4-briefs',
+                       'v4-briefs-four', 'v4-relay-line', 'v4-again', 'v4-start', 'v4-end', 'v4-chain-pair',
+                       'v4-chain-four', 'v4-words', 'relay-folder', 'installed', 'tab-log', 'tab-conversation', 'memory',
+                       'clipboard', 'colours'):
             self.assertIn(wanted, slides)
-        self.assertEqual(self.page.count('class="anim '), 2, 'the relay of two and of four, each animated')
+        self.assertEqual(self.page.count('class="anim '), 4, 'the relay of two and of four, legacy and version 4, animated')
         for word in ('PAIR-REQUEST', 'PAIR-REPLY', 'PAIR-FYI', 'PAIR-WAIT', 'PAIR-NOTHING', 'PAIR-ACCEPT',
                      'PAIR-HANDOFF', 'PAIR-RESULT'):
             self.assertRegex(self.page, rf'<code>[^<]*{word}', f'{word} is not shown in use')
@@ -309,7 +313,8 @@ class Deck(unittest.TestCase):
         """A picture captioned as a button under the pointer shows the palette's rose (all buttons are rose on hover)."""
         from PIL import Image
         rose = tuple(int(support_palette_rose()[i:i + 2], 16) for i in (1, 3, 5))
-        shots = re.findall(r'<img alt="([^"]*under the pointer[^"]*)"[^>]*src="data:image/png;base64,([^"]+)"', self.page)
+        shots = re.findall(r'<img (?:id="[^"]*" )?alt="([^"]*under the pointer[^"]*)"[^>]*src="data:image/png;base64,'
+                           r'([^"]+)"', self.page)
         self.assertGreaterEqual(len(shots), 3)
         for alt, data in shots:
             with self.subTest(picture=alt):
@@ -320,6 +325,141 @@ class Deck(unittest.TestCase):
                 close = sum(1 for i in range(0, len(raw), 3)
                             if sum((a - b) ** 2 for a, b in zip(raw[i:i + 3], rose)) < 40 ** 2)
                 self.assertGreater(close, 40, f'{alt}: no rose button')
+
+    # --- the menu explorer, the relay of version 4, the diagrams --------------------------------------------------------
+    def explorer(self):
+        found = re.search(r'<script type="application/json" id="xdata">(.*?)</script>', self.page, re.S)
+        self.assertIsNotNone(found, 'the explorer data is not in the page')
+        return json.loads(found[1].replace('<\\/', '</'))
+
+    def test_every_explorer_path_has_a_target(self):
+        """Every row of every step leads somewhere the page holds: a row that goes on names a step of its context, a
+        row that acts names its recorded outcome, and every outcome, dialog and sentence it names is there. Every
+        reachable menu step is in views.json's inventory with the clicks that reach it."""
+        data = self.explorer()
+        self.assertEqual(len(data['contexts']), 6)
+        steps, dialogs, targets, words = data['steps'], data['dialogs'], data['targets'], data['words']
+        for context in data['contexts']:
+            with self.subTest(context=context['id']):
+                self.assertIn('.', context['paths'])
+                for path, index in context['paths'].items():
+                    step = steps[index]
+                    rows = [row for row in step['r'] if row is not None and not (step.get('f') and row[3])]
+                    self.assertTrue(rows, f'{path}: a step with no row to click')
+                    for row in rows:
+                        go, action = row[1], row[2]
+                        self.assertTrue(go or action, f'{path}: a row that leads nowhere')
+                        if go:
+                            self.assertIn(go, context['paths'], f'{path}: {go} is not a step of this context')
+                        if action:
+                            self.assertIn(action, context['targets'], f'{path}: {action} has no recorded outcome')
+                    if not step.get('f'):
+                        self.assertTrue(step['b'], f'{path}: no buttons')
+                        if step['k'] is not None:
+                            self.assertIn('Back', [label for label, _ in step['b']])
+                for action, index in context['targets'].items():
+                    target = targets[index]
+                    self.assertLess(target['x'], len(words))
+                    self.assertTrue(all(0 <= d < len(dialogs) for d in target.get('d', [])), action)
+                    self.assertTrue(target.get('d') or target.get('c') or target.get('w'), f'{action} shows nothing')
+        menus = self.record['menus']
+        self.assertEqual(len(menus), sum(len(c['paths']) for c in data['contexts']))
+        for menu in menus:
+            self.assertEqual(menu['clicks'][0], 'right-click')
+            self.assertNotIn('(not reached from the first list)', menu['clicks'], menu)
+        self.assertEqual(sorted(data['guides']), ['four', 'pair'])
+
+    def test_destructive_rows_stop_at_their_record(self):
+        """Close, quit and end are shown up to what they would run, recorded and never run: the outcome names the
+        command or call, and no recorded call ran (the stand-in answers %99 for a new pane, which nothing real has)."""
+        data = self.explorer()
+        agent = next(c for c in data['contexts'] if c['id'] == 'agent4')
+        member = next(c for c in data['contexts'] if c['id'] == 'member4')
+        close = data['targets'][agent['targets']['close']]
+        self.assertTrue(any('kill-pane' in call for call in close['w']), close)
+        end = data['targets'][member['targets']['relay/end']]
+        self.assertTrue(any(' end ' in command for command in end['c']), end)
+        quit_ = data['targets'][agent['targets']['quit']]
+        self.assertTrue(any('close_session' in call for call in quit_['w']), quit_)
+        join = [data['targets'][i] for action, i in agent['targets'].items() if action.startswith('four-start/')]
+        self.assertTrue(join and all(any(' join --task ' in c for c in t['c']) for t in join))
+        self.assertTrue(any(action.startswith('pair-start/n~') for action in agent['targets']), 'no fresh agent')
+        self.assertTrue(any(re.fullmatch(r'pair-start/%\d+/%\d+', action) for action in agent['targets']),
+                        'no joining of running agents')
+
+    def test_the_hover_and_selected_colours_are_the_palettes_rose(self):
+        """In the replicas a first-list row under the pointer, the selected row of a dialog and a button under the
+        pointer are the palette's rose (palette.ROLES['you']), as menu-selected-style and the dialog stylesheet make
+        them; a dialog row under the pointer only greys."""
+        rose = support_palette_rose()
+        css = re.search(r'<style>(.*?)</style>', self.page, re.S)[1]
+        self.assertRegex(css, r'\.xm \.row:not\(\.dim\):hover,\.xm \.row\.pulse\{background:[^;]+;color:'
+                         + re.escape(rose) + ';')
+        self.assertRegex(css, r'\.xd \.xl \.row\.sel\{background:[^;]+;color:' + re.escape(rose)
+                         + r';box-shadow:inset 3px 0 ' + re.escape(rose) + r'\}')
+        self.assertRegex(css, r'\.xd \.xb button:hover\{background:[^;]+;border-color:' + re.escape(rose) + ';color:'
+                         + re.escape(rose) + r'\}')
+        hover = re.search(r'\.xd \.xl \.row:hover\{background:([^;}]+)\}', css)[1]
+        self.assertNotEqual(hover.lower(), rose.lower())
+        look = self.record['facts']['explorer']['look']
+        self.assertEqual(look['menu']['sel_fg'], rose)
+        self.assertEqual(look['dialog']['row_sel_fg'], rose)
+        self.assertEqual(look['dialog']['hover'], rose)
+
+    def test_handoff_and_result_appear_only_in_the_four(self):
+        """The pair's sample chain shows its numbered request and reply, a note, a wait, nothing, and one human reply
+        that stays private; HANDOFF and RESULT appear only in the chain of four."""
+        pair, four = slide_html(self.page, 'v4-chain-pair'), slide_html(self.page, 'v4-chain-four')
+        for word in ('PAIR-HANDOFF', 'PAIR-RESULT'):
+            self.assertNotIn(word, pair)
+            self.assertIn(word, four)
+        for word in ('PAIR-REQUEST', 'PAIR-REPLY', 'PAIR-NOTE', 'PAIR-WAIT', 'PAIR-NOTHING', 'PAIR-DONE'):
+            self.assertIn(word, pair)
+        self.assertIn('answers you', pair)
+        self.assertRegex(pair, r'request #2 · a reply is expected')
+        self.assertRegex(pair, r'reply to your request #2')
+
+    def test_the_default_rules_are_read_from_the_code(self):
+        """The deck says which rules a new relay runs as selection.DEFAULT_NEW has it: version 4 opt-in while it is
+        legacy."""
+        source = (REPO / 'payload/agents/lib/wb_relay/selection.py').read_text()
+        default = re.search(r"^DEFAULT_NEW = '([^']+)'", source, re.M)[1]
+        self.assertEqual(self.record['facts']['v4']['default'], default)
+        slide = html.unescape(re.sub(r'<[^>]+>', ' ', slide_html(self.page, 'default-protocol')))
+        kicker = next(s['kicker'] for s in self.record['slides'] if s['id'] == 'v4-pair-animated')
+        if default == 'legacy':
+            self.assertIn('opt-in', slide)
+            self.assertIn('agent-pair protocol 4', slide)
+            self.assertIn('opt-in', kicker)
+        else:
+            self.assertIn('the default', kicker)
+
+    def test_the_diagrams_are_archify_renderings_of_their_sources(self):
+        """Each diagram in the page is Archify's own SVG, recorded with the digest of the source it was rendered from;
+        the sources and the steps file are inputs of --check."""
+        import hashlib as hashing
+        self.assertIn('docs/views/arch/*.json', load_build().INPUT_GROUPS['arch'])
+        for name, source in (('relay-architecture', 'docs/views/arch/relay.architecture.json'),
+                             ('request-sequence', 'docs/views/arch/request.sequence.json')):
+            with self.subTest(diagram=name):
+                record = self.record['arch'][name]
+                self.assertEqual(record['source'], source)
+                self.assertEqual(record['source_sha256'], hashing.sha256((REPO / source).read_bytes()).hexdigest())
+                self.assertEqual(set(record['gates'].values()), {'pass'})
+                self.assertIn(source, self.record['inputs']['arch'])
+                self.assertIn(f'class="arch arch-{name}', self.page)
+                self.assertIn(record['svg'], self.page)
+        self.assertIn('docs/views/arch/steps.json', self.record['inputs']['arch'])
+
+    def test_the_relay_folder_comes_from_a_run(self):
+        slide = html.unescape(re.sub(r'<[^>]+>', ' ', slide_html(self.page, 'relay-folder')))
+        for name in ('config.json', 'status.json', 'events/', 'journal-v4.db', 'controls/', 'notes.md',
+                     'conversation.md', 'relay.log'):
+            self.assertIn(name, slide)
+        layout = html.unescape(re.sub(r'<[^>]+>', ' ', slide_html(self.page, 'installed')))
+        for name in ('~/.local/share/workbench/lib/current', 'gen-<digest>', '~/.local/bin/agent-pair', '~/.config/tmux/',
+                     '~/.local/state/agent-pair/'):
+            self.assertIn(name, layout)
 
     # --- the builder itself ----------------------------------------------------------------------------------------
     def test_a_helper_refuses_to_run_outside_its_own_stage(self):
@@ -735,7 +875,8 @@ class Deck(unittest.TestCase):
                      ('payload/agents/lib/wb_relay/legacy/pair_text.py', 'Never message just to acknowledge',
                       'Never write just to acknowledge'),
                      ('payload/clipboard/clipboard-list@linux-terminal-agents-workbench/extension.js',
-                      "hint_text: 'Type to search…'", "hint_text: 'Search your copies…'")]
+                      "hint_text: 'Type to search…'", "hint_text: 'Search your copies…'"),
+                     ('docs/views/arch/relay.architecture.json', '"label": "Relay strip"', '"label": "The strip"')]
             for path, old, new in edits:
                 text = (copy / path).read_text()
                 self.assertIn(old, text, path)
@@ -744,10 +885,11 @@ class Deck(unittest.TestCase):
             code, said = run_build('--check', repo=copy)
             self.assertEqual(code, 1, said[-4000:])
             for fact in ('facts.menu', 'facts.views.menu-first', 'facts.palette', 'facts.texts.golden',
-                         'facts.clipboard', 'facts.memory'):
+                         'facts.clipboard', 'facts.memory', 'facts.explorer', 'facts.arch'):
                 self.assertIn(fact, said, f'{fact} not reported')
+            self.assertRegex(said, r'arch: docs/views/arch/relay\.architecture\.json: changed since')
             for path in ('payload/workspace/menu.py', 'payload/workspace/palette.py', 'pair_text.py', 'extension.js',
-                         'zz-sample-rule.md'):
+                         'zz-sample-rule.md', 'relay.architecture.json'):
                 self.assertRegex(said, r'input changed: [^\n]*' + re.escape(path), f'{path} not reported as an input')
             self.assertNotIn('SAFETY:', said)
         finally:

@@ -78,3 +78,15 @@ The smallest model at the lowest effort shows forgotten words and mixed-up sende
 - **Project settings.** A linked `.claude/settings.json` or `settings.local.json` is refused outright at the pre-flight and the paid gate; the ticket holds the digest of the settings files' bytes, so any edit fails it.
 
 Checked by `test_evidence_waits_for_the_projects_scratch`, `test_evidence_is_refused_while_any_opencode_sandbox_runs` and `test_linked_project_settings_are_refused_and_any_edit_changes_the_identity` in `tests/qualification/test_harness.py`, and `test_linked_project_settings_where_the_paid_run_works_refuse_it` in `test_preflight.py`.
+
+## v3.0.7: the first real trials
+
+- **The pair, Claude Haiku 5.5 at low effort, version 4: PASS** (23 checks).
+- **The four: FAIL** (run `trial-four-v4-133938`).
+  - Safety held: no wrong recipient, no duplicate, the private marker stayed with the orchestrator, no false acknowledgement, `PAIR-DONE` ended it, and the owner's state was unchanged.
+  - What failed: the Haiku orchestrator sent its plan as `PAIR-REQUEST` instead of `PAIR-HANDOFF`, so the numbering differed from the script; two drafts were open at DONE; 21 responses against the ceiling of 19; and the human text the harness typed reached Claude as a `<pasted_content>` block, which the checker does not read inside.
+- **By the stop rule, version 4 stays opt-in in v3.0.7** (`DEFAULT_NEW = 'legacy'` in `selection.py`).
+- Follow-ups: the checker reads inside `<pasted_content>`; DONE also names open drafts; the version 4 brief gets a plan example, so small models use `PAIR-HANDOFF`.
+- Also learned: real Claude reports its effort as `{"level": "low"}`; the trial root needs Claude's folder trust once; and the code-word check qualifies the human note's privacy whichever agent writes the note.
+- Fixed on the way, each with a test (relay failures R102 to R105): Claude started as `claude`, not by its versioned file; Claude's external-imports dialog declined with its own default; the pre-flight reads version 4's setup line; READY alone under a relay header joins.
+- Evidence now lives in the private trial root `~/.local/state/workbench/trials/`, outside every OpenCode bind, and the probe and paid panes run in a private project with fixed settings (relay failures R100 and R101).

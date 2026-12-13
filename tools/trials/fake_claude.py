@@ -56,6 +56,12 @@ def main():
         'argv': sys.argv[1:], 'cwd': os.getcwd(), 'env': {key: os.environ.get(key) for key in SEEN},
         'claude_code': sorted(key for key in os.environ if key.startswith('CLAUDE_CODE_')),
         'hooks': hook_programs(settings)}, indent=2) + '\n')
+    if os.environ.get('FAKE_IMPORTS_DIALOG'):
+        # As Claude does in a new project when the owner's CLAUDE.md imports a file from outside it: the start waits
+        # for an answer, so no SessionStart comes until Enter keeps the default, "No".
+        print('Allow external CLAUDE.md file imports?\n  ❯ No, disable external imports\n    Yes, allow external imports',
+              flush=True)
+        sys.stdin.readline()
     os.execv(sys.executable, ['claude', str(FAKE), *args])
 
 

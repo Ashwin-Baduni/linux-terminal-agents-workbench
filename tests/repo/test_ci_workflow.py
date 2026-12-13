@@ -46,6 +46,7 @@ TOOLS = {
     'bwrap': None,
     'ghostty': None,      # the terminal itself; its test skips
     'ffmpeg': None,       # only photographs a virtual display for a person to look at; its test skips
+    'node': 'nodejs',     # runs the real OpenCode plugin in the relay's replay tests
     'tr': None,           # coreutils, always there; the trap tests link it into their own PATH
     'uv': None,           # supplies pyte to the menu-live suite; python3-pyte does the same
     'actionlint': None,   # an extra check of the workflow itself (below), not something CI needs

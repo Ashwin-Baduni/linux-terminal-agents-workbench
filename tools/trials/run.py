@@ -42,16 +42,20 @@ from tools.trials.evidence import (  # noqa: E402
     received_from_transcript, write_json, write_jsonl)
 from tools.trials.sandbox import (  # noqa: E402
     DESKTOP_TMUX, REAL_HOME, REPO, Layout, Refused, Tmux, account_identity, candidate_identity, check_run_home,
-    clean_env, project_identity, project_settings,
-    default_runs_root, evidence_problem, executable_identity, fingerprint, read_regular, stage, stage_digest,
-    stop_leftovers, trial_settings, write_traps)
+    clean_env, default_runs_root, destination_problem, executable_identity, fingerprint, read_regular, stage,
+    stage_digest, stop_leftovers, trial_settings, validate_project, write_private_project, write_traps)
 
 FAKE_CLAUDE = REPO / 'tools/trials/fake_claude.py'
 MODEL, EFFORT = 'claude-haiku-5-5', 'low'
 SETTINGS = '<settings>'   # the launch options as a ticket records them: the run's own trial.json in its place
 # What each pre-flight must have checked, and passed, for a paid run to start.
 STANDIN_CHECKS = {'up', 'project-settings', 'inside', 'joined', 'traps', 'fingerprints'}
-PROBE_CHECKS = {'sessionstart', 'fingerprints', 'user-hooks'}
+# Each run's private project is new to Claude, so it asks once whether the owner's own CLAUDE.md may import files from
+# outside the folder (the owner's memory index). The harness answers with that dialog's own default, "No": nothing is
+# granted, and the owner's memory stays out of the trial agents. Any other dialog is left alone, and the run stops as
+# agents-not-up.
+NO_EXTERNAL_IMPORTS = ('Allow external CLAUDE.md file imports?', '❯ No, disable external imports')
+PROBE_CHECKS = {'project-settings', 'sessionstart', 'fingerprints', 'user-hooks'}
 TMUX_CONF = '''# The trial's own tmux server: nothing from an attaching client's environment reaches its panes, a watcher who
 # detaches never closes it, a pane whose agent exits stays on screen, and every pane shows its name.
 set -g update-environment ""
@@ -80,7 +84,7 @@ class Session:
     def __init__(self, args, roles, plans=None):
         self.args, self.roles, self.plans = args, list(roles), plans or {}
         self.agent, self.relay_kind, self.claude = args.agent, args.relay, args.claude
-        problem = evidence_problem(args.run_dir)   # before any folder of the run is made
+        problem = destination_problem(args.run_dir, args.owner_home)   # before any folder of the run is made
         if problem:
             raise Refused(problem)
         self.layout = Layout(args.run_dir).make()
@@ -128,6 +132,7 @@ class Session:
         write_traps(layout)
         stage(self.args.candidate, layout, self.env, self.say)
         trial_settings(self.args.candidate, layout)
+        write_private_project(layout.project)   # the agents' folder, with its fixed project settings
         self.stage = stage_digest(layout.home)   # fresh, before any agent or relay runs in it
         if expected is not None:
             write_json(layout.evidence / 'expected.json', expected)
@@ -141,6 +146,8 @@ class Session:
         else:
             kind, plan = self.plans[role]
             prefix.update(FAKE_ROLE=kind, FAKE_PLAN=json.dumps(plan), FAKE_LOG=str(self.layout.agents / role))
+            if os.environ.get('FAKE_IMPORTS_DIALOG'):    # a test: the stand-in first shows Claude's imports dialog
+                prefix['FAKE_IMPORTS_DIALOG'] = '1'
             binary = str(FAKE_CLAUDE)
         return 'exec ' + shlex.join(['env', *[f'{key}={value}' for key, value in prefix.items()], binary,
                                      *self.flags(role)])
@@ -163,11 +170,19 @@ class Session:
             tmux('set-option', '-p', '-t', self.panes[role], '@name', f'Agent {number}')
         self.say('watch or type: ' + shlex.join(['tmux', '-S', str(layout.socket), 'attach']))
         deadline = time.monotonic() + self.args.up_seconds
+        declined = set()
         while time.monotonic() < deadline:
             down = [role for role, pane in self.panes.items() if self.tmux.option(pane, '@workspace_agent') != 'claude']
             if not down:
                 self.say("every agent is up; its own hook reached this run's socket")
                 return True
+            for role in down:
+                pane = self.panes[role]
+                if pane not in declined and all(mark in (self.tmux('capture-pane', '-p', '-t', pane, check=False) or '')
+                                                 for mark in NO_EXTERNAL_IMPORTS):
+                    self.tmux('send-keys', '-t', pane, 'Enter')
+                    declined.add(pane)
+                    self.say(f"the {role}: external CLAUDE.md imports declined (the dialog's own default)")
             if self.dead():
                 return self.halt('pane-dead', ', '.join(self.dead()))
             time.sleep(0.5)
@@ -254,7 +269,8 @@ class Trial(Session):
         candidate, claude = candidate_identity(self.args.candidate), executable_identity(self.claude)
         options, problems = claude_flags(SETTINGS), []
         owner = account_identity(self.args.owner_home)
-        project = project_identity(self.layout.project, self.args.owner_home)
+        # The private project, validated right before the panes open in it: the snapshot must be the ticket's.
+        project, refused = validate_project(self.layout.project, self.args.owner_home)
         if ticket.get('verdict') != 'PASS':
             problems.append('the pre-flight did not pass')
         for key, mine, what in (('candidate', candidate, 'another commit or other changes in the candidate'),
@@ -263,11 +279,8 @@ class Trial(Session):
                                 ('project', project, 'other project settings for the agents\' folder')):
             if ticket.get(key) != mine:
                 problems.append(f'the ticket names {what}')
-        # The project-hook check again, where this paid run's agents will start (--setting-sources project loads these).
-        refused, _ = project_settings(self.layout.project, self.args.owner_home)
         if refused:
-            problems.append("project settings with hooks would load, or could change unseen, in the paid run's agents' "
-                            'folder: ' + '; '.join(refused))
+            problems.append("the paid run's private project is not the validated one: " + '; '.join(refused))
         standin = next((s for s in ticket.get('standin') or [] if isinstance(s, dict) and s.get('shape') == self.script), None)
         probe = ticket.get('probe') if isinstance(ticket.get('probe'), dict) else None
         if not standin:
@@ -490,7 +503,8 @@ def common_options(parser):
     """The options a trial and a pre-flight share."""
     parser.add_argument('--relay', choices=('legacy', 'v4'), default='legacy')
     parser.add_argument('--run', help="the run folder's name (default: what, script or shape, relay and the time)")
-    parser.add_argument('--runs-root', type=Path, default=None, help='default: .scratch/trials in the main checkout')
+    parser.add_argument('--runs-root', type=Path, default=None, help='default: the private trial root '
+                        '~/.local/state/workbench/trials, outside every folder OpenCode can bind')
     parser.add_argument('--candidate', type=Path, default=REPO, help='the checkout to stage (default: this one)')
     parser.add_argument('--owner-home', type=Path, default=REAL_HOME, help="whose state is fingerprinted, and the HOME a "
                         "real Claude signs in from (default: yours)")
@@ -504,7 +518,9 @@ def finish_options(parser, args, what):
         args.claude = args.claude or shutil.which('claude')
         if not args.claude:
             parser.error('no claude program found; give --claude PATH')
-        args.claude = str(Path(args.claude).resolve())
+        # Absolute, but not resolved: Claude's installer links `claude` to a file named for its version, and the relay
+        # knows an agent by the name it was started as, so the pane must start it as `claude`.
+        args.claude = str(Path(args.claude).absolute())
     if args.up_seconds is None:
         args.up_seconds = 180 if args.agent == 'claude' else 30
     root = args.runs_root or default_runs_root()

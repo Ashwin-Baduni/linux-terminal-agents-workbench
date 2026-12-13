@@ -1,6 +1,21 @@
 # Verification record
 
-## Latest offline run — 2026-12-13, "Official release v3.0.6"
+## Latest offline run — 2026-12-13, "Official release v3.0.7"
+
+The first release under the owner's process (decision: test-what-changed): one plan review, the whole build, then one `tests/run.py --changed 1f0190a --shards 4` pass. This release changed the component map, so `--changed` chose every suite.
+- **The pass:** 75 suite scripts, 72 PASS, 1 SKIP, 2 FAIL. 1,773 passed, 2 failed, 0 errors, 13 failed as expected (the legacy four's known faults), 4 skipped. No SAFETY problem, and the final cleanup was clean.
+- **The two failures,** both caused by the last fixes: the CLI's recorded source hash, and the deck, whose inputs changed. The hash was re-recorded (only `main` changed) and the deck rebuilt. Then only those two suites were rerun: `legacy-split` and `views`, 104 passed, 0 failed.
+- **Skips:** `agent-budget` (other jobs running; it last passed 32 of 32 on 2026-12-11), actionlint (optional), the menu-live branch not in use, and "OpenCode not installed".
+- **Live trials, Claude Haiku 5.5 low in every role, version 4** (decision: trials-haiku-only):
+  - the pair: PASS, 23 checks;
+  - the four: FAIL on workflow, not safety: no wrong recipient, no duplicate, the private marker stayed with the orchestrator, no false acknowledgement, the owner's state unchanged.
+
+  Version 4 therefore stays opt-in.
+- **The views deck:** 50 slides, 962,663 bytes; `build.py --check` found 0 differences.
+
+**Installation:** the owner's machine is installed from this release after the push.
+
+## Offline run — 2026-12-13, "Official release v3.0.6"
 
 Every suite ran in release mode on the release's code, the relay suite in 4 shards, under the test-safety environment, with no SAFETY problem and a clean final cleanup. This release changes the test runner and the manifests, so `--changed` would also have chosen every suite.
 - **Totals:** 75 suite scripts, 74 PASS and 1 SKIP. 1,745 passed, 0 failed, 0 errors, 13 failed as expected (the legacy four's known faults), 0 passed unexpectedly, 4 skipped.

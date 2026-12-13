@@ -21,7 +21,12 @@ The second review of v3.0.6 (numbered as it numbers them):
    contradiction (test_hooks.py).
 And the queue's fallback only pastes (CodexQueue).
 
+The third review: content types kept through attribution (CodexInputs), more unseen turns than are kept (LateEnds),
+an old session's Stop while the member is idle (LateEnds). And v3.0.7: R98 and R99 (LateEnds), and OpenCode's turn
+identity through the real plugin and bridge (OpenCodeTurns, which needs node).
+
 Run: python3 tests/relay/runtime/test_review.py (a staged home is made for it), in seconds."""
+import json
 import stat
 import sys
 import unittest
@@ -29,6 +34,7 @@ import unittest
 import runtime_harness as h
 
 h.stage_or_rerun()
+import opencode_replay as replay  # noqa: E402
 import test_codex as codex  # noqa: E402  (its helpers; a module, so its tests are not collected here)
 
 SHAPES = ('pair', 'four')
@@ -266,15 +272,91 @@ class LateEnds(Base):
         return next(a for a in team.attempts() if marker in a['text'])
 
     def test_a_late_end_naming_another_prompt_settles_nothing(self):
+        """Claude, and OpenCode now that its plugin sends each turn's prompt id: the turn's own end settles it even
+        while an earlier turn's end is still out."""
+        for shape in SHAPES:
+            for agent in ('claude', 'opencode'):
+                with self.subTest(shape=shape, agent=agent):
+                    self.named_late_end(shape, agent)
+
+    def named_late_end(self, shape, agent):
+        team, worker, a, b = self.two_turns(shape, ids=True, agent=agent)
+        team.reply(worker, f'PAIR-REPLY #{b}\nSix columns. MARK-WRONG', prompt_id='prompt-a')
+        self.assertEqual(team.item('MARK-B').state, 'open')
+        self.assertFalse(any('MARK-WRONG' in t for t in team.typed('orchestrator')))
+        team.reply(worker, f'PAIR-REPLY #{b}\nSix columns. MARK-RIGHT', prompt_id='prompt-b')
+        self.assertEqual(team.item('MARK-B').state, 'answered')
+        self.assertEqual(team.item('MARK-A').state, 'open')
+
+    def lost_session(self, shape):
+        """An OpenCode worker whose session lost track of a turn closed unseen (one more than the relay keeps), the
+        relay process then started again from its journal. Returns (team, worker)."""
+        kept = sys.modules['wb_relay.runtime.inbox'].UNENDED_KEPT
+        worker = WORKER[shape]
+        team = self.team(shape, agents={worker: 'opencode'})
+        team.ready()
+        team.step()
+        team.take('orchestrator')
+        for number in range(kept + 1):   # the human's turns, each ended with no end the relay saw
+            team.take(worker, text=f'Question {number}?')
+            team.route.ended_unseen(worker, 'its turn ended without a reply')   # as the stall watch does
+        team.close()
+        team.open()
+        self.assertIn(team.session(worker), team.route.rec['lost'][worker])   # kept in the journal
+        return team, worker
+
+    def test_a_lost_sessions_old_request_creates_no_work_idle_or_in_a_private_turn(self):
+        """R98: in a session that lost track of a turn closed unseen, an end that names nothing never reaches the
+        handling of a private turn, whose addressed words would go on: neither while the member is idle nor while the
+        human's own turn runs. An end that names the turn's own id still works, and so does the next request."""
+        kept = sys.modules['wb_relay.runtime.inbox'].UNENDED_KEPT
+        for shape in SHAPES:
+            for during in ('idle', 'private'):
+                with self.subTest(shape=shape, during=during):
+                    team, worker = self.lost_session(shape)
+                    items = len(team.state.items)
+                    if during == 'private':
+                        team.take(worker, text='How is it going?', prompt_id='p-now')
+                    for number in range(kept + 2):   # the late ends of turns closed unseen, kept or forgotten
+                        team.reply(worker, f'PAIR-REQUEST orchestrator\nOld question {number}. MARK-OLD')
+                    self.assertEqual(len(team.state.items), items)                     # no work was created
+                    self.assertFalse(any('MARK-OLD' in m.body for m in team.state.messages.values()))
+                    if during == 'private':
+                        self.assertEqual(team.route.rec['turns'][worker]['origin'], 'you')   # still open
+                        team.reply(worker, 'PAIR-FYI orchestrator\nStill counting. MARK-NOW', prompt_id='p-now')
+                        self.assertNotIn(worker, team.route.rec['turns'])
+                        self.assertTrue(any('MARK-NOW' in m.body for m in team.state.messages.values()))
+                    self.own_turn(team, f'PAIR-REQUEST {worker}\nAnd the columns. MARK-B')
+                    self.assertIn('MARK-B', team.last(worker))
+                    team.take(worker, prompt_id='p-b')
+                    team.reply(worker, f'PAIR-REPLY #{team.item("MARK-B").number}\nSix columns. MARK-ANS',
+                               prompt_id='p-b')
+                    self.assertEqual(team.item('MARK-B').state, 'answered')
+
+    def test_an_end_the_journal_does_not_accept_changes_no_schedule_or_task(self):
+        """R99: the agent's schedules and background tasks come only from an end accepted as the present conversation's;
+        a stale end of an old session, or a copy of an end already applied, leaves them alone. So the human typing the
+        old session's scheduled words is the human's own turn, and its reply stays private."""
+        current = {'background_tasks': [{'id': 'job-1', 'status': 'running'}],
+                   'session_crons': [{'prompt': 'Check the build.'}]}
+        other = {'background_tasks': [], 'session_crons': [{'prompt': 'Water the plants.'}]}
         for shape in SHAPES:
             with self.subTest(shape):
-                team, worker, a, b = self.two_turns(shape, ids=True)
-                team.reply(worker, f'PAIR-REPLY #{b}\nSix columns. MARK-WRONG', prompt_id='prompt-a')
-                self.assertEqual(team.item('MARK-B').state, 'open')
-                self.assertFalse(any('MARK-WRONG' in t for t in team.typed('orchestrator')))
-                team.reply(worker, f'PAIR-REPLY #{b}\nSix columns. MARK-RIGHT', prompt_id='prompt-b')
-                self.assertEqual(team.item('MARK-B').state, 'answered')
-                self.assertEqual(team.item('MARK-A').state, 'open')
+                team, worker = self.working(shape)
+                team.take(worker, session_id='session-new')
+                answer = f'PAIR-REPLY #{team.item("MARK-REQ").number}\nForty rows. MARK-ANS'
+                team.reply(worker, answer, session_id='session-new', **current)
+                team.hook(worker, 'Stop', session_id='session-old', last_assistant_message='From before.', **other)
+                team.hook(worker, 'Stop', session_id='session-new', last_assistant_message=answer, **other)   # a copy
+                team.step()
+                self.assertEqual(team.relay.crons[worker], {'Check the build.'})
+                self.assertEqual(team.relay.background[worker], current['background_tasks'])
+                team.take(worker, text='Water the plants.', session_id='session-new')
+                self.assertEqual(team.route.rec['turns'][worker]['origin'], 'you')
+                team.reply(worker, 'Watered them. MARK-SECRET', session_id='session-new')
+                self.assertFalse(any('MARK-SECRET' in t for t in team.typed()))
+                self.assertFalse(any('MARK-SECRET' in m.body for m in team.state.messages.values()))
+                self.assertEqual(team.relay.background[worker], [])   # the human's turn end, accepted, says none run
 
     def test_ends_naming_nothing_never_settle_the_open_turn_in_either_order(self):
         """A's late end and B's own end name only the session: neither is applied, in either order, and the first uses
@@ -405,6 +487,148 @@ class LateEnds(Base):
         command = [a for a in team.transport.other if a[0] == 'respawn-pane'][-1][-1]
         self.assertIn('--resume session-new', command)
         self.assertNotIn('session-old', command)
+
+
+@unittest.skipIf(replay.WHY_NOT, replay.WHY_NOT)
+class OpenCodeTurns(Base):
+    """OpenCode turn identity (v3.0.7): the real plugin, fed OpenCode's own events, through the real hook shim and
+    bridge to the real hook, ties each turn to the user message its assistant messages answer and sends that id as
+    prompt_id on the turn's start, end and own tool calls. The version 4 relay then settles a request only with its own
+    turn. Each case checks the events the relay was given (role, kind, text and id together), then who got the reply,
+    its text and the id the journal kept."""
+
+    HUMAN = 'Also, which folder is that in?'
+
+    def member(self, shape):
+        """Every member ready, the worker an OpenCode whose plugin runs. Returns (team, worker, plugin)."""
+        worker = WORKER[shape]
+        team = self.team(shape, agents={worker: 'opencode'})
+        team.ready()
+        team.step()
+        team.take('orchestrator')
+        return team, worker, opencode_replay_plugin(self, team, worker)
+
+    def request(self, team, worker, marker='MARK-REQ'):
+        """The orchestrator's request, typed to the worker: (its typed text, the reply that answers it)."""
+        team.reply('orchestrator', f'PAIR-REQUEST {worker}\nCount the rows. {marker}')
+        team.step()
+        typed = team.last(worker)
+        self.assertIn(marker, typed)
+        return typed, f'PAIR-REPLY #{team.item(marker).number}\nForty rows. {marker}-ANS'
+
+    def through(self, team, plugin, *steps):
+        """OpenCode's events fed to the plugin; returns what the relay was given, as (role, kind, text, prompt id), and
+        lets the relay apply it."""
+        plugin.feed(*[event for step in steps for event in (step if isinstance(step, list) else [step])])
+        got = [(e['role'], e['hook_event_name'], replay.said(e), e.get('prompt_id'))
+               for e in replay.waiting(team.directory) if e['hook_event_name'] != 'SessionStart']
+        team.step()
+        return got
+
+    def answered(self, team, worker, marker, prompt):
+        """The request is answered by the turn of user message `prompt`: its reply went to the orchestrator."""
+        from wb_relay.runtime.journal import journal_view
+        self.assertEqual(team.item(marker).state, 'answered')
+        self.assertTrue(any(f'{marker}-ANS' in t for t in team.typed('orchestrator')))
+        found = next(d for d in journal_view(team.directory)['deliveries'] if marker in d['body'])
+        settled = found['attempts'][-1]['settled_by']
+        self.assertEqual((settled['role'], settled['turn'], settled['ended']['turn']), (worker, prompt, prompt))
+
+    def test_a_status_before_the_message_still_names_the_message(self):
+        for shape in SHAPES:
+            with self.subTest(shape):
+                team, worker, plugin = self.member(shape)
+                typed, reply = self.request(team, worker)
+                got = self.through(team, plugin, plugin.status('busy'), plugin.user('u1', typed),
+                                   plugin.answer('a1', 'u1', reply), plugin.idle())
+                self.assertEqual(got, [(worker, 'UserPromptSubmit', typed, 'u1'), (worker, 'Stop', reply, 'u1')])
+                self.answered(team, worker, 'MARK-REQ', 'u1')
+
+    def test_two_prompts_in_a_row_are_two_turns_each_with_its_own_reply(self):
+        for shape in SHAPES:
+            with self.subTest(shape):
+                team, worker, plugin = self.member(shape)
+                typed, reply = self.request(team, worker)
+                private = 'It is in the December folder. MARK-SECRET'
+                got = self.through(team, plugin, plugin.user('u1', typed), plugin.user('u2', self.HUMAN),
+                                   plugin.status('busy'), plugin.answer('a1', 'u1', reply),
+                                   plugin.answer('a2', 'u2', private), plugin.idle())
+                self.assertEqual(got, [(worker, 'UserPromptSubmit', typed, 'u1'), (worker, 'Stop', reply, 'u1'),
+                                       (worker, 'UserPromptSubmit', self.HUMAN, 'u2'), (worker, 'Stop', private, 'u2')])
+                self.answered(team, worker, 'MARK-REQ', 'u1')
+                self.assertFalse(any('MARK-SECRET' in t for t in team.typed()))
+
+    def test_an_end_that_comes_after_the_next_message_is_still_its_own_turns(self):
+        for shape in SHAPES:
+            with self.subTest(shape):
+                team, worker, plugin = self.member(shape)
+                typed, reply = self.request(team, worker)
+                private = 'It is in the December folder. MARK-SECRET'
+                got = self.through(team, plugin, plugin.status('busy'), plugin.user('u1', typed),
+                                   plugin.answer('a1', 'u1', reply), plugin.user('u2', self.HUMAN), plugin.idle(),
+                                   plugin.status('busy'), plugin.answer('a2', 'u2', private), plugin.idle())
+                self.assertEqual(got, [(worker, 'UserPromptSubmit', typed, 'u1'), (worker, 'Stop', reply, 'u1'),
+                                       (worker, 'UserPromptSubmit', self.HUMAN, 'u2'), (worker, 'Stop', private, 'u2')])
+                self.answered(team, worker, 'MARK-REQ', 'u1')
+                self.assertFalse(any('MARK-SECRET' in t for t in team.typed()))
+
+    def test_a_turn_with_no_assistant_text_ends_with_no_reply_never_an_earlier_one(self):
+        for shape in SHAPES:
+            with self.subTest(shape):
+                team, worker, plugin = self.member(shape)
+                earlier = self.through(team, plugin, plugin.user('u0', 'How is it going?'), plugin.status('busy'),
+                                       plugin.answer('a0', 'u0', 'Fine, still counting. MARK-OLD'), plugin.idle())
+                self.assertEqual(earlier[-1], (worker, 'Stop', 'Fine, still counting. MARK-OLD', 'u0'))
+                typed, _ = self.request(team, worker)
+                got = self.through(team, plugin, plugin.user('u1', typed), plugin.status('busy'),
+                                   plugin.answer('a1', 'u1', call='call-1'), plugin.idle())
+                self.assertEqual(got, [(worker, 'UserPromptSubmit', typed, 'u1'), (worker, 'Stop', '', 'u1')])
+                self.assertNotEqual(team.item('MARK-REQ').state, 'answered')
+                self.assertFalse(any('MARK-OLD' in t for t in team.typed()))
+
+    def test_an_interrupt_then_idle_ends_the_turn_once_and_the_next_request_is_settled(self):
+        for shape in SHAPES:
+            with self.subTest(shape):
+                team, worker, plugin = self.member(shape)
+                typed, _ = self.request(team, worker)
+                got = self.through(team, plugin, plugin.user('u1', typed), plugin.status('busy'),
+                                   plugin.answer('a1', 'u1', 'Halfway through. MARK-HALF'), plugin.aborted(), plugin.idle())
+                self.assertEqual(got, [(worker, 'UserPromptSubmit', typed, 'u1'), (worker, 'Interrupt', None, 'u1')])
+                self.assertEqual(team.item('MARK-REQ').state, 'open')
+                self.assertFalse(any('MARK-HALF' in t for t in team.typed()))
+                self.own_turn(team, f'PAIR-REQUEST {worker}\nAnd the columns. MARK-C')
+                typed = team.last(worker)
+                self.assertIn('MARK-C', typed)
+                reply = f'PAIR-REPLY #{team.item("MARK-C").number}\nSix columns. MARK-C-ANS'
+                got = self.through(team, plugin, plugin.user('u2', typed), plugin.status('busy'),
+                                   plugin.answer('a2', 'u2', reply), plugin.idle())
+                self.assertEqual(got, [(worker, 'UserPromptSubmit', typed, 'u2'), (worker, 'Stop', reply, 'u2')])
+                self.answered(team, worker, 'MARK-C', 'u2')
+
+    def test_only_a_tool_call_of_the_turn_claims_the_urgent_message_offered_to_it(self):
+        for shape in SHAPES:
+            with self.subTest(shape):
+                team, worker, plugin = self.member(shape)
+                typed, _ = self.request(team, worker)
+                self.through(team, plugin, plugin.user('u1', typed), plugin.status('busy'),
+                             plugin.answer('a1', 'u1', call='call-1'))
+                self.own_turn(team, f'PAIR-NOW {worker}\nStop at row 40. MARK-NOW')
+                offered = sorted((team.directory / 'urgent' / worker).glob('*.md'))
+                self.assertEqual(len(offered), 1)
+                self.assertEqual(json.loads(offered[0].with_suffix('.json').read_text())['prompt_id'], 'u1')
+                plugin.feed(plugin.tool('call-9'))   # its part never seen: tied to no turn, so it claims nothing
+                self.assertTrue(offered[0].exists())
+                plugin.feed(plugin.tool('call-1'))   # a tool call of the turn the offer is bound to
+                self.assertFalse(offered[0].exists())
+                team.step()
+                urgent = next(a for a in team.attempts(worker) if a['kind'] == 'urgent')
+                self.assertEqual(urgent['state'], 'answered')
+
+
+def opencode_replay_plugin(test, team, role):
+    plugin = replay.Plugin(test, team.directory, role, team.session(role))
+    team.step()   # the session start its plugin reported
+    return plugin
 
 
 class OpenCodeTranscript(Base):

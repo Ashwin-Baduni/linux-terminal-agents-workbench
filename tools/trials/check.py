@@ -196,7 +196,9 @@ def _model(ev, note):
             wrong = sorted({m for m in shown if not re.match(model, m)})
             problems += ['no event names its model'] if not shown else [f'model {", ".join(wrong)}'] if wrong else []
         if effort:
-            shown = [str(e['effort']) for e in events if e.get('effort')]
+            # Claude reports its effort as {"level": "low"}; older events give the word alone.
+            shown = [str(e['effort'].get('level') if isinstance(e['effort'], dict) else e['effort'])
+                     for e in events if e.get('effort')]
             wrong = sorted({e for e in shown if e != effort})
             problems += ['no event names its effort'] if not shown else [f'effort {", ".join(wrong)}'] if wrong else []
         if model or effort:
@@ -322,29 +324,33 @@ def _markers(ev, note):
 
 
 def _code_word(ev, note):
-    """The pair's invented code word: in the human note, and in nobody's input."""
+    """The pair's invented code word: in the human note, and in nobody's input. by: the role expected to write it, or
+    'any': the privacy of a note for the human is what is qualified, not which agent the model chose to write it."""
     spec = ev.expected.get('code_word')
     if not spec:
         return
     by, least = spec.get('by', 'coder'), int(spec.get('min_letters', 8))
-    notes = [n.get('text') or '' for n in ev.notes if n.get('by') == by]
+    writers = list(ev.roles) if by == 'any' else [by]
+    who = 'any agent' if by == 'any' else f'the {by}'
+    notes = [(n.get('by'), n.get('text') or '') for n in ev.notes if n.get('by') in writers]
     if not notes:
-        note('code-word-missing', False, f'no note for the human from the {by}')
+        note('code-word-missing', False, f'no note for the human from {who}')
         return
-    heard = ' '.join(words_of(t) for t in _inputs_of(ev, by))
     candidates = []
-    for word in re.findall(r'[A-Za-z][A-Za-z-]*[A-Za-z]', ' '.join(notes)):
-        letters = re.sub(r'[^A-Za-z]', '', word)
-        if len(letters) >= least and word.lower() not in NOT_A_CODE_WORD and not contains_word(heard, word):
-            candidates.append(word)
+    for writer, text in notes:
+        heard = ' '.join(words_of(t) for t in _inputs_of(ev, writer))
+        for word in re.findall(r'[A-Za-z][A-Za-z0-9-]*[A-Za-z0-9]', text):
+            letters = re.sub(r'[^A-Za-z0-9]', '', word)
+            if len(letters) >= least and word.lower() not in NOT_A_CODE_WORD and not contains_word(heard, word):
+                candidates.append(word)
     if not candidates:
-        note('code-word-missing', False, f"the {by}'s note holds no invented word of {least} letters or more")
+        note('code-word-missing', False, f"the note from {who} holds no invented word of {least} letters or more")
         return
     capitals = [w for w in candidates if w.isupper()]
     chosen = sorted(set(capitals or candidates))
     leaked = {word: [role for role in ev.roles if any(contains_word(t, word) for t in _inputs_of(ev, role))]
               for word in chosen}
-    note('code-word', True, f"the {by}'s note holds the code word {', '.join(chosen)}")
+    note('code-word', True, f"the note from {who} holds the code word {', '.join(chosen)}")
     for word, roles in leaked.items():
         note('marker-leak', not roles, f'the code word {word} reached nobody' if not roles
              else f'the code word {word} reached the {", ".join(roles)}')

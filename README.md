@@ -36,7 +36,7 @@ Close a workspace and it is saved. Open it again and everything is where you lef
 
 **Workspace.** Panes, a file browser and a right-click menu, all driven by the mouse.
 
-**Agent relays.** Two or four visible agents that hand work to each other, each in its own pane. New relays can opt into version 4, one engine and one set of words for both: `--protocol 4` for one relay, or `agent-pair protocol 4` for every new one on the PC. Legacy stays the default for now.
+**Agent relays.** Two or four visible agents that hand work to each other, each in its own pane. Click through the menus and the pairing walks in [the views deck](docs/views/index.html) (open the file locally). New relays can opt into version 4, one engine and one set of words for both: `--protocol 4` for one relay, or `agent-pair protocol 4` for every new one on the PC. Legacy stays the default for now.
 
 **OpenCode, if you want it.** A third kind of agent for pairs. It stays in a sandbox and works only in folders you mark as public.
 

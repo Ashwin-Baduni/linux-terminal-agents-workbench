@@ -298,7 +298,7 @@ join_locked def d7cfb3261c6126c8
 label_pair def def0ed631ea2f721
 last_line def 8fa49b27ce97f99a
 log_row def 08d037f897e44dbd
-main def f5a0bf082f433311
+main def 7b4b3987c05dfc38
 marker def eeb8e778eedd3f68
 markup def 6206209aeaa3930b
 memory_available def 0f7954aa90206749
@@ -316,7 +316,7 @@ paint def 749dcec31fe45243
 pair_of def c92cecdaf4dac4e3
 pane_info def 1547dc364d57b077
 parse_spec def 73342cb5f62ec979
-partner_dialog def ef95d1e7f71a65a8
+partner_dialog def 7c2c42c316d55981
 place_relay def 0d156eb93f491ce0
 plain_title def f8a05d454f913f1b
 policy_for def fcb529fb0d7575dc

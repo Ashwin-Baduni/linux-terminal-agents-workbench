@@ -1,0 +1,26 @@
+{
+  "relay-architecture": [
+    {"id": "all", "title": "The whole relay", "text": "Agents in panes, the hooks that report their turns, the relay process with its protocol engine and journal, and what it writes and types."},
+    {"id": "in", "title": "A turn ends: its hook writes one event file", "text": "Claude Code and Codex report each turn's start and end; OpenCode reports through its plugin. The relay process reads the files in order.",
+     "nodes": ["agents", "hooks", "relay", "opencode"], "edges": ["agent-events", "opencode-events", "event-files"]},
+    {"id": "decide", "title": "The relay hands each input to the protocol engine", "text": "The engine decides what the turn means and what goes to whom. The input, its outcome and the new state are committed to the journal together.",
+     "nodes": ["relay", "protocol", "journal"], "edges": ["each-input", "commit"]},
+    {"id": "out", "title": "Then it pastes the next delivery and says what happened", "text": "One delivery at a time per agent, pasted into its pane. Every effect becomes a strip line; notes and the conversation go into the relay folder.",
+     "nodes": ["relay", "agents", "opencode", "strip", "files"], "edges": ["paste", "paste-opencode", "strip-lines", "folder-files"]},
+    {"id": "you", "title": "You can talk to any agent, or steer the relay", "text": "What you type into an agent's pane is your own turn and stays with you. The right-click menu sends the relay controls as files: pause, resume, answer, end.",
+     "nodes": ["you", "agents", "menu", "relay"], "edges": ["you-type", "you-click", "menu-control"]},
+    {"id": "sandbox", "title": "OpenCode works inside its sandbox", "text": "It sees only the project folder; its plugin reports its turns, and the relay pastes into its pane like any other.",
+     "nodes": ["opencode", "hooks", "relay"], "edges": ["opencode-events", "paste-opencode"]},
+    {"id": "monitor", "title": "The Workspace monitor keeps the labels current", "text": "Each pane's name and state on its border (Working, Ready, Finished, needs you) come from the monitor, not from the relay.",
+     "nodes": ["monitor", "agents"], "edges": ["pane-states"]}
+  ],
+  "request-sequence": [
+    {"id": "all", "title": "One request, start to finish", "text": "From the orchestrator's PAIR-REQUEST to the coder's PAIR-REPLY reaching it."},
+    {"id": "asks", "title": "The orchestrator asks", "text": "Its Stop event becomes an input; the engine opens request #2, and the delivery is saved before it is typed.",
+     "nodes": ["orchestrator", "hook", "relay", "protocol", "journal"], "edges": ["request-stop", "request-event", "request-input", "request-commit", "request-intent"]},
+    {"id": "takes", "title": "The coder takes it", "text": "The relay pastes request #2. The coder's next prompt carries that text, so its turn is the relay's.",
+     "nodes": ["relay", "coder", "hook", "protocol"], "edges": ["request-paste", "coder-prompt", "coder-event", "coder-started"]},
+    {"id": "settles", "title": "The reply settles it", "text": "The turn that the delivery started ends with PAIR-REPLY #2: the request closes and the reply goes back to the orchestrator.",
+     "nodes": ["coder", "hook", "relay", "protocol", "journal", "orchestrator"], "edges": ["reply-stop", "reply-event", "reply-input", "reply-commit", "reply-paste"]}
+  ]
+}

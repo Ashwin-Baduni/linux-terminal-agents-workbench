@@ -43,6 +43,7 @@ class Inside(unittest.TestCase):
         self.layout = self.check.layout
         sandbox.stage(support.REPO, self.layout, sandbox.clean_env(self.layout), lambda _: None)
         sandbox.trial_settings(support.REPO, self.layout)
+        sandbox.write_private_project(self.layout.project)
         self.check.panes = {'orchestrator': '%1', 'coder': '%2'}
 
     def launch(self, **change):
@@ -97,7 +98,8 @@ class Inside(unittest.TestCase):
         settings.write_text('{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "true"}]}]}}')
         (self.layout.run / 'CLAUDE.md').write_text('# Rules\n')
         refused, instructions = self.check.project_settings()
-        self.assertEqual(refused, [f'{settings} holds hooks'])
+        self.assertIn(f'{settings} holds hooks', refused)
+        self.assertTrue(any('lies in the git repository' in p for p in refused), refused)
         self.assertEqual(instructions, [str(self.layout.run / 'CLAUDE.md')])
 
     def test_a_brief_reported_under_another_role_fails(self):
@@ -290,8 +292,44 @@ class PaidGate(unittest.TestCase):
         trial.prepare()
         with self.assertRaises(sandbox.Refused) as caught:
             trial.gate()
-        self.assertIn('project settings with hooks would load', str(caught.exception))
+        self.assertIn('holds hooks', str(caught.exception))
+        self.assertIn('lies in the git repository', str(caught.exception))
         self.assertIn('the ticket names other project settings', str(caught.exception))
+
+    def test_a_changed_private_project_refuses_the_paid_run(self):
+        """R101: an edit of the private project's settings after staging, hooks or not, is no longer the validated
+        snapshot the ticket was issued for."""
+        settings = self.trial.layout.project / '.claude/settings.json'
+        saved = settings.read_bytes()
+        self.addCleanup(settings.write_bytes, saved)
+        settings.write_text('{"model": "another"}')
+        self.assertRefused("the paid run's private project is not the validated one")
+        self.assertRefused('the ticket names other project settings')
+
+    def test_a_linked_setting_prevents_the_probe_from_launching(self):
+        """R101: validated immediately before the real probe opens; a link (its target never read) means no launch."""
+        target = self.root / 'probe-settings-target.json'
+        target.write_text('{}')
+
+        class LinkedProbe(preflight.SessionStartProbe):
+            def prepare(self, expected=None):
+                super().prepare(expected)
+                settings = self.layout.project / '.claude/settings.json'
+                settings.unlink()
+                settings.symlink_to(target)
+
+        args = argparse.Namespace(agent='claude', relay='legacy', claude=str(self.claude), owner_home=self.owner,
+                                  desktop_tmux=self.desktop, candidate=support.REPO, up_seconds=30,
+                                  run_dir=self.root / 'v4-x' / 'linked-probe')
+        probe = LinkedProbe(args, ['orchestrator'])
+        self.assertFalse(probe.run())
+        checks = {c['check']: c for c in probe.checks}
+        self.assertFalse(checks['project-settings']['ok'])
+        self.assertIn('is a symbolic link', checks['project-settings']['detail'])
+        self.assertFalse(checks['sessionstart']['ok'])
+        self.assertFalse((args.run_dir / 'tmux.sock').exists(), 'the probe opened a pane on a refused project')
+        ticket = preflight.write_ticket(probe, [], False)
+        self.assertEqual(ticket['verdict'], 'FAIL')
 
     def test_linked_project_settings_where_the_paid_run_works_refuse_it(self):
         """A settings file that is a link is refused outright, hooks or not (Codex, round 3)."""

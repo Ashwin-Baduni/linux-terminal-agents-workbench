@@ -60,8 +60,10 @@ class Relay(unittest.TestCase):
 
     def setUp(self):
         state = scratch(self)
+        # These are the legacy engines' fixes: a relay these tests start runs legacy rules whatever the default for new
+        # sessions is (selection.DEFAULT_NEW).
         for key, value in {'AGENT_PAIR_STATE': state / 'state', 'AGENT_PAIR_CLAIMS': state / 'claims',
-                           'AGENT_PAIR_CONTROLS': state / 'relay-controls'}.items():
+                           'AGENT_PAIR_CONTROLS': state / 'relay-controls', 'AGENT_PAIR_PROTOCOL': 'legacy'}.items():
             os.environ[key] = str(value)
             self.addCleanup(os.environ.pop, key, None)
         self.pair = relay_loader.load(PAIR, 'agent_pair_fixes')

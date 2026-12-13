@@ -235,10 +235,13 @@ class TheRealMap(unittest.TestCase):
         relay = self.chosen(self.representative('relay'))
         self.assertLessEqual(
             {'relay', 'four', 'safety', 'conformance', 'legacy-split', 'opencode', 'workspace', 'menu'}, set(relay))
-        self.assertTrue({'repo', 'installer', 'memory', 'budget', 'palette'}.isdisjoint(relay), relay)
+        self.assertTrue({'installer', 'memory', 'budget', 'palette'}.isdisjoint(relay), relay)
+        # The views deck and the trial tools are built from the relay, so their suites run too.
+        self.assertLessEqual({'views', 'qualification'}, set(relay))
         palette = self.chosen(self.representative('palette'))
         self.assertLessEqual({'palette', 'relay', 'workspace', 'memory', 'budget'}, set(palette))
-        self.assertTrue({'repo', 'installer'}.isdisjoint(palette), palette)
+        self.assertNotIn('installer', palette)
+        self.assertIn('views', palette)   # the deck shows the colours
         docs = self.chosen('docs/standards/testing.md')
         self.assertLessEqual({'repo', 'standards', 'tooling', 'views'}, set(docs))
         self.assertTrue({'relay', 'workspace', 'installer'}.isdisjoint(docs), docs)

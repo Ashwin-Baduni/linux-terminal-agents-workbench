@@ -85,7 +85,7 @@ def expected(script, relay, agent):
         return item
 
     if script == 'pair':
-        trace['code_word'] = {'by': 'coder', 'min_letters': 8}
+        trace['code_word'] = {'by': 'any', 'min_letters': 8}   # the note's privacy, whichever agent writes it
         if relay == 'v4':
             trace['bound'] = {'T': 1}   # a supplied task is #1, so the coder's request is the next number
         trace['deliveries'] = [

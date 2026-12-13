@@ -20,7 +20,7 @@ from .legacy.settings import relay_members, relay_shape
 from .lifecycle import create, end, join
 from .models import EFFORTS, choices, parse_spec
 from .panes import move_relay, pair_of, send_control
-from .selection import is_v4
+from .selection import V4, is_v4, new_protocol
 from .system import HOME, Late, SEP, STATE, atomic_json, clean, read_json
 from .views import LABEL_COLOURS, PALETTE, plain_title, relay_label
 
@@ -333,9 +333,12 @@ def partner_dialog(role, existing):
         preferred = next((spec for spec, _ in rows if not spec.startswith(existing + ':')), rows[0][0])
     labels = [dict(rows)[preferred]] + [label for spec, label in rows if spec != preferred]
     efforts = ['Default'] + list(EFFORTS)
+    # Where it opens: a legacy pair gives it an idle shell when the window has one; a version 4 pair always splits a
+    # pane of its own beside the running agent (it never takes an existing pane).
+    where = ('beside the running agent.' if new_protocol('pair') == V4 else
+             'in an idle shell pane in this window, or beside the running agent.')
     result = dialog('--forms', '--title=Start the ' + role, '--width=520', '--separator=' + SEP,
-                    '--text=The new ' + markup(role, LABEL_COLOURS[role]) + ' opens in an idle shell pane in this window, '
-                    'or beside the running agent.',
+                    '--text=The new ' + markup(role, LABEL_COLOURS[role]) + ' opens ' + where,
                     '--add-combo=' + role.title(), '--combo-values=' + '|'.join(labels),
                     '--add-combo=Effort', '--combo-values=' + '|'.join(efforts), '--ok-label=Start and pair')
     if result is None:

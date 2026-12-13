@@ -160,7 +160,8 @@ class Inbox:
 
     def match(self, role, event):
         """(verdict, turn) for a turn end, failure or interrupt: 'open' (the open turn's), 'ambiguous' (it could be the
-        open relay turn's or an earlier turn's closed unseen: not applied, and it uses nothing up), 'unplaced' (the
+        open turn's or an earlier turn's closed unseen, or, in a lost session, it names nothing: not applied, and it
+        uses nothing up), 'unplaced' (the
         ambiguous ends now account for every one of those turns: the open turn is over, never settled), 'stale'
         (another turn's, from before a reopen, or of another conversation than the member's present one), 'repeat' (an
         end already applied, under another file name) or 'unseen' (no turn is open: its start was never seen). A late
@@ -181,6 +182,10 @@ class Inbox:
             return ('repeat' if turns.repeats_closed(closed, event) else 'stale'), old
         if turns.repeats_closed(closed, event):
             return 'repeat', None
+        if turns.unattributed(event) and turns.identities(event)['session'] in lost:
+            # The lost-session guard, before an end can become an unseen private turn whose addressed words would go on:
+            # it could be the late end of a forgotten turn of that session (R98).
+            return 'ambiguous', None
         old = turns.owner(unended, event)
         if old is not None:
             unended.remove(old)
@@ -193,10 +198,11 @@ class Inbox:
     def ended(self, role, event, key):
         now, text, said = time.time(), clean(event.get('last_assistant_message') or '').strip(), []
         relay, rec = self.relay, self.rec
-        relay.background[role] = [task for task in event.get('background_tasks') or []
-                                  if isinstance(task, dict) and task.get('status') == 'running']
-        relay.crons[role] = {str(cron.get('prompt') or '').strip() for cron in event.get('session_crons') or []
-                             if isinstance(cron, dict)}
+        # What the end says runs in the background and what the agent scheduled for itself: taken only from an end the
+        # journal accepts as the present conversation's (R99), never from a stale, repeated or unplaced one.
+        tasks = [task for task in event.get('background_tasks') or []
+                 if isinstance(task, dict) and task.get('status') == 'running']
+        crons = {str(cron.get('prompt') or '').strip() for cron in event.get('session_crons') or [] if isinstance(cron, dict)}
         unread = self.take_back(role, event, now)
 
         def change():
@@ -233,6 +239,7 @@ class Inbox:
         if applied:
             if said and said[0] in ('open', 'unseen'):
                 self.accepted(role, event)
+                relay.background[role], relay.crons[role] = tasks, crons
             if said and said[0] in ('open', 'unseen', 'unplaced'):
                 self.side[role] = 'idle'
             self.log_reply(role, text, outcome, said)

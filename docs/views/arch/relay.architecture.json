@@ -1,0 +1,450 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "The agent relay, version 4: who passes what to whom",
+    "output": "relay.architecture.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/Ashwin-Baduni/linux-terminal-agents-workbench.git",
+      "link_mode": "local-only",
+      "revision": "1f0190ae1452f21afdcb33e235230825a03c8766"
+    }
+  },
+  "components": [
+    {
+      "id": "you",
+      "type": "external",
+      "label": "You",
+      "sublabel": "type, right-click",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "payload/agents/lib/wb_relay/runtime/inbox.py",
+          "line": 8,
+          "end_line": 12,
+          "label": "your turn is private"
+        }
+      ]
+    },
+    {
+      "id": "menu",
+      "type": "frontend",
+      "label": "Right-click menu",
+      "sublabel": "Relay controls",
+      "pos": [
+        540,
+        40
+      ],
+      "size": [
+        160,
+        64
+      ],
+      "sources": [
+        {
+          "path": "payload/workspace/menu.py",
+          "line": 989,
+          "end_line": 1045,
+          "label": "relay_action"
+        },
+        {
+          "path": "payload/agents/lib/wb_relay/panes.py",
+          "line": 244,
+          "end_line": 245,
+          "label": "control files"
+        }
+      ]
+    },
+    {
+      "id": "journal",
+      "type": "database",
+      "label": "Journal",
+      "sublabel": "journal-v4.db",
+      "pos": [
+        790,
+        40
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "payload/agents/lib/wb_relay/runtime/journal.py",
+          "line": 55,
+          "end_line": 69,
+          "label": "one SQLite file per relay"
+        },
+        {
+          "path": "payload/agents/lib/wb_relay/runtime/adapter.py",
+          "line": 94,
+          "end_line": 115,
+          "label": "apply: one transaction"
+        }
+      ]
+    },
+    {
+      "id": "agents",
+      "type": "external",
+      "label": "Agents in panes",
+      "sublabel": "Claude Code, Codex",
+      "pos": [
+        40,
+        190
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "payload/workspace/lib/wb_workspace/hooks.py",
+          "line": 72,
+          "end_line": 78,
+          "label": "a joined Claude reports"
+        }
+      ]
+    },
+    {
+      "id": "hooks",
+      "type": "backend",
+      "label": "Hooks",
+      "sublabel": "turn start and end",
+      "pos": [
+        290,
+        190
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "payload/workspace/lib/wb_workspace/hooks.py",
+          "line": 107,
+          "end_line": 118,
+          "label": "event file"
+        },
+        {
+          "path": "payload/agents/lib/wb_relay/legacy/hooks.py",
+          "line": 62,
+          "end_line": 70,
+          "label": "agent-pair hook"
+        }
+      ]
+    },
+    {
+      "id": "relay",
+      "type": "backend",
+      "label": "Relay process",
+      "sublabel": "Route4 loop",
+      "pos": [
+        540,
+        190
+      ],
+      "size": [
+        160,
+        64
+      ],
+      "sources": [
+        {
+          "path": "payload/agents/lib/wb_relay/runtime/timers.py",
+          "line": 31,
+          "end_line": 52,
+          "label": "one loop step"
+        },
+        {
+          "path": "payload/agents/lib/wb_relay/runtime/adapter.py",
+          "line": 48,
+          "end_line": 57,
+          "label": "Route4"
+        },
+        {
+          "path": "payload/agents/lib/wb_relay/runtime/delivery.py",
+          "line": 116,
+          "end_line": 126,
+          "label": "paste"
+        }
+      ]
+    },
+    {
+      "id": "protocol",
+      "type": "backend",
+      "label": "Protocol engine",
+      "sublabel": "the rules",
+      "pos": [
+        790,
+        190
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "payload/agents/lib/wb_relay/protocol/policy.py",
+          "line": 21,
+          "end_line": 31,
+          "label": "one object per relay"
+        },
+        {
+          "path": "payload/agents/lib/wb_relay/protocol/policy.py",
+          "line": 79,
+          "end_line": 93,
+          "label": "turn_ended"
+        }
+      ]
+    },
+    {
+      "id": "monitor",
+      "type": "backend",
+      "label": "Workspace monitor",
+      "sublabel": "pane states",
+      "pos": [
+        40,
+        350
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "payload/workspace/lib/wb_workspace/monitor.py",
+          "line": 1,
+          "end_line": 2,
+          "label": "what it watches"
+        },
+        {
+          "path": "payload/workspace/lib/wb_workspace/monitor.py",
+          "line": 116,
+          "end_line": 125,
+          "label": "the service loop"
+        }
+      ]
+    },
+    {
+      "id": "opencode",
+      "type": "external",
+      "label": "OpenCode",
+      "sublabel": "a sandboxed member",
+      "pos": [
+        290,
+        350
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "payload/opencode/bin/opencode-sandbox",
+          "line": 662,
+          "end_line": 669,
+          "label": "bwrap sandbox"
+        },
+        {
+          "path": "payload/opencode/plugin/agent-pair.js",
+          "line": 1,
+          "end_line": 15,
+          "label": "its plugin"
+        }
+      ]
+    },
+    {
+      "id": "strip",
+      "type": "frontend",
+      "label": "Relay strip",
+      "sublabel": "relay.ansi, relay.log",
+      "pos": [
+        540,
+        350
+      ],
+      "size": [
+        160,
+        64
+      ],
+      "sources": [
+        {
+          "path": "payload/agents/lib/wb_relay/runtime/strip.py",
+          "line": 103,
+          "end_line": 115,
+          "label": "effects to lines"
+        },
+        {
+          "path": "payload/agents/lib/wb_relay/legacy/runtime.py",
+          "line": 143,
+          "end_line": 150,
+          "label": "say"
+        }
+      ]
+    },
+    {
+      "id": "files",
+      "type": "database",
+      "label": "Relay folder",
+      "sublabel": "status, notes, talk",
+      "pos": [
+        790,
+        350
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "sources": [
+        {
+          "path": "payload/agents/lib/wb_relay/legacy/runtime.py",
+          "line": 247,
+          "end_line": 252,
+          "label": "notes.md"
+        },
+        {
+          "path": "payload/agents/lib/wb_relay/system.py",
+          "line": 164,
+          "end_line": 170,
+          "label": "conversation.md"
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "security-group",
+      "label": "opencode-sandbox",
+      "wraps": [
+        "opencode"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "you-type",
+      "from": "you",
+      "to": "agents",
+      "label": "types"
+    },
+    {
+      "id": "you-click",
+      "from": "you",
+      "to": "menu",
+      "label": "right-click"
+    },
+    {
+      "id": "menu-control",
+      "from": "menu",
+      "to": "relay",
+      "label": "control files",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "agent-events",
+      "from": "agents",
+      "to": "hooks",
+      "label": "turn events"
+    },
+    {
+      "id": "opencode-events",
+      "from": "opencode",
+      "to": "hooks",
+      "label": "plugin",
+      "variant": "security"
+    },
+    {
+      "id": "event-files",
+      "from": "hooks",
+      "to": "relay",
+      "label": "event files",
+      "variant": "emphasis"
+    },
+    {
+      "id": "each-input",
+      "from": "relay",
+      "to": "protocol",
+      "label": "each input",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "commit",
+      "from": "relay",
+      "to": "journal",
+      "label": "commit",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "paste",
+      "from": "relay",
+      "to": "agents",
+      "label": "paste the next delivery",
+      "variant": "emphasis",
+      "fromSide": "top",
+      "toSide": "top"
+    },
+    {
+      "id": "paste-opencode",
+      "from": "relay",
+      "to": "opencode",
+      "label": "paste",
+      "fromSide": "bottom",
+      "toSide": "right"
+    },
+    {
+      "id": "strip-lines",
+      "from": "relay",
+      "to": "strip",
+      "label": "lines"
+    },
+    {
+      "id": "folder-files",
+      "from": "relay",
+      "to": "files",
+      "label": "status",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "id": "pane-states",
+      "from": "monitor",
+      "to": "agents",
+      "label": "labels"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "In",
+      "items": [
+        "Each agent's hook writes one file per turn start or end into the relay's events folder",
+        "OpenCode reports from inside its sandbox through its plugin"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Decide",
+      "items": [
+        "The relay process hands each input to the protocol engine",
+        "The input, its outcome and the new state are saved in one journal transaction"
+      ]
+    },
+    {
+      "dot": "orange",
+      "title": "Out",
+      "items": [
+        "The next delivery is pasted into the receiver's pane",
+        "Each effect becomes a strip line; notes and the conversation go to the relay folder"
+      ]
+    }
+  ]
+}

@@ -131,12 +131,23 @@ def belongs(turn, event, unended=(), lost=()):
     'ambiguous' when the open turn is a relay delivery's, only the session ties them, and an earlier turn of that
     session closed unseen may still send its end (it could be this one, and must not settle the delivery), however long
     ago that was: one still kept in unended, or any at all in a session in lost (more turns closed unseen than were
-    kept). A turn that settles nothing (the human's, the agent's own) takes such an end as its own."""
+    kept). A turn that settles nothing (the human's, the agent's own) takes such an end as its own, except in a session
+    in lost: there a forgotten turn's late end could carry addressed words, which a private turn would pass on, so only
+    an end that names the turn's own id is its own."""
     if not agree(turn, event):
         return 'no'
-    if decisive(turn, event) or turn.get('delivery') is None:
+    if decisive(turn, event):
         return 'yes'
-    return 'ambiguous' if rivals(turn, unended) or turn['session'] in lost else 'yes'
+    if turn['session'] in lost:
+        return 'ambiguous'
+    if turn.get('delivery') is None:
+        return 'yes'
+    return 'ambiguous' if rivals(turn, unended) else 'yes'
+
+
+def unattributed(event):
+    """Whether an end names no turn and no prompt: only its session ties it to anything."""
+    return not any(identities(event)[name] for name in NAMES)
 
 
 def owner(unended, event):

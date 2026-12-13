@@ -435,7 +435,8 @@ class Reopen(unittest.TestCase):
 
     def test_a_pair_comes_back_paused_on_its_conversations(self):
         w = self.w
-        result = subprocess.run([str(AGENT_PAIR), 'start', '--detached', '--folder', str(self.project),
+        # A legacy pair (its rounds and reports), whatever the default for new sessions is.
+        result = subprocess.run([str(AGENT_PAIR), 'start', '--detached', '--protocol', 'legacy', '--folder', str(self.project),
                                  '--orchestrator', 'codex:gpt-6-astra', '--coder', 'claude:claude-opus-5-5',
                                  '--task', 'Build the thing.'],
                                 env=dict(os.environ, FAKE_PLAN=json.dumps({'orchestrator': ['Do step one.'],

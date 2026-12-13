@@ -29,6 +29,8 @@ PAIR = STAGE / '.local/bin/agent-pair'
 SANDBOX = Path(tempfile.mkdtemp(prefix='agent-pair-offline-state-'))
 os.environ['AGENT_PAIR_STATE'] = str(SANDBOX / 'state')
 os.environ['AGENT_PAIR_CLAIMS'] = str(SANDBOX / 'claims')
+# These are the legacy pair's tests: they choose its rules, whatever this agent-pair's default for new relays is.
+os.environ.setdefault('AGENT_PAIR_PROTOCOL', 'legacy')
 atexit.register(shutil.rmtree, SANDBOX, ignore_errors=True)
 FAKE = HERE / 'fake_agent.py'
 WORKSPACE_HOOK = str(STAGE / '.local/bin/workspace-control') + ' hook'

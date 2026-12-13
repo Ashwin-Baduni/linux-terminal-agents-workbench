@@ -71,8 +71,18 @@ class LegacyStarts(Starts):
     def test_every_legacy_start_writes_the_bytes_it_wrote_before(self):
         self.assertEqual(list(self.GOLDEN), [name for name, _ in harness.CASES])
         self.load()
-        self.check()
+        self.check(protocol='legacy')
         self.assertNotIn('wb_relay.protocol', sys.modules)        # a legacy start never loads version 4's modules
+
+    def test_a_start_with_nothing_chosen_runs_this_releases_default(self):
+        # Whichever DEFAULT_NEW says: legacy writes the bytes it wrote before, 4 a version 4 config.
+        self.load()
+        if self.selection.DEFAULT_NEW == 'legacy':
+            self.check()
+            return
+        for name, case in harness.CASES:
+            with self.subTest(case=name):
+                self.assertEqual(self.start(case)['protocol'], 4)
 
     def test_legacy_chosen_on_the_command_line_beats_version_4_set_elsewhere(self):
         self.load(env={'AGENT_PAIR_PROTOCOL': '4'})
@@ -370,11 +380,11 @@ class RejectedFours(RecordsShutdown):
         for name, case in harness.CASES:
             if case[0] == 'join_four':
                 with self.subTest(case=name):
-                    self.start(case)
+                    self.start(case, protocol='legacy')
                     text = (self.directory / 'config.json').read_text()
                     self.assertEqual(harness.scrubbed(text, self.directory, self.scratch), golden[name])
                     self.assertEqual(self.machine.killed(), [])
-        self.start(('join_four', harness.TASK), shutdown=True)                      # chosen and kept on success
+        self.start(('join_four', harness.TASK), protocol='legacy', shutdown=True)   # chosen and kept on success
         self.assertEqual([on for on, _ in self.shutdowns], [True])
         self.assertTrue(json.loads((self.directory / 'config.json').read_text())['shutdown'])
 
@@ -498,7 +508,7 @@ class ReferenceFilesFirst(Starts):
         self.load()
         for name, case in harness.CASES:
             with self.subTest(case=name):
-                self.start(case)
+                self.start(case, protocol='legacy')
                 self.assertFalse((self.directory / 'controls').exists())
 
     def test_a_reopened_relay_gets_them_again_before_its_members_restart(self):

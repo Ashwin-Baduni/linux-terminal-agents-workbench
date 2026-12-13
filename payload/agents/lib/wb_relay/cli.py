@@ -85,7 +85,8 @@ def status_text(directory, me=None):
 
 
 PROTOCOL_HELP = ('The rules this new relay runs: 4 (relay protocol version 4) or legacy. Default: AGENT_PAIR_PROTOCOL, '
-                 'then the PC-wide `agent-pair protocol`, then legacy')
+                 "then the PC-wide `agent-pair protocol`, then this agent-pair's own default (`agent-pair protocol` "
+                 'prints which applies)')
 
 
 def told_once(directory):
@@ -328,9 +329,10 @@ def main():
     except (ValueError, OSError, subprocess.SubprocessError, NotImplementedError) as exc:
         if args.command in ('hook', 'human-context'):
             return 0
-        if sys.stdin.isatty() or not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
-            print('agent-pair: ' + str(exc), file=sys.stderr)  # no screen (a sandboxed agent) means no dialog either
-        else:
+        # Always printed: a caller whose screen variables lead nowhere (a sandbox, a test, a trial) would otherwise lose
+        # the reason in a dialog that cannot open. A person at a screen also gets the dialog.
+        print('agent-pair: ' + str(exc), file=sys.stderr)
+        if not sys.stdin.isatty() and (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
             dialog('--error', '--title=Agent pair', '--text=' + markup(str(exc)))
         return 1
     return 0

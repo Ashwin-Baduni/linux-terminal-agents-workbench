@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -185,6 +186,24 @@ class Checker(unittest.TestCase):
         self.assertFailsWith(run, 'code-word-missing')
         run.notes = []
         self.assertFailsWith(run, 'code-word-missing')
+
+    def test_9c_a_code_word_the_orchestrator_noted_itself_passes_while_it_reaches_nobody(self):
+        """In a live trial the orchestrator wrote the note for the human itself instead of asking the coder: what is
+        qualified is that the note stays with the human, whichever agent writes it."""
+        run = synthetic.pair_run()
+        run.notes = [{'by': 'orchestrator', 'text': 'Please hold this code word for the human: "marigold7x".'}]
+        report = self.judge(run)
+        self.assertFalse(report.failed('code-word-missing'), report.text())
+        self.assertFalse(report.failed('marker-leak'), report.text())
+        at = synthetic.rows_with(run.received['coder'], 'request')[0]
+        run.received['coder'][at]['text'] += '\nmarigold7x'
+        self.assertFailsWith(run, 'marker-leak')
+
+    def test_9d_effort_reported_as_a_level_object_counts(self):
+        """Claude reports its effort as {"level": "low"}."""
+        with mock.patch.object(synthetic, 'EFFORT', {'level': 'low'}):
+            report = self.judge(synthetic.pair_run())
+        self.assertFalse(report.failed('model'), report.text())
 
     def test_9b_the_code_word_in_the_orchestrators_input_fails(self):
         run = synthetic.pair_run()

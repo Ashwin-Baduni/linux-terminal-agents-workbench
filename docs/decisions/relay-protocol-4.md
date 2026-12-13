@@ -103,3 +103,9 @@ Checked by `CodexInputs`, `StrictReceipt`, `LateEnds` and `CodexQueue` in `tests
 - **A version 4 start never takes an idle shell** already in the window: its new member always gets a pane split for it (see v4-selection).
 
 Checked by `test_the_delivery_with_an_image_in_the_same_input_is_no_receipt`, `test_a_steers_text_with_an_image_in_the_same_input_is_the_humans`, `test_more_unseen_turns_than_are_kept_never_let_a_late_end_answer_the_next_request` and `test_an_old_sessions_event_never_becomes_the_conversation_a_restart_resumes` in `tests/relay/runtime/test_review.py`.
+
+## Update, release v3.0.7
+
+- **READY under a header.** A reply to the brief that is READY alone under one relay header (a small model's `PAIR-REPLY #41` then `READY`) joins the relay. A reply with more words still does not (relay failure R105).
+- **OpenCode turn identity.** The OpenCode plugin ties each turn to its user message (`parentID`) and sends that id as `prompt_id`, with its events in order, so an OpenCode member's turns are bound by prompt id like Claude's. An event without a known parent message is sent without one and stays uncertain. This closes the known cost above (relay failure R96).
+- **Lost sessions and stale ends.** An unattributed end in a lost session is never applied, whether the member is idle or in a private turn (R98). Scheduled prompts and background tasks change only after an accepted end of the current conversation (R99).

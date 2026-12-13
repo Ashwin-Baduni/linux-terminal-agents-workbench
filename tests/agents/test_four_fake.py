@@ -57,6 +57,7 @@ class FourWithFakes(unittest.TestCase):
         poweroff.chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE', 'DISPLAY', 'WAYLAND_DISPLAY')}
         self.env.setdefault('AGENT_PAIR_FOUR_PROTOCOL', '2')  # These are the version-2 tests; version 3's are in v3/tests.
+        self.env.setdefault('AGENT_PAIR_PROTOCOL', 'legacy')  # Legacy rules, whatever the default for new relays is.
         self.env.update(WORKSPACE_TMUX_SOCKET=self.socket, AGENT_PAIR_STATE=str(self.tmp / 'state'),
                         AGENT_PAIR_CLAIMS=str(self.tmp / 'claims'), AGENT_PAIR_BIN=str(PAIR),
                         WORKSPACE_AGENT_PAIR=str(PAIR),

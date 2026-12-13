@@ -1,17 +1,32 @@
 #!/usr/bin/env python3
 """Write docs/relay-texts.md: every text the relay types into an agent's chat, word for word, for a pair and for four
-agents. The texts come from tests/relay/legacy_golden/golden/, which test_legacy_golden.py keeps equal to what the
-relay's own code renders (neutral sample values), so this page cannot drift from the code without a test failing.
+agents, under the legacy rules and under version 4.
+
+  - The legacy texts come from tests/relay/legacy_golden/golden/, which test_legacy_golden.py keeps equal to what the
+    relay's own code renders (neutral sample values).
+  - The version 4 texts come from relays of both shapes run through the real runtime (docs/views/deck_v4.py: the relay
+    process's Relay with Route4 and its journal, a tmux stand-in that records what is typed, a clock that moves only when
+    told), the same runs the views deck shows; the line added to what the human types comes from the protocol itself
+    (wb_relay.protocol Relay.human_line). The runs need a staged home: outside one, this script stages one and runs
+    again inside it (tests/support.py), as the suites do.
+
+So this page cannot drift from the code without test_texts_doc.py failing.
 
   python3 scripts/build-relay-texts-doc.py           # write the page
-  python3 scripts/build-relay-texts-doc.py --check   # exit 1 when the page differs from the golden texts"""
+  python3 scripts/build-relay-texts-doc.py --check   # exit 1 when the page differs from what the code renders"""
+import re
 import sys
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 GOLDEN = REPO / 'tests/relay/legacy_golden/golden'
 PAGE = REPO / 'docs/relay-texts.md'
 ROLES = ('orchestrator', 'researcher', 'auditor', 'coder')
+for folder in (REPO / 'tests', REPO / 'docs/views'):
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
+import deck_v4  # noqa: E402  the version 4 runs, shared with the views deck
 
 
 def read(name):
@@ -37,33 +52,121 @@ def folded(summary, text):
     return f'<details>\n<summary>{summary} ({words} words)</summary>\n\n{block(text)}\n</details>\n'
 
 
-def page():
+# --- version 4: the runs ------------------------------------------------------------------------------------------------
+
+def v4_model():
+    """The version 4 runs (deck_v4.runs) in this staged home, the default rules for a new relay, and the protocol's line
+    for what the human types, per shape and role."""
+    import support
+    support.home()   # outside a staged home: stage one, run this script in it, and exit with its result
+    with tempfile.TemporaryDirectory(prefix='relay-texts-') as scratch:
+        runs = deck_v4.runs(REPO, scratch)
+    from wb_relay.protocol import Relay
+    human = {shape: {role: Relay(shape).human_line(role) for role in deck_v4.ROLES[shape]} for shape in ('pair', 'four')}
+    return runs, human
+
+
+def pastes(log, role=None, mark=''):
+    return [e['text'] for e in log if e['kind'] == 'paste' and (role is None or e['to'] == role) and mark in e['text']]
+
+
+def kinds(log):
+    """[(what the message is, its receiver, the whole delivery)] for the first delivery of each kind after the briefs."""
+    found, seen, started = [], set(), False
+    for e in log:
+        if e['kind'] != 'paste':
+            continue
+        started = started or '· the task #' in e['text']
+        head = e['text'].split('\n', 1)[0]
+        if not started or 'relay off]' in head or '\n[relay → ' not in e['text']:
+            continue
+        what = re.sub(r'#\d+', '#n', head.split(' · ', 3)[-1].rstrip(']') if head.count(' · ') >= 2 else head)
+        if what not in seen:
+            seen.add(what)
+            found.append((what, e['to'], e['text']))
+    return found
+
+
+def v4_section(runs, human):
+    pair, four = runs['pair']['log'], runs['four']['log']
+    default = runs['default']['word']
+    out = ['\n## Version 4, both shapes\n\n',
+           ('New relays run version 4 by default. ' if default == '4' else
+            'Version 4 is opt-in: new relays run it after `agent-pair protocol 4` (or `--protocol 4` on start or join, '
+            'or `AGENT_PAIR_PROTOCOL=4`); `agent-pair protocol legacy` switches back. ')
+           + 'A saved relay keeps the rules it started with. Both shapes run one engine with one set of words; the '
+           'texts below were typed by the real runtime in two sample runs, a pair and four agents (the replies in them '
+           'are samples). Their tasks: "' + deck_v4.PAIR_TASK + '" and "' + deck_v4.FOUR_TASK + '"\n\n',
+           '### At the start\n\n',
+           'An agent already running when it is paired gets its whole brief typed into its chat, under its relay token. '
+           'An agent the relay starts has the brief as its system prompt, and only a short handshake is typed. Each '
+           'answers READY; an agent that answers anything else is asked again. Once all are READY the orchestrator gets '
+           'the task, or, started without one, hears that the relay is ready.\n\n']
+    out += [folded(f'Pair: the {role}, joined', pastes(pair, role)[0]) for role in ('orchestrator', 'coder')]
+    out += [folded(f'Four agents: the {role}, joined', pastes(four, role)[0]) for role in ROLES]
+    launched = runs['launched']
+    out += [folded('Pair: the coder, started by the relay (typed)', pastes(launched['log'], 'coder')[0]),
+            folded('Pair: the coder, started by the relay (its system prompt)', launched['system_prompt']),
+            folded('Not READY: asked again', pastes(pair, 'coder', 'reply READY]')[0]),
+            folded('Pair: the task, once all are READY', pastes(pair, 'orchestrator', '· the task #')[0]),
+            folded('Four agents: the task, once all are READY', pastes(four, 'orchestrator', '· the task #')[0]),
+            folded('Started without a task, once all are READY',
+                   pastes(runs['activation']['log'], 'orchestrator', 'the relay is ready]')[0]),
+            '\n### With every message\n\n',
+            'Every message starts with a bracket naming who sent it, to whom, and what it is, and ends with one '
+            '`[relay → role]` line saying what the receiver can do with it. Small models get the longer line, as here; '
+            'big models get its first sentence only. One delivery of each kind from the two runs:\n\n']
+    out += [folded(f'{what} (to the {role})', text) for what, role, text in kinds(pair + four)]
+    out += ['\n### After a compaction\n\n',
+            'An agent compacted between turns gets its whole brief again, with what it holds. An agent compacted in the '
+            'middle of a turn gets a reminder under its next message instead.\n\n',
+            folded('Between turns: the orchestrator\'s brief again', pastes(pair, 'orchestrator', 'this is the brief again')[0]),
+            folded('Inside a turn: the coder\'s next message, with the reminder', pastes(four, 'coder', '(Relay reminder:')[0]),
+            '\n### When the human types to an agent\n\n',
+            'The relay adds this line, unseen by the human, to what the human types into an agent\'s pane:\n\n']
+    out += [folded(f'{shape.title()}: to the {role}', text) for shape, lines in human.items() for role, text in lines.items()]
+    out += ['\n### At the end\n\n',
+            'PAIR-DONE ends the relay: its summary and every PAIR-NOTE go to the notes for the human, and every agent is '
+            'told the relay is off.\n\n',
+            folded('To the orchestrator, which ended it', pastes(pair, 'orchestrator', 'relay off]')[0]),
+            folded('To every other agent', pastes(pair, 'coder', 'relay off]')[0]),
+            folded('The notes for the human (notes.md of the pair)', runs['pair']['files'].get('notes.md', ''))]
+    return out
+
+
+def page(runs, human):
+    default = runs['default']['word']
     out = ['# What the relay types into each agent\n',
            'The relay passes the relevant part of one agent\'s reply to another, as a person copying and pasting would. '
            'Besides those messages it types a few texts of its own. This page shows every one of them word for word.\n',
            '- **For a pair:** an orchestrator and a coder.\n',
-           '- **For four agents:** an orchestrator, a researcher, an auditor and a coder (relay version 3).\n\n',
-           'The page is generated by `scripts/build-relay-texts-doc.py` from `tests/relay/legacy_golden/golden/`. A test '
-           'renders those texts from the relay\'s own code and fails when they differ, so a change to a text shows up '
-           'here with the next build. The texts use sample values:\n',
+           '- **For four agents:** an orchestrator, a researcher, an auditor and a coder.\n',
+           '- **Under version 4** (both shapes on one engine) and **under the legacy rules** (the pair\'s, and version 3 '
+           'for four agents). New relays start under ' + ('version 4' if default == '4' else 'the legacy rules')
+           + '; `agent-pair protocol 4` or `agent-pair protocol legacy` chooses for this PC.\n\n',
+           'The page is generated by `scripts/build-relay-texts-doc.py`. The legacy texts come from '
+           '`tests/relay/legacy_golden/golden/`, which a test renders from the relay\'s own code; the version 4 texts '
+           'come from sample relays run through the real runtime. A test fails when the page differs, so a change to a '
+           'text shows up here with the next build. The texts use sample values:\n',
            '- the project folder `/home/you/project`;\n',
            '- the relay id `20260101-000000-sample`;\n',
            '- panes `Agent 1` to `Agent 4`;\n',
-           '- this task: "Build the loader: read data/input.csv and write data/output.json."\n\n',
-           'Request numbers such as `#41` are examples. Long texts are folded: click a line to open it.\n\n',
-           '## A pair\n\n',
-           '### At the start\n\n',
-           'Each agent gets its brief as its first message. An agent the relay starts itself gets the same text as its '
-           'system prompt. The coder answers READY. When the start box held a task, the task ends the orchestrator\'s '
-           'brief, and its reply goes to the coder as the first instruction. Otherwise the orchestrator answers READY and '
-           'the human gives it the task directly.\n\n',
-           folded('Orchestrator, with a task typed in the start box', read('pair-orchestrator-brief-task.txt')),
-           folded('Orchestrator, with no task typed', read('pair-orchestrator-brief-no-task.txt')),
-           folded('Coder, with a task typed', read('pair-coder-brief-task.txt')),
-           folded('Coder, with no task typed', read('pair-coder-brief-no-task.txt')),
-           '\n### With every message\n\n',
-           'A pair\'s message carries a header naming who wrote it and who gets it, with no relay line under it. The '
-           'relay\'s own notes arrive as separate `[relay → role]` messages.\n\n']
+           '- for the legacy texts, this task: "Build the loader: read data/input.csv and write data/output.json."\n\n',
+           'Request numbers such as `#41` are examples. Long texts are folded: click a line to open it.\n']
+    out += v4_section(runs, human)
+    out += ['\n## A pair (legacy rules)\n\n',
+            '### At the start\n\n',
+            'Each agent gets its brief as its first message. An agent the relay starts itself gets the same text as its '
+            'system prompt. The coder answers READY. When the start box held a task, the task ends the orchestrator\'s '
+            'brief, and its reply goes to the coder as the first instruction. Otherwise the orchestrator answers READY and '
+            'the human gives it the task directly.\n\n',
+            folded('Orchestrator, with a task typed in the start box', read('pair-orchestrator-brief-task.txt')),
+            folded('Orchestrator, with no task typed', read('pair-orchestrator-brief-no-task.txt')),
+            folded('Coder, with a task typed', read('pair-coder-brief-task.txt')),
+            folded('Coder, with no task typed', read('pair-coder-brief-no-task.txt')),
+            '\n### With every message\n\n',
+            'A pair\'s message carries a header naming who wrote it and who gets it, with no relay line under it. The '
+            'relay\'s own notes arrive as separate `[relay → role]` messages.\n\n']
     out += [folded(title[:1].upper() + title[1:], text) for title, text in sections('pair-messages.txt')]
     out += ['\n### After a compaction\n\n',
             'An agent compacted in the middle of a turn gets a short reminder under its next message. An agent compacted '
@@ -76,7 +179,7 @@ def page():
             'The relay adds this line, unseen by the human, to what the human types into an agent\'s pane:\n\n']
     out += [folded(f'To the {title.split(" · ")[1]}', text)
             for title, text in sections('hook-human-context.txt') if title.startswith('pair')]
-    out += ['\n## Four agents (version 3)\n\n',
+    out += ['\n## Four agents (version 3, legacy rules)\n\n',
             '### At the start\n\n',
             'Each agent gets its brief and answers READY. Once all four have answered, the task arrives at the '
             'orchestrator as its own message. When the relay was started without a task, the orchestrator\'s brief '
@@ -102,25 +205,27 @@ def page():
             for title, text in sections('compaction-reminders.txt') if title.startswith('four3')]
     out += [folded(f'The {role}\'s brief again', read(f'four3-{role}-rebrief.txt')) for role in ROLES]
     out += ['\n### When the human types to an agent\n\n',
-            'Today four agents get the same hidden line as a relay of four on version 2. It does not mention the '
-            'addressed parts of version 3. This is a known fault, to be fixed in the next relay version.\n\n']
+            'Four agents under version 3 get the same hidden line as a relay of four on version 2. It does not mention '
+            'the addressed parts of version 3; version 4 gives each role a line of its own (above).\n\n']
     out += [folded(f'To the {title.split(" · ")[1]}', text)
             for title, text in sections('hook-human-context.txt') if title.startswith('four3')]
-    out += ['\n## The two shapes differ today\n\n',
-            'The pair is the older relay. The four agents have numbered requests and replies (`PAIR-REQUEST`, '
-            '`PAIR-REPLY`, `PAIR-FYI`, `PAIR-ACCEPT`, `PAIR-NOTHING`, `PAIR-CANCEL`), a relay line on every message, '
-            'reference files and current reminders, none of which the pair has. The pair has `PAIR-NOW` and `PAIR-SEND`, '
-            'which the four agents do not have. The next relay version moves both shapes onto one engine with one set of '
-            'words. Then this page shows one set of texts for both.\n']
+    out += ['\n## Legacy and version 4\n\n',
+            'Under the legacy rules the two shapes differ: the four agents have numbered requests and replies '
+            '(`PAIR-REQUEST`, `PAIR-REPLY`, `PAIR-FYI`, `PAIR-ACCEPT`, `PAIR-NOTHING`, `PAIR-CANCEL`), a relay line on '
+            'every message, reference files and current reminders, none of which the legacy pair has; the pair has '
+            '`PAIR-NOW` and `PAIR-SEND`. Version 4 runs both shapes on one engine with one set of words: the pair gains '
+            'the numbered requests, the relay line and the reference files, `PAIR-SEND` is retired, and `PAIR-HANDOFF` '
+            'and `PAIR-RESULT` stay with the four, whose auditor holds the plans.\n']
     return ''.join(out)
 
 
 def main():
-    text = page()
+    runs, human = v4_model()
+    text = page(runs, human)
     if '--check' in sys.argv[1:]:
         current = PAGE.read_text() if PAGE.exists() else ''
         if current != text:
-            print(f'{PAGE.relative_to(REPO)} differs from the golden texts: run scripts/build-relay-texts-doc.py')
+            print(f'{PAGE.relative_to(REPO)} differs from what the code renders: run scripts/build-relay-texts-doc.py')
             return 1
         print(f'{PAGE.relative_to(REPO)} is up to date')
         return 0

@@ -35,8 +35,10 @@ class Drill(unittest.TestCase):
     def setUpClass(cls):
         cls.root = Path(tempfile.mkdtemp(prefix='q'))
         cls.addClassCleanup(shutil.rmtree, cls.root, ignore_errors=True)
+        (cls.root / 'owner').mkdir()   # a made-up owner with no public list: the drill never reads the real home
         cls.result = subprocess.run([sys.executable, str(TOOL), '--old', OLD, '--runs-root', str(cls.root), '--run', 'd',
-                                     '--with-v4'], capture_output=True, text=True, timeout=1200)
+                                     '--owner-home', str(cls.root / 'owner'), '--with-v4'], capture_output=True, text=True,
+                                    timeout=1200)
         cls.run_dir = next(cls.root.glob('v4-*/d'))
         cls.addClassCleanup(sandbox.stop_leftovers, cls.run_dir)
         cls.checks = {c['check']: c for c in json.loads((cls.run_dir / 'drill.json').read_text())['checks']}

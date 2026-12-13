@@ -1,0 +1,290 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "One request, from the orchestrator's reply to the coder's answer",
+    "output": "request.sequence.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/Ashwin-Baduni/linux-terminal-agents-workbench.git",
+      "link_mode": "local-only",
+      "revision": "1f0190ae1452f21afdcb33e235230825a03c8766"
+    }
+  },
+  "participants": [
+    {
+      "id": "orchestrator",
+      "type": "external",
+      "label": "Orchestrator",
+      "sublabel": "Agent 1",
+      "sources": [
+        {
+          "path": "payload/agents/lib/wb_relay/protocol/controls.py",
+          "line": 50,
+          "end_line": 57,
+          "label": "a worked request"
+        }
+      ]
+    },
+    {
+      "id": "hook",
+      "type": "backend",
+      "label": "Hooks",
+      "sublabel": "event files",
+      "sources": [
+        {
+          "path": "payload/workspace/lib/wb_workspace/hooks.py",
+          "line": 107,
+          "end_line": 118,
+          "label": "one file per event"
+        }
+      ]
+    },
+    {
+      "id": "relay",
+      "type": "backend",
+      "label": "Relay process",
+      "sublabel": "Route4",
+      "sources": [
+        {
+          "path": "payload/agents/lib/wb_relay/runtime/inbox.py",
+          "line": 92,
+          "end_line": 133,
+          "label": "a turn starts"
+        },
+        {
+          "path": "payload/agents/lib/wb_relay/runtime/inbox.py",
+          "line": 193,
+          "end_line": 231,
+          "label": "a turn ends"
+        },
+        {
+          "path": "payload/agents/lib/wb_relay/runtime/delivery.py",
+          "line": 128,
+          "end_line": 140,
+          "label": "intent, then typing"
+        }
+      ]
+    },
+    {
+      "id": "protocol",
+      "type": "backend",
+      "label": "Protocol engine",
+      "sublabel": "the rules",
+      "sources": [
+        {
+          "path": "payload/agents/lib/wb_relay/protocol/policy.py",
+          "line": 79,
+          "end_line": 93,
+          "label": "turn_ended"
+        },
+        {
+          "path": "payload/agents/lib/wb_relay/protocol/mail.py",
+          "line": 96,
+          "end_line": 131,
+          "label": "the next delivery"
+        }
+      ]
+    },
+    {
+      "id": "journal",
+      "type": "database",
+      "label": "Journal",
+      "sublabel": "journal-v4.db",
+      "sources": [
+        {
+          "path": "payload/agents/lib/wb_relay/runtime/journal.py",
+          "line": 123,
+          "end_line": 139,
+          "label": "one transaction"
+        }
+      ]
+    },
+    {
+      "id": "coder",
+      "type": "external",
+      "label": "Coder",
+      "sublabel": "Agent 2",
+      "sources": [
+        {
+          "path": "payload/agents/lib/wb_relay/protocol/notes.py",
+          "line": 109,
+          "end_line": 112,
+          "label": "how a leaf replies"
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "from": 160,
+      "to": 330,
+      "label": "The orchestrator asks"
+    },
+    {
+      "from": 340,
+      "to": 500,
+      "label": "The coder takes it"
+    },
+    {
+      "from": 510,
+      "to": 710,
+      "label": "The reply settles it"
+    }
+  ],
+  "messages": [
+    {
+      "id": "request-stop",
+      "from": "orchestrator",
+      "to": "hook",
+      "y": 172,
+      "label": "Stop: PAIR-REQUEST coder",
+      "variant": "emphasis"
+    },
+    {
+      "id": "request-event",
+      "from": "hook",
+      "to": "relay",
+      "y": 200,
+      "label": "event file"
+    },
+    {
+      "id": "request-input",
+      "from": "relay",
+      "to": "protocol",
+      "y": 228,
+      "label": "turn_ended",
+      "variant": "emphasis",
+      "note": "opens request #2 and queues it for the coder"
+    },
+    {
+      "id": "request-commit",
+      "from": "relay",
+      "to": "journal",
+      "y": 284,
+      "label": "commit input, outcome, state"
+    },
+    {
+      "id": "request-intent",
+      "from": "relay",
+      "to": "journal",
+      "y": 312,
+      "label": "save the delivery before typing"
+    },
+    {
+      "id": "request-paste",
+      "from": "relay",
+      "to": "coder",
+      "y": 352,
+      "label": "paste request #2",
+      "variant": "emphasis",
+      "note": "bracket, the words, then the relay line"
+    },
+    {
+      "id": "coder-prompt",
+      "from": "coder",
+      "to": "hook",
+      "y": 408,
+      "label": "UserPromptSubmit"
+    },
+    {
+      "id": "coder-event",
+      "from": "hook",
+      "to": "relay",
+      "y": 436,
+      "label": "event file"
+    },
+    {
+      "id": "coder-started",
+      "from": "relay",
+      "to": "protocol",
+      "y": 464,
+      "label": "delivery_started",
+      "note": "its prompt carries the typed text"
+    },
+    {
+      "id": "reply-stop",
+      "from": "coder",
+      "to": "hook",
+      "y": 524,
+      "label": "Stop: PAIR-REPLY #2",
+      "variant": "emphasis"
+    },
+    {
+      "id": "reply-event",
+      "from": "hook",
+      "to": "relay",
+      "y": 552,
+      "label": "event file"
+    },
+    {
+      "id": "reply-input",
+      "from": "relay",
+      "to": "protocol",
+      "y": 580,
+      "label": "turn_ended with its delivery",
+      "variant": "emphasis",
+      "note": "settles only the delivery that started the turn; #2 closes"
+    },
+    {
+      "id": "reply-commit",
+      "from": "relay",
+      "to": "journal",
+      "y": 650,
+      "label": "commit"
+    },
+    {
+      "id": "reply-paste",
+      "from": "relay",
+      "to": "orchestrator",
+      "y": 680,
+      "label": "paste the reply to #2",
+      "variant": "return"
+    }
+  ],
+  "activations": [
+    {
+      "participant": "relay",
+      "from": 196,
+      "to": 688,
+      "type": "backend"
+    },
+    {
+      "participant": "protocol",
+      "from": 224,
+      "to": 270,
+      "type": "backend"
+    },
+    {
+      "participant": "coder",
+      "from": 348,
+      "to": 530,
+      "type": "external"
+    },
+    {
+      "participant": "protocol",
+      "from": 576,
+      "to": 622,
+      "type": "backend"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Every input once",
+      "items": [
+        "Each hook event is one journalled input: applied once, with the state it leaves",
+        "A delivery is saved before it is typed, so a crash never types it twice"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Settling",
+      "items": [
+        "A turn settles only the delivery whose text its prompt carried",
+        "The human's own turns settle nothing and stay private"
+      ]
+    }
+  ]
+}

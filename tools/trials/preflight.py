@@ -25,6 +25,7 @@ the trial's launch options. Each pre-flight's evidence/preflight.json records th
 from __future__ import annotations
 
 import argparse
+import re
 from pathlib import Path
 import sys
 import time
@@ -35,7 +36,7 @@ from tools.trials import scripts  # noqa: E402
 from tools.trials.evidence import fingerprint_changes, read_json, read_jsonl, write_json  # noqa: E402
 from tools.trials.run import SETTINGS, Session, claude_flags, common_options, finish_options  # noqa: E402
 from tools.trials.sandbox import (  # noqa: E402
-    Refused, account_identity, candidate_identity, executable_identity, project_identity, project_settings)
+    Refused, account_identity, candidate_identity, executable_identity, project_settings, validate_project)
 
 # The stand-ins only answer the setup brief (and, for four agents, the activation).
 PLANS = {'orchestrator': ('orchestrator', {'orchestrator': ['READY', 'PAIR-NOTHING'], 'delay': 0.3}),
@@ -89,8 +90,10 @@ class Preflight(Session):
         return problems
 
     def project_settings(self):
-        """(project settings with hooks, instruction files) for this run's agents' folder (sandbox.project_settings)."""
-        return project_settings(self.layout.project, self.args.owner_home)
+        """(refused project settings, instruction files) for this run's private project: validate_project's problems
+        (links refused unread, hooks, a repository around it, settings other than the fixed ones)."""
+        return validate_project(self.layout.project, self.args.owner_home)[1], \
+            project_settings(self.layout.project, self.args.owner_home)[1]
 
     def joined(self):
         """Each role's setup brief, as its own stand-in logged it, is an event of that role in the run's relay folder."""
@@ -100,8 +103,10 @@ class Preflight(Session):
         events = self.events()
         for role in self.roles:
             kind = self.plans[role][0]
+            # Legacy: "[relay → coder · setup"; version 4 names the pane too: "[relay → coder · Agent 2 · setup]".
+            setup = re.compile(r'\[relay → ' + re.escape(role) + r'( · [^·\]\n]+)? · setup\b')
             briefs = [row['text'] for row in read_jsonl(self.layout.agents / role / f'fake-{kind}.jsonl')
-                      if row.get('kind') == 'prompt' and row.get('text', '').lstrip().startswith(f'[relay → {role} · setup')]
+                      if row.get('kind') == 'prompt' and setup.match(row.get('text', '').lstrip())]
             if len(briefs) != 1:
                 problems.append(f'the {role} pane received {len(briefs)} setup briefs for the {role}')
                 continue
@@ -117,14 +122,14 @@ class Preflight(Session):
     def run(self):
         try:
             self.prepare()
+            refused, instructions = self.project_settings()   # right before the panes open in the private project
+            self.note('project-settings', not refused, ("the private project holds the fixed project settings, none "
+                                                        'linked, no repository around it'
+                                                        if not refused else 'project settings refused: ' + '; '.join(refused))
+                      + ('; instruction files for review: ' + ', '.join(instructions) if instructions else ''))
             up = self.open_panes()
             self.note('up', up, "every agent's own SessionStart hook marked its pane on the run's socket" if up
                       else f"not up: {self.stop}")
-            refused, instructions = self.project_settings()
-            self.note('project-settings', not refused, ("no project settings with hooks, and none linked, in the agents' "
-                                                        'folder or its repository'
-                                                        if not refused else 'project settings refused: ' + '; '.join(refused))
-                      + ('; instruction files for review: ' + ', '.join(instructions) if instructions else ''))
             for role in self.roles:
                 problems = self.inside(role)
                 self.note('inside', not problems, f'the {role}: ' + ('launch line, socket and every hook lead to the '
@@ -166,26 +171,33 @@ class SessionStartProbe(Session):
                 *claude_flags(self.layout.settings)[-2:]]
 
     def run(self):
-        up = False
+        up, refused, self.snapshot = False, [], None
         try:
             self.prepare()
-            up = self.open_panes()
-            self.capture('sessionstart')
-            pane = self.panes[self.roles[0]]
-            for _ in range(2):
-                self.tmux('send-keys', '-t', pane, 'C-c', check=False)
-                time.sleep(1)
+            # Validated immediately before the real probe opens; a refused project never launches it, and the ticket is
+            # issued from this snapshot, not from a second look afterwards.
+            self.snapshot, refused = validate_project(self.layout.project, self.args.owner_home)
+            if not refused:
+                up = self.open_panes()
+                self.capture('sessionstart')
+                pane = self.panes[self.roles[0]]
+                for _ in range(2):
+                    self.tmux('send-keys', '-t', pane, 'C-c', check=False)
+                    time.sleep(1)
         finally:
             after = self.close()
         before = read_json(self.layout.evidence / 'fingerprints' / 'before.json')
-        self.checks = probe_checks(up, self.stop, before, after, self.layout.evidence / 'claude-debug.log',
-                                   str(self.layout.home / '.local/bin/workspace-control'),
-                                   str(Path(self.args.owner_home) / '.local/bin/workspace-control'))
+        self.checks = [{'check': 'project-settings', 'ok': not refused, 'detail': 'the private project holds the fixed '
+                        'project settings, validated right before the probe opened' if not refused
+                        else 'not launched: ' + '; '.join(refused)}]
+        self.checks += probe_checks(up, self.stop, before, after, self.layout.evidence / 'claude-debug.log',
+                                    str(self.layout.home / '.local/bin/workspace-control'),
+                                    str(Path(self.args.owner_home) / '.local/bin/workspace-control'))
         write_json(self.layout.evidence / 'preflight.json', {
             'probe': 'claude-sessionstart', 'relay': self.relay_kind, 'stage': self.stage,
             'candidate': candidate_identity(self.args.candidate), 'claude': executable_identity(self.claude),
             'options': claude_flags(SETTINGS), 'owner': account_identity(self.args.owner_home),
-            'project': project_identity(self.layout.project, self.args.owner_home), 'checks': self.checks})
+            'project': self.snapshot, 'checks': self.checks})
         for c in self.checks:
             print(f"{'ok  ' if c['ok'] else 'FAIL'}  {c['check']:14} {c['detail']}", flush=True)
         return all(c['ok'] for c in self.checks)
@@ -275,7 +287,7 @@ def write_ticket(probe, standins, probe_passed):
               'written': time.strftime('%Y-%m-%d %H:%M:%S'), 'relay': probe.relay_kind, 'candidate': candidate,
               'claude': executable_identity(probe.claude), 'options': claude_flags(SETTINGS), 'stage': probe.stage,
               'owner': account_identity(probe.args.owner_home),
-              'project': project_identity(probe.layout.project, probe.args.owner_home),
+              'project': probe.snapshot,   # validated immediately before the probe opened
               'standin': [{'shape': s['shape'], 'evidence': s['evidence']} for s in standins],
               'probe': {'evidence': str(probe.layout.evidence / 'preflight.json')}}
     write_json(probe.layout.evidence / 'ticket.json', ticket)
