@@ -5,8 +5,8 @@
  "seconds": {
   "texts": 0.2,
   "tmux": 14.2,
-  "dialogs": 44.4,
-  "total": 60.3
+  "dialogs": 44.6,
+  "total": 60.5
  },
  "slides": [
   {
@@ -261,16 +261,24 @@
   },
   {
    "number": 27,
-   "id": "tab-usage-jobs",
+   "id": "tab-usage",
    "kicker": "Chapter 5 · The relay",
-   "headline": "System usage and Agent jobs open as tabs too",
+   "headline": "System usage opens as a tab: htop above the GPU",
    "views": [
-    "tab-usage",
-    "tab-jobs"
+    "tab-usage"
    ]
   },
   {
    "number": 28,
+   "id": "tab-jobs",
+   "kicker": "Chapter 5 · The relay",
+   "headline": "Agent jobs opens as a tab: what the agents' jobs have claimed",
+   "views": [
+    "tab-jobs"
+   ]
+  },
+  {
+   "number": 29,
    "id": "memory",
    "kicker": "Chapter 6 · Also",
    "headline": "~/ai-memory holds the rules both agents load, and room for notes",
@@ -279,7 +287,7 @@
    ]
   },
   {
-   "number": 29,
+   "number": 30,
    "id": "clipboard",
    "kicker": "Chapter 6 · Also",
    "headline": "Super+V lists what you copied, newest first",
@@ -288,7 +296,7 @@
    ]
   },
   {
-   "number": 30,
+   "number": 31,
    "id": "colours",
    "kicker": "Chapter 6 · Also",
    "headline": "One colour, one meaning, everywhere",
@@ -297,7 +305,7 @@
    ]
   },
   {
-   "number": 31,
+   "number": 32,
    "id": "made",
    "kicker": "How this deck is made",
    "headline": "Every view was captured or rendered by build.py from this checkout",
@@ -306,7 +314,7 @@
    ]
   },
   {
-   "number": 32,
+   "number": 33,
    "id": "fine-print",
    "kicker": "The fine print",
    "headline": "What this deck does not show",
@@ -783,7 +791,7 @@
  },
  "inputs": {
   "builder": {
-   "docs/views/build.py": "a6ad08a4a09661da"
+   "docs/views/build.py": "c57fcddb261e7d99"
   },
   "palette": {
    "payload/workspace/palette.py": "60100f1d2349a90f",
@@ -1051,14 +1059,14 @@
    "id": "tab-jobs",
    "surface": "Agent jobs tab",
    "slides": [
-    "tab-usage-jobs"
+    "tab-jobs"
    ]
   },
   {
    "id": "tab-usage",
    "surface": "System usage tab",
    "slides": [
-    "tab-usage-jobs"
+    "tab-usage"
    ]
   },
   {
@@ -1714,6 +1722,6 @@
    }
   }
  },
- "bytes": 754378,
- "html_sha256": "d1f7c857580f548f86ba0b55b16d9c12a232bece8e9551ecca1bd230273bd532"
+ "bytes": 721706,
+ "html_sha256": "4c015bca676edaa36a88baf5510b4aba5d71b27f110313e27555746d78f045ec"
 }

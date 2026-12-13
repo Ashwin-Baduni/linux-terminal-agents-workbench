@@ -43,8 +43,8 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest offline run, on 2026-12-13 for "Official release v3.0.4", ran every suite in release mode under the test-safety environment, with no safety problem. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
-- 1,127 tests passed, 0 failed, 0 errors;
+The latest offline run, on 2026-12-13 for "Official release v3.0.5", ran every suite in release mode under the test-safety environment, with no safety problem. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
+- 1,135 tests passed, 0 failed, 0 errors;
 - 13 known relay faults failed as expected (the conformance suite records them in advance; 9 of v3.0.1's 22 now pass);
 - 11 tests skipped.
 

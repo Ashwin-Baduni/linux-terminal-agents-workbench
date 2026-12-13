@@ -206,6 +206,52 @@ class Deck(unittest.TestCase):
                      'PAIR-HANDOFF', 'PAIR-RESULT'):
             self.assertRegex(self.page, rf'<code>[^<]*{word}', f'{word} is not shown in use')
 
+    def test_every_menu_is_cropped_large_enough_to_read(self):
+        """A menu on a whole 160-column screen, shrunk into half a slide, cannot be read: each menu slide shows its
+        captures cropped to the whole menu box and the text around it. The menu's title and every one of its rows,
+        read from the full capture recorded in views.json, must be inside the crop."""
+        for slide_id, views in (('plain-terminal', (('menu-solo', 'its right-click menu'), ('menu-solo-close', 'the Close step'))),
+                                ('right-click', (('menu-first', 'the first list'),
+                                                 ('menu-hover', 'the pointer on Pairing agents'))),
+                                ('right-click-elsewhere', (('menu-directory', 'the Directory first list'),
+                                                           ('menu-relay', 'the relay strip first list')))):
+            part = slide_html(self.page, slide_id)
+            for view, label in views:
+                with self.subTest(slide=slide_id, view=view):
+                    crop = pre_text(part, label)
+                    lines = crop.split('\n')
+                    self.assertLessEqual(max(map(len, lines)), 80, 'wider than a cropped menu')
+                    self.assertLessEqual(len(lines), 32, 'taller than a cropped menu')
+                    top, bottom = re.search(r'╭[^╮\n]*╮', crop), re.search(r'╰─*╯', crop)
+                    self.assertTrue(top and bottom, 'the crop does not hold a whole menu box')
+                    self.assertEqual(len(top[0]), len(bottom[0]), 'the top and bottom of the box differ in width')
+                    whole = '\n'.join(self.record['facts']['views'][view]['labels'])
+                    border = re.search(r'╭[^╮\n]*╮', whole)[0]
+                    title = re.search(r'╭─+ (.+?) ─+╮', border)[1]
+                    # A menu row is exactly as wide as the menu's top border; pane borders use │ too, never that width.
+                    rows = [m.strip() for m in re.findall('│(.{%d})│' % (len(border) - 2), whole) if m.strip()]
+                    self.assertGreaterEqual(len(rows), 2, f'no menu rows found in the full {view} capture')
+                    for wanted in [title] + rows:
+                        self.assertIn(wanted, crop)
+                    self.assertRegex(part, r'<figure class="screen[^"]*\bzoom\b[^"]*">(?:(?!</figure>).)*aria-label="'
+                                     + re.escape(label) + '"', re.S)
+
+    def test_terminal_views_stay_readable_on_a_phone(self):
+        """On a phone a whole screen scrolls sideways at a readable size instead of shrinking to specks, and a cropped
+        menu gets a larger minimum."""
+        phone = re.search(r'@media \(max-width:760px\)\{(.*?)\n@media print', self.page, re.S)[1]
+        self.assertIn('.body>.screen .term{font-size:8px}', phone)
+        self.assertIn('.screen.zoom .term,.cols2 .screen.zoom .term{font-size:max(10px,2.6vw)}', phone)
+        self.assertRegex(self.page, r'\.screen\{[^}]*overflow:auto[^}]*max-width:100%')
+
+    def test_the_usage_and_jobs_tabs_each_have_a_whole_slide(self):
+        """Two whole screens side by side are too small to read."""
+        for slide_id, label in (('tab-usage', 'System usage'), ('tab-jobs', 'Agent jobs')):
+            with self.subTest(slide=slide_id):
+                part = slide_html(self.page, slide_id)
+                self.assertIn(f'aria-label="{label}"', part)
+                self.assertNotIn('class="cols2', part)
+
     # --- nothing of the build machine ---------------------------------------------------------------------------------
     def test_the_usage_and_jobs_tabs_show_the_fixture_machine_only(self):
         """Every meter, the load, the uptime and every clock in these tabs come from fixtures: if a live reading of the
@@ -706,6 +752,46 @@ def load_build():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+class Crop(unittest.TestCase):
+    def test_the_menu_box_is_found_by_its_rounded_corners(self):
+        build = load_build()
+        screen = 'pane ━━━ border\n  ╭─ Menu ─╮  \n  │ Row    │  \n  ╰────────╯  \n'
+        self.assertEqual(build.menu_box(screen), (1, 2, 3, 11))
+        self.assertIsNone(build.menu_box('━━ Agent 1 ━━\n│ no menu here │\n'))
+
+    def test_the_menu_box_is_found_in_terminal_cells(self):
+        """A wide character takes two cells and a combining accent none: rows with different text before the menu
+        still put its border in one column."""
+        build = load_build()
+        wide, accent = '界', 'e' + chr(0x301)  # two cells; one cell (e and a combining acute)
+        screen = f'{wide} ╭─ M ─╮\n{accent}  │ Row │\n   ╰─────╯\n'
+        self.assertEqual(build.menu_box(screen), (0, 3, 2, 9))
+
+    def test_an_incomplete_menu_box_is_not_a_menu(self):
+        build = load_build()
+        self.assertIsNone(build.menu_box('╭─ M ───\n│ Row │\n╰─────╯\n'), 'no top-right corner')
+        self.assertIsNone(build.menu_box('╭─ M ─╮\n│ Row │\n╰──────\n'), 'no bottom-right corner')
+        self.assertIsNone(build.menu_box('╭─ M ─╮\n│ Row  \n╰─────╯\n'), 'a side missing between the corners')
+
+    def test_a_crop_counts_terminal_cells(self):
+        build = load_build()
+
+        def text(out):
+            return html.unescape(re.sub(r'<[^>]+>', '', out))
+        self.assertEqual(text(build.term_html('ab界cd\nxxxxxxx', 'sample', crop=(0, 1, 1, 5))), 'b界c')
+        self.assertEqual(text(build.term_html('ab界cd\nxxxxxxx', 'sample', crop=(0, 1, 3, 6))), ' cd',
+                         'a wide character cut by the left edge leaves a space for its cell inside')
+        accent = 'e' + chr(0x301)
+        self.assertEqual(text(build.term_html(f'a{accent}bc', 'sample', crop=(0, 1, 1, 3))), f'{accent}b')
+
+    def test_a_crop_keeps_the_rows_columns_and_colours_it_was_asked_for(self):
+        build = load_build()
+        bold, reset = '\x1b[1m', '\x1b[0m'  # a style, not a colour: the colours belong to the palette
+        out = build.term_html(f'abc{bold}DEF{reset}ghi\nxxxxxxxxx\nzzzzzzzzz', 'sample', crop=(0, 2, 2, 6))
+        self.assertEqual(html.unescape(re.sub(r'<[^>]+>', '', out)), 'cDEF\nxxxx')
+        self.assertRegex(out, r'>c<span class="[^"]+">DEF</span>\n', 'the bold run lost its style, or the plain c took one')
 
 
 def support_palette_rose():

@@ -1,6 +1,18 @@
 # Verification record
 
-## Latest offline run — 2026-12-13, "Official release v3.0.4"
+## Latest offline run — 2026-12-13, "Official release v3.0.5"
+
+Every suite ran in release mode on the release's own code, under the same test-safety environment, with no SAFETY problem and a clean final cleanup.
+- **Totals:** 45 suite scripts, 44 PASS and 1 SKIP. 1,135 passed, 0 failed, 0 errors, 13 failed as expected, 0 passed unexpectedly, 11 skipped.
+- **The one required skip:** `agent-budget`, because other jobs were running. It last passed 32 of 32 on 2026-12-11.
+- **Suite counts:** as in v3.0.4, except the views suite: 33 passed (was 25), with the readable-menu, tab, phone and crop tests.
+- **The views deck:** `docs/views/build.py --check` found 0 differences between the deck and the code. Its screenshots were checked at 1440×900 and 390×844.
+
+**Independent review:** Codex (GPT-6.2-Astra) reviewed v3.0.5 twice, and its last verdict was "ship".
+
+**Installation:** nothing installed changes. The deck lives only in the repository.
+
+## Offline run — 2026-12-13, "Official release v3.0.4"
 
 Every suite ran in release mode on the release's own code, under the same test-safety environment, with no SAFETY problem and a clean final cleanup.
 - **Totals:** 45 suite scripts, 44 PASS and 1 SKIP. 1,127 passed, 0 failed, 0 errors, 13 failed as expected, 0 passed unexpectedly, 11 skipped.

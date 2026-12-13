@@ -61,6 +61,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import uuid
 
 REPO = Path(__file__).resolve().parents[2]
@@ -214,11 +215,80 @@ def sgr_runs(text):
     return lines
 
 
-def term_html(text, label):
-    """One <pre class="term"> for terminal text: a class per style, box characters stretched to the line height. Blank
-    lines stay (a screen keeps its height); only the final line break goes."""
+def cell_width(ch):
+    """Terminal cells a character takes: 2 for wide (East Asian wide or full-width), 0 for a combining or enclosing
+    mark, a joiner or a variation selector (categories Mn, Me, Cf), 1 otherwise. Box-drawing characters take one
+    cell, as tmux draws them."""
+    if unicodedata.category(ch) in ('Mn', 'Me', 'Cf'):
+        return 0
+    return 2 if unicodedata.east_asian_width(ch) in ('W', 'F') else 1
+
+
+def cell_map(line):
+    """{column: character} for one line of plain text, columns counted in terminal cells; zero-width marks dropped."""
+    found, column = {}, 0
+    for ch in line:
+        width = cell_width(ch)
+        if width:
+            found[column] = ch
+        column += width
+    return found
+
+
+def menu_box(text):
+    """(top, left, bottom, right) of the menu tmux draws, in terminal cells, or None. A menu is a complete rectangle:
+    ╭ and ╮ on one row, ╰ and ╯ below them in the same columns, and only │ or ├ / ┤ between. Nothing else on a
+    Workspace screen has rounded corners: pane borders are straight."""
+    rows = [cell_map(line) for line in plain(text).split('\n')]
+    for top, row in enumerate(rows):
+        for left in sorted(column for column, ch in row.items() if ch == '╭'):
+            right = next((column for column in sorted(row) if column > left and row[column] == '╮'), None)
+            if right is None:
+                continue
+            for bottom in range(top + 1, len(rows)):
+                first, last = rows[bottom].get(left), rows[bottom].get(right)
+                if (first, last) == ('╰', '╯'):
+                    return top, left, bottom, right
+                if first not in ('│', '├') or last not in ('│', '┤'):
+                    break
+    return None
+
+
+def cropped(lines, top, bottom, left, right):
+    """The sgr_runs() lines for rows top..bottom-1 and terminal cells left..right-1; each run keeps its own style. A
+    wide character cut by an edge leaves a space for each of its cells inside; a combining mark goes with the
+    character before it."""
     out = []
-    for runs in sgr_runs(text[:-1] if text.endswith('\n') else text):
+    for runs in lines[top:bottom]:
+        kept, column, before_kept = [], 0, False
+        for fg, bg, bold, faint, part in runs:
+            text = []
+            for ch in part:
+                width = cell_width(ch)
+                if not width:
+                    if before_kept:
+                        text.append(ch)
+                    continue
+                start, end = column, column + width
+                column = end
+                before_kept = left <= start and end <= right
+                if before_kept:
+                    text.append(ch)
+                else:
+                    text.append(' ' * max(0, min(end, right) - max(start, left)))
+            if ''.join(text):
+                kept.append((fg, bg, bold, faint, ''.join(text)))
+        out.append(kept)
+    return out
+
+
+def term_html(text, label, crop=None):
+    """One <pre class="term"> for terminal text: a class per style, box characters stretched to the line height. Blank
+    lines stay (a screen keeps its height); only the final line break goes. crop=(top, bottom, left, right) keeps
+    those rows and columns only."""
+    out = []
+    lines = sgr_runs(text[:-1] if text.endswith('\n') else text)
+    for runs in cropped(lines, *crop) if crop else lines:
         for fg, bg, bold, faint, part in runs:
             css = ''.join([f'color:{fg};' if fg and fg != FG else '', f'background:{bg};' if bg and bg != BG else '',
                            'font-weight:700;' if bold else '', 'opacity:.5;' if faint else ''])
@@ -1812,19 +1882,35 @@ def palette_entries():
     return found
 
 
+ZOOM_ROWS, ZOOM_COLUMNS = 3, 14  # how much of the screen around a menu a cropped capture keeps
+
+
 class Deck:
     def __init__(self, texts, scenes, dialogs, tree, clipboard, memory):
         self.texts, self.sc, self.dg, self.tree, self.clip, self.memory = texts, scenes, dialogs, tree, clipboard, memory
         self.slides, self.views, self.encoded = [], {}, {}
 
     # ----- building blocks
-    def screen(self, cid, label, small=False, cls=''):
+    def screen(self, cid, label, small=False, cls='', zoom=False):
+        """A captured screen. zoom=True crops it to its menu and the text around it: a whole 160-column screen shrunk
+        into half a slide leaves a menu too small to read."""
         c = self.sc.captures[cid]
         groups = ['builder', 'palette', 'workspace'] + (['relay'] if cid in RELAY_VIEWS else []) + (
             ['tabs'] if cid in ('tab-usage', 'tab-jobs') else [])
         self.views.setdefault(cid, {'kind': 'capture', 'producer': c['producer'], 'inputs': groups})
         bar = f'<div class="tbar">{esc(c["title"])}</div>' if c['title'] else ''
-        return f'<figure class="screen{" sm" if small else ""} {cls}">{bar}{term_html(c["text"], label)}</figure>'
+        crop = None
+        if zoom:
+            box = menu_box(c['text'])
+            if not box:
+                raise SystemExit(f'build.py: the {cid} capture shows no menu to crop to')
+            top, left, bottom, right = box
+            rows = plain(c['text']).rstrip('\n').split('\n')
+            width = max(sum(map(cell_width, row)) for row in rows)
+            crop = (max(0, top - ZOOM_ROWS), min(len(rows), bottom + 1 + ZOOM_ROWS),
+                    max(0, left - ZOOM_COLUMNS), min(width, right + 1 + ZOOM_COLUMNS))
+            cls = f'{cls} zoom'.strip()
+        return f'<figure class="screen{" sm" if small else ""} {cls}">{bar}{term_html(c["text"], label, crop)}</figure>'
 
     def shot(self, sid, alt, cap=''):
         d = self.dg.shots[sid]
@@ -1868,10 +1954,12 @@ class Deck:
         self.slide('plain-terminal', 'Chapter 1 · One agent', 'In a plain terminal an agent gets one pane and a small menu',
                    'An agent started in an ordinary Ghostty tab runs in a private one-pane tmux: no labels, no strip. '
                    'Right-click gives four actions and Close, which asks first.',
-                   f'<div class="cols2 wide-left">{self.screen("solo", "an agent in a plain terminal", cls="solo")}<div class="stack">'
-                   f'{self.screen("menu-solo", "its right-click menu", True)}{self.screen("menu-solo-close", "the Close step", True)}</div></div>',
+                   f'<div class="cols2">{self.screen("solo", "an agent in a plain terminal", cls="solo")}<div class="stack">'
+                   f'{self.screen("menu-solo", "its right-click menu", zoom=True)}'
+                   f'{self.screen("menu-solo-close", "the Close step", zoom=True)}</div></div>',
                    'Captured from agent-terminal.conf on a private tmux server; the agent screen is a stand-in (no real agent '
-                   'runs). bin/agent-terminal starts it this way.', ['solo', 'menu-solo', 'menu-solo-close'])
+                   'runs). bin/agent-terminal starts it this way. The two menus are cropped to the menu and the text around '
+                   'it.', ['solo', 'menu-solo', 'menu-solo-close'])
         rows = [('ws1', 'One agent: its name and state sit on the pane border',
                  'Every pane is named Agent N. Working is blue, the colour that also marks every time.'),
                 ('ws2', 'Two agents: the heavy white border marks the pane you are in',
@@ -1892,16 +1980,19 @@ class Deck:
                    'Right-click opens a short first list at the pointer',
                    'It was opened by real mouse bytes on "src/app.js", so its first row offers to open that file. '
                    'Under the pointer a row turns rose. Every other step opens as a dialog in the middle of the screen.',
-                   f'<div class="cols2">{self.screen("menu-first", "the first list")}{self.screen("menu-hover", "the pointer on Pairing agents")}</div>',
+                   f'<div class="cols2">{self.screen("menu-first", "the first list", zoom=True)}'
+                   f'{self.screen("menu-hover", "the pointer on Pairing agents", zoom=True)}</div>',
                    'Captured: the MouseDown3Pane binding in workspace.conf runs workspace-control menu, which builds '
-                   'menu.py master() and shows it with tmux display-menu.', ['menu-first', 'menu-hover'])
+                   'menu.py master() and shows it with tmux display-menu. Cropped to the menu and the text around it; the '
+                   'whole screen is on the slides before.', ['menu-first', 'menu-hover'])
         self.slide('right-click-elsewhere', 'Chapter 3 · What happens when you click',
                    'The Directory and the relay strip have first lists of their own',
                    'On the Directory, Paste is drawn faint: it does nothing there. On a relay strip the list holds only '
                    'relay things, the question and the notes for you first.',
-                   f'<div class="cols2">{self.screen("menu-directory", "the Directory first list", True)}'
-                   f'{self.screen("menu-relay", "the relay strip first list", True)}</div>',
-                   'Captured the same way: menu.py master() for the Directory, relay_master() for the strip.',
+                   f'<div class="cols2">{self.screen("menu-directory", "the Directory first list", zoom=True)}'
+                   f'{self.screen("menu-relay", "the relay strip first list", zoom=True)}</div>',
+                   'Captured the same way: menu.py master() for the Directory, relay_master() for the strip. Cropped to '
+                   'the menu and the text around it.',
                    ['menu-directory', 'menu-relay'])
         groups = [p for p in ('agents', 'pairing', 'split', 'view', 'output', 'files', 'resources', 'workspace')
                   if p in self.tree]
@@ -2049,16 +2140,18 @@ class Deck:
             self.slide(sid, 'Chapter 5 · The relay', headline, lead, self.screen(cid, headline),
                        'Captured: menu-do relay/read/log and relay/read/conversation, which open agent-pair view DIR … '
                        '--follow as tabs (workspace relay_view()).', [cid])
-        if 'tab-usage' in self.sc.captures:
-            self.slide('tab-usage-jobs', 'Chapter 5 · The relay', 'System usage and Agent jobs open as tabs too',
-                       'System usage is htop over the GPU; Agent jobs is agent-budget, refreshed every five seconds. Both '
-                       'ran on a sample machine, not the one that built this page: four CPUs, its load, uptime, memory, '
-                       'clock and GPU are fixtures.',
-                       f'<div class="cols2">{self.screen("tab-usage", "System usage", True)}{self.screen("tab-jobs", "Agent jobs", True)}</div>',
-                       'Captured: menu-do usage and jobs (workspace resources()). htop and agent-budget are the real programs, '
-                       'run in a bwrap sandbox whose /proc and /sys readings, host name, user and clock are fixtures '
-                       '(build.py FIXTURE); watch\'s title line and nvidia-smi are stand-ins.',
-                       ['tab-usage', 'tab-jobs'])
+        # One tab per slide: two whole screens side by side are too small to read.
+        for cid, label, headline, lead in (
+                ('tab-usage', 'System usage', 'System usage opens as a tab: htop above the GPU',
+                 'It ran on a sample machine, not the one that built this page: its four CPUs, load, uptime, memory, '
+                 'clock and GPU are fixtures.'),
+                ('tab-jobs', 'Agent jobs', 'Agent jobs opens as a tab: what the agents\' jobs have claimed',
+                 'agent-budget, refreshed every five seconds, on the same sample machine: its numbers are fixtures too.')):
+            if cid in self.sc.captures:
+                self.slide(cid, 'Chapter 5 · The relay', headline, lead, self.screen(cid, label),
+                           'Captured: menu-do usage and jobs (workspace resources()). htop and agent-budget are the real '
+                           'programs, run in a bwrap sandbox whose /proc and /sys readings, host name, user and clock are '
+                           'fixtures (build.py FIXTURE); watch\'s title line and nvidia-smi are stand-ins.', [cid])
 
     def chain_slides(self):
         events = self.texts['four']['events']
@@ -2403,8 +2496,8 @@ INVENTORY = [
     {'id': 'solo', 'surface': 'One agent in a plain terminal', 'slides': ['plain-terminal']},
     {'id': 'tab-log', 'surface': 'Relay log tab', 'slides': ['tab-log']},
     {'id': 'tab-conversation', 'surface': 'Conversation tab', 'slides': ['tab-conversation']},
-    {'id': 'tab-jobs', 'surface': 'Agent jobs tab', 'slides': ['tab-usage-jobs']},
-    {'id': 'tab-usage', 'surface': 'System usage tab', 'slides': ['tab-usage-jobs']},
+    {'id': 'tab-jobs', 'surface': 'Agent jobs tab', 'slides': ['tab-jobs']},
+    {'id': 'tab-usage', 'surface': 'System usage tab', 'slides': ['tab-usage']},
     {'id': 'directory', 'surface': 'Directory sidebar (Yazi)', 'slides': ['workspace-4'],
      'note': 'a stand-in: the Yazi snap may write to the real home'},
     {'id': 'viewers', 'surface': 'Viewer panes: Preview, Logs, Changes, History',
@@ -2482,6 +2575,7 @@ figure{margin:0}.dlg img{display:block;max-width:100%%;height:auto;border-radius
 .screen .tbar{font:12px Ubuntu,"Ubuntu Sans",system-ui,sans-serif;color:%(textcolour)s;text-align:center;padding:2px 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .term{margin:0;color:%(foreground)s;background:%(background)s;font-family:"JetBrains Mono","DejaVu Sans Mono",monospace;font-size:min(.8vw,1.1vh);line-height:1.18;white-space:pre}
 .screen.sm .term,.cols2 .screen .term{font-size:min(.4vw,.72vh)}.screen.solo .term{font-size:min(.62vw,1.5vh)}
+.screen.zoom .term,.cols2 .screen.zoom .term{font-size:min(.85vw,1.7vh)}
 .term i{font-style:normal;display:inline-block;transform:scaleY(1.25)}
 .anim .screen .term{font-size:min(.72vw,1.3vh);white-space:pre-wrap}
 .tight .dlg img{max-height:30vh;width:auto}
@@ -2502,6 +2596,7 @@ figure{margin:0}.dlg img{display:block;max-width:100%%;height:auto;border-radius
 @media (max-width:760px){.cols2,.cols2.wide-left,.cols3,.cols4,.walk,.swatches{grid-template-columns:1fr}.slide{justify-content:flex-start}.bar .where{display:none}.stage.four{grid-template-columns:1fr 1fr}.anim{min-height:30em}
   .js .slide.on{height:100vh;height:100dvh;min-height:0;overflow:hidden}.js .slide.on>.body{flex:1;min-height:0;overflow:auto}
   .term,.screen.sm .term,.cols2 .screen .term,.screen.solo .term{font-size:3.4px}.anim .screen .term{font-size:8px}
+  .body>.screen .term{font-size:8px}.screen.zoom .term,.cols2 .screen.zoom .term{font-size:max(10px,2.6vw)}
   table.t td{overflow-wrap:anywhere}.scroll{max-height:none}.agent{flex-wrap:wrap}}
 @media print{.js .slide{display:flex;min-height:auto;page-break-after:always}.bar{display:none!important}}
 """
