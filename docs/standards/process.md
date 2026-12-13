@@ -14,7 +14,7 @@ How work moves from an idea to the machine: plans, a complete change, commits an
 
 A plan is a file, written before the work, that lets the agents who carry it out continue and change course by its own rules. A planning agent writes it and stops; an orchestrator and a coder carry it out and do not redesign it. The owner's approval of a plan is not an order for the planning agent to start.
 
-Required sections (review fails a plan without them):
+A full plan has these sections. Relay changes and releases use all of them, and review fails such a plan without them. A change of an hour or two needs only a short plan that answers the same questions: what each step should give, what can go wrong and the turn for it, the cheapest test, and when to stop and ask.
 
 ```markdown
 # <What this plan does> (plan, <date from `date`>)

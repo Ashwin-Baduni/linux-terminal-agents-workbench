@@ -45,12 +45,12 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest offline run, on 2026-12-14 for "Official release v4.0.1", ran the wide selection once (`tests/run.py --changed --wide`, every suite, since the runner and the map changed) under the test-safety environment, then only the suites its fixes touched. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
-- 1,859 tests passed in the release run; its 8 failures were all in the release's new tests, were fixed, and their suites rerun (668 passed, 1 failed);
-- the one test still red is the new live test of Open on a wrapped path, whose menu does not appear in its narrow test pane although the right file is worked out; it is reported, not hidden;
+The latest offline run, on 2026-12-14 for "Official release v4.0.2", ran the narrow selection (`tests/run.py --changed`) and then the wide one once (`--changed --wide`) under the test-safety environment. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
+- 1,781 tests passed in the wide run, with no safety problem;
+- 1 failed: the live test of Open on a wrapped path, left red since v4.0.1 and failing the same way;
 - 13 known relay faults failed as expected (the conformance suite records them in advance);
-- `tools/ci/checks.py`, the colour and clock checks and the publication scan passed;
-- no live trial with real models was run for this release.
+- `tools/ci/checks.py`, the colour and clock checks, the memory starter check and the publication scan passed;
+- no live trial with real models was run: this release's relay changes only say what the relay already does.
 
 The skips that count against release mode are two network checks that need `WORKBENCH_ONLINE=1` (the official CLI installers and the OpenCode proxy), and `agent-budget` when other jobs run (it ran in full in this release). The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
 

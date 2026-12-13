@@ -186,7 +186,7 @@ def page(runs, human):
             'says the relay will tell it when everyone is ready, and after the last READY it hears once: "The relay is '
             'ready. Continue the task already agreed in this conversation. Send work under its relay header. If you '
             'have no task yet, reply PAIR-NOTHING and wait for the human." Each brief points to that role\'s reference '
-            'files. A relay started now names the copies the installer keeps in '
+            'files. A version 3 relay names the copies the installer keeps in '
             '`~/ai-memory/relay-controls/v3/four/<role>/` (or the folder `AGENT_PAIR_CONTROLS` names), saved in its '
             'config, as the briefs below show. A relay started before v3.0.2 keeps naming '
             '`~/.local/share/agent-pair/relay-controls/<role>/`, which it writes itself.\n\n']

@@ -14,3 +14,4 @@ Several messages may come in one delivery, each under its own bracket, in the or
 - **(Relay: ...)** under a message: a remark, such as an item someone accepted.
 - **Relay reminder** after your conversation was compacted: what you hold now and where your words are.
 - **About the worker** (an escalation): an item below you has not moved. It names the item, the holder and the time; ask for an update, withdraw it, or raise it.
+- **Your question #3 was not answered** and the PC is set to shut down (30 minutes after you asked, or after the shutdown was switched on if that came later): go on with the safest choice and say which with PAIR-NOTE, or end with PAIR-DONE saying what is left. PAIR-STUCK again stops the relay as stuck, but only while this notice stands: a late answer, the shutdown switched off, or any other valid reply from you ends it, and a later PAIR-STUCK is then a new question.

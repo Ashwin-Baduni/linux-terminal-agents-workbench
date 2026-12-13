@@ -6,7 +6,8 @@ Examples use placeholders filled per role and topology: {partner} {lead} {child}
 {stranger} (a member the role has no link to), {number} (a work item in the example's situation) and {draft}. A situation says what must hold for
 the example: 'any', 'holds' (the role holds {number} from its lead), 'issued' (it gave {number} to a child), 'plan'
 (it holds plan {number}), 'drafts' (it has the held draft {draft}), 'top', 'planner', 'not-top', 'not-planner',
-'not-plan-holder', 'human' (typed by the human, not written by an agent)."""
+'not-plan-holder', 'leads' (it has someone below it, to give work to), 'human' (typed by the human, not written by an
+agent)."""
 from dataclasses import dataclass
 
 
@@ -25,10 +26,11 @@ class Word:
 
 WORDS = {w.name: w for w in (
     Word('REQUEST', 'receiver', 'any', 'request', 'required', True,
-         'work or an answer you need from {partner}; it opens a numbered request that {partner} answers. For a long job, '
-         'put the shortest time it takes after the receiver: PAIR-REQUEST {partner} 40m.',
+         'work or an answer you need from {partner}; it opens a numbered request that {partner} answers. Where the work '
+         'takes long, the shortest time it takes goes after the receiver, for example 40m.',
          (('any', 'PAIR-REQUEST {partner}\nCheck the sizes of the two input files.'),
-          ('any', 'PAIR-REQUEST {partner} 40m\nRun the full import and report the counts.')),
+          # A long job is handed down: only a role with someone below it sees the timed example.
+          ('leads', 'PAIR-REQUEST {child} 40m\nRun the full import and report the counts.')),
          (('any', 'PAIR-REQUEST {partner}', 'empty-part'), ('any', 'PAIR-REQUEST Agent 99\nCheck it.', 'unknown-receiver'),
           ('any', 'PAIR-REQUEST {self}\nCheck it.', 'that-is-you'), ('any', 'PAIR-REQUEST {stranger}\nCheck it.', 'no-link'))),
     Word('REPLY', 'number?', 'any', 'reply', 'required', True,
@@ -69,7 +71,8 @@ WORDS = {w.name: w for w in (
          (('any', 'PAIR-ASK\nShould archived rows count as well?'),),
          (('any', 'PAIR-ASK', 'empty-part'),)),
     Word('STUCK', '', 'top', 'stuck', 'required', False,
-         'the job cannot go on without the human; say what is pending.',
+         'the job cannot go on without the human; say what is pending. The relay waits for the answer; if the PC is set '
+         'to shut down and no answer comes in time, the relay tells you once what you can do then.',
          (('top', 'PAIR-STUCK\nThe access key is missing; nothing can go on without it.'),),
          (('not-top', 'PAIR-STUCK\nI cannot go on.', 'not-your-word'), ('top', 'PAIR-STUCK', 'empty-part'))),
     Word('WAIT', 'wait', 'any', 'wait', 'optional', False,

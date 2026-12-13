@@ -4,7 +4,7 @@ Every part of your reply needs a header on its own line: to give the coder work,
 
 ## PAIR-REQUEST
 
-work or an answer you need from coder; it opens a numbered request that coder answers. For a long job, put the shortest time it takes after the receiver: PAIR-REQUEST coder 40m.
+work or an answer you need from coder; it opens a numbered request that coder answers. Where the work takes long, the shortest time it takes goes after the receiver, for example 40m.
 
 ```
 PAIR-REQUEST coder
@@ -196,7 +196,7 @@ Put the text under the header.
 
 ## PAIR-STUCK
 
-the job cannot go on without the human; say what is pending.
+the job cannot go on without the human; say what is pending. The relay waits for the answer; if the PC is set to shut down and no answer comes in time, the relay tells you once what you can do then.
 
 ```
 PAIR-STUCK

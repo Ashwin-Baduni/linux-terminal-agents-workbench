@@ -1207,6 +1207,97 @@ class SavedRelays(unittest.TestCase):
                 journal.close()
 
 
+def spaced(length, end=''):
+    """Text of exactly length characters once runs of spaces and line breaks are joined, with such runs in it."""
+    head = length - 10 - len(end)
+    return 'e' * head + '   \n  ' + 'f' * 9 + end
+
+
+class CutText(unittest.TestCase):
+    """Cut text ends in a visible mark (notes.cut): the evidence of an acceptance (200) and the question quoted above
+    the human's answer (300). Lengths count after runs of spaces and line breaks are joined."""
+
+    def test_evidence_at_or_under_the_limit_arrives_whole_and_longer_is_cut_to_the_limit_with_the_mark(self):
+        for shape, lead, leaf in EDGES[:2]:
+            for length in (199, 200, 201):
+                team = team_at(shape, lead, leaf)
+                number = team.item('MARK-R').number
+                team.say(lead, f'PAIR-ACCEPT #{number}\n' + spaced(length))
+                note = team.state.prefaces[leaf][-1]
+                shown = note.split(': ', 1)[1]
+                self.assertEqual(len(shown), min(length, 200), (shape, length))
+                self.assertEqual(shown.endswith('…'), length > 200, (shape, length))
+                if length <= 200:
+                    self.assertEqual(shown, ' '.join(spaced(length).split()), (shape, length))
+
+    def test_the_question_above_an_answer_is_cut_with_the_mark_and_the_answer_never(self):
+        answer = 'Use the archive. ' * 40
+        for shape in ('pair', 'four'):
+            for length in (299, 300, 301):
+                team = h.Team(shape)
+                top = team.topo.top
+                team.got(top)
+                team.say(top, 'PAIR-ASK\n' + spaced(length, '?'))
+                team.relay.answer(answer, team.now)
+                body = next(m.body for m in team.state.messages.values() if m.kind == 'answer')
+                quoted, rest = body.split('"\n\n', 1)
+                quoted = quoted.removeprefix('Your question was: "')
+                self.assertEqual(len(quoted), min(length, 300), (shape, length))
+                self.assertEqual(quoted.endswith('…'), length > 300, (shape, length))
+                self.assertEqual(rest, answer, (shape, length))
+
+
+def repairs(team, role):
+    return [m.body for m in team.state.messages.values() if m.kind == 'repair' and m.to == role]
+
+
+class LastRepairNote(unittest.TestCase):
+    """The third note in a row on the same fault says it is the last; the fourth hold queues none and stays a draft."""
+    BAD = 'PAIR-FYI Agent 99\nThe counts. MARK-BAD'       # unknown-receiver
+    OTHER = 'PAIR-BOGUS\nThe counts.'                     # unknown-word
+
+    def test_only_the_third_note_says_it_is_the_last_and_the_fourth_hold_is_silent_but_held(self):
+        for shape in ('pair', 'four'):
+            team = h.Team(shape)
+            role = team.topo.leaves[-1]
+            for _ in range(4):
+                team.say(role, self.BAD)
+            notes = repairs(team, role)
+            self.assertEqual(len(notes), 3, shape)
+            self.assertEqual([h.notes.LAST_REPAIR in n for n in notes], [False, False, True], shape)
+            fourth = team.relay.drafts()[-1]
+            self.assertEqual(len(team.relay.drafts()), 4, shape)
+            outcomes = team.say(role, f'PAIR-DRAFT {fourth["id"]} drop')
+            self.assertEqual([o.what for o in outcomes], ['resolved'], shape)
+
+    def test_a_different_fault_or_a_valid_reply_starts_the_count_again(self):
+        for shape in ('pair', 'four'):
+            team = h.Team(shape)
+            role = team.topo.leaves[-1]
+            team.say(role, self.BAD)
+            team.say(role, self.BAD)
+            team.say(role, self.OTHER)                              # another first fault: a first note
+            self.assertNotIn(h.notes.LAST_REPAIR, repairs(team, role)[-1], shape)
+            team.say(role, self.BAD)
+            team.say(role, 'PAIR-NOTHING')                         # a valid reply
+            team.say(role, self.BAD)
+            team.say(role, self.BAD)
+            self.assertNotIn(h.notes.LAST_REPAIR, repairs(team, role)[-1], shape)   # the second after the reset
+            team.say(role, self.BAD)
+            self.assertIn(h.notes.LAST_REPAIR, repairs(team, role)[-1], shape)
+
+    def test_each_role_has_a_count_of_its_own(self):
+        for shape in ('pair', 'four'):
+            team = h.Team(shape)
+            top, leaf = team.topo.top, team.topo.leaves[-1]
+            team.say(top, self.BAD)
+            team.say(top, self.BAD)
+            team.say(leaf, self.BAD)
+            self.assertNotIn(h.notes.LAST_REPAIR, repairs(team, leaf)[-1], shape)
+            team.say(top, self.BAD)
+            self.assertIn(h.notes.LAST_REPAIR, repairs(team, top)[-1], shape)
+
+
 class Package(unittest.TestCase):
     def modules(self):
         return [p for p in sorted(h.PROTOCOL.glob('*.py')) if p.name != '__init__.py']

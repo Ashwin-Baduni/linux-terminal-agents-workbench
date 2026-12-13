@@ -196,5 +196,46 @@ class Files(unittest.TestCase):
                 self.assertEqual(reading.faults, [], (shape, role, example))
 
 
+
+class TextsForV401(unittest.TestCase):
+    """The reference files say what release v4.0.1's relay already does (decision: relay-texts-v4-0-2)."""
+
+    def test_the_notice_nobody_answered_is_in_the_top_roles_file_only_with_the_limits_minutes(self):
+        from wb_relay.protocol import unattended
+        minutes = f'{int(unattended.QUESTION_LIMIT // 60)} minutes after you asked'
+        for shape in ('pair', 'four'):
+            topo = h.topology.get(shape)
+            files = h.controls.files(topo)
+            for role in topo.order:
+                text = files[f'{role}/4-when-the-relay-writes-to-you.md']
+                if role == topo.top:
+                    self.assertIn('**Your question #3 was not answered**', text, (shape, role))
+                    self.assertIn(minutes, text, (shape, role))
+                    self.assertIn('PAIR-DONE', text, (shape, role))
+                else:
+                    self.assertNotIn('was not answered', text, (shape, role))
+
+    def test_a_timed_request_is_shown_only_to_a_role_with_someone_below_it(self):
+        for shape in ('pair', 'four'):
+            topo = h.topology.get(shape)
+            files = h.controls.files(topo)
+            for role in topo.order:
+                text = files[f'{role}/2-your-words.md']
+                timed = re.findall(r'PAIR-REQUEST (\S+) \d+m', text)
+                children = topo.children(role)
+                if children:
+                    self.assertIn(f'PAIR-REQUEST {children[0]} 40m', text, (shape, role))
+                    self.assertEqual(set(timed) - set(children), set(), (shape, role))
+                else:
+                    self.assertEqual(timed, [], (shape, role))
+                self.assertIn('Where the work takes long, the shortest time it takes goes after the receiver', text)
+
+    def test_the_stuck_summary_says_the_relay_waits_and_tells_once(self):
+        for shape in ('pair', 'four'):
+            topo = h.topology.get(shape)
+            text = h.controls.files(topo)[f'{topo.top}/2-your-words.md']
+            self.assertIn('the relay tells you once what you can do then', text, shape)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -23,12 +23,12 @@ sha256 = "1eebd0846962d3f6cd07097d2c3fb95cd275b3210e9d8a21aaa3fd6bba642966"
 [[source]]
 path = "templates/memory/MEMORY.md"
 origin = "written"
-sha256 = "8058ca6ad4c454413c79ef927c2821022ba8c6d8cd4dc609022cb4c96503d4d2"
+sha256 = "c01380816fc38a595a81cc98b66150824bba26402418f48ff59549e04effacf6"
 
 [[source]]
 path = "templates/memory/README.md"
 origin = "written"
-sha256 = "4f70b34a0d405af29f0abcc3d6d5948722bdf2f93b14660ac1c15708495af4a6"
+sha256 = "9abfaf2133d54ac2dfd5c8e09b82f32a03b104be806ff95e4f86a08fd1adac49"
 
 [[source]]
 path = "templates/memory/global/README.md"
@@ -38,7 +38,7 @@ sha256 = "aacb7b1f33de26c99e1170102d2ec68dbdc6293cd14543406565a86e6927c9e9"
 [[source]]
 path = "templates/memory/managed-block.md"
 origin = "written"
-sha256 = "15fa88ec3e7ce1c0dbcd86a4b26c75106df4524fa368f8dc01fa89d22e0bde70"
+sha256 = "70afe81bd5c96d9e6c9b8c75ccaf2b53e83e68c8d40b39fd9d7feb7b025ee28c"
 
 [[source]]
 path = "templates/memory/projects/README.md"
@@ -283,17 +283,17 @@ generator = "scripts/build-relay-controls.py"
 [[source]]
 path = "templates/memory/repo-visibility.md"
 origin = "written"
-sha256 = "3024f4835019994c91be41b8a6d707fb5d23f0dbed7343284d75aed6738f3901"
+sha256 = "13e919d546af826d90bb03e8a4fdc4392ad09f3f6791beaeb53458223b575db0"
 
 [[source]]
 path = "templates/memory/rules/README.md"
 origin = "written"
-sha256 = "2b9a564604d58b3f12cd8d99c97c6bb42aa82896b7e7604734c741ab8f5f8324"
+sha256 = "a22d3bea34c7dd463ff5924e42f0afaec64b7580342d4f583674af6c5cae3db3"
 
 [[source]]
 path = "templates/memory/rules/debate-big-decisions.md"
 origin = "written"
-sha256 = "fd32fc614d8ea994d5dd3f754e8bb0449a8b0b95b75921d075f3d287401c13fa"
+sha256 = "5ea05afff05ea9514774b06a3c17ab140eb5c910b8f75fd899e7a26435e1fa59"
 
 [[source]]
 path = "templates/memory/rules/heavy-and-long-jobs.md"
@@ -313,12 +313,12 @@ sha256 = "df9076b6ed7d0f48c6bb63bcc6a4db71900267f076246e4b01370f3e896ae3e0"
 [[source]]
 path = "templates/memory/rules/memory-scopes.md"
 origin = "written"
-sha256 = "d914906807760bc4764aace1d4c64bdbe774dfaf0a79edc94a89e6252523e459"
+sha256 = "35a2a372bc44a6c1fe5ecd767b330d8846460606c5d01e59ceaca688c32983a0"
 
 [[source]]
 path = "templates/memory/rules/menu-and-dialog-design.md"
 origin = "written"
-sha256 = "48f195000bb4064addbf2fb99bc7a1c77c2eb0a6ca698d8a8b0e6621e7067bc6"
+sha256 = "c68a74fc6d8988027f99ca6604e3adbb6e87921e7854ccf0ca44807a5f12ebee"
 
 [[source]]
 path = "templates/memory/rules/one-command-at-a-time.md"
@@ -328,7 +328,7 @@ sha256 = "8509499d517d7a5bbc109e70e052cc1b7755f4ba91577d4c51be4132f8dddea8"
 [[source]]
 path = "templates/memory/rules/plan-before-bigger-work.md"
 origin = "written"
-sha256 = "9e7804ce0035f5a0329061f027e4f978b35d63738b474b8f137d08e040053500"
+sha256 = "3c5a5e13c0e14ee1947fe62e4602afd90a73176843368d4fc2add85869880835"
 
 [[source]]
 path = "templates/memory/rules/private-by-default.md"
@@ -353,7 +353,7 @@ sha256 = "fb0a2a1e1be623d148b160545f45840b5bb904cea4f18fea976c7b0a17322c51"
 [[source]]
 path = "templates/memory/rules/showing-results.md"
 origin = "written"
-sha256 = "649e97bd01a606e5364229704f075605e23e3b928a61e099ffe20ef867c73171"
+sha256 = "a751a57f2d438ce8f402ee523eca5aada420c59c0a833d77308f749e157f23ba"
 
 [[source]]
 path = "templates/memory/rules/times-from-the-clock.md"
@@ -363,7 +363,7 @@ sha256 = "1251faddd0dec876945242ba23dd899264cbbbefc16ca8ce8183ce23581b98ad"
 [[source]]
 path = "templates/memory/rules/visible-agents.md"
 origin = "written"
-sha256 = "8b4fc4a05e31c12a6d1f53e6b55eac9ff16dc3efe3a60b3ef3aa8569e1a03027"
+sha256 = "e3f593f5fb1e077bedb015374a4da829836cbfdf6dbeefa6b5787fe2fcba71fc"
 
 [[source]]
 path = "templates/memory/rules/workbench-development.md"

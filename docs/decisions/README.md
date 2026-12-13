@@ -48,6 +48,7 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 | [question-under-shutdown](question-under-shutdown.md) | A blocking question waits for the person; with the PC set to shut down it expires after 30 minutes of that period, and a second `PAIR-STUCK` stops the relay as stuck. | accepted |
 | [wait-alarm-v4](wait-alarm-v4.md) | Version 4 tells an item's issuer once after 2 real wake-ups and an hour with no new report. | accepted |
 | [explicit-answers-v4](explicit-answers-v4.md) | Under version 4 answers are explicit, a note that asks stays a note, Resume is offered only when there is something to resume, and skip is refused where there is nothing to skip. | accepted |
+| [relay-texts-v4-0-2](relay-texts-v4-0-2.md) | Texts that say what the relay already does ship on offline tests; texts that change what an agent is asked wait for a live trial; the third repair note says it is the last; a timed request is shown only to a role that gives work out. | accepted |
 | [opencode-sealed-session](opencode-sealed-session.md) | An OpenCode member of a version 4 relay gets the session's read-only reference files and a role-fixed hook socket, never the relay folder. | accepted |
 
 ### Colours and UI

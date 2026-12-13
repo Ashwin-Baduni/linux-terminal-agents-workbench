@@ -6,7 +6,8 @@ The brief is a short core, the same for every model (round 1, section 4): who is
 reach, the one rule for writing a reply, one worked request and reply, how to stay quiet, that the human's talk is
 private, and the path of the file with every word. The files hold the full vocabulary with legal and illegal
 examples. Pure: rendering returns text; writing files is the runtime's."""
-from . import notes, registry
+from . import notes, registry, unattended
+from .types import MINUTE
 
 FILES = ('1-who-you-are.md', '2-your-words.md', '3-examples.md', '4-when-the-relay-writes-to-you.md')
 STAMP = 'Agent relay, version 4'
@@ -214,6 +215,13 @@ def relay_writes(topo, role):
     if role in topo.hubs:
         lines.append('- **About the worker** (an escalation): an item below you has not moved. It names the item, the '
                      'holder and the time; ask for an update, withdraw it, or raise it.')
+    if role == topo.top:  # only the top may say PAIR-STUCK, so only it gets this notice (unattended.expire)
+        lines.append(f'- **Your question #3 was not answered** and the PC is set to shut down '
+                     f'({int(unattended.QUESTION_LIMIT // MINUTE)} minutes after you asked, or after the shutdown was '
+                     'switched on if that came later): go on with the safest choice and say which with PAIR-NOTE, or end '
+                     'with PAIR-DONE saying what is left. PAIR-STUCK again stops the relay as stuck, but only while this '
+                     'notice stands: a late answer, the shutdown switched off, or any other valid reply from you ends it, '
+                     'and a later PAIR-STUCK is then a new question.')
     return '\n'.join(lines) + '\n'
 
 

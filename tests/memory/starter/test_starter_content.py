@@ -174,7 +174,7 @@ class GlobalNotes(unittest.TestCase):
     def test_the_memory_rule_puts_global_notes_in_global(self):
         text = (TEMPLATES / 'rules/memory-scopes.md').read_text()
         self.assertIn('`~/ai-memory/global/<note>.md`', text)
-        self.assertIn('`- [Title](global/file.md) — what it is about`', text)
+        self.assertIn('`- [Title](global/file.md) — hook`', text)
         self.assertIn('ai-memory tidy', text)
 
     def test_no_starter_text_sends_a_note_to_the_top_level(self):

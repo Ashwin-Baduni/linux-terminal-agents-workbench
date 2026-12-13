@@ -36,8 +36,9 @@ def hold(st, topo, role, text, faults, parts, now):
     code, count = st.repairs.get(role, (None, 0))
     count = count + 1 if code == faults[0].code else 1
     st.repairs[role] = (faults[0].code, count)
-    if count <= MAX_REPAIRS:
-        mail.queue(st, role, 'relay', 'repair', notes.repair(draft, faults, parts), now, draft=draft.id)
+    if count <= MAX_REPAIRS:   # the last note says so; a later hold on the same fault stays silent, still a draft
+        text = notes.repair(draft, faults, parts) + (' ' + notes.LAST_REPAIR if count == MAX_REPAIRS else '')
+        mail.queue(st, role, 'relay', 'repair', text, now, draft=draft.id)
     return [Effect('held', role, '; '.join(f.detail for f in faults))]
 
 
@@ -231,8 +232,7 @@ def quote(st, item, reader):
              and m.kind in WORK_KINDS and m.state in ('received', 'answered')]
     if not found:
         return ''
-    text = ' '.join(max(found, key=lambda m: m.id).body.split())
-    return text if len(text) <= QUOTE else text[:QUOTE - 1] + '…'
+    return notes.cut(max(found, key=lambda m: m.id).body, QUOTE)
 
 
 # --- loops ---------------------------------------------------------------------------------------------------------------------

@@ -4,16 +4,11 @@ When you finish a request, put PAIR-REPLY #41 on its own line and the answer und
 
 ## PAIR-REQUEST
 
-work or an answer you need from orchestrator; it opens a numbered request that orchestrator answers. For a long job, put the shortest time it takes after the receiver: PAIR-REQUEST orchestrator 40m.
+work or an answer you need from orchestrator; it opens a numbered request that orchestrator answers. Where the work takes long, the shortest time it takes goes after the receiver, for example 40m.
 
 ```
 PAIR-REQUEST orchestrator
 Check the sizes of the two input files.
-```
-
-```
-PAIR-REQUEST orchestrator 40m
-Run the full import and report the counts.
 ```
 
 Not like this (the relay holds it):

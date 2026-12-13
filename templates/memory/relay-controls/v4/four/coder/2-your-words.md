@@ -4,16 +4,11 @@ When you finish a request, put PAIR-REPLY #41 on its own line and the answer und
 
 ## PAIR-REQUEST
 
-work or an answer you need from auditor; it opens a numbered request that auditor answers. For a long job, put the shortest time it takes after the receiver: PAIR-REQUEST auditor 40m.
+work or an answer you need from auditor; it opens a numbered request that auditor answers. Where the work takes long, the shortest time it takes goes after the receiver, for example 40m.
 
 ```
 PAIR-REQUEST auditor
 Check the sizes of the two input files.
-```
-
-```
-PAIR-REQUEST auditor 40m
-Run the full import and report the counts.
 ```
 
 Not like this (the relay holds it):

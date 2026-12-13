@@ -15,6 +15,8 @@ CLEARED = ('Your conversation was cleared, so this is the brief again. What you 
 CLEARED_WHY = 'your conversation was cleared'
 URGENT = ('Sent while you work, to read now: change course if it asks you to, then carry on. What you are working on '
           'stays yours; answer it as usual.')
+# The third note in a row on the same fault says it is the last (recovery.MAX_REPAIRS).
+LAST_REPAIR = 'This is the last note on this fault: a reply with the same fault is held without another note.'
 NOT_READY = ('The relay starts once every agent has replied READY to its brief, and your reply was something else. '
              'Reply READY.')
 
@@ -192,8 +194,14 @@ def loop(a, b, count, items):
             'is closed. Tell them what to do next.')
 
 
+def cut(text, limit):
+    """Text on one line, cut to limit with a visible mark, so its reader knows something is missing."""
+    text = ' '.join(text.split())
+    return text if len(text) <= limit else text[:limit - 1] + '…'
+
+
 def accepted(role, item, evidence):
-    return f'The {role} accepted #{item}: {" ".join(evidence.split())[:200]}'
+    return f'The {role} accepted #{item}: {cut(evidence, 200)}'
 
 
 def cancelled(item, issuer):
@@ -243,7 +251,7 @@ def superseded(old, new):
 
 
 def answer_body(question, text):
-    return f'Your question was: "{" ".join(question.split())[:300]}"\n\n{text}'
+    return f'Your question was: "{cut(question, 300)}"\n\n{text}'
 
 
 def checkpoint(reason):

@@ -1,6 +1,20 @@
 # Verification record
 
-## Latest offline run — 2026-12-14, "Official release v4.0.1"
+## Latest offline run — 2026-12-14, "Official release v4.0.2"
+
+Texts and small relay fixes from the prompt and harness audit (plan `.scratch/v4.0.2-plan-2.md`, decision: relay-texts-v4-0-2). Every relay change here says what the relay already does, so offline tests are its gate; **no live trial was run**.
+- **Checks:** `tools/ci/checks.py` four checks passed (boundaries 0 failures, ruff no findings); `scripts/check-colours.py` and `scripts/check-clock.py`: 491 files, clean.
+- **The narrow run** (`tests/run.py --changed --shards 4`, through `agent-budget`): 13 suites, 46 suite scripts, 46 PASS; 1,151 passed, 0 failed, 0 errors, 13 failed as expected, 3 skipped.
+- **The wide run, once** (`tests/run.py --changed --wide --shards 4`): 71 suite scripts, 70 PASS, 1 FAIL; 1,781 passed, 1 failed, 0 errors, 13 failed as expected (the legacy four's known faults), 0 passed unexpectedly, 4 skipped. No safety problem.
+- **The one failure** is the test left red in v4.0.1, failing the same way: `tests/workspace/test_menu_live.py` `test_open_names_and_opens_a_path_the_pane_wrapped`; the tmux menu does not appear in the narrow test pane.
+- **Two required skips**, both network checks that need `WORKBENCH_ONLINE=1`: `installer/test_installer.py` `AgentCLIs.test_the_official_installers_still_fit` and `agents/test_opencode.py` `Proxy.test_the_allow_list_is_read_again_for_every_connection`.
+- **The memory starter:** eleven files copied byte for byte from the reviewed staging (digests checked before and after); `starter_checks.py --patterns` with the private patterns: 0 findings.
+- **The views deck:** rebuilt last, 47 slides, 998,281 bytes (limit 1,000,000); `build.py --check` inside `views` found 0 differences.
+- **Privacy:** `scripts/check-public.py --history` with the private patterns: 501 files, 1,203 file versions, 39 commits, 3 lines, the known merge commit `3b113f3` (the leftover branches are gone, so its 7 old file versions no longer count).
+
+**Installation:** the owner's machine is installed from this release before the commit, with no relay running.
+
+## Offline run — 2026-12-14, "Official release v4.0.1"
 
 Under the owner's process (decision: test-what-changed): one plan review, the whole build, then one release run of the wide selection, and after fixes only the suites they touched. **No live trial with real models was run for this release**; its relay changes are covered by offline tests only.
 - **Checks:** `tools/ci/checks.py` ran four checks (architecture, manifest, boundaries, lint with ruff 0.17.2), all passed; the boundary check found 0 failures, 1 excepted edge. `scripts/check-colours.py` and `scripts/check-clock.py`: 490 files, clean.

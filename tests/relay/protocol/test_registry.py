@@ -13,7 +13,8 @@ from wb_relay.protocol import requests  # noqa: E402
 
 ROLE_ONLY = {'any': lambda t, r: True, 'top': lambda t, r: r == t.top, 'not-top': lambda t, r: r != t.top,
              'planner': lambda t, r: r == t.planner, 'not-planner': lambda t, r: r != t.planner,
-             'not-plan-holder': lambda t, r: r != t.plan_holder, 'human': lambda t, r: True}
+             'not-plan-holder': lambda t, r: r != t.plan_holder, 'leads': lambda t, r: bool(t.children(r)),
+             'human': lambda t, r: True}
 
 
 def situation(shape, role, name):
