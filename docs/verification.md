@@ -1,6 +1,20 @@
 # Verification record
 
-## Latest offline run — 2026-12-13, "Official release v3.0.3"
+## Latest offline run — 2026-12-13, "Official release v3.0.4"
+
+Every suite ran in release mode on the release's own code, under the same test-safety environment, with no SAFETY problem and a clean final cleanup.
+- **Totals:** 45 suite scripts, 44 PASS and 1 SKIP. 1,127 passed, 0 failed, 0 errors, 13 failed as expected, 0 passed unexpectedly, 11 skipped.
+- **The one required skip:** `agent-budget`, because other jobs were running. It last passed 32 of 32 on 2026-12-11.
+- **Suite counts:** as in v3.0.3, with two changes:
+  - the new views suite (`tests/views`), 25 passed;
+  - the version 3 policy suite, 72 passed (was 70), with the two full-stop tests.
+- **The views deck:** `docs/views/build.py --check` found 0 differences between the deck and the code. The views suite builds it on a private tmux socket and a private virtual display.
+
+**Independent review:** Codex (GPT-6.2-Astra) reviewed v3.0.4 six times, and its last verdict was "ship".
+
+**Installation:** the owner's machine is installed from this release after the push. One installed file changes: the version 3 relay policy.
+
+## Offline run — 2026-12-13, "Official release v3.0.3"
 
 Every suite ran in release mode on the release's own code, under the same test-safety environment, with no SAFETY problem.
 - **Totals:** 44 suite scripts, 43 PASS and 1 SKIP. 1,100 passed, 0 failed, 0 errors, 13 failed as expected, 0 passed unexpectedly, 11 skipped.

@@ -81,6 +81,8 @@ SUITES = {
     'safety': ['agents/test_safety_gaps.py'],
     'opencode': ['agents/test_opencode.py'],
     'budget': ['agents/test_agent_budget.py'],
+    # The views deck (docs/views): build.py --check against the code, the inventory, the page's size and producers.
+    'views': ['views/test_views.py'],
     'relay': ['agents/test_offline.py'],
 }
 SLOW = {'relay'}

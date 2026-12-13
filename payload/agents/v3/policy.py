@@ -80,7 +80,7 @@ NOTES = {
                 'header. If you have no task yet, reply PAIR-NOTHING and wait for the human.',
     'waits': 'The {role} ({name}) renewed {count} checks on {item}. No new progress report reached the {issuer} for {minutes} '
              'minutes. Check the job. If it is healthy, write PAIR-NOTHING.',
-    'confirm-result': 'Plan {plan} still has open work: {open}. Check each item. If all are complete, send PAIR-RESULT {plan} '
+    'confirm-result': 'Plan {plan} still has open work: {open}{stop} Check each item. If all are complete, send PAIR-RESULT {plan} '
                       'alone to release your saved result. If work remains, continue it and send a fresh result when ready.',
     'foreign': '{items} needs a reply from its holder or acceptance by the {who}. Your result for plan {plan} is saved: send '
                'PAIR-RESULT {plan} alone again once it has cleared.',
@@ -918,11 +918,14 @@ class Relay4:
 
     def _ask_result(self, role, plan, below, draft):
         """Keep the draft (the newest one only) and list the plan's open work for the auditor to check."""
+        # The quoted work stays exactly as written (a trailing "cd .." keeps its dots); only the stop before
+        # "Check each item" is left out when the list already ends with one, so the note never reads "..".
         listed = '; '.join(f"#{r['id']} with the {r['holder']}: {' '.join(r['body'].split())[:80]}" for r in below)
+        stop = '' if listed.endswith('.') else '.'
         self.put(f'pending-result:{plan}', {'open': [r['id'] for r in below], 'draft': draft})
         self.db.execute("UPDATE messages SET state = 'dropped', changed = ? WHERE to_role = ? AND kind = 'confirm-result' "
                         "AND request = ? AND state = 'queued'", (self.now(), role, plan))  # An older list is out of date.
-        self.note_to(role, 'confirm-result', NOTES['confirm-result'].format(plan=f'#{plan}', open=listed),
+        self.note_to(role, 'confirm-result', NOTES['confirm-result'].format(plan=f'#{plan}', open=listed, stop=stop),
                      request=plan, ask={'plan': plan})
 
     def _apply(self, role, effects, context):

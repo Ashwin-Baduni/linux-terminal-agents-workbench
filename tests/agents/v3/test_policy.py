@@ -755,6 +755,34 @@ class NightFixes(unittest.TestCase):
         self.assertEqual(whats(out), ['done'])
         self.assertEqual(t.relay.get('end_reason'), 'done')
 
+    def test_the_open_work_list_never_doubles_a_full_stop(self):
+        # An open request whose text ends in a full stop was listed as "... suite.. Check each item".
+        t = Team()
+        plan = t.plan()
+        t.got('auditor')
+        self.step(t, 'PAIR-REQUEST coder\nRun the full suite.')
+        t.got('coder')
+        t.say('coder', 'PAIR-FYI auditor\nIt runs.\n---\nPAIR-WAIT 30m')
+        t.got('auditor')
+        t.say('auditor', f'PAIR-RESULT #{plan}\nDone.')
+        ask = t.got('auditor')
+        self.assertIn('Run the full suite. Check each item', ask)
+        self.assertNotIn('..', ask)
+
+    def test_the_open_work_list_keeps_the_quoted_work_whole(self):
+        # A request ending in "cd .." keeps both dots; the note only leaves out its own stop after it.
+        t = Team()
+        plan = t.plan()
+        t.got('auditor')
+        self.step(t, 'PAIR-REQUEST coder\nGo up one folder: cd ..')
+        t.got('coder')
+        t.say('coder', 'PAIR-FYI auditor\nOn it.\n---\nPAIR-WAIT 30m')
+        t.got('auditor')
+        t.say('auditor', f'PAIR-RESULT #{plan}\nDone.')
+        ask = t.got('auditor')
+        self.assertIn('Go up one folder: cd .. Check each item', ask)
+        self.assertNotIn('cd ... ', ask)
+
     def test_anything_but_the_bare_result_drops_the_saved_one(self):
         t, plan, number = self.setup_coder()
         t.say('coder', 'PAIR-FYI auditor\nhalf done\n---\nPAIR-WAIT 30m')

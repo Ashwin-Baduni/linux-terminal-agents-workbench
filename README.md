@@ -77,6 +77,7 @@ The last line moves GNOME's notification list to Super+M. Log out and back in, t
 
 ## More
 
+- [Every view, in one deck](docs/views/index.html): the terminal, the Workspace with one to four agents, every menu and dialog, the relay of two and of four, the memory folder, the clipboard and the colours, each captured or rendered from this code (download it and open it in a browser).
 - [Installing](docs/install.md): every option, what happens to your existing files and what a rollback covers.
 - [Using the workspace](docs/workspace.md): menus, agent pairs and saved workspaces.
 - [Shared memory](docs/memory.md): one place for both agents, and the rules it starts with.

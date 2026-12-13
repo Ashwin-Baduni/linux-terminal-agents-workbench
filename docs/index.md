@@ -20,6 +20,7 @@ Codex reads `AGENTS.md` from the repository root down to its working folder. Cla
 | [SUMMARY.md](../SUMMARY.md) | What is included, the latest verification, and what is known and left open. | using, owner |
 | [install.md](install.md) | Every installer option, what happens to existing files, rollback. | using |
 | [workspace.md](workspace.md) | The Workspace, its menus, relays of two and four, closing and reopening. | using |
+| [views/index.html](views/index.html) | Every view in one story-deck: the terminal, the Workspace, menus and dialogs, the relay of two and four (animated), memory, clipboard, colours. Written by `views/build.py` from the code, with `views/views.json` naming the code behind each view; `build.py --check` (suite `views`) keeps it true. | using, reviewing |
 | [relay-texts.md](relay-texts.md) | Every text the relay types into an agent, word for word, for two and four agents (generated from the code). | using, reviewing |
 | [appearance.md](appearance.md) | Fonts and colours, each value and the file it lives in. | using |
 | [memory.md](memory.md) | The shared memory for Claude Code and Codex. | using |

@@ -175,8 +175,8 @@ uses = {}
 install = ""
 paths = ["scripts/**", "manifests/*-allowlist.toml", "docs/**", "*.md", "LICENSE", ".gitignore", ".github/**",
          "pyproject.toml", "tools/**"]
-tests = ["tests/repo/**"]
-public = ["the publication scan", "import-live", "the CI, lint and boundary tools"]
+tests = ["tests/repo/**", "tests/views/**"]
+public = ["the publication scan", "import-live", "the CI, lint and boundary tools", "the views deck (docs/views)"]
 uses = {}
 
 [component.harness]

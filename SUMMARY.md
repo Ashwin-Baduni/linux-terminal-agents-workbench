@@ -9,6 +9,7 @@ The workbench has a sanitized source tree, a working installer and rollback, doc
 - OpenCode as an optional third pair agent (`--only opencode`), always run in a bubblewrap sandbox and only in folders listed as public, and `agent-budget`, a shared resource budget that agents can start heavy jobs through.
 - A shared memory for Claude Code and Codex with stable project markers and local snapshots. Folder renames retain the project memory name. It starts with no notes, only sixteen generic working rules (one marked block in `MEMORY.md` plus `rules/`), an empty `global/` for notes not tied to a project and `projects/` for those that are, and each relay role's rules under `relay-controls/`. `ai-memory tidy` moves the top-level notes of an older memory into `global/` and fixes every link to them inside the memory. A privacy gate keeps the starter free of personal content, and an existing memory keeps everything outside that one block.
 - [Every text the relay types into an agent](docs/relay-texts.md), word for word, for two and four agents. It is generated from the relay's code and checked by a test.
+- [A views deck](docs/views/index.html): every view in one story-deck, captured from the real programs on a private tmux server and a private virtual display, or rendered by the real code (relay texts, the menu tree, the palette). The agents' screens and the Directory are stand-ins, the usage and jobs tabs run on a sample machine (fixtures for every reading and the clock), the clipboard list is rendered from its own stylesheet and functions, and the memory slide shows what an installation leaves; each slide says which. `docs/views/build.py --check` (suite `views`) fails when the deck no longer matches the code.
 - The Super+V clipboard history (version 2: search, a full preview and colour-coded ages) and the selected GNOME theme and dock settings.
 - Component manifests, upstream licences, configuration merges, backups, conflict-aware rollback and publication checks. The relay's and the Workspace's Python packages install as whole generations switched in through one link, services restart only when a file they read changed, and the installer will not change what a running relay reads unless told to (`--force-while-relay-runs`).
 
@@ -42,8 +43,8 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest offline run, on 2026-12-13 for "Official release v3.0.3", ran every suite in release mode under the test-safety environment, with no safety problem. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
-- 1,100 tests passed, 0 failed, 0 errors;
+The latest offline run, on 2026-12-13 for "Official release v3.0.4", ran every suite in release mode under the test-safety environment, with no safety problem. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
+- 1,127 tests passed, 0 failed, 0 errors;
 - 13 known relay faults failed as expected (the conformance suite records them in advance; 9 of v3.0.1's 22 now pass);
 - 11 tests skipped.
 

@@ -47,6 +47,7 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 |---|---|---|
 | [one-palette](one-palette.md) | One palette defines every colour; every word is painted by meaning. | accepted |
 | [role-catalogue](role-catalogue.md) | One role catalogue (`payload/shared/roles.toml`) names every role; the palette builds its role words from it. | accepted |
+| [views-deck-generated](views-deck-generated.md) | The views deck (`docs/views`) is captured or rendered from the code, never drawn; `build.py --check` fails when it differs. | accepted |
 
 ### The Workspace
 

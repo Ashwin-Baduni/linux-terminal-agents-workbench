@@ -227,6 +227,18 @@ reason = "README demos drawn by docs/media/make_demos.py."
 generator = "docs/media/make_demos.py"
 
 [[colour]]
+path = "docs/views/index.html"
+kind = "generated"
+reason = "The views deck: captures and renderings of the real code, written by docs/views/build.py with palette.py's colours, the Ghostty theme's slots and the deck's own paper-and-ink look."
+generator = "docs/views/build.py"
+
+[[colour]]
+path = "docs/views/views.json"
+kind = "generated"
+reason = "What the views deck shows and the facts build.py --check compares, among them the colours each capture draws."
+generator = "docs/views/build.py"
+
+[[colour]]
 path = "payload/terminal/themes/catppuccin-mocha-black.tmTheme"
 kind = "third-party"
 reason = "Catppuccin Mocha (MIT) for code previews; listed in manifests/third-party.toml."

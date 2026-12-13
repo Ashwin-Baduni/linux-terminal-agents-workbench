@@ -1,0 +1,1719 @@
+{
+ "format": 1,
+ "generator": "docs/views/build.py",
+ "html": "docs/views/index.html",
+ "seconds": {
+  "texts": 0.2,
+  "tmux": 14.2,
+  "dialogs": 44.4,
+  "total": 60.3
+ },
+ "slides": [
+  {
+   "number": 1,
+   "id": "title",
+   "kicker": "Views deck",
+   "headline": "Every view of the workbench, made from its own code",
+   "views": []
+  },
+  {
+   "number": 2,
+   "id": "plain-terminal",
+   "kicker": "Chapter 1 · One agent",
+   "headline": "In a plain terminal an agent gets one pane and a small menu",
+   "views": [
+    "solo",
+    "menu-solo",
+    "menu-solo-close"
+   ]
+  },
+  {
+   "number": 3,
+   "id": "workspace-1",
+   "kicker": "Chapter 2 · The Workspace",
+   "headline": "One agent: its name and state sit on the pane border",
+   "views": [
+    "ws1"
+   ]
+  },
+  {
+   "number": 4,
+   "id": "workspace-2",
+   "kicker": "Chapter 2 · The Workspace",
+   "headline": "Two agents: the heavy white border marks the pane you are in",
+   "views": [
+    "ws2"
+   ]
+  },
+  {
+   "number": 5,
+   "id": "workspace-3",
+   "kicker": "Chapter 2 · The Workspace",
+   "headline": "Three agents: Finished turns green",
+   "views": [
+    "ws3"
+   ]
+  },
+  {
+   "number": 6,
+   "id": "workspace-4",
+   "kicker": "Chapter 2 · The Workspace",
+   "headline": "Four agents in a grid, with the Directory on the left",
+   "views": [
+    "ws4"
+   ]
+  },
+  {
+   "number": 7,
+   "id": "right-click",
+   "kicker": "Chapter 3 · What happens when you click",
+   "headline": "Right-click opens a short first list at the pointer",
+   "views": [
+    "menu-first",
+    "menu-hover"
+   ]
+  },
+  {
+   "number": 8,
+   "id": "right-click-elsewhere",
+   "kicker": "Chapter 3 · What happens when you click",
+   "headline": "The Directory and the relay strip have first lists of their own",
+   "views": [
+    "menu-directory",
+    "menu-relay"
+   ]
+  },
+  {
+   "number": 9,
+   "id": "menu-map",
+   "kicker": "Chapter 3 · What happens when you click",
+   "headline": "Eight groups lead from the first list; each next step decides one thing",
+   "views": [
+    "menu-map"
+   ]
+  },
+  {
+   "number": 10,
+   "id": "walk",
+   "kicker": "Chapter 3 · What happens when you click",
+   "headline": "Each step names the path so far, and chosen agents drop out",
+   "views": [
+    "walk-four-1",
+    "walk-four-2",
+    "walk-four-3",
+    "walk-four-4",
+    "walk-four-5"
+   ]
+  },
+  {
+   "number": 11,
+   "id": "buttons",
+   "kicker": "Chapter 4 · Dialogs and their colours",
+   "headline": "A button's faint edge says what it does",
+   "views": [
+    "step-agents",
+    "workspaces",
+    "rename",
+    "question"
+   ]
+  },
+  {
+   "number": 12,
+   "id": "hover",
+   "kicker": "Chapter 4 · Dialogs and their colours",
+   "headline": "Under the pointer every button turns rose",
+   "views": [
+    "step-agents-hover-main",
+    "workspaces-hover-new",
+    "answer-hover-main"
+   ]
+  },
+  {
+   "number": 13,
+   "id": "select",
+   "kicker": "Chapter 4 · Dialogs and their colours",
+   "headline": "The selected row is rose; a row under the pointer only greys",
+   "views": [
+    "step-pairing-down",
+    "step-agents-hover-row"
+   ]
+  },
+  {
+   "number": 14,
+   "id": "workspaces",
+   "kicker": "Chapter 4 · Dialogs and their colours",
+   "headline": "The Workspaces list colours how long ago each was used",
+   "views": [
+    "workspaces",
+    "new-workspace"
+   ]
+  },
+  {
+   "number": 15,
+   "id": "needs-you",
+   "kicker": "Chapter 4 · Dialogs and their colours",
+   "headline": "Boxes that need you start with the time, who, and what they want",
+   "views": [
+    "answer",
+    "notes",
+    "status"
+   ]
+  },
+  {
+   "number": 16,
+   "id": "zenity",
+   "kicker": "Chapter 4 · Dialogs and their colours",
+   "headline": "Only a form with drop-downs still falls back to zenity",
+   "views": [
+    "new-pair-window",
+    "step-relay"
+   ]
+  },
+  {
+   "number": 17,
+   "id": "pair",
+   "kicker": "Chapter 5 · The relay",
+   "headline": "A pair works in two panes; the strip below says what passed",
+   "views": [
+    "pair"
+   ]
+  },
+  {
+   "number": 18,
+   "id": "four",
+   "kicker": "Chapter 5 · The relay",
+   "headline": "Four agents share one strip; red says the relay needs you",
+   "views": [
+    "four"
+   ]
+  },
+  {
+   "number": 19,
+   "id": "pair-animated",
+   "kicker": "Chapter 5 · The relay",
+   "headline": "In a pair, the orchestrator instructs and the coder reports back",
+   "views": [
+    "pair-animated"
+   ]
+  },
+  {
+   "number": 20,
+   "id": "four-animated",
+   "kicker": "Chapter 5 · The relay",
+   "headline": "Four agents pass work down and results up",
+   "views": [
+    "four-animated"
+   ]
+  },
+  {
+   "number": 21,
+   "id": "briefs-pair",
+   "kicker": "Chapter 5 · The relay",
+   "headline": "At the start each agent of a pair gets its brief",
+   "views": [
+    "briefs-pair"
+   ]
+  },
+  {
+   "number": 22,
+   "id": "briefs-four",
+   "kicker": "Chapter 5 · The relay",
+   "headline": "Four agents each get a brief for their role",
+   "views": [
+    "briefs-four"
+   ]
+  },
+  {
+   "number": 23,
+   "id": "chain",
+   "kicker": "Chapter 5 · The relay",
+   "headline": "A sample night: research up, a plan down, the coder driven by the auditor",
+   "views": [
+    "chain"
+   ]
+  },
+  {
+   "number": 24,
+   "id": "words",
+   "kicker": "Chapter 5 · The relay",
+   "headline": "Which word goes where",
+   "views": [
+    "words"
+   ]
+  },
+  {
+   "number": 25,
+   "id": "tab-log",
+   "kicker": "Chapter 5 · The relay",
+   "headline": "The relay log tab keeps every strip line",
+   "views": [
+    "tab-log"
+   ]
+  },
+  {
+   "number": 26,
+   "id": "tab-conversation",
+   "kicker": "Chapter 5 · The relay",
+   "headline": "The conversation tab shows what each agent was sent",
+   "views": [
+    "tab-conversation"
+   ]
+  },
+  {
+   "number": 27,
+   "id": "tab-usage-jobs",
+   "kicker": "Chapter 5 · The relay",
+   "headline": "System usage and Agent jobs open as tabs too",
+   "views": [
+    "tab-usage",
+    "tab-jobs"
+   ]
+  },
+  {
+   "number": 28,
+   "id": "memory",
+   "kicker": "Chapter 6 · Also",
+   "headline": "~/ai-memory holds the rules both agents load, and room for notes",
+   "views": [
+    "memory"
+   ]
+  },
+  {
+   "number": 29,
+   "id": "clipboard",
+   "kicker": "Chapter 6 · Also",
+   "headline": "Super+V lists what you copied, newest first",
+   "views": [
+    "clipboard"
+   ]
+  },
+  {
+   "number": 30,
+   "id": "colours",
+   "kicker": "Chapter 6 · Also",
+   "headline": "One colour, one meaning, everywhere",
+   "views": [
+    "colours"
+   ]
+  },
+  {
+   "number": 31,
+   "id": "made",
+   "kicker": "How this deck is made",
+   "headline": "Every view was captured or rendered by build.py from this checkout",
+   "views": [
+    "made"
+   ]
+  },
+  {
+   "number": 32,
+   "id": "fine-print",
+   "kicker": "The fine print",
+   "headline": "What this deck does not show",
+   "views": []
+  }
+ ],
+ "views": {
+  "solo": {
+   "kind": "capture",
+   "producer": "payload/workspace/tmux/agent-terminal.conf: an agent in a plain terminal",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace"
+   ]
+  },
+  "menu-solo": {
+   "kind": "capture",
+   "producer": "agent-terminal.conf's own right-click menu",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace"
+   ]
+  },
+  "menu-solo-close": {
+   "kind": "capture",
+   "producer": "agent-terminal.conf's confirmation step",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace"
+   ]
+  },
+  "ws1": {
+   "kind": "capture",
+   "producer": "payload/workspace/tmux/workspace.conf pane-border-format; stand-in panes",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace"
+   ]
+  },
+  "ws2": {
+   "kind": "capture",
+   "producer": "payload/workspace/tmux/workspace.conf pane-border-format; stand-in panes",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace"
+   ]
+  },
+  "ws3": {
+   "kind": "capture",
+   "producer": "payload/workspace/tmux/workspace.conf pane-border-format; stand-in panes",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace"
+   ]
+  },
+  "ws4": {
+   "kind": "capture",
+   "producer": "payload/workspace/tmux/workspace.conf pane-border-format; stand-in panes",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace"
+   ]
+  },
+  "menu-first": {
+   "kind": "capture",
+   "producer": "menu.py master() via the MouseDown3Pane binding and display-menu",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace"
+   ]
+  },
+  "menu-hover": {
+   "kind": "capture",
+   "producer": "menu-selected-style in workspace.conf",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace"
+   ]
+  },
+  "menu-directory": {
+   "kind": "capture",
+   "producer": "menu.py master() for the Directory",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace"
+   ]
+  },
+  "menu-relay": {
+   "kind": "capture",
+   "producer": "menu.py relay_master()",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "relay"
+   ]
+  },
+  "menu-map": {
+   "kind": "rendered",
+   "producer": "menu.py build(), paths(), gather()",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace"
+   ]
+  },
+  "walk-four-1": {
+   "kind": "capture",
+   "producer": "menu.py dialogs() from the first list's row, rows picked with Down and Return",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs"
+   ]
+  },
+  "walk-four-2": {
+   "kind": "capture",
+   "producer": "menu.py dialogs() from the first list's row, rows picked with Down and Return",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs"
+   ]
+  },
+  "walk-four-3": {
+   "kind": "capture",
+   "producer": "menu.py dialogs() from the first list's row, rows picked with Down and Return",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs"
+   ]
+  },
+  "walk-four-4": {
+   "kind": "capture",
+   "producer": "menu.py dialogs() from the first list's row, rows picked with Down and Return",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs"
+   ]
+  },
+  "walk-four-5": {
+   "kind": "capture",
+   "producer": "menu.py dialogs() from the first list's row, rows picked with Down and Return",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs"
+   ]
+  },
+  "step-agents": {
+   "kind": "capture",
+   "producer": "menu.py agents_menu() in listbox.py",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs"
+   ]
+  },
+  "workspaces": {
+   "kind": "capture",
+   "producer": "workspace picker(): the Workspaces list",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs"
+   ]
+  },
+  "rename": {
+   "kind": "capture",
+   "producer": "workspace dialog(\"entry\") for Rename",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs"
+   ]
+  },
+  "question": {
+   "kind": "capture",
+   "producer": "wb_relay.pickers.dialog(\"--question\") with the arguments its relay controls pass",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs",
+    "relay"
+   ]
+  },
+  "step-agents-hover-main": {
+   "kind": "capture",
+   "producer": "menu.py agents_menu() in listbox.py",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs"
+   ]
+  },
+  "workspaces-hover-new": {
+   "kind": "capture",
+   "producer": "workspace picker(): the Workspaces list",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs"
+   ]
+  },
+  "answer-hover-main": {
+   "kind": "capture",
+   "producer": "menu.py relay_action(\"answer\"), headed()",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs",
+    "relay"
+   ]
+  },
+  "step-pairing-down": {
+   "kind": "capture",
+   "producer": "menu.py pairing_menu(); Down pressed",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs"
+   ]
+  },
+  "step-agents-hover-row": {
+   "kind": "capture",
+   "producer": "menu.py agents_menu() in listbox.py",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs"
+   ]
+  },
+  "new-workspace": {
+   "kind": "capture",
+   "producer": "workspace new_folder()",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs"
+   ]
+  },
+  "answer": {
+   "kind": "capture",
+   "producer": "menu.py relay_action(\"answer\"), headed()",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs",
+    "relay"
+   ]
+  },
+  "notes": {
+   "kind": "capture",
+   "producer": "menu.py notes_box(), notes_markup()",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs",
+    "relay"
+   ]
+  },
+  "status": {
+   "kind": "capture",
+   "producer": "menu.py relay_action(\"status\"): agent-pair status in a message box",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs",
+    "relay"
+   ]
+  },
+  "new-pair-window": {
+   "kind": "capture",
+   "producer": "agent-pair new-pair-window: zenity, since the own dialog has no combo box",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs",
+    "relay"
+   ]
+  },
+  "step-relay": {
+   "kind": "capture",
+   "producer": "menu.py relay_menu() for a relay member",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs",
+    "relay"
+   ]
+  },
+  "pair": {
+   "kind": "capture",
+   "producer": "workspace.conf labels; relay options from wb_relay.views relay_title/relay_label",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "relay"
+   ]
+  },
+  "four": {
+   "kind": "capture",
+   "producer": "the same, four agents; tab strip from workspace.conf and workspace-tabs.sh",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "relay"
+   ]
+  },
+  "pair-animated": {
+   "kind": "rendered",
+   "producer": "golden_render.render() pair-messages; views.strip_lines()",
+   "inputs": [
+    "builder",
+    "palette",
+    "relay"
+   ]
+  },
+  "four-animated": {
+   "kind": "rendered",
+   "producer": "v3 policy Relay4; views.strip_lines()",
+   "inputs": [
+    "builder",
+    "palette",
+    "relay"
+   ]
+  },
+  "briefs-pair": {
+   "kind": "rendered",
+   "producer": "golden_render.render()",
+   "inputs": [
+    "builder",
+    "palette",
+    "relay"
+   ]
+  },
+  "briefs-four": {
+   "kind": "rendered",
+   "producer": "golden_render.render()",
+   "inputs": [
+    "builder",
+    "palette",
+    "relay"
+   ]
+  },
+  "chain": {
+   "kind": "rendered",
+   "producer": "v3 policy Relay4 with CHAIN in docs/views/build.py",
+   "inputs": [
+    "builder",
+    "palette",
+    "relay"
+   ]
+  },
+  "words": {
+   "kind": "rendered",
+   "producer": "v3 policy Relay4 outcomes",
+   "inputs": [
+    "builder",
+    "palette",
+    "relay"
+   ]
+  },
+  "tab-log": {
+   "kind": "capture",
+   "producer": "agent-pair view DIR log --follow (workspace relay_view)",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "relay"
+   ]
+  },
+  "tab-conversation": {
+   "kind": "capture",
+   "producer": "agent-pair view DIR conversation --follow",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "relay"
+   ]
+  },
+  "tab-usage": {
+   "kind": "capture",
+   "producer": "workspace resources(\"usage\"): htop and watch nvidia-smi, sandboxed",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "relay",
+    "tabs"
+   ]
+  },
+  "tab-jobs": {
+   "kind": "capture",
+   "producer": "workspace resources(\"jobs\"): watch --color agent-budget, sandboxed",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "relay",
+    "tabs"
+   ]
+  },
+  "memory": {
+   "kind": "rendered",
+   "producer": "installer --target-home: the installed ~/ai-memory",
+   "inputs": [
+    "builder",
+    "palette",
+    "memory"
+   ]
+  },
+  "clipboard": {
+   "kind": "rendered",
+   "producer": "extension.js labels and functions in gjs; stylesheet.css",
+   "inputs": [
+    "builder",
+    "palette",
+    "clipboard"
+   ]
+  },
+  "colours": {
+   "kind": "rendered",
+   "producer": "payload/workspace/palette.py",
+   "inputs": [
+    "builder",
+    "palette"
+   ]
+  },
+  "made": {
+   "kind": "rendered",
+   "producer": "build.py",
+   "inputs": [
+    "builder",
+    "palette"
+   ]
+  }
+ },
+ "inputs": {
+  "builder": {
+   "docs/views/build.py": "a6ad08a4a09661da"
+  },
+  "palette": {
+   "payload/workspace/palette.py": "60100f1d2349a90f",
+   "payload/shared/roles.toml": "fcfceea6c7d575b4",
+   "payload/terminal/ghostty/themes/amoled-black": "c2183e0eb8943ce2"
+  },
+  "workspace": {
+   "payload/workspace/tmux/agent-terminal.conf": "d9768cb27db68326",
+   "payload/workspace/tmux/workspace-tabs.sh": "33c953006679641e",
+   "payload/workspace/tmux/workspace.conf": "3ab108e991a36c7a",
+   "payload/workspace/menu.py": "b4b26c0d53957ff1",
+   "payload/workspace/workspace.py": "812585e746ba93b1",
+   "payload/workspace/lib/wb_workspace/__init__.py": "7bb9d8b06089161d",
+   "payload/workspace/lib/wb_workspace/actions.py": "0a63a8a7908a961d",
+   "payload/workspace/lib/wb_workspace/api.py": "90339afbb9b1f5e4",
+   "payload/workspace/lib/wb_workspace/appserver.py": "aef98d1b0c1335ae",
+   "payload/workspace/lib/wb_workspace/cli.py": "399338bf816b30b4",
+   "payload/workspace/lib/wb_workspace/dialogs.py": "ff58e4ea58172d60",
+   "payload/workspace/lib/wb_workspace/files.py": "cbd0b65e39bddc09",
+   "payload/workspace/lib/wb_workspace/hooks.py": "4a7071f0e881f36b",
+   "payload/workspace/lib/wb_workspace/layout.py": "d8c3b1073c224ccd",
+   "payload/workspace/lib/wb_workspace/monitor.py": "bb359da726ad386f",
+   "payload/workspace/lib/wb_workspace/panes.py": "7e85356f207062b0",
+   "payload/workspace/lib/wb_workspace/processes.py": "60035d95b480dc78",
+   "payload/workspace/lib/wb_workspace/restore.py": "24bef2841053a928",
+   "payload/workspace/lib/wb_workspace/session_files.py": "29034b911d3eaf03",
+   "payload/workspace/lib/wb_workspace/storage.py": "049d530c55dca7c9",
+   "payload/workspace/lib/wb_workspace/system.py": "f43a26d983c9c297",
+   "payload/workspace/lib/wb_workspace/transcripts.py": "668979b546e251a5",
+   "payload/workspace/bin/agent-terminal": "d897505638510da7",
+   "payload/workspace/bin/open-path": "b9da624cda28ec6c",
+   "payload/workspace/bin/work": "e43eaebfbb0fda6e",
+   "payload/workspace/bin/work-files": "7c160e6cbf88e7e9",
+   "payload/workspace/bin/workspace-control": "bb3c14f3878a79bd"
+  },
+  "dialogs": {
+   "payload/workspace/listbox.py": "54c1d0f5ebeae937",
+   "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "59d435c961554e16",
+   "tests/support.py": "0d7f70f32fe0776c"
+  },
+  "relay": {
+   "payload/agents/bin/agent-pair": "ed3c11ac18b18d4c",
+   "payload/agents/lib/wb_relay/__init__.py": "9b0ef4cf72a3d2d8",
+   "payload/agents/lib/wb_relay/__main__.py": "5adaf8586353afae",
+   "payload/agents/lib/wb_relay/cli.py": "aadfc4233c7a48b1",
+   "payload/agents/lib/wb_relay/dispatch.py": "4d12e1b98259e399",
+   "payload/agents/lib/wb_relay/lifecycle.py": "011c8f783b562489",
+   "payload/agents/lib/wb_relay/models.py": "f6e0f9760d3c7e85",
+   "payload/agents/lib/wb_relay/panes.py": "4481c05853d443c8",
+   "payload/agents/lib/wb_relay/pickers.py": "aea2ae71c2d34e87",
+   "payload/agents/lib/wb_relay/shutdown.py": "df2f4a1bc1722002",
+   "payload/agents/lib/wb_relay/system.py": "7d1f00022eb791b7",
+   "payload/agents/lib/wb_relay/views.py": "522fbdb5343dfe35",
+   "payload/agents/lib/wb_relay/legacy/__init__.py": "d8b49610a586bc08",
+   "payload/agents/lib/wb_relay/legacy/four2_policy.py": "48246d2431bb9af3",
+   "payload/agents/lib/wb_relay/legacy/four2_route.py": "de387e05fb001a36",
+   "payload/agents/lib/wb_relay/legacy/four3_route.py": "d1fd83decb9f920b",
+   "payload/agents/lib/wb_relay/legacy/four_common.py": "492477dba3b75a2e",
+   "payload/agents/lib/wb_relay/legacy/grammar.py": "25e3bc0d7d48f21c",
+   "payload/agents/lib/wb_relay/legacy/hooks.py": "1ebe29afc5974355",
+   "payload/agents/lib/wb_relay/legacy/pair_policy.py": "c4cd6209b0fd062f",
+   "payload/agents/lib/wb_relay/legacy/pair_text.py": "893dab14a33d9344",
+   "payload/agents/lib/wb_relay/legacy/runtime.py": "9e387e2055c24ad0",
+   "payload/agents/lib/wb_relay/legacy/settings.py": "2c5a66503757f093",
+   "payload/agents/lib/wb_relay/legacy/view.py": "b171e6efa15ceac7",
+   "payload/agents/lib/wb_relay/legacy/watch.py": "4f37f40bc6462983",
+   "payload/agents/v3/controls.py": "67b40797e9bf5d4a",
+   "payload/agents/v3/policy.py": "79b9316517116a5c",
+   "payload/agents/v3/words.py": "7d386210f903cd3a",
+   "tests/relay/legacy_golden/golden_render.py": "14263cb4389e61bc",
+   "tests/relay/conformance/conformance_engines.py": "3cea7a1f38be8330"
+  },
+  "tabs": {
+   "payload/agents/bin/agent-budget": "e3915a346e0b4648"
+  },
+  "clipboard": {
+   "payload/clipboard/clipboard-list@linux-terminal-agents-workbench/extension.js": "c1d99269cd0f5f5a",
+   "payload/clipboard/clipboard-list@linux-terminal-agents-workbench/stylesheet.css": "7d40e2e3edd27994"
+  },
+  "memory": {
+   "templates/memory/AGENTS-reference.md": "ddce678e8e924b4d",
+   "templates/memory/CLAUDE.md": "1eebd0846962d3f6",
+   "templates/memory/MEMORY.md": "8058ca6ad4c45441",
+   "templates/memory/README.md": "4f70b34a0d405af2",
+   "templates/memory/global/README.md": "aacb7b1f33de26c9",
+   "templates/memory/managed-block.md": "15fa88ec3e7ce1c0",
+   "templates/memory/projects/README.md": "5f3df4d78764183a",
+   "templates/memory/relay-controls/legacy/pair/coder/1-brief.md": "508c63eda26b92cc",
+   "templates/memory/relay-controls/legacy/pair/orchestrator/1-brief.md": "ffaabdbc6ee4c0c5",
+   "templates/memory/relay-controls/v3/README.md": "2761dc614cae5f36",
+   "templates/memory/relay-controls/v3/four/README.md": "a1b86c7700141f6a",
+   "templates/memory/relay-controls/v3/four/auditor/1-who-you-are.md": "da1956e793604d9b",
+   "templates/memory/relay-controls/v3/four/auditor/2-your-words.md": "e83d452bd3f0d045",
+   "templates/memory/relay-controls/v3/four/auditor/3-examples.md": "1694dd6e06f0648e",
+   "templates/memory/relay-controls/v3/four/auditor/4-when-the-relay-writes-to-you.md": "6b041158130215f1",
+   "templates/memory/relay-controls/v3/four/coder/1-who-you-are.md": "5e4a187f889c807a",
+   "templates/memory/relay-controls/v3/four/coder/2-your-words.md": "cda8096eaaea41e3",
+   "templates/memory/relay-controls/v3/four/coder/3-examples.md": "64624b56b05ad604",
+   "templates/memory/relay-controls/v3/four/coder/4-when-the-relay-writes-to-you.md": "3097f6bf938804e6",
+   "templates/memory/relay-controls/v3/four/orchestrator/1-who-you-are.md": "ec8b838c64c21208",
+   "templates/memory/relay-controls/v3/four/orchestrator/2-your-words.md": "8ec0505bb7bd25d8",
+   "templates/memory/relay-controls/v3/four/orchestrator/3-examples.md": "b3966b4bc1275cf7",
+   "templates/memory/relay-controls/v3/four/orchestrator/4-when-the-relay-writes-to-you.md": "08ee840a810fb290",
+   "templates/memory/relay-controls/v3/four/researcher/1-who-you-are.md": "52f4440cfa50b456",
+   "templates/memory/relay-controls/v3/four/researcher/2-your-words.md": "ad55f13ec322dd46",
+   "templates/memory/relay-controls/v3/four/researcher/3-examples.md": "c7057fc51b81afd4",
+   "templates/memory/relay-controls/v3/four/researcher/4-when-the-relay-writes-to-you.md": "79277cf09fda40c4",
+   "templates/memory/repo-visibility.md": "3024f4835019994c",
+   "templates/memory/rules/README.md": "2b9a564604d58b3f",
+   "templates/memory/rules/debate-big-decisions.md": "fd32fc614d8ea994",
+   "templates/memory/rules/heavy-and-long-jobs.md": "ac2123da76be3d3c",
+   "templates/memory/rules/keep-earlier-work.md": "b96ca5600b1ee0a7",
+   "templates/memory/rules/live-tests-smallest-models.md": "df9076b6ed7d0f48",
+   "templates/memory/rules/memory-scopes.md": "d914906807760bc4",
+   "templates/memory/rules/menu-and-dialog-design.md": "48f195000bb4064a",
+   "templates/memory/rules/one-command-at-a-time.md": "8509499d517d7a5b",
+   "templates/memory/rules/plan-before-bigger-work.md": "9e7804ce0035f5a0",
+   "templates/memory/rules/private-by-default.md": "9250c01586f6aadd",
+   "templates/memory/rules/project-files-stay-in-project.md": "03339b4d93eff0ae",
+   "templates/memory/rules/quick-test-over-research.md": "779a17fe6236f606",
+   "templates/memory/rules/research-before-lasting-fixes.md": "fb0a2a1e1be623d1",
+   "templates/memory/rules/showing-results.md": "649e97bd01a606e5",
+   "templates/memory/rules/times-from-the-clock.md": "1251faddd0dec876",
+   "templates/memory/rules/visible-agents.md": "8b4fc4a05e31c12a",
+   "templates/memory/rules/workbench-development.md": "344c406a0b17dce4",
+   "manifests/files.toml": "f06ccd4ba7779db8",
+   "manifests/components.toml": "5915faa76e0410f6",
+   "installer/__init__.py": "e3b0c44298fc1c14",
+   "installer/__main__.py": "13a1a5b340cdcfc1",
+   "installer/cli.py": "f9ef293b1dd26126",
+   "installer/desktop.py": "6dc5b073ef40cc1c",
+   "installer/engine.py": "86345c355f88c683",
+   "installer/fsops.py": "226c8691a3091a4c",
+   "installer/generation.py": "1f40c4f267054da9",
+   "installer/manifest.py": "4e6bb2eba14624fb",
+   "installer/memory_rules.py": "8a69545a350b6a24",
+   "installer/merges.py": "8618fa595f36efb2",
+   "installer/packages.py": "ce34846bfe991b19",
+   "installer/plan.py": "f81d80d7f50f1230",
+   "installer/preflight.py": "c2001319c570d8cb",
+   "installer/relays.py": "d489ea2710ffcdc0",
+   "installer/stage.py": "b9c9aaf6d2b49779",
+   "installer/transaction.py": "0398bf09920321cd"
+  }
+ },
+ "inventory": [
+  {
+   "id": "pane-label",
+   "surface": "Pane label (name and state)",
+   "slides": [
+    "workspace-1",
+    "workspace-4"
+   ]
+  },
+  {
+   "id": "active-border",
+   "surface": "Heavy white border round the pane you are in",
+   "slides": [
+    "workspace-2"
+   ]
+  },
+  {
+   "id": "role-label",
+   "surface": "Role label in a relay",
+   "slides": [
+    "pair",
+    "four"
+   ]
+  },
+  {
+   "id": "strip-title",
+   "surface": "Relay strip title",
+   "slides": [
+    "pair",
+    "four"
+   ]
+  },
+  {
+   "id": "strip-state",
+   "surface": "Relay strip state word and PC-off flag",
+   "slides": [
+    "four"
+   ]
+  },
+  {
+   "id": "strip-lines",
+   "surface": "Relay strip lines",
+   "slides": [
+    "pair",
+    "four",
+    "pair-animated",
+    "four-animated"
+   ]
+  },
+  {
+   "id": "tab-strip",
+   "surface": "Tab strip",
+   "slides": [
+    "four",
+    "tab-log"
+   ]
+  },
+  {
+   "id": "window-title",
+   "surface": "Window title with coloured dots",
+   "slides": [
+    "workspace-1"
+   ]
+  },
+  {
+   "id": "first-list",
+   "surface": "Right-click first list on an agent",
+   "slides": [
+    "right-click"
+   ]
+  },
+  {
+   "id": "first-list-directory",
+   "surface": "First list on the Directory",
+   "slides": [
+    "right-click-elsewhere"
+   ]
+  },
+  {
+   "id": "first-list-relay",
+   "surface": "First list on a relay strip",
+   "slides": [
+    "right-click-elsewhere"
+   ]
+  },
+  {
+   "id": "first-list-countdown",
+   "surface": "First list during a PC shutdown countdown",
+   "excluded": "one more row (\"Cancel PC shutdown (HH:MM)\") in the same list; the countdown is not staged"
+  },
+  {
+   "id": "solo-menu",
+   "surface": "Plain-terminal agent menu and its Close step",
+   "slides": [
+    "plain-terminal"
+   ]
+  },
+  {
+   "id": "solo",
+   "surface": "One agent in a plain terminal",
+   "slides": [
+    "plain-terminal"
+   ]
+  },
+  {
+   "id": "tab-log",
+   "surface": "Relay log tab",
+   "slides": [
+    "tab-log"
+   ]
+  },
+  {
+   "id": "tab-conversation",
+   "surface": "Conversation tab",
+   "slides": [
+    "tab-conversation"
+   ]
+  },
+  {
+   "id": "tab-jobs",
+   "surface": "Agent jobs tab",
+   "slides": [
+    "tab-usage-jobs"
+   ]
+  },
+  {
+   "id": "tab-usage",
+   "surface": "System usage tab",
+   "slides": [
+    "tab-usage-jobs"
+   ]
+  },
+  {
+   "id": "directory",
+   "surface": "Directory sidebar (Yazi)",
+   "slides": [
+    "workspace-4"
+   ],
+   "note": "a stand-in: the Yazi snap may write to the real home"
+  },
+  {
+   "id": "viewers",
+   "surface": "Viewer panes: Preview, Logs, Changes, History",
+   "excluded": "third-party programs (glow, tail, git diff, atuin) in an ordinary labelled pane"
+  },
+  {
+   "id": "notices",
+   "surface": "tmux notices (\"… is a tab: …\")",
+   "excluded": "a five-second line in the status bar; the build waits until it has gone"
+  },
+  {
+   "id": "terminal-samples",
+   "surface": "agent-pair colours, palette.py sample, agent-pair status",
+   "slides": [
+    "colours",
+    "needs-you"
+   ]
+  },
+  {
+   "id": "terminal-look",
+   "surface": "Ghostty theme, prompt and agent themes",
+   "slides": [
+    "colours"
+   ],
+   "note": "the theme slots; the prompt itself is not shown"
+  },
+  {
+   "id": "menu-steps",
+   "surface": "Every step after the first list",
+   "slides": [
+    "menu-map",
+    "walk",
+    "select",
+    "zenity"
+   ]
+  },
+  {
+   "id": "breadcrumb",
+   "surface": "The path so far above each step",
+   "slides": [
+    "walk"
+   ]
+  },
+  {
+   "id": "workspaces",
+   "surface": "Workspaces list",
+   "slides": [
+    "workspaces"
+   ]
+  },
+  {
+   "id": "new-workspace",
+   "surface": "New workspace",
+   "slides": [
+    "workspaces"
+   ]
+  },
+  {
+   "id": "folder-chooser",
+   "surface": "Folder chooser (zenity --file-selection)",
+   "excluded": "GNOME's own file chooser, not styled by the Workspace"
+  },
+  {
+   "id": "typing-box",
+   "surface": "Typing boxes (Rename, Find file, …)",
+   "slides": [
+    "buttons"
+   ]
+  },
+  {
+   "id": "message",
+   "surface": "Message box with a lone OK",
+   "slides": [
+    "needs-you"
+   ]
+  },
+  {
+   "id": "status-box",
+   "surface": "Relay status box",
+   "slides": [
+    "needs-you"
+   ]
+  },
+  {
+   "id": "question-box",
+   "surface": "Question box",
+   "slides": [
+    "needs-you",
+    "hover"
+   ]
+  },
+  {
+   "id": "notes-box",
+   "surface": "Notes for you",
+   "slides": [
+    "needs-you"
+   ]
+  },
+  {
+   "id": "task-box",
+   "surface": "Task box",
+   "slides": [
+    "walk"
+   ]
+  },
+  {
+   "id": "result-lists",
+   "surface": "Search results, Files, Matching output",
+   "excluded": "the same list dialog as every step, filled by rg or fdfind"
+  },
+  {
+   "id": "directory-actions",
+   "surface": "Directory actions",
+   "excluded": "opened from Yazi, which is a stand-in here"
+  },
+  {
+   "id": "relay-dialogs",
+   "surface": "agent-pair's own dialogs (New pair window, Unpair question)",
+   "slides": [
+    "zenity",
+    "buttons"
+   ]
+  },
+  {
+   "id": "older-lists",
+   "surface": "Older action lists in workspace action() ('*-menu')",
+   "excluded": "superseded by the right-click menu; kept in the code for older callers"
+  },
+  {
+   "id": "clipboard",
+   "surface": "Clipboard list (Super+V)",
+   "slides": [
+    "clipboard"
+   ],
+   "note": "rendered from the extension's own CSS and functions, not captured"
+  },
+  {
+   "id": "notifications",
+   "surface": "Desktop notifications and the dock icon",
+   "excluded": "GNOME draws notifications, in plain text; the icon is a static picture"
+  },
+  {
+   "id": "briefs",
+   "surface": "What the agents get at the start",
+   "slides": [
+    "briefs-pair",
+    "briefs-four"
+   ]
+  },
+  {
+   "id": "chain",
+   "surface": "How four agents divide the work, and which word goes where",
+   "slides": [
+    "chain",
+    "words"
+   ]
+  },
+  {
+   "id": "memory",
+   "surface": "The ~/ai-memory folder",
+   "slides": [
+    "memory"
+   ]
+  },
+  {
+   "id": "colours",
+   "surface": "The colour scheme and its meanings",
+   "slides": [
+    "colours",
+    "buttons"
+   ]
+  }
+ ],
+ "facts": {
+  "views": {
+   "solo": {
+    "labels": [],
+    "words": "f2ff64f79b5f7db4",
+    "colours": [
+     "#9698a8",
+     "#e4e4e4"
+    ],
+    "title": ""
+   },
+   "ws1": {
+    "labels": [
+     "━━ Agent 1 — Working ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    ],
+    "words": "758af281cccaa109",
+    "colours": [
+     "#89b4fa",
+     "#9698a8",
+     "#e4e4e4",
+     "#ffffff"
+    ],
+    "title": "Workspace 1 — ~/projects/demo-site — 🔵 Working"
+   },
+   "ws2": {
+    "labels": [
+     "━━ Agent 1 — Working ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━ Agent 2 — Ready ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    ],
+    "words": "18f981d0d59cb10e",
+    "colours": [
+     "#2f2f2f",
+     "#89b4fa",
+     "#9698a8",
+     "#e4e4e4",
+     "#ffffff"
+    ],
+    "title": "Workspace 2 — ~/projects/demo-site — 🔵 Working · ⚪ Ready"
+   },
+   "ws3": {
+    "labels": [
+     "━━ Agent 1 — Working ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━ Agent 2 — Ready ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+     "━━ Agent 3 — Finished ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┻━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    ],
+    "words": "3a46918dbc7bd4dc",
+    "colours": [
+     "#2f2f2f",
+     "#89b4fa",
+     "#9698a8",
+     "#a6e3a1",
+     "#e4e4e4",
+     "#ffffff"
+    ],
+    "title": "Workspace 3 — ~/projects/demo-site — 🔵 Working · ⚪ Ready · 🟢 Finished"
+   },
+   "ws4": {
+    "labels": [
+     "━━ Directory ━━━━━━━━━━━━━━━━━━━━━━━━━┳━━ Agent 1 — Working ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━ Agent 2 — Ready ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+     "┣━━ Agent 3 — Finished ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╋━━ Agent 4 — Permission required ━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    ],
+    "words": "5236f92d2d502757",
+    "colours": [
+     "#2f2f2f",
+     "#89b4fa",
+     "#9698a8",
+     "#a6e3a1",
+     "#e4e4e4",
+     "#ff5555",
+     "#ffffff"
+    ],
+    "title": "Workspace 4 — ~/projects/demo-site — 🔵 Working · ⚪ Ready · 🟢 Finished · 🔴 Permission required"
+   },
+   "pair": {
+    "labels": [
+     "━━ Orchestrator 1 · Agent 1 — Finished ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━ Coder 1 · Agent 2 — Working ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+     "━━ Relay 1 · Agent 1 → Agent 2 — Active ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┻━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    ],
+    "words": "6ccdebe4477929e7",
+    "colours": [
+     "#2f2f2f",
+     "#6c7086",
+     "#89b4fa",
+     "#9698a8",
+     "#a6e3a1",
+     "#cba6f7",
+     "#e4e4e4",
+     "#ffa891",
+     "#ffffff"
+    ],
+    "title": "Workspace 5 — ~/projects/demo-site — 🟢 Finished · 🔵 Working"
+   },
+   "four": {
+    "labels": [
+     "━━ Orchestrator 1 · Agent 1 — Working ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━ Researcher 1 · Agent 2 — Finished ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+     "━━ Auditor 1 · Agent 3 — Finished ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╋━━ Coder 1 · Agent 4 — Working ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+     "━━ Relay 1 · Agent 1 → Agent 2 → Agent 3 → Agent 4 — Clarification requested · ⏻ PC off when done ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    ],
+    "words": "d1e282bb71fd2517",
+    "colours": [
+     "#000000",
+     "#1c1c1c",
+     "#2f2f2f",
+     "#6cf3dc",
+     "#89b4fa",
+     "#9698a8",
+     "#a6e3a1",
+     "#b4b4b4",
+     "#cba6f7",
+     "#e4e4e4",
+     "#f5c451",
+     "#f9e2af",
+     "#ff5555",
+     "#ff91c8",
+     "#ffa891",
+     "#ffffff"
+    ],
+    "title": "Workspace 6 — ~/projects/demo-site — 🔵 Working · 🟢 Finished · 🟢 Finished · 🔵 Working"
+   },
+   "tab-log": {
+    "labels": [
+     "━━ Relay 1 · Relay log ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    ],
+    "words": "7328a56ac4c60288",
+    "colours": [
+     "#000000",
+     "#1c1c1c",
+     "#6c7086",
+     "#6cf3dc",
+     "#89b4fa",
+     "#9698a8",
+     "#b4b4b4",
+     "#cba6f7",
+     "#e4e4e4",
+     "#f5c451",
+     "#ff5555",
+     "#ff91c8",
+     "#ffa891",
+     "#ffffff"
+    ],
+    "title": "Workspace 6 — ~/projects/demo-site — 🔵 Working · 🟢 Finished · 🟢 Finished · 🔵 Working"
+   },
+   "tab-conversation": {
+    "labels": [
+     "━━ Relay 1 · Conversation ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    ],
+    "words": "4da6f8fb715836da",
+    "colours": [
+     "#000000",
+     "#1c1c1c",
+     "#89b4fa",
+     "#b4b4b4",
+     "#cba6f7",
+     "#e4e4e4",
+     "#f5c451",
+     "#ff91c8",
+     "#ffa891",
+     "#ffffff"
+    ],
+    "title": "Workspace 6 — ~/projects/demo-site — 🔵 Working · 🟢 Finished · 🟢 Finished · 🔵 Working"
+   },
+   "tab-usage": {
+    "labels": [
+     "━━ bash ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+     "━━ GPU ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    ],
+    "words": "d8d15094405caaf5",
+    "colours": [
+     "#000000",
+     "#1c1c1c",
+     "#2f2f2f",
+     "#6cf3dc",
+     "#89b4fa",
+     "#9698a8",
+     "#a6e3a1",
+     "#b4b4b4",
+     "#cba6f7",
+     "#e4e4e4",
+     "#f9e2af",
+     "#ffffff"
+    ],
+    "title": "Workspace 6 — ~/projects/demo-site — 🔵 Working · 🟢 Finished · 🟢 Finished · 🔵 Working"
+   },
+   "tab-jobs": {
+    "labels": [
+     "━━ watch ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    ],
+    "words": "3ea6f8c2500d2666",
+    "colours": [
+     "#000000",
+     "#1c1c1c",
+     "#89b4fa",
+     "#a6e3a1",
+     "#b4b4b4",
+     "#e4e4e4",
+     "#ff5555",
+     "#ff91c8",
+     "#ffffff"
+    ],
+    "title": "Workspace 6 — ~/projects/demo-site — 🔵 Working · 🟢 Finished · 🟢 Finished · 🔵 Working"
+   },
+   "menu-first": {
+    "labels": [
+     "━━ Agent 1 — Working ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━ Agent 2 — Ready ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+     "⎿ edited src/╭──── Agent 1 ────╮                                              ┃",
+     "│ Open app.js     │                                              ┃",
+     "›              │ Paste           │                                              ┃",
+     "│ Copy everything │                                              ┃",
+     "├─────────────────┤                                              ┃",
+     "│ Agents          │                                              ┃",
+     "│ Pairing agents  │                                              ┃",
+     "│ Split           │                                              ┃",
+     "│ Window view     │                                              ┃",
+     "│ Output          │                                              ┃",
+     "│ Files           │                                              ┃",
+     "│ Resources       │                                              ┃",
+     "│ Workspace       │                                              ┃",
+     "├─────────────────┤                                              ┃",
+     "│ Close pane      │                                              ┃",
+     "╰─────────────────╯                                              ┃"
+    ],
+    "words": "f00a01aab53b13dc",
+    "colours": [
+     "#000000",
+     "#2f2f2f",
+     "#89b4fa",
+     "#9698a8",
+     "#e4e4e4",
+     "#ffffff"
+    ],
+    "title": "Workspace 2 — ~/projects/demo-site — 🔵 Working · ⚪ Ready"
+   },
+   "menu-hover": {
+    "labels": [
+     "━━ Agent 1 — Working ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━ Agent 2 — Ready ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+     "⎿ edited src/╭──── Agent 1 ────╮                                              ┃",
+     "│ Open app.js     │                                              ┃",
+     "›              │ Paste           │                                              ┃",
+     "│ Copy everything │                                              ┃",
+     "├─────────────────┤                                              ┃",
+     "│ Agents          │                                              ┃",
+     "│ Pairing agents  │                                              ┃",
+     "│ Split           │                                              ┃",
+     "│ Window view     │                                              ┃",
+     "│ Output          │                                              ┃",
+     "│ Files           │                                              ┃",
+     "│ Resources       │                                              ┃",
+     "│ Workspace       │                                              ┃",
+     "├─────────────────┤                                              ┃",
+     "│ Close pane      │                                              ┃",
+     "╰─────────────────╯                                              ┃"
+    ],
+    "words": "f00a01aab53b13dc",
+    "colours": [
+     "#000000",
+     "#1c1c1c",
+     "#2f2f2f",
+     "#89b4fa",
+     "#9698a8",
+     "#e4e4e4",
+     "#ff91c8",
+     "#ffffff"
+    ],
+    "title": "Workspace 2 — ~/projects/demo-site — 🔵 Working · ⚪ Ready"
+   },
+   "menu-relay": {
+    "labels": [
+     "━━ Orchestrator 1 · Agent 1 — Working ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━ Researcher 1 · Agent 2 — Finished ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+     "━━ Auditor 1 · Agent 3 — Finished ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╋━━ Coder 1 · Agent 4 — Working ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+     "╭──────────────── Relay 1 ────────────────╮                ┃",
+     "│ Question for you (1) · from the auditor │                ┃",
+     "│ Notes for you (2)                       │                ┃",
+     "├─────────────────────────────────────────┤                ┃",
+     "│ Pause relay                             │                ┃",
+     "│ Position                                │                ┃",
+     "│ Relay log                               │                ┃",
+     "│ Conversation                            │                ┃",
+     "├─────────────────────────────────────────┤                ┃",
+     "━━ Relay 1 · Agent 1│ Shut down the PC when relays finish     │ion requested · ⏻ PC off when done ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+     "21:40  Note for you ├─────────────────────────────────────────┤n every page; I kept it.",
+     "21:42  The auditor a│ Unpair relay                            │keep the page header on every page?",
+     "╰─────────────────────────────────────────╯"
+    ],
+    "words": "167a74a33e99f52f",
+    "colours": [
+     "#000000",
+     "#1c1c1c",
+     "#2f2f2f",
+     "#6cf3dc",
+     "#89b4fa",
+     "#9698a8",
+     "#a6e3a1",
+     "#b4b4b4",
+     "#cba6f7",
+     "#e4e4e4",
+     "#f5c451",
+     "#f9e2af",
+     "#ff5555",
+     "#ff91c8",
+     "#ffa891",
+     "#ffffff"
+    ],
+    "title": "Workspace 6 — ~/projects/demo-site — 🔵 Working · 🟢 Finished · 🟢 Finished · 🔵 Working"
+   },
+   "menu-directory": {
+    "labels": [
+     "━━ Directory ━━━━━━━━━━━━━━━━━━━━━━━━━┳━━ Agent 1 — Working ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━ Agent 2 — Ready ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+     "pack╭──── Directory ────╮             ┃                                                           ┃",
+     "READ│ Open package.json │             ┃                                                           ┃",
+     "styl│ Paste             │             ┃                                                           ┃",
+     "│ Copy everything   │             ┃                                                           ┃",
+     "(sta├───────────────────┤is Yazi)     ┃                                                           ┃",
+     "│ Agents            │             ┃                                                           ┃",
+     "│ Pairing agents    │             ┃                                                           ┃",
+     "│ Split             │             ┃                                                           ┃",
+     "│ Window view       │             ┃                                                           ┃",
+     "│ Output            │             ┃                                                           ┃",
+     "│ Files             │             ┃                                                           ┃",
+     "│ Resources         │             ┃                                                           ┃",
+     "│ Workspace         │             ┃                                                           ┃",
+     "├───────────────────┤             ┃                                                           ┃",
+     "│ Close pane        │             ┣━━ Agent 3 — Finished ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╋━━ Agent 4 — Permission required ━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+     "╰───────────────────╯             ┃                                                           ┃"
+    ],
+    "words": "c7e505f4e13edb7a",
+    "colours": [
+     "#000000",
+     "#2f2f2f",
+     "#89b4fa",
+     "#9698a8",
+     "#a6e3a1",
+     "#e4e4e4",
+     "#ff5555",
+     "#ffffff"
+    ],
+    "title": "Workspace 4 — ~/projects/demo-site — 🔵 Working · ⚪ Ready · 🟢 Finished · 🔴 Permission required"
+   },
+   "menu-solo": {
+    "labels": [
+     "›        ╭─ Agent ────────────────────────────────╮",
+     "│ Paste                              (p) │",
+     "│ Copy everything                    (e) │",
+     "│ Select visible terminal text       (c) │",
+     "│ Read visible screen in Text Editor (r) │",
+     "├────────────────────────────────────────┤",
+     "│ Close agent                        (q) │",
+     "╰────────────────────────────────────────╯"
+    ],
+    "words": "80ce0679c216f860",
+    "colours": [
+     "#000000",
+     "#9698a8",
+     "#e4e4e4",
+     "#ffffff"
+    ],
+    "title": ""
+   },
+   "menu-solo-close": {
+    "labels": [
+     "›                  ╭─ Close this agent? ─╮",
+     "│ Yes, close it   (y) │",
+     "│ No              (n) │",
+     "╰─────────────────────╯"
+    ],
+    "words": "afe44b103d67eddc",
+    "colours": [
+     "#000000",
+     "#9698a8",
+     "#e4e4e4",
+     "#ffffff"
+    ],
+    "title": ""
+   }
+  },
+  "texts": {
+   "golden": {
+    "pair-orchestrator-brief-task.txt": "3747473aa1848b46",
+    "pair-coder-brief-task.txt": "52e612cf56762788",
+    "pair-orchestrator-brief-no-task.txt": "c2f2f59b984a0108",
+    "pair-coder-brief-no-task.txt": "52e612cf56762788",
+    "pair-orchestrator-rebrief.txt": "fb05db49b7d05edb",
+    "pair-coder-rebrief.txt": "efac478632afbdb4",
+    "four3-orchestrator-brief.txt": "30d92cda574dd629",
+    "four3-orchestrator-rebrief.txt": "dc5b5821a5f2c88a",
+    "four3-researcher-brief.txt": "8aae642f5a40e96b",
+    "four3-researcher-rebrief.txt": "2011950f8d1460a9",
+    "four3-auditor-brief.txt": "c03a95591634b402",
+    "four3-auditor-rebrief.txt": "aebed69577653df5",
+    "four3-coder-brief.txt": "b476ecb6da69770a",
+    "four3-coder-rebrief.txt": "c6565905373970ed",
+    "compaction-reminders.txt": "8473597c63bdc28c",
+    "four3-footers.txt": "dc5a79a4a416c0af",
+    "pair-messages.txt": "ab0367d2f09ea2ff",
+    "hook-human-context.txt": "d20f03e9126f86c0"
+   },
+   "chain": "69a7598c8b20c471",
+   "pair": "d2a1638d1afa428a",
+   "chain_end": "stopped"
+  },
+  "menu": "2d9612fccff0765e",
+  "palette": "b56a4e8de3b4c4cf",
+  "clipboard": {
+   "labels": {
+    "search": "Type to search…",
+    "close": "✕",
+    "hint": "Click or Enter copies · ↑ ↓ move · Esc closes",
+    "name": "Clipboard",
+    "count": "1,284 copies"
+   },
+   "rows": "d7b4fe78fb83ac1c"
+  },
+  "memory": {
+   "tree": [
+    "MEMORY.md",
+    "global/",
+    "projects/",
+    "relay-controls/",
+    "relay-controls/legacy/",
+    "relay-controls/legacy/pair/",
+    "relay-controls/legacy/pair/coder/",
+    "relay-controls/legacy/pair/coder/1-brief.md",
+    "relay-controls/legacy/pair/orchestrator/",
+    "relay-controls/legacy/pair/orchestrator/1-brief.md",
+    "relay-controls/v3/",
+    "relay-controls/v3/README.md",
+    "relay-controls/v3/four/",
+    "relay-controls/v3/four/README.md",
+    "relay-controls/v3/four/auditor/",
+    "relay-controls/v3/four/auditor/1-who-you-are.md",
+    "relay-controls/v3/four/auditor/2-your-words.md",
+    "relay-controls/v3/four/auditor/3-examples.md",
+    "relay-controls/v3/four/auditor/4-when-the-relay-writes-to-you.md",
+    "relay-controls/v3/four/coder/",
+    "relay-controls/v3/four/coder/1-who-you-are.md",
+    "relay-controls/v3/four/coder/2-your-words.md",
+    "relay-controls/v3/four/coder/3-examples.md",
+    "relay-controls/v3/four/coder/4-when-the-relay-writes-to-you.md",
+    "relay-controls/v3/four/orchestrator/",
+    "relay-controls/v3/four/orchestrator/1-who-you-are.md",
+    "relay-controls/v3/four/orchestrator/2-your-words.md",
+    "relay-controls/v3/four/orchestrator/3-examples.md",
+    "relay-controls/v3/four/orchestrator/4-when-the-relay-writes-to-you.md",
+    "relay-controls/v3/four/researcher/",
+    "relay-controls/v3/four/researcher/1-who-you-are.md",
+    "relay-controls/v3/four/researcher/2-your-words.md",
+    "relay-controls/v3/four/researcher/3-examples.md",
+    "relay-controls/v3/four/researcher/4-when-the-relay-writes-to-you.md",
+    "repo-visibility.md",
+    "rules/",
+    "rules/README.md",
+    "rules/debate-big-decisions.md",
+    "rules/heavy-and-long-jobs.md",
+    "rules/keep-earlier-work.md",
+    "rules/live-tests-smallest-models.md",
+    "rules/memory-scopes.md",
+    "rules/menu-and-dialog-design.md",
+    "rules/one-command-at-a-time.md",
+    "rules/plan-before-bigger-work.md",
+    "rules/private-by-default.md",
+    "rules/project-files-stay-in-project.md",
+    "rules/quick-test-over-research.md",
+    "rules/research-before-lasting-fixes.md",
+    "rules/showing-results.md",
+    "rules/times-from-the-clock.md",
+    "rules/visible-agents.md",
+    "rules/workbench-development.md"
+   ],
+   "about": "83aa6519df3465d8",
+   "links": {
+    ".claude/CLAUDE.md": "imports @~/ai-memory/MEMORY.md",
+    ".codex/AGENTS.md": "a link to ~/ai-memory/MEMORY.md"
+   }
+  }
+ },
+ "bytes": 754378,
+ "html_sha256": "d1f7c857580f548f86ba0b55b16d9c12a232bece8e9551ecca1bd230273bd532"
+}

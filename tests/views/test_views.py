@@ -1,0 +1,716 @@
+#!/usr/bin/env python3
+"""The views deck (docs/views): it still matches the code, it publishes nothing of the machine that built it, its
+builder cannot be driven outside its own stage, a safety problem fails the build, every surface of the inventory has a
+slide or a recorded reason, every view names the code that produced it, and the page stays one self-contained file under
+the publication limit.
+
+Run: tests/run.py views (about half a minute: build.py --check rebuilds the tmux views, the relay texts, the
+clipboard words and the installed memory in a scratch home of its own, once for this checkout and once for a copy with
+five producers changed; no screen is used)."""
+import base64
+import hashlib
+import html
+import io
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import support  # noqa: E402
+
+HOME = support.home()   # the staged home, never the real one
+REPO = support.REPO
+VIEWS = REPO / 'docs/views'
+LIMIT = 1_000_000       # scripts/check-public.py rejects a larger tracked file
+TIMEOUT = 900
+STATE_LINE = re.compile(r'^VIEWS-BUILD-STATE: (\S+)$', re.M)
+# The fixtures the System usage and Agent jobs tabs are built on (build.py FIXTURE): a sample machine.
+FIXTURE_CPUS, FIXTURE_LOAD, FIXTURE_UPTIME = 4, '0.42 0.37 0.30', '3 days, 04:12:09'
+FIXTURE_CLOCK = 'Thu Jan  1 21:46:00 2026'
+
+
+def run_build(*args, repo=REPO, env=None, timeout=TIMEOUT):
+    """build.py with these arguments. On a timeout the builder is killed before its own cleanup runs: the failure
+    carries the report of build.py --cleanup STATE for the state file it announced (what still runs and what remains;
+    the report stops and removes nothing) and how that report exited. A timed-out build is a failure either way."""
+    env = env or {key: value for key, value in os.environ.items() if key not in ('DISPLAY', 'TMUX', 'TMUX_PANE')}
+    builder = repo / 'docs/views/build.py'
+    try:
+        done = subprocess.run([sys.executable, str(builder), *args], env=env, capture_output=True, text=True,
+                              timeout=timeout, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired as expired:
+        said = expired.stdout or ''
+        said = said.decode(errors='replace') if isinstance(said, bytes) else said
+        cleanups = []
+        for state in STATE_LINE.findall(said):
+            try:
+                cleaned = subprocess.run([sys.executable, str(builder), '--cleanup', state], env=env, capture_output=True,
+                                         text=True, timeout=120, stdin=subprocess.DEVNULL)
+                cleanups.append(f'cleanup report of {state}: exit {cleaned.returncode}:\n'
+                                f'{(cleaned.stdout + cleaned.stderr).strip()[-2500:]}')
+            except subprocess.TimeoutExpired:
+                cleanups.append(f'cleanup report of {state}: did not finish in 120 s')
+        raise AssertionError(f'build.py {" ".join(args)} took over {timeout} s. '
+                             + ('\n'.join(cleanups) if cleanups else 'It announced no state file: nothing to report.')
+                             + f'\nIts output:\n{said[-3000:]}') from expired
+    return done.returncode, done.stdout + done.stderr
+
+
+def process_identity(pid):
+    """A running process as the builder records one: its pid, its start time (field 22 of /proc/<pid>/stat) and its
+    command line."""
+    stat = Path(f'/proc/{pid}/stat').read_text()
+    start = int(stat[stat.rindex(')') + 2:].split()[19])
+    cmdline = [os.fsdecode(part) for part in Path(f'/proc/{pid}/cmdline').read_bytes().split(b'\0')[:-1]]
+    return {'pid': pid, 'start': start, 'cmdline': cmdline}
+
+
+def started(args, name, **kw):
+    """A process started with args, once its command line shows name first (after its exec)."""
+    process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            if process_identity(process.pid)['cmdline'][:1] == [name]:
+                return process
+        except (OSError, IndexError, ValueError):
+            pass
+        time.sleep(0.05)
+    process.kill()
+    process.wait()
+    raise AssertionError(f'{args} never showed {name!r} as its command')
+
+
+def ended_identity():
+    """The identity a process had before it ended: a builder that is gone."""
+    process = started(['sleep', '600'], 'sleep')
+    identity = process_identity(process.pid)
+    process.kill()
+    process.wait()
+    return identity
+
+
+def stop_all(processes):
+    for process in processes:
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+
+
+def scratch_of_a_build(build=None):
+    """A folder like a build's scratch folder: in the system temporary folder, named after its build id."""
+    build = build or secrets.token_hex(8)
+    return build, Path(tempfile.mkdtemp(prefix=f'views-{build}-', dir=support.scratch_root()))
+
+
+def fake_stage(base):
+    """A stage like a build's, for the helpers' refusals: a scratch folder named after a build id holding its record, a
+    marked scratch home staged from this checkout, and the environment a helper of that build gets. Returns (build id,
+    scratch, home, environment)."""
+    build = secrets.token_hex(8)
+    scratch = Path(tempfile.mkdtemp(prefix=f'views-{build}-'))
+    home = scratch / 'home'
+    home.mkdir()
+    (home / '.workbench-stage.json').write_text(json.dumps({'repository': str(REPO)}))
+    (scratch / 'tmux').mkdir()
+    socket = f'views-{build[:6]}'
+    (scratch / 'views-build.json').write_text(json.dumps({'format': 2, 'build': build, 'scratch': str(scratch),
+                                                          'home': str(home), 'sockets': [socket], 'xvfb': None}))
+    env = dict(base, HOME=str(home), WORKBENCH_STAGE=str(home), VIEWS_BUILD_SCRATCH=str(scratch), VIEWS_BUILD_ID=build,
+               TMUX_TMPDIR=str(scratch / 'tmux'), WORKSPACE_TMUX_SOCKET=socket, XDG_RUNTIME_DIR=str(scratch))
+    env.pop('WAYLAND_DISPLAY', None)
+    return build, scratch, home, env
+
+
+def interrupted_record(build, scratch, **values):
+    return dict({'format': 2, 'build': build, 'scratch': str(scratch), 'home': str(scratch / 'home'),
+                 'builder': ended_identity(), 'tmux_tmpdir': str(scratch / 'test-safety/tmux'),
+                 'sockets': [f'views-{build[:6]}{end}' for end in ('', '-o', '-s')], 'xvfb': None}, **values)
+
+
+def pre_text(page, label):
+    """The words of the terminal capture shown with this label (its <pre aria-label=...>), tags removed."""
+    found = re.search(r'<pre class="term" role="img" aria-label="' + re.escape(label) + r'">(.*?)</pre>', page, re.S)
+    if not found:
+        raise AssertionError(f'no capture labelled {label!r} in the page')
+    return html.unescape(re.sub(r'<[^>]+>', '', found[1]))
+
+
+def slide_html(page, slide_id):
+    found = re.search(r'<section class="slide[^"]*" id="' + re.escape(slide_id) + r'".*?</section>', page, re.S)
+    if not found:
+        raise AssertionError(f'no slide {slide_id!r}')
+    return found[0]
+
+
+class Deck(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.record = json.loads((VIEWS / 'views.json').read_text())
+        cls.page = (VIEWS / 'index.html').read_text()
+
+    def test_the_page_is_one_file_under_the_publication_limit(self):
+        size = (VIEWS / 'index.html').stat().st_size
+        self.assertLess(size, LIMIT)
+        self.assertEqual(size, self.record['bytes'], 'views.json was written with a different page: rebuild both')
+
+    def test_the_page_is_bound_to_its_record(self):
+        """A same-size edit of the page is still a different page."""
+        self.assertEqual(hashlib.sha256((VIEWS / 'index.html').read_bytes()).hexdigest(), self.record.get('html_sha256'))
+
+    def test_the_page_loads_nothing_from_elsewhere(self):
+        self.assertNotRegex(self.page, r'''(?:src|href)\s*=\s*["']?(?:https?:)?//''')
+        self.assertNotIn('<link', self.page)
+        self.assertNotIn('@import', self.page)
+
+    def test_every_surface_has_a_slide_or_a_reason(self):
+        slides = {slide['id'] for slide in self.record['slides']}
+        self.assertGreaterEqual(len(self.record['inventory']), 40)
+        for item in self.record['inventory']:
+            with self.subTest(item=item['id']):
+                self.assertTrue(item.get('slides') or item.get('excluded'), 'neither a slide nor a reason')
+                self.assertEqual([s for s in item.get('slides', []) if s not in slides], [])
+
+    def test_every_slide_is_in_the_page_and_every_view_names_its_producer_and_inputs(self):
+        inputs = self.record.get('inputs', {})
+        for slide in self.record['slides']:
+            with self.subTest(slide=slide['id']):
+                self.assertIn(f'id="{slide["id"]}"', self.page)
+                for view in slide['views']:
+                    found = self.record['views'].get(view)
+                    self.assertIsNotNone(found, f'{view} is not in views.json')
+                    self.assertIn(found['kind'], ('capture', 'rendered'))
+                    self.assertTrue(found['producer'].strip())
+                    self.assertTrue(found.get('inputs'), f'{view} names no input files')
+                    self.assertEqual([g for g in found['inputs'] if g not in inputs], [])
+
+    def test_the_owners_list_is_covered(self):
+        """The views asked for: the terminal with one agent, the Workspace with 1 to 4 agents, the menus and dialogs, the
+        relay of two and four (animated), the briefs, the chain and its words, the relay tabs, the memory folder, the
+        clipboard and the colours."""
+        slides = {slide['id'] for slide in self.record['slides']}
+        for wanted in ('plain-terminal', 'workspace-1', 'workspace-2', 'workspace-3', 'workspace-4', 'right-click',
+                       'menu-map', 'walk', 'buttons', 'hover', 'select', 'pair-animated', 'four-animated', 'briefs-pair',
+                       'briefs-four', 'chain', 'words', 'tab-log', 'tab-conversation', 'memory', 'clipboard', 'colours'):
+            self.assertIn(wanted, slides)
+        self.assertEqual(self.page.count('class="anim '), 2, 'the relay of two and of four, each animated')
+        for word in ('PAIR-REQUEST', 'PAIR-REPLY', 'PAIR-FYI', 'PAIR-WAIT', 'PAIR-NOTHING', 'PAIR-ACCEPT',
+                     'PAIR-HANDOFF', 'PAIR-RESULT'):
+            self.assertRegex(self.page, rf'<code>[^<]*{word}', f'{word} is not shown in use')
+
+    # --- nothing of the build machine ---------------------------------------------------------------------------------
+    def test_the_usage_and_jobs_tabs_show_the_fixture_machine_only(self):
+        """Every meter, the load, the uptime and every clock in these tabs come from fixtures: if a live reading of the
+        machine that built the page got through, the fixture values would not be there."""
+        usage, jobs = pre_text(self.page, 'System usage'), pre_text(self.page, 'Agent jobs')
+        meters = re.findall(r'^\s*(\d+)\[', usage, re.M)
+        self.assertEqual(sorted(set(map(int, meters))), list(range(FIXTURE_CPUS)), 'CPU meters other than the fixture')
+        if (os.cpu_count() or 0) != FIXTURE_CPUS:
+            self.assertNotIn(f'{(os.cpu_count() or 1) - 1}[', usage, "this machine's CPU count")
+        self.assertIn(f'Load average: {FIXTURE_LOAD}', usage)
+        self.assertEqual(len(re.findall(r'Load average: ', usage)), 1)
+        self.assertIn(f'Uptime: {FIXTURE_UPTIME}', usage)
+        for text in (usage, jobs):
+            for clock in re.findall(r'\b\d\d:\d\d:\d\d\b', text):
+                self.assertIn(clock, (FIXTURE_CLOCK.split()[3], FIXTURE_UPTIME.split()[-1]), 'a live clock time')
+        self.assertIn(FIXTURE_CLOCK, jobs)
+        self.assertIn(f'agent-budget {FIXTURE_CLOCK.split()[3]}', jobs)
+
+    # --- the slides say what the UI does ---------------------------------------------------------------------------
+    def test_the_memory_slide_shows_the_installed_tree(self):
+        """~/ai-memory as an installation leaves it: no template-only files, and global/ and projects/ empty."""
+        cards = re.findall(r'<div class="card"><h3>(.*?)</h3>(.*?)</div>', slide_html(self.page, 'memory'), re.S)
+        inside = {html.unescape(title): html.unescape(re.sub(r'<[^>]+>', ' ', body)) for title, body in cards
+                  if html.unescape(title).startswith('~/ai-memory/')}
+        listed = ' '.join(inside.values())
+        for absent in ('CLAUDE.md', 'AGENTS-reference.md', 'managed-block.md', 'README.md'):
+            self.assertNotIn(absent, ' '.join(inside.get(t, '') for t in ('~/ai-memory/', '~/ai-memory/global/',
+                                                                            '~/ai-memory/projects/')))
+        self.assertIn('MEMORY.md', listed)
+        self.assertIn('repo-visibility.md', listed)
+        for folder in ('global/', 'projects/'):
+            self.assertIn('empty', inside[f'~/ai-memory/{folder}'])
+        for folder in ('rules/', 'relay-controls/'):
+            self.assertIn(f'~/ai-memory/{folder}', inside)
+        tree = self.record['facts']['memory']['tree']
+        self.assertIn('MEMORY.md', tree)
+        self.assertIn('global/', tree)
+        self.assertNotIn('managed-block.md', ' '.join(tree))
+
+    def test_the_pair_slide_does_not_claim_every_reply_goes_to_the_other_agent(self):
+        slide = html.unescape(re.sub(r'<[^>]+>', ' ', slide_html(self.page, 'pair-animated')))
+        self.assertNotIn('every reply goes to the other agent', slide)
+        self.assertRegex(slide, r'(?i)instruction')
+        self.assertRegex(slide, r'(?i)report')
+
+    def test_every_hovered_button_is_rose(self):
+        """A picture captioned as a button under the pointer shows the palette's rose (all buttons are rose on hover)."""
+        from PIL import Image
+        rose = tuple(int(support_palette_rose()[i:i + 2], 16) for i in (1, 3, 5))
+        shots = re.findall(r'<img alt="([^"]*under the pointer[^"]*)"[^>]*src="data:image/png;base64,([^"]+)"', self.page)
+        self.assertGreaterEqual(len(shots), 3)
+        for alt, data in shots:
+            with self.subTest(picture=alt):
+                image = Image.open(io.BytesIO(base64.b64decode(data))).convert('RGB')
+                # Only the answer buttons, the dialog's bottom strip: rose words in its text ("asks you") do not count.
+                buttons = image.crop((0, int(image.height * 0.8), image.width, image.height))
+                raw = buttons.tobytes()
+                close = sum(1 for i in range(0, len(raw), 3)
+                            if sum((a - b) ** 2 for a, b in zip(raw[i:i + 3], rose)) < 40 ** 2)
+                self.assertGreater(close, 40, f'{alt}: no rose button')
+
+    # --- the builder itself ----------------------------------------------------------------------------------------
+    def test_a_helper_refuses_to_run_outside_its_own_stage(self):
+        """--inside runs code that loads the staged Workspace and relay: never with a real home, the live socket, a
+        destination outside the stage or a screen it did not start."""
+        base = {key: value for key, value in os.environ.items() if key not in ('DISPLAY', 'TMUX', 'TMUX_PANE')}
+        code, said = run_build('--inside', 'titles', env=base)
+        self.assertEqual(code, 2, said)
+        self.assertIn('refusing', said)
+        build, scratch, home, stage = fake_stage(base)
+        socket = stage['WORKSPACE_TMUX_SOCKET']
+        processes = []
+        try:
+            # A relay folder already there, its config a link to a file outside: a helper never writes into it.
+            relays = home / '.local/state/agent-pair/pairs'
+            taken = relays / 'pair-relay'
+            taken.mkdir(parents=True)
+            outside = scratch / 'outside.txt'
+            outside.write_text('untouched\n')
+            (taken / 'config.json').symlink_to(outside)
+            # The question helper's display: two environment values that agree are not enough. The server must be the
+            # one this build recorded (pid, start time, command line with the display and the build's own cookie file)
+            # and hold the display's lock.
+            auth = str(scratch / 'x/auth')
+            on_screen = dict(stage, DISPLAY=':54321', WORKBENCH_VIRTUAL_DISPLAY=':54321', XAUTHORITY=auth)
+            reused = started(['bash', '-c', 'exec -a Xvfb sleep 600'], 'Xvfb')
+            mimic = started(['Xvfb', '-c', 'import time; time.sleep(600)', ':54321', '-auth', auth], 'Xvfb',
+                            executable=sys.executable)
+            processes += [reused, mimic]
+            planned = {'display': ':54321', 'lock': '/tmp/.X54321-lock', 'auth': auth}
+            was = process_identity(reused.pid)
+            stale = {**planned, **was, 'start': was['start'] + 1, 'cmdline': ['Xvfb', ':54321', '-auth', auth]}
+            lockless = {**planned, **process_identity(mimic.pid)}
+            cases = [('titles', dict(stage, WORKSPACE_TMUX_SOCKET='workspace'), {}, None, 'socket'),
+                     ('titles', dict(stage, HOME=str(support.REAL_HOME)), {}, None, 'home'),
+                     ('titles', dict(stage, DISPLAY=':54321'), {}, None, 'display'),
+                     ('titles', dict(stage, VIEWS_BUILD_ID='f' * 16), {}, None, 'stage'),
+                     ('question', dict(stage, DISPLAY=':54321'), {}, None, 'display'),
+                     ('question', on_screen, {}, None, 'display'),
+                     ('question', on_screen, {}, stale, 'display'),
+                     ('question', on_screen, {}, lockless, 'display'),
+                     ('fixture', stage, {'dir': str(scratch / 'elsewhere')}, None, 'fixture'),
+                     ('fixture', stage, {'dir': str(taken)}, None, 'fixture')]
+            for task, env, spec, server, word in cases:
+                (scratch / 'views-build.json').write_text(json.dumps({
+                    'format': 2, 'build': build, 'scratch': str(scratch), 'home': str(home), 'sockets': [socket],
+                    'xvfb': server}))
+                with self.subTest(task=task, refusal=word, server=bool(server)):
+                    done = subprocess.run([sys.executable, str(VIEWS / 'build.py'), '--inside', task], env=env,
+                                          input=json.dumps(spec), capture_output=True, text=True, timeout=60)
+                    self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+                    self.assertIn('refusing', done.stderr)
+                    self.assertIn(word, done.stderr)
+            self.assertFalse((scratch / 'elsewhere').exists())
+            self.assertEqual(outside.read_text(), 'untouched\n')
+            self.assertEqual(sorted(p.name for p in taken.iterdir()), ['config.json'])
+            for process in processes:
+                self.assertIsNone(process.poll(), 'a helper signalled a process it did not start')
+        finally:
+            stop_all(processes)
+            shutil.rmtree(scratch, ignore_errors=True)
+
+    def test_a_fixture_is_never_made_through_a_link_in_the_relay_folder_path(self):
+        """A staged ancestor of the relay folder that is a link (here ~/.local, leading outside): the fixture helper
+        refuses before it makes anything, and nothing appears where the link leads."""
+        base = {key: value for key, value in os.environ.items() if key not in ('DISPLAY', 'TMUX', 'TMUX_PANE')}
+        build, scratch, home, stage = fake_stage(base)
+        try:
+            outside = scratch / 'outside'
+            outside.mkdir()
+            (home / '.local').symlink_to(outside)
+            spec = {'dir': str(home / '.local/state/agent-pair/pairs/pair-relay')}
+            done = subprocess.run([sys.executable, str(VIEWS / 'build.py'), '--inside', 'fixture'], env=stage,
+                                  input=json.dumps(spec), capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+            self.assertIn('refusing', done.stderr)
+            self.assertIn('fixture', done.stderr)
+            self.assertEqual(list(outside.iterdir()), [], 'something was made through the link')
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+
+    def test_fixture_files_are_created_exclusively(self):
+        """The relay fixture opens its folder chain without following links (making missing folders through their
+        parent's descriptor), makes its own folder new, and writes each file new (O_CREAT|O_EXCL|O_NOFOLLOW): a link
+        in the chain, an existing file or a link in a file's place is an error, and a link's target is never written."""
+        build = load_build()
+        folder = Path(tempfile.mkdtemp(prefix='views-exclusive-'))
+        try:
+            target = folder / 'target.txt'
+            target.write_text('untouched\n')
+            elsewhere = folder / 'elsewhere'
+            elsewhere.mkdir()
+            (folder / 'a').mkdir()
+            (folder / 'a/link').symlink_to(elsewhere)
+            with self.assertRaises(OSError):
+                build.open_chain(folder, ['a', 'link', 'b'])
+            self.assertEqual(list(elsewhere.iterdir()), [], 'a folder was made through a link')
+            chain = build.open_chain(folder, ['a', 'new', 'deeper'])
+            try:
+                self.assertTrue((folder / 'a/new/deeper').is_dir())
+                descriptor = build.fresh_folder(chain, 'made')
+                with self.assertRaises(FileExistsError):
+                    build.fresh_folder(chain, 'made')
+                os.symlink(str(folder), 'linked', dir_fd=chain)
+                with self.assertRaises(FileExistsError):
+                    build.fresh_folder(chain, 'linked')
+            finally:
+                os.close(chain)
+            made = folder / 'a/new/deeper/made'
+            try:
+                build.write_new(descriptor, 'one.json', '{}\n')
+                self.assertEqual((made / 'one.json').read_text(), '{}\n')
+                self.assertEqual((made / 'one.json').stat().st_mode & 0o777, 0o600)
+                with self.assertRaises(FileExistsError):
+                    build.write_new(descriptor, 'one.json', 'again\n')
+                (made / 'link.json').symlink_to(target)
+                with self.assertRaises(FileExistsError):
+                    build.write_new(descriptor, 'link.json', 'through the link\n')
+            finally:
+                os.close(descriptor)
+            self.assertEqual(target.read_text(), 'untouched\n')
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_the_state_record_is_replaced_never_rewritten_in_place(self):
+        """An interruption while the record is written leaves the previous record whole: a new record is written to a
+        temporary file, flushed to disk, then renamed over the old one."""
+        build = load_build()
+        folder = Path(tempfile.mkdtemp(prefix='views-record-'))
+        try:
+            path = folder / 'views-build.json'
+            build.write_record(path, {'step': 1})
+            first = path.stat().st_ino
+            build.write_record(path, {'step': 2})
+            self.assertNotEqual(path.stat().st_ino, first, 'the record was rewritten in place')
+            with self.assertRaises(TypeError):
+                build.write_record(path, {'step': object()})
+            self.assertEqual(json.loads(path.read_text()), {'step': 2})
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), ['views-build.json'])
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    @unittest.skipUnless(shutil.which('Xvfb') and shutil.which('xdotool'), 'needs Xvfb and xdotool')
+    def test_the_display_is_recorded_before_it_starts_and_owned_after(self):
+        """The build records its display (number, lock file, cookie file) before it starts Xvfb, and Xvfb carries the
+        build's id from its first moment, so an interrupted build's server is always found. Once it runs, the record
+        names its pid, start time and command line, and only that server counts as the build's display."""
+        build = load_build()
+        wrapper_folder = Path(tempfile.mkdtemp(prefix='views-xvfb-'))
+        wrapper = wrapper_folder / 'Xvfb'
+        wrapper.write_text('#!/bin/sh\n# What the record says at the moment the server starts, then the real server.\n'
+                           'cp "$VIEWS_BUILD_SCRATCH/views-build.json" "$VIEWS_BUILD_SCRATCH/seen-at-launch.json"\n'
+                           'echo "$VIEWS_BUILD_ID" > "$VIEWS_BUILD_SCRATCH/id-at-launch"\n'
+                           f'exec {shutil.which("Xvfb")} "$@"\n')
+        wrapper.chmod(0o755)
+        stage = None
+        try:
+            stage = build.Stage()
+            stage.start_display(program=str(wrapper))
+            seen = json.loads((stage.scratch / 'seen-at-launch.json').read_text())
+            self.assertEqual((stage.scratch / 'id-at-launch').read_text().strip(), stage.build)
+            planned = seen['xvfb']
+            self.assertEqual(planned['display'], stage.display)
+            self.assertEqual(planned['lock'], f'/tmp/.X{stage.display[1:]}-lock')
+            self.assertEqual(planned['auth'], str(stage.scratch / 'x/auth'))
+            self.assertIsNone(planned['pid'])
+            record = json.loads(stage.state.read_text())
+            server = record['xvfb']
+            self.assertEqual(server['pid'], stage.xvfb.pid)
+            self.assertEqual(process_identity(server['pid']), {k: server[k] for k in ('pid', 'start', 'cmdline')})
+            self.assertIn('-auth', server['cmdline'])
+            environ = {key: value for key, value in stage.env.items() if key != 'WAYLAND_DISPLAY'}
+            environ.update(DISPLAY=stage.display, WORKBENCH_VIRTUAL_DISPLAY=stage.display, XAUTHORITY=server['auth'])
+            self.assertIsNone(build.display_problem(stage.scratch, server, environ))
+            self.assertIsNotNone(build.display_problem(stage.scratch, dict(server, start=server['start'] + 1), environ))
+            self.assertIsNotNone(build.display_problem(stage.scratch, server, dict(environ, XAUTHORITY='/nowhere')))
+            # The display's clients (the readiness probe, xdotool, ffmpeg) carry the build's markers: a client stalled
+            # when the build is killed is listed by the build's own marker scan, which --cleanup reports.
+            clients = stage.client_env()
+            self.assertEqual(clients.get('VIEWS_BUILD_ID'), stage.build)
+            self.assertEqual(clients.get('WORKBENCH_STAGE'), str(stage.home))
+            self.assertEqual((clients['DISPLAY'], clients['XAUTHORITY']), (stage.display, server['auth']))
+            stalled = started(['sleep', '600'], 'sleep', env=clients)
+            try:
+                self.assertIn(stalled.pid, [pid for pid, _ in build.marked(stage.build, stage.home)])
+            finally:
+                stop_all([stalled])
+        finally:
+            if stage:
+                self.assertEqual(stage.close(), [])
+                shutil.rmtree(stage.scratch, ignore_errors=True)
+            shutil.rmtree(wrapper_folder, ignore_errors=True)
+
+    def test_a_safety_problem_at_cleanup_fails_the_build_and_publishes_nothing(self):
+        build = load_build()
+        out = Path(tempfile.mkdtemp(prefix='views-publish-'))
+        try:
+            self.assertEqual(build.publish(out, '<html></html>', {'bytes': 13}, ['trapped: notify-send']), 1)
+            self.assertEqual(sorted(p.name for p in out.iterdir()), [])
+            self.assertEqual(build.publish(out, '<html></html>', {'bytes': 13}, []), 0)
+            self.assertEqual(sorted(p.name for p in out.iterdir()), ['index.html', 'views.json'])
+            record = json.loads((out / 'views.json').read_text())
+            self.assertEqual(record['html_sha256'], hashlib.sha256(b'<html></html>').hexdigest())
+        finally:
+            shutil.rmtree(out, ignore_errors=True)
+
+    def test_cleanup_reports_what_an_interrupted_build_left_and_touches_nothing(self):
+        """build.py --cleanup STATE is a report: it names the recorded tmux socket, every process carrying the build id
+        and the scratch folder, says what a person would stop and remove, exits non-zero, and signals and removes
+        nothing."""
+        build, scratch = scratch_of_a_build()
+        tmux_dir = scratch / 'test-safety/tmux'
+        tmux_dir.mkdir(mode=0o700, parents=True)
+        env = {key: value for key, value in os.environ.items() if key not in ('DISPLAY', 'TMUX', 'TMUX_PANE')}
+        env['TMUX_TMPDIR'] = str(tmux_dir)
+        socket = f'views-{build[:6]}'
+        processes = []
+        try:
+            subprocess.run(['tmux', '-L', socket, '-f', '/dev/null', 'new-session', '-d', 'sleep 600'], env=env, check=True,
+                           capture_output=True, stdin=subprocess.DEVNULL)
+            stray = started(['sleep', '600'], 'sleep', env=dict(env, VIEWS_BUILD_ID=build))
+            processes.append(stray)
+            state = scratch / 'views-build.json'
+            state.write_text(json.dumps(interrupted_record(build, scratch, tmux_tmpdir=str(tmux_dir))))
+            code, said = run_build('--cleanup', str(state))
+            self.assertEqual(code, 1, said)
+            self.assertIn('nothing is signalled or removed', said)
+            self.assertRegex(said, rf'verified, present: tmux socket {socket}\b')
+            self.assertRegex(said, rf'verified, running: pid {stray.pid}\b')
+            self.assertRegex(said, rf'would stop[^\n]*pid {stray.pid}\b')
+            self.assertRegex(said, r'would remove[^\n]*' + re.escape(str(scratch)))
+            time.sleep(0.5)
+            alive = subprocess.run(['tmux', '-L', socket, 'list-sessions'], env=env, capture_output=True)
+            self.assertEqual(alive.returncode, 0, 'the report stopped the tmux server')
+            self.assertIsNone(stray.poll(), 'the report signalled a process')
+            self.assertTrue(state.exists(), 'the report removed the scratch folder')
+        finally:
+            subprocess.run(['tmux', '-L', socket, 'kill-server'], env=env, capture_output=True)
+            stop_all(processes)
+            shutil.rmtree(scratch, ignore_errors=True)
+
+    def test_cleanup_reports_a_reused_pid_as_gone(self):
+        """The recorded Xvfb pid now belongs to another process of the same name (another start time): the recorded
+        server has ended, so the report lists it as gone, names the later process, and gives no advice to stop it."""
+        build, scratch = scratch_of_a_build()
+        processes = []
+        try:
+            reused = started(['bash', '-c', 'exec -a Xvfb sleep 600'], 'Xvfb')
+            processes.append(reused)
+            now = process_identity(reused.pid)
+            server = {'display': ':54321', 'lock': '/tmp/.X54321-lock', 'auth': str(scratch / 'x/auth'),
+                      'pid': reused.pid, 'start': now['start'] - 1, 'cmdline': now['cmdline']}
+            state = scratch / 'views-build.json'
+            state.write_text(json.dumps(interrupted_record(build, scratch, xvfb=server)))
+            code, said = run_build('--cleanup', str(state))
+            self.assertEqual(code, 1, said)   # its scratch folder remains
+            self.assertRegex(said, rf'gone: Xvfb pid {reused.pid}: [^\n]*another process')
+            self.assertNotRegex(said, rf'(running|would stop)[^\n]*\b{reused.pid}\b')
+            time.sleep(0.5)
+            self.assertIsNone(reused.poll(), 'a process the build did not start was signalled')
+        finally:
+            stop_all(processes)
+            shutil.rmtree(scratch, ignore_errors=True)
+
+    def test_cleanup_gives_no_stop_advice_for_a_zombie(self):
+        """A recorded builder that has exited but not been collected (state Z) has ended: there is nothing to stop."""
+        build, scratch = scratch_of_a_build()
+        zombie = started(['sleep', '1'], 'sleep')
+        try:
+            builder = process_identity(zombie.pid)
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:   # never polled, so it stays a zombie until stop_all() collects it
+                stat_line = Path(f'/proc/{zombie.pid}/stat').read_text()
+                if stat_line[stat_line.rindex(')') + 2:].split()[0] == 'Z':
+                    break
+                time.sleep(0.05)
+            else:
+                self.fail('the process never became a zombie')
+            state = scratch / 'views-build.json'
+            state.write_text(json.dumps(interrupted_record(build, scratch, builder=builder)))
+            code, said = run_build('--cleanup', str(state))
+            self.assertEqual(code, 1, said)   # its scratch folder remains
+            self.assertRegex(said, rf'gone: builder pid {zombie.pid}: [^\n]*nothing to stop')
+            self.assertNotRegex(said, rf'(running|would stop|inspect)[^\n]*\b{zombie.pid}\b')
+            self.assertRegex(said, r'would remove[^\n]*' + re.escape(str(scratch)))
+        finally:
+            stop_all([zombie])
+            shutil.rmtree(scratch, ignore_errors=True)
+
+    def test_cleanup_gives_no_removal_advice_while_something_cannot_be_inspected(self):
+        """A tmux socket the report cannot look at (its folder denies access) is "could not inspect", never "gone", and
+        while it is so the report advises removing nothing."""
+        build, scratch = scratch_of_a_build()
+        tmux_dir = scratch / 'test-safety/tmux'
+        locked = tmux_dir / f'tmux-{os.getuid()}'
+        locked.mkdir(mode=0o700, parents=True)
+        try:
+            locked.chmod(0)
+            state = scratch / 'views-build.json'
+            state.write_text(json.dumps(interrupted_record(build, scratch, tmux_tmpdir=str(tmux_dir))))
+            code, said = run_build('--cleanup', str(state))
+            self.assertEqual(code, 1, said)
+            self.assertRegex(said, rf'could not inspect: tmux socket views-{build[:6]}\b')
+            self.assertNotRegex(said, rf'gone: tmux socket views-{build[:6]}\b')
+            self.assertNotIn('would remove', said)
+            self.assertIn('no removal advice', said)
+        finally:
+            locked.chmod(0o700)
+            shutil.rmtree(scratch, ignore_errors=True)
+
+    def test_cleanup_calls_a_record_invalid_unless_it_is_its_own(self):
+        """A record must be a readable regular file (a FIFO is refused at once, never waited on), live in the canonical
+        scratch folder it names, be named after its own build id, and hold every field with its type (a builder with
+        its pid, start time and command line; the sockets a list of names): otherwise the report says it is invalid,
+        gives no advice and exits 2. A builder still running is reported. Nothing is ever removed."""
+        first, mine = scratch_of_a_build()
+        second, other = scratch_of_a_build()
+        third, piped = scratch_of_a_build()
+        copied = Path(tempfile.mkdtemp(prefix='views-copied-')) / 'views-build.json'
+        try:
+            record = interrupted_record(first, mine)
+            unnamed = {key: value for key, value in record.items() if key != 'builder'}
+            cases = [('another build\'s scratch', mine / 'views-build.json', interrupted_record(second, other), 2),
+                     ('a scratch named after another build', other / 'views-build.json', interrupted_record(first, other), 2),
+                     ('no builder named', mine / 'views-build.json', unnamed, 2),
+                     ('a builder without its identity', mine / 'views-build.json', dict(record, builder={}), 2),
+                     ('a builder without its start time', mine / 'views-build.json',
+                      dict(record, builder={k: v for k, v in record['builder'].items() if k != 'start'}), 2),
+                     ('sockets that are no list', mine / 'views-build.json', dict(record, sockets=None), 2),
+                     ('sockets that are no names', mine / 'views-build.json', dict(record, sockets=[3]), 2),
+                     ('a socket left out', mine / 'views-build.json', dict(record, sockets=record['sockets'][:2]), 2),
+                     ('no sockets at all', mine / 'views-build.json', dict(record, sockets=[]), 2),
+                     ('a socket named twice', mine / 'views-build.json',
+                      dict(record, sockets=record['sockets'] + record['sockets'][:1]), 2),
+                     ('no xvfb field', mine / 'views-build.json',
+                      {key: value for key, value in record.items() if key != 'xvfb'}, 2),
+                     ('an Xvfb pid without its identity', mine / 'views-build.json',
+                      dict(record, xvfb={'display': ':54321', 'lock': '/tmp/.X54321-lock', 'auth': 'a', 'pid': 1}), 2),
+                     ('outside its scratch folder', copied, record, 2),
+                     ('not JSON', mine / 'views-build.json', None, 2),
+                     ('a builder still running', mine / 'views-build.json',
+                      dict(record, builder=process_identity(os.getpid())), 1)]
+            for why, path, content, expected in cases:
+                with self.subTest(why):
+                    path.write_text('{"build": ' if content is None else json.dumps(content))
+                    code, said = run_build('--cleanup', str(path), timeout=60)
+                    self.assertEqual(code, expected, said)
+                    if expected == 2:
+                        self.assertIn('invalid', said)
+                        self.assertNotIn('would', said, 'advice from an invalid record')
+                        self.assertNotIn('Traceback', said)
+                    else:
+                        self.assertIn(f'verified, running: builder pid {os.getpid()}', said)
+                    self.assertTrue(mine.exists() and other.exists(), said)
+            os.mkfifo(piped / 'views-build.json')
+            code, said = run_build('--cleanup', str(piped / 'views-build.json'), timeout=30)
+            self.assertEqual(code, 2, said)
+            self.assertIn('invalid', said)
+        finally:
+            for folder in (mine, other, piped, copied.parent):
+                shutil.rmtree(folder, ignore_errors=True)
+
+    def test_a_timed_out_build_reports_what_its_cleanup_did(self):
+        """The suite's own timeout handler: the failure carries the cleanup report's real exit status and words."""
+        fake = Path(tempfile.mkdtemp(prefix='views-timeout-'))
+        try:
+            (fake / 'docs/views').mkdir(parents=True)
+            (fake / 'docs/views/build.py').write_text(
+                'import sys, time\n'
+                'if "--cleanup" in sys.argv:\n'
+                '    print("cleanup could not stop everything")\n'
+                '    sys.exit(3)\n'
+                'print("VIEWS-BUILD-STATE: /nonexistent/views-build.json", flush=True)\n'
+                'time.sleep(600)\n')
+            with self.assertRaises(AssertionError) as caught:
+                run_build('--check', repo=fake, timeout=3)
+            message = str(caught.exception)
+            self.assertIn('exit 3', message)
+            self.assertIn('cleanup could not stop everything', message)
+            self.assertNotIn('was cleaned up', message)
+        finally:
+            shutil.rmtree(fake, ignore_errors=True)
+
+    # --- drift ---------------------------------------------------------------------------------------------------------
+    def test_the_dialogs_record_the_display_code_among_their_inputs(self):
+        """tests/support.py stages the home the dialogs open in and sets their environment: a change there marks the
+        dialog pictures as stale."""
+        self.assertIn('tests/support.py', load_build().INPUT_GROUPS['dialogs'])
+        self.assertIn('tests/support.py', self.record['inputs']['dialogs'])
+
+    def test_check_matches_the_code(self):
+        """build.py --check: the page's digest, the inputs of every view, and the tmux views (labels, menu rows, colours),
+        relay texts, clipboard words and installed memory, rebuilt from this checkout, equal what views.json recorded."""
+        code, said = run_build('--check')
+        self.assertEqual(code, 0, said[-4000:])
+        self.assertRegex(said, r'views --check: 0 difference')
+        self.assertNotIn('SAFETY:', said)
+
+    def test_a_changed_producer_fails_check(self):
+        """A copy of this checkout with five producers changed: a menu label, a palette colour, a relay text, the
+        clipboard's search hint and the memory layout. --check names each."""
+        scratch = Path(tempfile.mkdtemp(prefix='views-drift-'))
+        copy = scratch / 'repo'
+        try:
+            shutil.copytree(REPO, copy, symlinks=True, ignore=shutil.ignore_patterns('.git', '.scratch', '.claude',
+                                                                                     '__pycache__'))
+            time_colour = re.search(r"^TIME = '(#[0-9a-f]{6})'", (copy / 'payload/workspace/palette.py').read_text(),
+                                    re.M)[1]
+            nudged = time_colour[:-1] + ('0' if time_colour[-1] != '0' else '1')   # one step off the palette's blue
+            edits = [('payload/workspace/menu.py', "Row('Copy everything', do='copy-all')",
+                      "Row('Copy all the output', do='copy-all')"),
+                     ('payload/workspace/palette.py', f"TIME = '{time_colour}'", f"TIME = '{nudged}'"),
+                     ('payload/agents/lib/wb_relay/legacy/pair_text.py', 'Never message just to acknowledge',
+                      'Never write just to acknowledge'),
+                     ('payload/clipboard/clipboard-list@linux-terminal-agents-workbench/extension.js',
+                      "hint_text: 'Type to search…'", "hint_text: 'Search your copies…'")]
+            for path, old, new in edits:
+                text = (copy / path).read_text()
+                self.assertIn(old, text, path)
+                (copy / path).write_text(text.replace(old, new, 1))
+            (copy / 'templates/memory/rules/zz-sample-rule.md').write_text('# A sample rule\n\nOnly in this copy.\n')
+            code, said = run_build('--check', repo=copy)
+            self.assertEqual(code, 1, said[-4000:])
+            for fact in ('facts.menu', 'facts.views.menu-first', 'facts.palette', 'facts.texts.golden',
+                         'facts.clipboard', 'facts.memory'):
+                self.assertIn(fact, said, f'{fact} not reported')
+            for path in ('payload/workspace/menu.py', 'payload/workspace/palette.py', 'pair_text.py', 'extension.js',
+                         'zz-sample-rule.md'):
+                self.assertRegex(said, r'input changed: [^\n]*' + re.escape(path), f'{path} not reported as an input')
+            self.assertNotIn('SAFETY:', said)
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+
+
+def load_build():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('views_build', VIEWS / 'build.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def support_palette_rose():
+    return load_build().palette.ROLES['you']
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

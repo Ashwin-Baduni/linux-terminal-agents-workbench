@@ -1,0 +1,33 @@
+# The views deck is generated from the code, never drawn
+
+- Status: accepted
+- Date: 2026-12-13
+- Applies to: `docs/views/build.py`, `docs/views/index.html`, `docs/views/views.json`, `tests/views/test_views.py`
+- Enforced by: `tests/run.py views` (`build.py --check`, the inventory, the page's size and producers), `scripts/check-public.py`, `scripts/check-clock.py`, review
+
+## Decision
+
+Every view in `docs/views/index.html` is either captured from this checkout's real programs (tmux on a private server, dialogs on a private virtual display) or rendered by its real code (relay texts, the menu tree, the palette). `views.json` names the code behind each view, and `build.py --check` fails when the labels, menu rows, colours or texts the code produces differ from the deck.
+
+## Why
+
+The README's animated demos are drawn by hand from copied labels and colours, and they have drifted from the real UI before (the dialogs' selected row was drawn rose while the real one showed white words). The owner asked for one deck that shows every view exactly as it is, for anyone reading the repository.
+
+## Options considered
+
+- **Chosen:** capture and render from the code at build time, with a fast check against the code. The deck changes only when the code does, and a stale deck fails a suite.
+- **Rejected:** hand-drawn SVG like `docs/media/make_demos.py`: it copies labels and colours and drifts silently.
+- **Rejected:** photographs of the owner's desktop: they would show private paths, names and agents, and cannot be rebuilt by anyone else.
+
+## Consequences
+
+- Where the real program cannot run safely or publicly, the deck shows a stand-in and says so on the slide: the agents' own screens, the Directory (the Yazi snap keeps its data in the real home), and the machine behind the usage and jobs tabs: htop and agent-budget run in a bwrap sandbox of a sample machine whose /proc and /sys readings (CPUs, load, uptime, memory), host name, user and clock are fixtures, and watch's title line and nvidia-smi are stand-ins, so no reading of the machine that builds the page reaches it. The clipboard list is rendered from the extension's own stylesheet, labels and functions, since a capture needs a throwaway GNOME Shell. The memory slide shows the `~/ai-memory` an installation into a scratch home leaves.
+- A change to a label, a menu row, a colour, a relay text, the clipboard's words, the installed memory or any file a view is made from needs `python3 docs/views/build.py` and a new commit of the deck; `tests/run.py views` says so. `views.json` records the page's digest and the digest of every input file of every view.
+- The builder's helpers (`--inside`) refuse to run outside the build's own stage, socket and display; a safety problem at the build's own cleanup fails the build and nothing is written.
+- Each build has an id, carried by its scratch folder's name, its tmux sockets, its record (`views-build.json` in the scratch folder, replaced whole on every change, read without following a link or waiting on a FIFO) and the environment of everything it starts, the display's clients included. Its Xvfb is recorded (display, lock file, cookie file) before it starts and admits only clients holding the build's cookie; the dialog helper runs only on the server the record names (pid, start time, command line, display lock). The relay fixture's folders are opened through descriptors without following a link, its own folder is made new, and each file is created exclusively.
+- `build.py --cleanup STATE` only reports, by the integration owner's decision for v3.0.4: stopping a process or removing a folder from a record left by a killed build always leaves a window in which a pid or a folder is no longer the build's. The report first checks the record alone: every field with its type, the builder with its pid, start time and command line, the sockets a list of the build's names, the scratch folder canonical and named after the build id, the record inside it. An invalid record gets its diagnostics and no advice (exit 2). Otherwise each thing the record names falls in one of three groups: verified (a process still the recorded one by pid, start time and command line, or carrying the build's id; a socket file or folder that is there), gone (ended, a zombie, or a pid now used by a later process), or could not inspect. A person is advised to stop verified running processes only, and to remove the scratch folder only when nothing could not be inspected; the exit is 1 while anything is there or uncertain. It never signals a process or removes a folder. The build's own cleanup, inside its own lifetime, still stops what it started. The suites' timeout handler fails with the report.
+- The page stays under 1,000,000 bytes (the publication check's limit): terminal views are text, dialog pictures are 48-colour PNGs.
+
+## How to check
+
+`tests/run.py views`; `env -u DISPLAY -u TMUX -u TMUX_PANE WAYLAND_DISPLAY=no-screen python3 docs/views/build.py --check`; read `views.json` for each slide's producers and the inventory's exclusions.
