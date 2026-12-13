@@ -4,3 +4,7 @@
 
 __pycache__/
 *.pyc
+
+# Scratch work and agents' worktrees stay out of every clone (docs/standards/process.md, Publication).
+/.scratch/
+/.claude/worktrees/

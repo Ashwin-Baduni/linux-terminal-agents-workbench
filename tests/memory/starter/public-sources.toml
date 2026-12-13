@@ -368,4 +368,4 @@ sha256 = "8b4fc4a05e31c12a6d1f53e6b55eac9ff16dc3efe3a60b3ef3aa8569e1a03027"
 [[source]]
 path = "templates/memory/rules/workbench-development.md"
 origin = "written"
-sha256 = "344c406a0b17dce46ee38c39a13aa4855f998940208a0fe524c4ad5a1e989de4"
+sha256 = "2a65c3b2d37400030b6894a2648a50f37fc3c4137da33b112cc94d766305fdcf"

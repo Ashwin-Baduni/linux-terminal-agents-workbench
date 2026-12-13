@@ -200,6 +200,70 @@ class MadeUpRepository(unittest.TestCase):
                       self.fixture.warnings())
 
 
+class Packages(unittest.TestCase):
+    """Imports of the two library packages (wb_relay, wb_workspace) are edges like any other: each probe adds one line
+    to a copy of this checkout and must fail; the relay's import of the Workspace's public api stays allowed."""
+    PROBES = {
+        'the Workspace package imports the relay package': ('payload/workspace/lib/wb_workspace/hooks.py',
+                                                            'from wb_relay import system as relay_system\n'),
+        'the Workspace package imports a relay module inside a function': (
+            'payload/workspace/lib/wb_workspace/hooks.py', 'def _probe():\n    import wb_relay.protocol.policy\n'),
+        'the Workspace imports the relay command line': ('payload/workspace/lib/wb_workspace/hooks.py', 'import wb_relay.cli\n'),
+        'the palette imports the Workspace package': ('payload/workspace/palette.py', 'import wb_workspace.api\n'),
+        'the relay imports a private Workspace module': ('payload/agents/lib/wb_relay/panes.py',
+                                                         'from wb_workspace import restore\n'),
+        'the relay imports Workspace storage': ('payload/agents/lib/wb_relay/system.py', 'from wb_workspace import storage\n'),
+        'agent-budget imports the relay package': ('payload/agents/bin/agent-budget', 'import wb_relay\n'),
+        'the installer imports the relay runtime': ('installer/engine.py', 'import wb_relay.runtime\n'),
+        'control: the palette imports menu.py by name': ('payload/workspace/palette.py', 'import menu\n'),
+        'control: the palette names the relay state folder': ('payload/workspace/palette.py',
+                                                              "X = '~/.local/state/agent-pair/status.json'\n"),
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        import shutil
+        cls.folder = tempfile.TemporaryDirectory(prefix='boundaries-copy-')
+        cls.root = Path(cls.folder.name)
+        cls.files = architecture.repository_files(REPO)
+        for name in cls.files:
+            if (REPO / name).is_file():
+                (cls.root / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(REPO / name, cls.root / name)
+        cls.arch, cls.manifest = architecture.load(cls.root), load_manifest(cls.root)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.folder.cleanup()
+
+    def failures(self):
+        verdicts, findings = check_boundaries.check(self.root, files=self.files, arch=self.arch, manifest=self.manifest)
+        return ([f'{e.source}->{e.target} ({e.kind}) at {e.where}: {why}' for level, e, why in verdicts if level == 'FAIL']
+                + [f.text for f in findings if f.level == 'FAIL']), [f.text for f in findings if f.level == 'WARN']
+
+    def test_every_probe_fails_and_the_copy_is_clean_without_one(self):
+        clean, warnings = self.failures()
+        self.assertEqual(clean, [])
+        self.assertFalse([w for w in warnings if 'relay declares a import edge to workspace' in w], warnings)
+        for what, (name, line) in self.PROBES.items():
+            with self.subTest(what):
+                path = self.root / name
+                before = path.read_text()
+                try:
+                    path.write_text(before + '\n' + line)
+                    found, _ = self.failures()
+                finally:
+                    path.write_text(before)
+                self.assertTrue(found, what)
+
+    def test_the_relay_may_import_the_workspaces_public_api(self):
+        verdicts, _ = check_boundaries.check(self.root, files=self.files, arch=self.arch, manifest=self.manifest)
+        allowed = [(level, why) for level, e, why in verdicts
+                   if (e.source, e.target, e.kind) == ('relay', 'workspace', 'import')]
+        self.assertTrue(allowed)
+        self.assertEqual({level for level, _ in allowed}, {'ok'}, allowed)
+
+
 class ThisCheckout(unittest.TestCase):
     def test_no_failures(self):
         verdicts, findings = check_boundaries.check(REPO)

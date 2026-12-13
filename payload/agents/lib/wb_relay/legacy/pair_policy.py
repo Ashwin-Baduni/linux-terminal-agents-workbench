@@ -30,6 +30,7 @@ class PairPolicy(RelayView):
     REVIVED = ('Back after the workspace closed: both agents are on their conversations again, and the relay is paused',
                '', 'right-click → Pairing agents → Relay controls → Resume when you are ready')
     OWN_CONTROLS = frozenset()
+    SKIPS = True   # Skip the coder's outstanding report: only these rules have rounds (agent-pair skip checks it)
 
     def __init__(self, relay):
         super().__init__(relay)

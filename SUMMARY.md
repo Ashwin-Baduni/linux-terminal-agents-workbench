@@ -12,7 +12,7 @@ The workbench has a sanitized source tree, a working installer and rollback, doc
 - [Every text the relay types into an agent](docs/relay-texts.md), word for word, for two and four agents. It is generated from the relay's code and checked by a test.
 - [A views deck](docs/views/index.html): every view in one story-deck, captured from the real programs on a private tmux server and a private virtual display, or rendered by the real code (relay texts, the menu tree, the palette). The agents' screens and the Directory are stand-ins, the usage and jobs tabs run on a sample machine (fixtures for every reading and the clock), the clipboard list is rendered from its own stylesheet and functions, and the memory slide shows what an installation leaves; each slide says which. The menus, the dialogs and the relay's tabs answer the pointer and the keys: each dialog is drawn live from the spec the code gave it, beside its photograph, and each menu row is the row the code built, laid over its capture. `docs/views/build.py --check` (suite `views`) fails when the deck no longer matches the code; `tests/views/browser_check.py` drives every click and key path in headless Firefox and Chromium, by hand.
 - The Super+V clipboard history (version 2: search, a full preview and colour-coded ages) and the selected GNOME theme and dock settings.
-- Faster tests and CI: `tests/run.py --changed` runs only the suites a change needs (with `--dry-run` it says which and why), `--shards 4` splits the relay suite over four isolated processes, the runner ends whatever a suite started, also when it is stopped, and a GitHub Actions workflow runs the repository checks and the quick suites on every push.
+- Faster tests, all on your own machine (nothing runs on GitHub): `tests/run.py --changed` runs the suites whose inputs a change touches while you work, and `tests/run.py --changed --wide`, which contains it, runs once before a release (with `--dry-run` either says which and why). `--shards 4` splits the relay suite over four isolated processes, and the runner ends whatever a suite started, also when it is stopped. `tools/ci/checks.py` runs the map, manifest, import-boundary and lint checks.
 - Component manifests, upstream licences, configuration merges, backups, conflict-aware rollback and publication checks. The relay's and the Workspace's Python packages install as whole generations switched in through one link, services restart only when a file they read changed, and the installer will not change what a running relay reads unless told to (`--force-while-relay-runs`).
 
 Personal notes, credentials, conversations, histories, machine tuning and account state are excluded. Existing memory is preserved apart from the one rules block. Agent permission and model choices stay as they are unless `--agent-policy full-access` is explicitly selected. Public installation reconstructs the machinery; restore your own memory from a separate private backup.
@@ -45,13 +45,14 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest offline run, on 2026-12-14 for "Official release v4", ran every suite the change reached (`tests/run.py --changed`) under the test-safety environment, with no safety problem. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
-- 1,356 tests passed in the single pass; its 22 failures came from the new brief texts and the default, were fixed, and their suites rerun green (620 passed, 0 failed);
+The latest offline run, on 2026-12-14 for "Official release v4.0.1", ran the wide selection once (`tests/run.py --changed --wide`, every suite, since the runner and the map changed) under the test-safety environment, then only the suites its fixes touched. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
+- 1,859 tests passed in the release run; its 8 failures were all in the release's new tests, were fixed, and their suites rerun (668 passed, 1 failed);
+- the one test still red is the new live test of Open on a wrapped path, whose menu does not appear in its narrow test pane although the right file is worked out; it is reported, not hidden;
 - 13 known relay faults failed as expected (the conformance suite records them in advance);
-- 4 tests skipped;
-- live trials on Claude Haiku 5.5: the pair passed, and the four passed once its checker accepted the model's wording.
+- `tools/ci/checks.py`, the colour and clock checks and the publication scan passed;
+- no live trial with real models was run for this release.
 
-The one skip that counts against release mode is `agent-budget`. It skips its exact checks while other jobs run, and it last ran in full on 2026-12-11. The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
+The skips that count against release mode are two network checks that need `WORKBENCH_ONLINE=1` (the official CLI installers and the OpenCode proxy), and `agent-budget` when other jobs run (it ran in full in this release). The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
 
 Sign-ins and a pair of authenticated agents still need your accounts. Hardware-specific display and voice behavior were not tested in the VM. Only Ubuntu 26.04, GNOME 50, Wayland and amd64 are currently accepted for a real install.
 
@@ -71,10 +72,14 @@ These are known and not fixed yet:
 - The palette does not reach desktop notifications, window titles, what you type into an agent's chat, or the older forms with drop-down lists (the New pair window form).
 - The relay conformance suite (`tests/relay/conformance/`) records 13 known relay faults as expected failures (22 in v3.0.1; v3.0.2 fixed nine). Among them: an inbox blocked by a failed message is not reported to anyone after you take over, a stale compaction reminder, and repair notes queued behind ordinary mail. They are fixed in the coming relay releases, and each case then turns into an ordinary pass.
 - A relay started before v3.0.2 keeps naming the role files it writes to `~/.local/share/agent-pair/relay-controls/`; only relays started since name the installed copies in `~/ai-memory/relay-controls/v3/four/`.
-- [The relay texts page](docs/relay-texts.md) still shows the legacy texts only, and a version 4 pair started from the menu does not show the one-time example of its new words. Both come with the default switch, which is now the one line `DEFAULT_NEW = '4'` in `selection.py`.
 - A sealed OpenCode sandbox still sees `~/.local/state/agent-pair/briefs` read-only, as a legacy one does. It holds every OpenCode member's brief on the machine.
 - The test runner cannot clean up after a SIGKILL: what its suite had started keeps running. A helper that leaves its process group and clears its environment cannot be found either; it is listed as left alone.
-- The CI workflow has been checked by simulation (its steps tried in an Ubuntu 26.04 container, and a test that parses it) until its first real run on GitHub.
-- CI's publication check leaves out one known finding, the author address of the old merge commit `3b113f3baa`, which stays in the published history. It is matched by commit and kind and counted, so the same fault anywhere else still fails.
+- The publication check `tools/ci/public_check.py` leaves out one known finding, the author address of the old merge commit `3b113f3baa`, which stays in the published history. It is matched by commit and kind and counted, so the same fault anywhere else still fails.
+- The run loop every relay shares, version 4 included, still sits in the package folder `wb_relay/legacy/`, and the older engines (the legacy pair, four agents under versions 2 and 3) have no retirement date.
+- Each existing conformance scenario is written for one shape; nothing forces a twin for the other. The tests added in v4.0.1 run on both.
+- No live trial with real models was run for v4.0.1; its relay changes are covered by offline tests only.
+- The live test of right-click Open on a path wrapped in a narrow pane (`test_menu_live.py`) fails: the right file is worked out and stored, but the tmux menu does not appear in that test setup, for a reason not found yet.
+- Most right-click actions are tested as menu rows, not as actions; Open is the exception since v4.0.1.
+- Rolling back from v4.0.1 to v4 is not promised for a relay that is running: v4 cannot reopen a relay saved by v4.0.1 (the other way round works).
 
 The relay's other known limitations are listed in [using the workspace](docs/workspace.md).

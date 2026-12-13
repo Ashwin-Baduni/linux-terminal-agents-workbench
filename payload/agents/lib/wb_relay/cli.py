@@ -97,6 +97,13 @@ def told_once(directory):
         tell_once(sys.stderr)
 
 
+def refuse_skip(directory):
+    """Skip is a control of the older pair's rounds only: for any other relay it is refused before anything is queued."""
+    if not getattr(policy_for(read_json(Path(directory) / 'config.json', {}) or {}), 'SKIPS', False):
+        raise ValueError("This relay has no reports to skip: skip belongs to a pair under the older rules. "
+                         'Nothing was sent.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command')
@@ -239,6 +246,8 @@ def main():
             for spec, label in choices():
                 print(f'{spec:32} {label}')
         elif args.command in ('pause', 'resume', 'skip', 'stop'):
+            if args.command == 'skip':
+                refuse_skip(args.pair)
             send_control(args.pair, args.command)
         elif args.command == 'shutdown':
             if args.setting:
@@ -258,6 +267,8 @@ def main():
                 raise ValueError('An answer needs --text-file with the text.')
             if args.question is not None and args.name != 'answer':
                 raise ValueError('--question goes with answer only.')
+            if args.name == 'skip':
+                refuse_skip(args.pair)
             if args.question is not None and not policy_for(read_json(Path(args.pair) / 'config.json', {})).NUMBERED_QUESTIONS:
                 # A pair's or a version 2 four's adapter would drop the number and give the answer to the orchestrator.
                 raise ValueError("This relay's questions have no numbers (a pair, or four agents on version 2): "

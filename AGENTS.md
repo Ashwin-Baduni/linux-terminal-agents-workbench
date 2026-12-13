@@ -34,7 +34,7 @@ Each rule has an ID that checks, reviews and commit notes use.
 - **S13 Installing onto a machine.** Install only from this checkout, after its tests pass. Run `./install.sh --check` for the components you will install, read the plan, then run `--install`, then commit and push what you installed. Install a change that is not relay-compatible only when no relay is running. Never install onto the real home to test; use `--target-home`. Checked by review.
 - **S14 Visible agents only.** Nothing keeps an agent running without a window. Relay agents never start other agents or terminals, and panes are named `Agent N`. Checked by the Workspace and relay suites and review.
 - **S15 Keep earlier work.** Never overwrite or delete an earlier plan, record or result. A new direction is a new file, and a replaced decision is marked `superseded`. Checked by review.
-- **S16 No window on the real screen from an agent.** Never run a command that can open a window (a Workspace menu or dialog, relay controls, zenity, a GTK program, `xdg-open`, a browser) against the real display. Run it with `DISPLAY` unset and `WAYLAND_DISPLAY` naming no socket (`env -u DISPLAY WAYLAND_DISPLAY=no-screen <command>`), or on a virtual display you started. Unsetting `WAYLAND_DISPLAY` is not enough: GTK then falls back to the desktop's own socket. Checked by review.
+- **S16 No window nobody asked for.** An agent never opens a window on the real screen that nobody asked for: a test, a scripted run, a Workspace menu or dialog, relay controls or a relay picker, zenity, a GTK program. Run those with `DISPLAY` unset and `WAYLAND_DISPLAY` naming no socket (`env -u DISPLAY WAYLAND_DISPLAY=no-screen <command>`), or on a virtual display you started. Unsetting `WAYLAND_DISPLAY` is not enough: GTK then falls back to the desktop's own socket. Opening a finished result for the person who asked to see it (`xdg-open` on a page, picture or document) is allowed and expected. Checked by review.
 
 Working on a shared machine: run one shell action per command. Never chain a delete, and give it a literal path you have just listed. More in [process.md](docs/standards/process.md#working-on-a-shared-machine).
 
@@ -43,10 +43,12 @@ Working on a shared machine: run one shell action per command. Never chain a del
 ```bash
 tests/run.py --quick                  # every suite but the slow relay one, in a scratch home
 tests/run.py relay four safety conformance legacy-split   # when relay behaviour changes
-tests/run.py --changed --report <file>   # before a release: only the suites the change reaches, never full runs over and over (decision: test-what-changed)
+tests/run.py --changed                # while working: the suites whose inputs the change touches (decision: changed-two-selections)
+tests/run.py --changed --wide --report <file>   # before a release, once: the wide selection; never full runs over and over (decision: test-what-changed)
 scripts/check-colours.py              # S3, S4 (--self-test checks the check itself)
 scripts/check-clock.py                # S5
 scripts/check-public.py --history --patterns <private file outside the repo>   # S7
+tools/ci/checks.py                    # the map, the manifests, the import boundaries and lint (pinned ruff, through uvx)
 ./install.sh --check                  # what an install would change; S1 drift
 ```
 

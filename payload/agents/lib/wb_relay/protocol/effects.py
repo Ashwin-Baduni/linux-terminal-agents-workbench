@@ -5,7 +5,7 @@ Closure needs delivery (round 1, finding 3): a reply or result the loop check ho
 stays open with the held result attached until it is released. ACCEPT and CANCEL act on the exact item they name; a
 withdrawn request that was never typed is dropped, one already seen gets a note to stop. Nothing replaces anything
 implicitly: a new hand-off over an open plan needs the planner's confirmation."""
-from . import mail, notes, recovery, requests
+from . import mail, notes, recovery, requests, unattended
 from .types import Effect, Question, Timer
 
 
@@ -39,9 +39,7 @@ def send(st, topo, turn, effect, parent):
         mail.close_item(st, closes, 'answered', now)
     item = st.items.get(about) if about else None
     if item and item.holder == role:
-        st.incidents.pop(about, None)  # its holder moved it
-        if effect.get('how') in ('progress', 'update'):
-            item.progress = now
+        st.incidents.pop(about, None)  # its holder moved it (a report is new only when it reaches its reader: mail.started)
     return [Effect('sent', role, f'{kind} to the {to}' + (' (held: a loop)' if held else ''), item=about)] + said
 
 
@@ -84,6 +82,9 @@ def note(st, topo, turn, effect, parent):
 def ask(st, topo, turn, effect, parent, blocking=False):
     if not blocking and '?' not in effect['text']:
         return note(st, topo, turn, effect, parent)  # no question in it: kept as a note
+    stopped = unattended.stuck_again(st, turn.role, effect['text'], turn.now) if blocking else None
+    if stopped is not None:
+        return stopped  # on notice after its question expired under the shutdown
     number = st.next('question')
     st.questions[number] = Question(number, turn.role, effect['text'], blocking, turn.now)
     return [Effect('stuck' if blocking else 'question', turn.role, effect['text'], tone='problem')]
@@ -93,7 +94,8 @@ def wait(st, topo, turn, effect, parent):
     key = (turn.role, effect['item'])
     renewals = st.timers[key].renewals + 1 if key in st.timers else 0
     st.timers[key] = Timer(turn.role, effect['item'], turn.now + effect['seconds'], effect['reason'], renewals=renewals)
-    return [Effect('waiting', turn.role, f"{int(effect['seconds'] // 60)} minutes", item=effect['item'] or None)]
+    return ([Effect('waiting', turn.role, f"{int(effect['seconds'] // 60)} minutes", item=effect['item'] or None)]
+            + unattended.renewed(st, topo, turn.role, turn.wakes, effect['item'], turn.now))
 
 
 def done(st, topo, turn, effect, parent):

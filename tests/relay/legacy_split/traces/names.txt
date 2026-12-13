@@ -153,7 +153,7 @@ PROGRESS_ABOVE_WAIT 800
 PROGRESS_LEAD '(Progress on round {round}, written while the coder waits on its own work; its report comes later. Reply only if it needs something from you now; otherwise end with PAIR-WAIT.)\n\n'
 PUSH_NOTE '(Relay note: before you stop, make sure nothing is left that you can do without the human. Where a decision is missing, make it yourself, note it in a PAIR-NOTE: line and carry on. Only deleting things, spending money and pushing code need the human; leave those for later. If you still cannot go on, end with PAIR-STUCK again: {then}.)'
 PUSH_THEN {True: 'the relay then stops and the PC shuts down, and the human reads what is pending in the morning', False: 'the relay then pauses and tells the human'}
-PairPolicy class PairPolicy(RelayView) e3069e5d64488112
+PairPolicy class PairPolicy(RelayView) 57721fa58b8737c6
 Path class pathlib.Path
 QUESTION_NOTE 900
 QUESTION_REMINDERS (3600, 7200, 14400)
@@ -180,7 +180,7 @@ ROLES ('orchestrator', 'coder')
 ROLE_COLOURS {'orchestrator': (203, 166, 247), 'researcher': (108, 243, 220), 'auditor': (245, 196, 81), 'coder': (255, 168, 145), 'you': (255, 145, 200)}
 ROLE_HEX {'orchestrator': '#cba6f7', 'researcher': '#6cf3dc', 'auditor': '#f5c451', 'coder': '#ffa891', 'you': '#ff91c8'}
 RULES 2
-Relay class Relay(object) 5adf45dfa58d0d91
+Relay class Relay(object) 7667c7b772969a47
 RelayView class RelayView(object) 139a972d5c97b16b
 SANDBOX_HELP {True: 'Your partner ({other}) is sandboxed too, so put the NEED: in a PAIR-NOTE: line for the human.', False: 'Your partner ({other}) has full access and will answer.'}
 SANDBOX_OTHER "\nThe {role} ({other}) runs inside a sandbox: it sees only {folder}, with no sudo, drives, keys or browser, and its only network is its model gateway. A report line starting `NEED:` asks for something only you can do. Do it yourself (download, install, run a command) and put the result in {folder}, then tell it where. A file kept outside the folder may be there on purpose, because it is private or too big: do not copy it in just because it was asked for. Do the step that needs it yourself, or give a small harmless excerpt, or ask the human with PAIR-ASK. Never copy in anything private (keys, tokens, browser data, the memory folder): the folder's content goes to a third-party model. Never widen its network (`~/.config/opencode-sandbox/allowed-hosts`) unless the human said so; fetch things yourself instead. Its blocked requests are logged in `~/.local/state/opencode-sandbox/proxy.log`."
@@ -256,7 +256,7 @@ codex_models def 7046dc38ddcd4cff
 codex_server def a13735cb7704f375
 colour def 2ff7e5136a907211
 control_line def 3dfa798a74097689
-controls def fd8e44020368b267
+controls def ad3cd6a0ea945dce
 conversation def 68908c9273eca0c4
 create def a3d609f8ab4e2f7d
 describe def ffa9c6e8f401381a
@@ -298,7 +298,7 @@ join_locked def d7cfb3261c6126c8
 label_pair def def0ed631ea2f721
 last_line def 8fa49b27ce97f99a
 log_row def 08d037f897e44dbd
-main def 7b4b3987c05dfc38
+main def 04c9753c4d0fe522
 marker def eeb8e778eedd3f68
 markup def 6206209aeaa3930b
 memory_available def 0f7954aa90206749

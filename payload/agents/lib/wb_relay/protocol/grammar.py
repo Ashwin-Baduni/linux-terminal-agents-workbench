@@ -185,3 +185,21 @@ def seconds(span):
     for amount, unit in re.findall(r'(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b', span or '', re.I):
         total += float(amount) * {'h': 3600, 'm': 60, 's': 1}[unit[0].lower()]
     return total or None
+
+
+PAUSE_FIRST = re.compile(r'\s*PAIR[-_]PAUSE\b[.:!]?\s*(.*)', re.I | re.S)
+PAUSE_LAST = re.compile(r'\s*PAIR[-_]PAUSE[.!]?\s*', re.I)
+
+
+def pause_reason(text):
+    """What the human typed to a member asks for a pause: PAIR-PAUSE as its first line (the text after it is the
+    reason) or as its last line alone (the text before it is). The reason, '' when none was given; None when the text
+    asks for no pause. The one reading of it, for the protocol and the line the runtime adds to the human's text."""
+    text = (text or '').strip()
+    first = PAUSE_FIRST.fullmatch(text)
+    if first:
+        return first[1].strip()
+    lines = text.splitlines()
+    if lines and PAUSE_LAST.fullmatch(lines[-1]):
+        return '\n'.join(lines[:-1]).strip()
+    return None

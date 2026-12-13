@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 
-from .. import system
+from .. import shutdown as pc_shutdown, system
 from ..legacy.grammar import error_name, minutes
 from ..legacy.settings import ENDED_SECONDS, STUCK_SECONDS
 from ..system import Late
@@ -21,6 +21,7 @@ screen_error = Late(system, 'screen_error')
 screen_print = Late(system, 'screen_print')
 time = Late(system, 'time')
 tmux = Late(system, 'tmux')
+shutdown_plan = Late(pc_shutdown, 'shutdown_plan')
 
 TICK_EVERY = 5   # seconds between the protocol's clock ticks (its own timers run in minutes)
 LAUNCH_WAIT = 30   # seconds a launched member may take to report its start before the relay types its brief anyway
@@ -34,6 +35,7 @@ class Timers:
         relay.control()
         for watcher in relay.watchers:
             watcher.poll()
+        self.read_shutdown()
         relay.take_events(events, done)
         relay.restarts()
         self.not_started()
@@ -69,14 +71,22 @@ class Timers:
             if self.relay.attached.get(role) or role in self.up or time.monotonic() - self.relay.started > LAUNCH_WAIT:
                 self.side[role] = 'idle'
 
+    def read_shutdown(self):
+        """The PC-wide shutdown and when this period began, read before the step's events and tick and given to the
+        protocol, so a PAIR-STUCK and the tick of this step judge by the same switch (decision: question-under-shutdown)."""
+        plan = shutdown_plan()
+        on, since = bool(plan.get('on')), plan.get('since')
+        if ((since or 0.0) if on else None) == self.v4.state.shutdown:
+            return
+        self.apply(f'shutdown:{uuid.uuid4().hex}', 'shutdown', None, {'on': on, 'since': since},
+                   lambda: self.v4.shutdown_switch(on, since, time.time()), always=False)
+
     def tick(self):
         now = time.time()
         if now < self.next_tick or self.status['mode'] == 'stopped' or self.rec['held']:
             return
         self.next_tick = now + TICK_EVERY
-        shutdown = bool(self.status.get('shutdown'))
-        self.apply(f'tick:{uuid.uuid4().hex}', 'tick', None, {}, lambda: self.v4.tick(now, self.busy(), shutdown_on=shutdown),
-                   always=False)
+        self.apply(f'tick:{uuid.uuid4().hex}', 'tick', None, {}, lambda: self.v4.tick(now, self.busy()), always=False)
 
     # --- deliveries that started no turn --------------------------------------------------------------------------------
     def not_started_now(self, attempt, now):

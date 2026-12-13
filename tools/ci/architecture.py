@@ -89,6 +89,9 @@ class Architecture:
     exceptions: list
     run_everything: list
     raw: dict
+    always: list = field(default_factory=list)     # [selection] always: suites every narrow selection runs
+    readers: dict = field(default_factory=dict)    # [selection.readers]: glob -> test files that read it directly
+    inputs: dict = field(default_factory=dict)     # [selection.inputs]: suite -> globs of what it loads and runs
 
     def owners(self, path):
         """Every component whose paths or tests match a repository path (exactly one when the map is sound)."""
@@ -135,8 +138,12 @@ def load(repo=REPO):
                              where=e.get('where', ''), reason=e.get('reason', ''), until=e.get('until', ''),
                              record_only=bool(e.get('record_only', False)))
                   for e in raw.get('exception', [])]
+    chosen = raw.get('selection', {})
     return Architecture(components=components, exceptions=exceptions,
-                        run_everything=list(raw.get('run-everything', {}).get('paths', [])), raw=raw)
+                        run_everything=list(raw.get('run-everything', {}).get('paths', [])), raw=raw,
+                        always=list(chosen.get('always', [])),
+                        readers={glob: list(tests) for glob, tests in chosen.get('readers', {}).items()},
+                        inputs={suite: list(globs) for suite, globs in chosen.get('inputs', {}).items()})
 
 
 def shipped(repo=REPO):

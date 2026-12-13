@@ -1,6 +1,6 @@
 # CI runs on GitHub Actions: the repository checks and the quick suites, public, with no secret
 
-- Status: accepted
+- Status: superseded by [checks-run-locally](checks-run-locally.md) (2026-12-14: nothing runs on GitHub; the workflow and its test are removed)
 - Date: 2026-12-13
 - Applies to: `.github/workflows/ci.yml`, `tools/ci/public_check.py`, `tools/ci/checks.py`
 - Enforced by: `tests/run.py tooling` (`tests/repo/test_ci_workflow.py`, with actionlint where it is installed); review

@@ -1,20 +1,15 @@
 #!/usr/bin/env python3
-"""Open a right-clicked file reference, preserving its line and column. Paths with spaces work too: the menu also
-passes the clicked line and column, and clicked_reference() rebuilds the whole path from them (2026-12-09)."""
+"""Open a right-clicked file reference, preserving its line and column: the target the menu worked out when it opened
+and stored on the pane (read_click; a path with spaces, or one the pane wrapped onto two lines, included), so this
+opens exactly what the Open row named. A pane whose menu stored none is read now."""
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path.home() / '.local/share/workspace'))
-from workspace import clicked_reference, open_file, pane, tmux
+from workspace import open_file, read_click, tmux
 if __name__ == '__main__':
     target = sys.argv[1]
-    folder = pane(target)['cwd']
-
-    def option(name):
-        return tmux('display-message', '-p', '-t', target, '#{' + name + '}').stdout.rstrip('\n')
-
-    word, text_line, x = option('@clicked').strip(), option('@clicked_line'), option('@clicked_x').strip()
-    path, line, column = clicked_reference(word, text_line, x, folder)
-    if path.exists():
-        open_file(path, line, column)
+    found = read_click(target)
+    if found and found[0].exists():
+        open_file(*found)
     else:
-        tmux('display-message', '-t', target, 'Not found: ' + str(path))
+        tmux('display-message', '-t', target, 'Not found: ' + (str(found[0]) if found else 'nothing to open here'))

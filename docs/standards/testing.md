@@ -1,6 +1,6 @@
 # Testing
 
-Tests exercise this checkout, installed into a scratch home, and nothing else. They must never reach the real desktop, the real home, the owner's tmux sessions or the power button, even when a test is wrong or stops halfway. Decision: [tests-never-touch-the-desktop](../decisions/README.md).
+Tests exercise this checkout, installed into a scratch home, and nothing else. They must never reach the real desktop, the real home, the owner's tmux sessions or the power button, even when a test is wrong or stops halfway. Rule S6 in [AGENTS.md](../../AGENTS.md).
 
 ## Safety rules (pass or fail)
 
@@ -40,29 +40,30 @@ Most new tests belong in the logic layer. Add an end-to-end test only for what o
 
 ## Choosing and splitting a run
 
-- **`--changed [BASE]`** runs the suites of the components that own the files changed since BASE (default `origin/main`, from the merge base, uncommitted changes included) and of every component that uses them, through `manifests/architecture.toml`. A `[run-everything]` path or a file no component owns runs every suite. A component with no suite of its own runs `installer` and `repo`. A base git cannot resolve stops with exit 2 rather than guessing ([changed-selection-by-reverse-dependencies](../decisions/changed-selection-by-reverse-dependencies.md)).
-- **`--dry-run`** with `--changed` prints the chosen suites and why, and runs nothing.
+- **`--changed [BASE]`**, while you work, is the narrow selection for the files changed since BASE (default `origin/main`, from the merge base, uncommitted changes included). A suite runs when a changed file matches its declared inputs (`[selection.inputs]` in `manifests/architecture.toml`), when one of its tests reads the file directly (`[selection.readers]`, and the views deck's own inventory), or when the file is one of its own scripts. `repo` and `standards` always run and do not count as a match: a file that matches nothing selects the wide set for it, and the report names the file. A `[run-everything]` path runs every suite. A base git cannot resolve stops with exit 2 rather than guessing.
+- **`--changed --wide`**, once before a release, is the wide selection, which contains the narrow one: the suites of the components that own the changed files and of every component that uses them, the contract and agreement tests of the changed components, and the direct readers. A file no component owns runs every suite, and a component with no suite of its own runs `installer` and `repo` ([changed-two-selections](../decisions/changed-two-selections.md)).
+- **`--dry-run`** with `--changed` prints the chosen suites and why, runs nothing, and on its last line says what `--wide` would add.
 - **`--except SUITE|SCRIPT`** leaves named suites or single scripts out and says so.
 - **Release mode (`--require-all`) runs every suite.** It refuses any run that would leave one out: `--changed`, `--except`, `--quick` (which drops the slow relay suite), or a named list missing one. It exits 2 and names what would be left out. It is for a deliberate full check, not for every release: before a push, run only what the change reaches, `tests/run.py --changed --report <file>` (decision: [test-what-changed](../decisions/test-what-changed.md)).
 - **`--shards N`** splits the relay's end-to-end scripts (`SHARDABLE`) over N processes, each with a staged home and tmux socket of its own; their counts add up to a serial run's. The relay suite took 877.9 s serially and 257.9 s in 4 shards ([relay-suite-in-shards](../decisions/relay-suite-in-shards.md)).
-- **The `tooling` suite** tests these: ending what a run started, the selection, the shards and the CI workflow.
-- **CI** on GitHub Actions runs the repository checks and `tests/run.py --quick --except views workspace/check_workspace.py` on every push, in an Ubuntu 26.04 container ([ci-on-github-actions](../decisions/ci-on-github-actions.md)).
-- **What `--changed` reaches since v3.0.7.** The `repo` component uses `relay` and `workspace`, because the views deck and the trial tools are built on them. So a relay, Workspace or palette change also runs the `views` and `qualification` suites under `--changed`.
-- **CI installs `nodejs`** for the OpenCode plugin's replay tests (`OpenCodeTurns` in `tests/relay/runtime/test_review.py`).
+- **The `tooling` suite** tests these: ending what a run started, the two selections and the shards.
+- **Nothing runs on GitHub.** The checks and the suites run on the developer's machine before a release ([checks-run-locally](../decisions/checks-run-locally.md)). `tools/ci/checks.py` runs the map, manifest, import-boundary and lint checks; the lint check needs `uvx` (or a `ruff` of the pinned version) and fails, saying it did not run, without one.
+- **What `--changed --wide` reaches.** The `repo` component uses `relay` and `workspace`, because the views deck and the trial tools are built on them. So a relay, Workspace or palette change runs the `views` and `qualification` suites under `--wide`; the narrow selection runs `views` only for a file the deck is built from.
+- **`nodejs`** is needed for the OpenCode plugin's replay tests (`OpenCodeTurns` in `tests/relay/runtime/test_review.py`).
 
 ## What to run
 
 | Change | Run |
 |---|---|
-| Any change | `tests/run.py --changed --dry-run`, then `tests/run.py --changed`; `scripts/check-colours.py`, `scripts/check-clock.py` |
+| Any change, while working | `tests/run.py --changed --dry-run`, then `tests/run.py --changed`; `scripts/check-colours.py`, `scripts/check-clock.py` |
 | Installer, manifests, configuration | `tests/run.py --quick` |
 | Relay behaviour | `tests/run.py --shards 4 relay four safety conformance legacy-split`, for both shapes; for version 4 also `protocol relay-runtime selection` |
-| The runner, `tools/ci/`, the CI workflow | `tests/run.py tooling repo` |
+| The runner, `tools/ci/` | `tests/run.py tooling repo` |
 | Choosing the rules of a new relay, the Workspace's relay hooks | `tests/run.py selection workspace` |
 | The OpenCode sandbox | `tests/run.py opencode` |
 | The qualification tools (`tools/trials/`) | `tests/run.py qualification` |
 | Colours, dialogs, menus | `tests/run.py palette menu menu-live` |
-| Before a release | `tests/run.py --changed --report <file>` (only the suites the change reaches; never repeated after each small fix), `scripts/check-public.py --history --patterns <private file>`, and `tests/memory/starter/starter_checks.py --patterns <private file>` |
+| Before a release | once: `tests/run.py --changed --wide --report <file>` (never repeated after each small fix: rerun only the suites that failed), `tools/ci/checks.py`, `scripts/check-colours.py`, `scripts/check-clock.py`, `scripts/check-public.py --history --patterns <private file>`, and `tests/memory/starter/starter_checks.py --patterns <private file>` |
 
 Run heavy suites through the machine's resource budget where one exists (`agent-budget run …`). Record the counts from the `--report` JSON in `docs/verification.md`, never from memory: found, executed, passed, failed, errors, failed as expected, passed unexpectedly and skipped. List the expected failures, the deferred scenarios and any required skip with its reason. `agent-budget` skips its exact checks while other jobs run; a release on a busy machine records that skip rather than calling it a pass.
 
@@ -78,7 +79,20 @@ Each runs offline, in a scratch home, with no tokens and no screen:
 | `qualification` | The trial tools in `tools/trials/`: the evidence checker, the harness and fingerprints, the pre-flight with its ticket and the paid-run gate, and the restore drill, with stand-in agents on private sockets. No real model is called. |
 | `workspace` | Includes `tests/workspace/v4/test_v4_workspace.py`: the Workspace's hook passes a version 4 relay's events on, a reopened version 4 relay of either shape comes back whole and paused, and its answer box names the question. |
 
-The `conformance` suite runs every scenario written in version 4's words once per shape, through the protocol and through the real runtime, and `DEFERRED` is empty.
+The `conformance` suite runs every scenario written in version 4's words through the protocol and through the real runtime, and `DEFERRED` is empty. Each scenario is written for one shape; nothing yet forces a twin for the other. Tests added since v4.0.1 loop over both shapes in the same test.
+
+## Regenerating recorded files
+
+Some files are written by a command from the code and checked by a test. When a text, a menu or a rule changes, write them again with their command, read the diff, and commit it with the change:
+
+| Recorded file | Command | Checked by |
+|---|---|---|
+| The relay's role files, `templates/memory/relay-controls/` | `python3 scripts/build-relay-controls.py` | `tests/agents/test_controls_projection.py` (suite `projection`) |
+| The relay texts page, `docs/relay-texts.md` | `python3 scripts/build-relay-texts-doc.py` | `tests/relay/legacy_golden/test_texts_doc.py` (suite `conformance`) |
+| The golden texts of the older rules, `tests/relay/legacy_golden/golden/` | `python3 tests/relay/legacy_golden/golden_render.py --write` | `tests/relay/legacy_golden/test_legacy_golden.py` |
+| The recorded traces, `tests/relay/legacy_split/traces/` | `python3 tests/relay/legacy_split/traces.py --write` | `tests/relay/legacy_split/test_traces.py` (suite `legacy-split`) |
+| The views deck, `docs/views/index.html` and `views.json` | `python3 docs/views/build.py` (about a minute; through `agent-budget run` where it is installed), last, after the others | `docs/views/build.py --check` (suite `views`) |
+| The README demos, `docs/media/` | `python3 docs/media/make_demos.py` | review |
 
 ## Live tests
 

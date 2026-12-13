@@ -136,6 +136,59 @@ class ControlsDialog(Views):
         self.assertEqual(sent, [{'command': 'answer', 'text': 'Yes, count them.'}])
 
 
+class ResumeAndAnswer(Views):
+    """Resume is offered only where there is something to resume (the status's resumable), Answer only while a question
+    is open and never after the relay ended; skip is refused for a relay whose rules have no reports to skip."""
+
+    def rows(self, shape, status):
+        directory = self.tmp / f'relay-{shape}-4'
+        if not directory.exists():
+            directory = self.folder(shape, 4)
+        (directory / 'status.json').write_text(json.dumps(status))
+        shown = []
+        self.pair.dialog = lambda *args: (shown.append(args), None)[1]     # Cancel: nothing is sent
+        self.pair.controls('%1', directory)
+        return ' '.join(str(arg) for arg in shown[0])
+
+    def test_the_controls_offer_resume_and_answer_by_the_relays_state(self):
+        for shape in ('pair', 'four'):
+            with self.subTest(shape=shape):
+                waiting = self.rows(shape, {'mode': 'waiting', 'reason': 'needs you', 'resumable': False,
+                                            'question': QUESTION})
+                self.assertNotIn('Resume the relay', waiting)
+                self.assertIn("Answer the coder's question", waiting)
+                paused = self.rows(shape, {'mode': 'paused', 'resumable': True, 'question': None})
+                self.assertIn('Resume the relay', paused)
+                ended = self.rows(shape, {'mode': 'stopped', 'resumable': False, 'question': QUESTION})
+                self.assertNotIn('Resume the relay', ended)
+                self.assertNotIn('Answer the', ended)
+
+    def skip(self, directory, *words):
+        saved = sys.argv
+        sys.argv = ['agent-pair', *words]
+        self.addCleanup(setattr, sys, 'argv', saved)
+        import contextlib
+        import io
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = self.pair.main()
+        return code, err.getvalue(), sorted((directory / 'control').glob('*.json'))
+
+    def test_skip_is_refused_for_a_relay_with_no_reports_to_skip(self):
+        for shape in ('pair', 'four'):
+            directory = self.folder(shape, 4)
+            for words in (('skip', str(directory)), ('control', str(directory), 'skip')):
+                with self.subTest((shape, words)):
+                    code, said, queued = self.skip(directory, *words)
+                    self.assertEqual((code, queued), (1, []))
+                    self.assertIn('no reports to skip', said)
+
+    def test_skip_still_reaches_a_pair_under_the_older_rules(self):
+        directory = self.folder('pair', None)
+        code, said, queued = self.skip(directory, 'skip', str(directory))
+        self.assertEqual((code, len(queued)), (0, 1), said)
+
+
 class PartnerDialog(Views):
     """Where the dialog that starts a partner for one running agent says it opens: a version 4 pair always splits a
     pane of its own beside the running agent; a legacy pair may use an idle shell, as its words have always said."""

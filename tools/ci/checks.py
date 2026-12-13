@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-"""One entry point for the repository's own checks, the same locally (git hooks) and in CI.
+"""One entry point for the repository's own checks, run by hand before a release (decision: checks-run-locally).
 
   tools/ci/checks.py              run every check; exit 1 when one fails
   tools/ci/checks.py --list       name the checks
   tools/ci/checks.py NAME ...     run only the named checks
 
-Checks (standard library only, a few seconds in total):
+Checks (a few seconds in total; the first three standard library only):
   architecture  manifests/architecture.toml: every file in exactly one code component, shipped files in their bundle
   manifest      manifests/files.toml and components.toml: installer.manifest.problems()
   boundaries    the edges between code components (tools/ci/check_boundaries.py)
+  lint          the linter pinned in pyproject.toml (ruff), through uvx or a ruff of that version on the PATH; where
+                neither is there it says that lint did not run and fails, so a release cannot skip it silently
 
 A new check registers in CHECKS below: a function that prints what it found and returns True when it passed.
 """
 import argparse
+import re
+import shutil
+import subprocess
 import sys
 import time
 
@@ -51,7 +56,40 @@ def check_boundary():
     return check_boundaries.report(verdicts, findings) == 0
 
 
-CHECKS = {'architecture': check_architecture, 'manifest': check_manifest, 'boundaries': check_boundary}
+def pinned_ruff():
+    """The ruff version pyproject.toml pins (its comment names `uvx ruff@X check`), or None."""
+    found = re.search(r'ruff@(\d+(?:\.\d+)+)', (REPO / 'pyproject.toml').read_text())
+    return found[1] if found else None
+
+
+def lint_command(version):
+    """How to run that ruff: uvx, else a ruff of exactly that version on the PATH; None when neither is there."""
+    if shutil.which('uvx'):
+        return ['uvx', f'ruff@{version}']
+    ruff = shutil.which('ruff')
+    if ruff:
+        shown = subprocess.run([ruff, '--version'], capture_output=True, text=True).stdout.split()
+        if shown[-1:] == [version]:
+            return [ruff]
+    return None
+
+
+def check_lint():
+    version = pinned_ruff()
+    command = lint_command(version) if version else None
+    if command is None:
+        print('  lint did NOT run: ' + ('pyproject.toml pins no ruff version' if not version else
+                                        f'neither uvx nor ruff {version} is on the PATH; install uv, then run this again'))
+        return False
+    done = subprocess.run([*command, 'check', '--quiet', str(REPO)], cwd=REPO, capture_output=True, text=True)
+    for line in (done.stdout + done.stderr).strip().splitlines():
+        print('  ' + line)
+    print(f'  ruff {version}: ' + ('no findings' if done.returncode == 0 else 'findings above'))
+    return done.returncode == 0
+
+
+CHECKS = {'architecture': check_architecture, 'manifest': check_manifest, 'boundaries': check_boundary,
+          'lint': check_lint}
 
 
 def main():

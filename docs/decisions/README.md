@@ -44,7 +44,10 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 | [v4-default](v4-default.md) | New relays run version 4 by default; with it the planner's brief shows `PAIR-HANDOFF`, `PAIR-DONE` names held drafts and ends `partial` if sent again, and the trial checker reads the human's text beside relayed mail. | accepted |
 | [relay-protocol-4](relay-protocol-4.md) | Version 4 is one engine and one set of words for both shapes: a journal per relay, receipt by exact text, every message typed once, `PAIR-SEND` retired. | accepted |
 | [route4-over-shared-runtime](route4-over-shared-runtime.md) | Version 4 runs as one adapter, `Route4`, over the shared runtime, and owns its delivery outright. | accepted |
-| [ladder-last-rung](ladder-last-rung.md) | The quiet ladder's last rung always stops the relay as stuck, notes first; the shutdown opt-in alone decides power-off; a relay with no open work waits. | accepted |
+| [ladder-last-rung](ladder-last-rung.md) | The quiet ladder's last rung always stops the relay as stuck, notes first; the shutdown opt-in alone decides power-off; a relay with no open work waits. | accepted (updated by question-under-shutdown) |
+| [question-under-shutdown](question-under-shutdown.md) | A blocking question waits for the person; with the PC set to shut down it expires after 30 minutes of that period, and a second `PAIR-STUCK` stops the relay as stuck. | accepted |
+| [wait-alarm-v4](wait-alarm-v4.md) | Version 4 tells an item's issuer once after 2 real wake-ups and an hour with no new report. | accepted |
+| [explicit-answers-v4](explicit-answers-v4.md) | Under version 4 answers are explicit, a note that asks stays a note, Resume is offered only when there is something to resume, and skip is refused where there is nothing to skip. | accepted |
 | [opencode-sealed-session](opencode-sealed-session.md) | An OpenCode member of a version 4 relay gets the session's read-only reference files and a role-fixed hook socket, never the relay folder. | accepted |
 
 ### Colours and UI
@@ -60,6 +63,7 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 
 | Record | Decision | Status |
 |---|---|---|
+| [wrapped-path-open](wrapped-path-open.md) | Right-click Open joins a path the pane wrapped, works the file out once when the menu opens, and opens that file. | accepted |
 
 ### Testing
 
@@ -68,6 +72,8 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 | [trials-haiku-only](trials-haiku-only.md) | The relay's qualification trials run Claude Haiku 5.5 at low effort in every role, on one isolated launch line, run by the integration owner before a default switch. | accepted |
 | [test-what-changed](test-what-changed.md) | Before a push, run only the suites the change reaches (`tests/run.py --changed`); a second agent reviews the plan once, not the code round after round. | accepted |
 | [runner-ends-what-it-starts](runner-ends-what-it-starts.md) | Each suite runs in its own process group; what is left in it, or still names the run's scratch folder, is ended, also when the runner is stopped by a signal. | accepted |
-| [changed-selection-by-reverse-dependencies](changed-selection-by-reverse-dependencies.md) | `tests/run.py --changed` runs the suites of the changed components and of every component that uses them; what the map cannot rule out runs everything; a base git cannot resolve stops the run. | accepted |
+| [changed-selection-by-reverse-dependencies](changed-selection-by-reverse-dependencies.md) | `tests/run.py --changed` runs the suites of the changed components and of every component that uses them; what the map cannot rule out runs everything; a base git cannot resolve stops the run. | superseded by changed-two-selections |
+| [changed-two-selections](changed-two-selections.md) | `--changed` is narrow (declared inputs, direct readers, own scripts) for the working loop; `--changed --wide`, which contains it, runs once before a release. | accepted |
 | [relay-suite-in-shards](relay-suite-in-shards.md) | `--shards N` splits the relay's end-to-end scripts over isolated processes with the results of a serial run; releases use 4. | accepted |
-| [ci-on-github-actions](ci-on-github-actions.md) | CI on GitHub Actions runs the repository checks and the quick suites in an Ubuntu 26.04 container, public, with no secret and no third-party action. | accepted |
+| [ci-on-github-actions](ci-on-github-actions.md) | CI on GitHub Actions runs the repository checks and the quick suites in an Ubuntu 26.04 container, public, with no secret and no third-party action. | superseded by checks-run-locally |
+| [checks-run-locally](checks-run-locally.md) | Nothing runs on GitHub; the checks (lint included) and the suites run on the developer's machine before a release. | accepted |

@@ -40,8 +40,10 @@ The supported four on version 2 is in the same exception: its orchestrator's del
 
 A relay started under version 4 runs one engine for both shapes: the protocol in `wb_relay.protocol`, driven by one adapter, `Route4`, over the shared runtime ([relay-protocol-4](relay-protocol-4.md), [route4-over-shared-runtime](route4-over-shared-runtime.md)). Both shapes share one word table, one journal per relay and the same delivery rules. For version 4 relays the two temporary exceptions above end: a version 4 pair holds a delivery whose receipt is uncertain and never types it twice, as four agents do.
 
-The conformance suite now runs every scenario written in version 4's words once per shape, through the protocol and through the real runtime, and no scenario is deferred. The plan words (`PAIR-HANDOFF` and the auditor's `PAIR-RESULT`) remain the four's named exception, because the pair's topology has no planner.
+The conformance suite now runs every scenario written in version 4's words through the protocol and through the real runtime, and no scenario is deferred. Each scenario is written for one shape (37 of 73 for the pair): nothing yet forces a twin for the other, so a behaviour can still be tested for one shape only; the tests added since release v4.0.1 loop over both shapes in the same test. The plan words (`PAIR-HANDOFF` and the auditor's `PAIR-RESULT`) remain the four's named exception, because the pair's topology has no planner.
 
 Version 4 is opt-in for new relays in v3.0.6 ([v4-selection](v4-selection.md)). Relays under the legacy rules keep their two policies, and the exceptions above, until no relay is left on them.
 
 Since release v4, version 4 is the default for new relays of both shapes ([v4-default](v4-default.md)).
+
+Correction, 2026-12-14: the conformance suite does not run each scenario once per shape, as this record and the standards said; each scenario belongs to one shape. Rewriting the existing scenarios for both shapes is left open.

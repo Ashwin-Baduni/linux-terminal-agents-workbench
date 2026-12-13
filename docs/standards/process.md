@@ -55,7 +55,7 @@ One commit holds all of it. Review checks it with this list.
 - [ ] **A failure-table row** for every new way to fail ([failure-modes/README.md](../failure-modes/README.md)).
 - [ ] **A decision record** for every choice between options and every rule the owner set ([decisions/README.md](../decisions/README.md)), linked from the code as `decision: <slug>`.
 - [ ] **Manifests:** a new installed file is in `manifests/files.toml`; a new package or service in `manifests/components.toml`; third-party material in `manifests/third-party.toml` with its licence.
-- [ ] **Checks pass:** tests, `scripts/check-colours.py`, `scripts/check-clock.py`, `scripts/check-public.py`.
+- [ ] **Checks pass:** tests, `tools/ci/checks.py` (lint included), `scripts/check-colours.py`, `scripts/check-clock.py`, `scripts/check-public.py`.
 
 ## Commits and releases
 
@@ -64,7 +64,7 @@ One commit holds all of it. Review checks it with this list.
 - The commit body lists what changed by part, and for relay changes `Shapes: both` or `Shapes: four only (decision: <slug>)` and `Relay-compatible: yes|no`.
 - No `Co-Authored-By`, no "Generated with" line, no other attribution. The author is the repository's GitHub no-reply identity.
 - Each release adds an entry to `.agent_log.md`, refreshes `SUMMARY.md`, and puts the real counts from the test log at the top of `docs/verification.md`.
-- Before pushing: `scripts/check-public.py --history --patterns <file outside the repository>`, then read the staged diff. A pattern scan cannot recognise every secret.
+- Before pushing, once: `tests/run.py --changed --wide --report <file>`, `tools/ci/checks.py` (the map, the manifests, the import boundaries and lint), `scripts/check-colours.py`, `scripts/check-clock.py`, and `scripts/check-public.py --history --patterns <file outside the repository>`; then read the staged diff. A pattern scan cannot recognise every secret. Nothing runs on GitHub (decision: checks-run-locally).
 
 ## Installing onto a machine
 
@@ -72,7 +72,7 @@ The machine runs what this checkout installs; nothing is edited where it is inst
 
 1. Install from this checkout once its tests pass, with nothing in it you do not mean to install (`git status`).
 2. `./install.sh --check`, with the same `--only` list you will install: read the plan. Expect only the files the change touched, and no package, setting or service you did not intend.
-3. **Is a relay running?** Hooks run the newly installed `agent-pair` against a relay that started with the old code. Install a change marked `Relay-compatible: no` only when no relay is running. Look before you install: a running relay shows its strip in its workspace. The installer does not check this.
+3. **Is a relay running?** Hooks run the newly installed `agent-pair` against a relay that started with the old code. Install a change marked `Relay-compatible: no` only when no relay is running. The installer checks this itself: while a relay runs it refuses to change what that relay reads, and says which relay; `--force-while-relay-runs` overrides it, for a change that is relay-compatible.
 4. `./install.sh --install`, with the same list. It prints the backup folder, and `./install.sh --rollback last` undoes the install.
 5. `./install.sh --check` again, with the same list: it should report nothing to do. Anything else is drift; find its cause before going on.
 6. Commit and push what you installed (see "Commits and releases"), so the machine runs a revision anyone can find.
@@ -81,12 +81,12 @@ Never install onto the real home as a test. Tests use `--target-home` or the run
 
 ## Publication
 
-The repository is public. Private notes, private scan patterns, plans with private context, and scratch work stay outside it: in a folder outside the checkout, or in one your clone tells git to ignore (`.git/info/exclude`; `.gitignore` does not list one). See S7 in [AGENTS.md](../../AGENTS.md) and [maintenance.md](../maintenance.md).
+The repository is public. Private notes, private scan patterns, plans with private context, and scratch work stay outside it: in a folder outside the checkout, or in `.scratch/`, which `.gitignore` leaves out for every clone (as it does `.claude/worktrees/`). See S7 in [AGENTS.md](../../AGENTS.md) and [maintenance.md](../maintenance.md).
 
 ## Working on a shared machine
 
 - Run one shell action per command. Give a delete its own command, with a literal path you have just listed.
-- Run nothing that can open a window on the real display (S16 in [AGENTS.md](../../AGENTS.md)): unset `DISPLAY` and point `WAYLAND_DISPLAY` at a name with no socket, or use a virtual display you started. Run no tmux command against the socket `workspace`, which holds the person's live sessions; trials use a socket of their own.
+- Open no window on the real display that nobody asked for (S16 in [AGENTS.md](../../AGENTS.md)): run tests, scripted runs, menus, dialogs and relay pickers with `DISPLAY` unset and `WAYLAND_DISPLAY` pointing at a name with no socket, or on a virtual display you started. Opening a finished result for the person who asked to see it (`xdg-open` on a page, picture or document) is allowed and expected. Run no tmux command against the socket `workspace`, which holds the person's live sessions; trials use a socket of their own.
 - Write times from `date`, never from memory or estimate. Where the time is already past, write "about" and its source.
 - Background work gets a check-in and a way to wake you on failure, not a timer that kills it.
 - Start jobs that are heavy on memory, the GPU or threads through the machine's resource budget where one exists.

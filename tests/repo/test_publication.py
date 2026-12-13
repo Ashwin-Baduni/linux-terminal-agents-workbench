@@ -117,6 +117,65 @@ class History(Scratch):
         self.assertIn('not a regular expression', result.stderr)
 
 
+class KnownFindings(Scratch):
+    """tools/ci/public_check.py: scripts/check-public.py with the published history's known findings left out (moved
+    here from the retired CI workflow's test; decision: checks-run-locally)."""
+
+    def wrapper(self, repo, known):
+        """The wrapper run in this process with KNOWN_FINDINGS replaced: (exit status, what it printed)."""
+        import contextlib
+        import io
+        from unittest import mock
+        sys.path.insert(0, str(REPO / 'tools/ci'))
+        import public_check
+        out = io.StringIO()
+        with mock.patch.object(public_check, 'KNOWN_FINDINGS', known), \
+                mock.patch.object(sys, 'argv', ['public_check.py', '--repo', str(repo), '--history',
+                                                '--patterns', str(self.patterns)]), contextlib.redirect_stdout(out):
+            code = public_check.main()
+        return code, out.getvalue()
+
+    def commit_as(self, repo, email, text):
+        """A commit whose author has this address and whose committer has a no-reply one; returns its id."""
+        (repo / 'record.txt').write_text(text)
+        subprocess.run(['git', '-C', str(repo), 'add', '-A'], check=True, env=self.env)
+        identity = {'GIT_AUTHOR_NAME': 'Past Author', 'GIT_AUTHOR_EMAIL': email, 'GIT_COMMITTER_NAME': 'Committer',
+                    'GIT_COMMITTER_EMAIL': 'committer@users.noreply.github.com'}
+        subprocess.run(['git', '-C', str(repo), '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', text],
+                       check=True, env={**self.env, **identity})
+        return subprocess.run(['git', '-C', str(repo), 'rev-parse', 'HEAD'], capture_output=True, text=True,
+                              check=True).stdout.strip()
+
+    def test_a_known_finding_is_left_out_and_counted_and_the_same_fault_elsewhere_is_not(self):
+        repo = self.git_repo()
+        address = 'person' + '@' + 'company.example'
+        first, second = self.commit_as(repo, address, 'one'), self.commit_as(repo, address, 'two')
+        code, printed = self.wrapper(repo, {})
+        self.assertEqual(code, 1)
+        for sha in (first, second):
+            self.assertIn(f'commit {sha[:10]} author: email address', printed)
+        code, printed = self.wrapper(repo, {f'commit {first[:10]} author: email address ': 'made up'})
+        self.assertEqual(code, 1, printed)
+        self.assertNotIn(f'commit {first[:10]} author', printed)
+        self.assertIn(f'commit {second[:10]} author: email address', printed)
+        self.assertIn('1 known finding(s) left out', printed)
+        code, printed = self.wrapper(repo, {f'commit {sha[:10]} author: email address ': 'made up' for sha in (first, second)})
+        self.assertEqual(code, 0, printed)
+        self.assertIn('2 known finding(s) left out): clean', printed)
+
+    def test_the_known_findings_are_named_by_commit_and_kind_and_never_hold_an_address(self):
+        sys.path.insert(0, str(REPO / 'tools/ci'))
+        import public_check
+        self.assertTrue(public_check.KNOWN_FINDINGS)
+        for start, why in public_check.KNOWN_FINDINGS.items():
+            self.assertRegex(start, r'^commit [0-9a-f]{10} author: email address $')
+            self.assertTrue(why)
+
+    def test_the_wrapper_leaves_no_private_name_out(self):
+        # A hosted runner's account used to be exempt; nothing runs on GitHub now, so nothing is.
+        self.assertNotIn('GITHUB_ACTIONS', (REPO / 'tools/ci/public_check.py').read_text())
+
+
 class Allowlist(unittest.TestCase):
     def test_context_limits_an_exception_to_its_line(self):
         sys.path.insert(0, str(REPO / 'scripts'))

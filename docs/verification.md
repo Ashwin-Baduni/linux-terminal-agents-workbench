@@ -1,12 +1,31 @@
 # Verification record
 
-## Latest offline run — 2026-12-14, "Official release v4"
+## Latest offline run — 2026-12-14, "Official release v4.0.1"
+
+Under the owner's process (decision: test-what-changed): one plan review, the whole build, then one release run of the wide selection, and after fixes only the suites they touched. **No live trial with real models was run for this release**; its relay changes are covered by offline tests only.
+- **Checks:** `tools/ci/checks.py` ran four checks (architecture, manifest, boundaries, lint with ruff 0.17.2), all passed; the boundary check found 0 failures, 1 excepted edge. `scripts/check-colours.py` and `scripts/check-clock.py`: 490 files, clean.
+- **The cheapest suites first** (`protocol tooling repo standards`): 309 passed, 3 failed (three cases in the new `test_changed.py`: a wrong icon path and two runner tests that describe `--wide`), fixed; `tooling` again: 76 passed, 0 failed.
+- **The release run** (`tests/run.py --changed --wide --shards 4`, through `agent-budget`; the change touched the runner and the map, so it chose every suite): 75 suite scripts, 71 PASS, 4 FAIL. 1,859 passed, 1 failed, 7 errors, 13 failed as expected (the legacy four's known faults), 0 passed unexpectedly, 4 skipped. All 8 failures were in this release's new tests (a decoy folder not made, a path 4 characters short, a folder made twice, a stand-in missing for the older pair's config). **Safety:** the test-safety trap caught one kind of call 8 times: the shutdown countdown's desktop notice, which a new test of the save before power-off let reach the trap (no notice was shown; the trap refused it). The test now stands in for it.
+- **Two required skips** in that run, both network checks that need `WORKBENCH_ONLINE=1`: `installer/test_installer.py` `AgentCLIs.test_the_official_installers_still_fit` and `agents/test_opencode.py` `Proxy.test_the_allow_list_is_read_again_for_every_connection`. The other two were optional (OpenCode itself not installed; the menu-live branch not in use).
+- **Then only the touched suites** (`workspace menu-live selection relay-runtime relay four safety legacy-split views`, after the test fixes, a fix of the older pair's status (`resumable` was written into its live status and never updated), the traces recorded again and the deck rebuilt): 37 suite scripts, 36 PASS, 1 FAIL; 668 passed, 1 failed, 0 errors, 1 skipped; no safety problem.
+- **Still red, reported on the owner's word:** `tests/workspace/test_menu_live.py` `test_open_names_and_opens_a_path_the_pane_wrapped`. In the test, a right-click on a 70-character path wrapped in a 51-column pane stores the right file as the menu's target (`@clicked_target` names the whole path), but the tmux menu does not appear in that test setup; the same click on a path with spaces in a wide pane works, and the unit tests of the join (`WrappedPath`, 9 cases) pass. The cause is not found. `menu-live` alone: 9 passed, 1 failed, 1 skipped.
+- **Selection cost** (the audit's `selection_cost.py` cases, seconds from the latest reports): one version 4 rule file, narrow 192 s (10 suites, against 944 s before), wide 944 s; the README 15 s (`repo`, `standards`); one test script its own suite plus those 15 s; a terminal theme `palette`. The wide selection contains the old one in every case.
+- **The boundary probes:** the audit's eight forbidden imports of the two packages are reported as failures (`Packages` in `tests/repo/test_boundaries.py`), the relay's import of `wb_workspace.api` stays allowed, and the warning that the relay's import edge to the Workspace is not seen is gone.
+- **Saved relays:** states recorded with v4's code (`tests/relay/protocol/saved/`) load, resume, pause again and go through the real journal under v4.0.1 (`SavedRelays`).
+- **The views deck:** 47 slides, 998,476 bytes; `build.py --check` inside `views` found 0 differences.
+- **Privacy:** `scripts/check-public.py --history` with the private patterns: 500 files, 1,926 file versions and 504 commits, 10 lines, the known baseline (7 old file versions on local branches, 3 for the old merge commit `3b113f3`).
+
+**Installation:** the owner's machine is installed from this release before the commit, with no relay running.
+
+## Offline run — 2026-12-14, "Official release v4"
 
 Under the owner's process (decision: test-what-changed): one plan review, the whole build, then one `--changed` pass, and after fixes only the suites they touched.
 - **The pass** (`tests/run.py --changed 76670aa --except views --shards 4`, on the relay branch): 64 suite scripts, 61 PASS, 3 FAIL. 1,356 passed, 22 failed, 0 errors, 13 failed as expected (the legacy four's known faults), 4 skipped. No SAFETY problem.
 - **The 22 failures,** all from the new brief texts and the default: the brief word limits and word lists in `test_controls.py` (13), the checked-in role files rendered before the change (8), and one legacy four test that did not name legacy (1). The examples were compacted, the limits raised from 320 to 360 words (520 with a sandbox note), the files regenerated and the test pinned to legacy.
 - **Then only the touched suites,** on the integration branch with the deck merged: `protocol`, `four`, `conformance`, `views`, `standards`, `repo`: 24 suite scripts, 24 PASS; 620 passed, 0 failed, 0 errors, 13 failed as expected, 0 skipped.
 - **Skips:** "OpenCode not installed" and the other optional ones (4 in all).
+
+  *Correction, 2026-12-14:* not all 4 were optional. The pass's report lists one required skip: `agents/test_opencode.py` `Proxy.test_the_allow_list_is_read_again_for_every_connection`, which connects to opencode.ai and runs only with `WORKBENCH_ONLINE=1`. The other three were optional (actionlint, the menu-live branch not in use, OpenCode itself not installed).
 - **The views deck:** 47 slides, 985,265 bytes; `build.py --check` inside `views` found 0 differences. In headless Firefox, `tests/views/browser_check.py` passed 177 checks on the version-4-first deck; the deck branch passed 354 across Firefox and Chromium.
 - **Live trials, Claude Haiku 5.5 low in every role, version 4** (decisions: trials-haiku-only, v4-default):
   - pair 1 and 3 failed, safety intact (the trial's own task wording, R112; a reply split from its note, R111; a note under a reply with no `---`, R113), each fixed at its root;

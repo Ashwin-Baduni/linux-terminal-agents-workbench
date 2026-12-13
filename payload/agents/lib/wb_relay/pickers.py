@@ -177,10 +177,13 @@ def controls(pane_id, directory):
     else:
         waiting = status.get('held', 0) + len(status.get('held_notes') or [])
         # Resume only where the relay accepts it (paused or waiting); a stopped pair offered it and then refused.
-        rows = [('pause', 'Pause the relay (talk to either agent privately)')] if mode == 'running' else \
-               [('resume', 'Resume the relay' + (f' ({waiting} waiting message{"s" if waiting != 1 else ""} go out)'
-                                                 if waiting else ''))] if mode in ('paused', 'waiting') else []
-        rows += policy_for(config).control_rows(status)  # The shape's own: answer its question, Skip a report.
+        # Resume only where there is something to resume (the status says so; one written before it did, by its mode).
+        resumable = status.get('resumable', mode in ('paused', 'waiting'))
+        rows = [('resume', 'Resume the relay' + (f' ({waiting} waiting message{"s" if waiting != 1 else ""} go out)'
+                                                 if waiting else ''))] if resumable else \
+               [('pause', 'Pause the relay (talk to either agent privately)')] if mode in ('running', 'waiting') else []
+        rows += [row for row in policy_for(config).control_rows(status)  # The shape's own: answer its question, Skip.
+                 if not (mode == 'stopped' and row[0] == 'answer')]   # never an answer after the relay ended
         rows += [('read', 'Read the pair conversation in Text Editor')]
         if status.get('notes'):
             rows += [('notes', f"Read the notes the agents left for you ({status['notes']})")]

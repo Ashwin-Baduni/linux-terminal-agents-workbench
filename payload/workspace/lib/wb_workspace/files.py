@@ -75,6 +75,122 @@ def clicked_reference(word, text_line, x, folder):
     return max(found, key=lambda f: f[0])[1] if found else first
 
 
+# Characters a pane draws beside text: box edges, Claude's reply mark, quote bars. They are not part of a path.
+GUTTER = set('│┃┆┊▏▎▍╎║⎿') | {chr(c) for c in range(0x2500, 0x2580)}
+JOIN_LINES = 3   # lines joined above and below the clicked one, at most
+EDGE_SLACK = 2   # a wrapped line may stop this many columns short of the edge (an agent's own right margin)
+
+
+def _content(raw):
+    """(start column, text, end column) of one pane line without its indent and gutters on either side."""
+    start = 0
+    while start < len(raw) and (raw[start].isspace() or raw[start] in GUTTER):
+        start += 1
+    end = len(raw.rstrip())
+    while end > start and (raw[end - 1] in GUTTER or raw[end - 1].isspace()):
+        end -= 1
+    return start, raw[start:end], len(raw.rstrip())
+
+
+def _reaches_edge(raw, width):
+    """Whether a pane line runs on into the next: its text (inside a right gutter, if it has one) reaches the edge."""
+    start, text, last = _content(raw)
+    if not text:
+        return False
+    stripped = raw.rstrip()
+    if stripped and stripped[-1] in GUTTER:  # a box: its text runs to the box's own edge
+        return start + len(text) >= len(stripped) - 1 - EDGE_SLACK
+    return last >= width - EDGE_SLACK
+
+
+def _stretches(text, click, folder):
+    """Existing references in text whose stretch covers the column click: (length, (path, line, column))."""
+    if not 0 <= click < len(text):
+        return []
+    word_start = click
+    while word_start > 0 and not text[word_start - 1].isspace():
+        word_start -= 1
+    bound = ' \t\'"`(<[{'
+    starts = sorted({word_start} | {i for i in range(0, click + 1)
+                                     if text[i] in '/~.' and (i == 0 or text[i - 1] in bound)})
+    ends = [j for j in range(click + 1, len(text) + 1) if j == len(text) or text[j] in ' \t\'"`)>]}']
+    found = []
+    for i in starts:
+        for j in ends:
+            if j - i > 4096:
+                break
+            path, line, column = parse_reference(text[i:j], folder)
+            if text[i:j].strip() and path.exists():
+                found.append((j - i, (path, line, column)))
+    return found
+
+
+def clicked_target(word, lines, row, x, width, folder):
+    """The file a right-click points at, from the pane's lines around the clicked one (lines[row] is it, x its column):
+    the clicked word alone, any stretch of the clicked line that covers the click (a path with spaces), or the same in
+    the clicked line joined with up to JOIN_LINES lines above and below, across lines that reach the pane's right edge
+    (an agent wraps a long path itself; tmux gives only the clicked line). Indents and gutters are left out. The longest
+    reference that exists wins, so a wrapped path beats a folder that is only its beginning and a bare name that also
+    exists in the pane's folder. (path, line, column), or None when nothing there exists."""
+    found = []
+    if word:
+        path, line, column = parse_reference(word, folder)
+        if path.exists():
+            found.append((len(word.strip()), (path, line, column)))
+    if 0 <= row < len(lines):
+        raw = lines[row]
+        found += _stretches(raw, x, folder)
+        first = last = row
+        while first > max(0, row - JOIN_LINES) and _reaches_edge(lines[first - 1], width):
+            first -= 1
+        while last < min(len(lines) - 1, row + JOIN_LINES) and _reaches_edge(lines[last], width):
+            last += 1
+        if first != last:
+            parts = [_content(line) for line in lines[first:last + 1]]
+            start, text, _ = parts[row - first]
+            at = min(max(x - start, 0), max(len(text) - 1, 0))
+            for glue in ('', ' '):  # a path broken at the edge, or wrapped at a space inside it
+                before = sum(len(t) + len(glue) for _, t, _ in parts[:row - first])
+                found += _stretches(glue.join(t for _, t, _ in parts), before + at, folder)
+    return max(found, key=lambda f: f[0])[1] if found else None
+
+
+def read_click(target):
+    """The right-click's target in a pane, worked out once when the menu opens (decision: wrapped-path-open): the
+    clicked word, row and column the binding kept, and the pane's lines around that row as they are now (a pane
+    scrolled back is read where it shows). Stored on the pane as @clicked_target (JSON [path, line, column], or '-'),
+    so the Open row and bin/open-path name and open the same file even when the screen has moved on."""
+    fields = ('@clicked', '@clicked_line', '@clicked_x', '@clicked_y', 'pane_width', 'scroll_position', 'history_size',
+              'pane_current_path', '@clicked_target')
+    result = tmux('display-message', '-p', '-t', target, '\x1f'.join('#{' + f + '}' for f in fields), check=False)
+    values = dict(zip(fields, result.stdout.rstrip('\n').split('\x1f'))) if result.returncode == 0 else {}
+    if values.get('@clicked_target'):
+        return stored_target(values['@clicked_target'])
+    word, folder = (values.get('@clicked') or '').strip(), values.get('pane_current_path') or ''
+    x = int(values['@clicked_x']) if (values.get('@clicked_x') or '').isdigit() else 0
+    try:
+        width = int(values.get('pane_width') or 0)
+        y = int(values['@clicked_y'])   # missing in a Workspace opened before the binding kept it: the line alone
+        shown = y - int(values.get('scroll_position') or 0)   # the clicked row in capture-pane's numbering
+        first = max(shown - JOIN_LINES, -int(values.get('history_size') or 0))
+        captured = tmux('capture-pane', '-p', '-t', target, '-S', str(first), '-E', str(shown + JOIN_LINES), check=False)
+        lines, row = captured.stdout.split('\n'), shown - first
+    except (KeyError, ValueError):
+        lines, row, width = [values.get('@clicked_line') or ''], 0, 0
+    found = clicked_target(word, lines, row, x, width, folder) if folder else None
+    option(target, '@clicked_target', json.dumps([str(found[0]), found[1], found[2]]) if found else '-')
+    return found
+
+
+def stored_target(value):
+    """The target read_click stored: (Path, line, column), or None for '-' or anything unreadable."""
+    try:
+        path, line, column = json.loads(value)
+        return Path(path), line, column
+    except (TypeError, ValueError):
+        return None
+
+
 def find_file(target, content=False):
     root = Path(pane(target)['root'])
     query = dialog('entry', 'Search project' if content else 'Find file',

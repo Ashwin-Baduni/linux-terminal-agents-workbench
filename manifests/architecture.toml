@@ -24,6 +24,14 @@
 # [[exception]]: a known wrong edge, with the reason and the step that removes it. record_only = true: a known problem
 # the boundary check cannot see (kept here so the list of wrong edges is complete).
 # [run-everything]: a change to any of these paths selects every test (tests/run.py --changed).
+# [selection]: what tests/run.py --changed reads besides the components (decision: changed-two-selections):
+#   always     suites that run on every narrow selection (they read every file; they do not count as a match)
+#   readers    {glob = [test files]}: tests that read a file directly (a golden text, a rendered file, an installed
+#              copy), whatever component owns it; the views deck's own inventory (docs/views/build.py INPUT_GROUPS)
+#              is added to these by tools/ci/changed.py, so the two cannot drift
+#   inputs     {suite = [globs]}: what each suite of tests/run.py loads, imports, stages or runs. The narrow selection
+#              runs a suite when a changed file matches its inputs, a reader of it, or one of its own scripts; a file
+#              that matches none of these selects the wide set
 
 format = 1
 
@@ -173,10 +181,10 @@ uses = {}
 
 [component.repo]
 install = ""
-paths = ["scripts/**", "manifests/*-allowlist.toml", "docs/**", "*.md", "LICENSE", ".gitignore", ".github/**",
+paths = ["scripts/**", "manifests/*-allowlist.toml", "docs/**", "*.md", "LICENSE", ".gitignore",
          "pyproject.toml", "tools/**"]
 tests = ["tests/repo/**", "tests/views/**", "tests/qualification/**"]
-public = ["the publication scan", "import-live", "the CI, lint and boundary tools", "the views deck (docs/views)",
+public = ["the publication scan", "import-live", "the local checks (lint, boundaries, colours, clock)", "the views deck (docs/views)",
           "the relay's qualification tools (tools/trials: the live-trial harness, its checker, the pre-flight, the restore drill)"]
 # The views deck is built from the relay (protocol, runtime) and the Workspace (menus, dialogs), and the trial tools
 # drive the relay: a change there reruns the views and qualification suites under --changed.
@@ -184,21 +192,21 @@ uses = { relay = "import", workspace = "import" }
 
 [component.harness]
 install = ""
-paths = ["tests/run.py", "tests/support.py", "tests/support/**", "manifests/architecture.toml"]  # + tests/suites.toml (S4)
+paths = ["tests/run.py", "tests/support.py", "manifests/architecture.toml"]
 tests = []
 public = ["the test runner (a change here runs every test)"]
 uses = { repo = "import" }   # the runner imports tools/ci/{changed,reaper,shard}.py
 
-# --- known wrong edges (plan section 1.3) --------------------------------------------------------------------
+# --- known wrong edges ---------------------------------------------------------------------------------------
 
 [[exception]]
 id = "W3"
 from = "workspace"
 to = "relay"
 kind = "files"
-where = "payload/workspace/workspace.py"
-reason = "the urgent-claim and event-file protocol is written twice (workspace.py and agent-pair)"
-until = "phase 3 S22: a contract test over both; one implementation after phase 2"
+where = "payload/workspace/lib/wb_workspace/hooks.py"
+reason = "the urgent-claim and event-file protocol is written twice: wb_workspace/hooks.py (take_urgent, claim_urgent) and wb_relay/legacy/hooks.py (take_urgent)"
+until = "one implementation that both call, with a contract test over it"
 record_only = true
 
 [[exception]]
@@ -206,19 +214,9 @@ id = "W4"
 from = "relay"
 to = "palette"
 kind = "import"
-where = "payload/agents/bin/agent-pair"
-reason = "five copies of 'load palette.py by path' (agent-pair, workspace.py, menu.py, agent-budget, ai-memory), four of them different"
-until = "phase 3 S22: one loader shape; palette importable from the shared library folder"
-record_only = true
-
-[[exception]]
-id = "W5"
-from = "relay"
-to = "relay"
-kind = "import"
-where = "payload/agents/bin/agent-pair"
-reason = "four3() puts ~/.local/share/agent-pair/v3 on sys.path and imports policy, words and controls as top-level names"
-until = "phase 2: wb_relay.v3"
+where = "payload/agents/lib/wb_relay/views.py"
+reason = "five copies of 'load palette.py by path' (wb_relay/views.py, wb_workspace/dialogs.py, menu.py, agent-budget, ai-memory), not all the same"
+until = "one loader shape; palette importable from the shared library folder"
 record_only = true
 
 [[exception]]
@@ -227,8 +225,8 @@ from = "harness"
 to = "relay"
 kind = "import"
 where = "tests/"
-reason = "tests rebind 14 relay globals and 6 workspace globals on a module loaded by path"
-until = "phase 3 S22: tests patch only the declared seam module or pass fakes"
+reason = "tests/agents/test_offline.py, test_safety_gaps.py and relay/legacy_split/test_legacy_fixes.py still rebind names on the agent-pair module they load by path, beside the declared seam (wb_relay.system, read through Late)"
+until = "those tests patch only wb_relay.system or pass fakes"
 record_only = true
 
 [[exception]]
@@ -243,6 +241,97 @@ until = "kept while old relay folders can exist"
 # --- changes that select every test ----------------------------------------------------------------------------
 
 [run-everything]
-paths = ["tests/run.py", "tests/support.py", "tests/support/**", "tests/suites.toml", "manifests/architecture.toml",
+paths = ["tests/run.py", "tests/support.py", "manifests/architecture.toml",
          "installer/stage.py", "installer/manifest.py", "manifests/files.toml", "manifests/components.toml",
          "pyproject.toml", "tools/ci/architecture.py", "tools/ci/changed.py", "tools/ci/reaper.py", "tools/ci/shard.py"]
+
+# --- what each suite reads (tests/run.py --changed; decision: changed-two-selections) --------------------------
+
+[selection]
+always = ["repo", "standards"]
+
+[selection.readers]
+"docs/relay-texts.md" = ["tests/relay/legacy_golden/test_texts_doc.py"]
+"scripts/build-relay-controls.py" = ["tests/agents/test_controls_projection.py", "tests/memory/starter/test_starter_privacy.py",
+                                     "tests/agents/test_opencode.py"]
+"templates/memory/relay-controls/**" = ["tests/agents/test_controls_projection.py",
+                                        "tests/memory/starter/test_starter_privacy.py", "tests/agents/test_opencode.py"]
+"payload/terminal/ghostty/themes/**" = ["tests/workspace/test_palette.py"]
+"payload/terminal/claude/themes/**" = ["tests/workspace/test_palette.py"]
+"payload/terminal/starship.toml" = ["tests/workspace/test_palette.py"]
+"payload/terminal/yazi/init.lua" = ["tests/workspace/test_palette.py"]
+"payload/terminal/shell/bashrc.sh" = ["tests/workspace/test_palette.py"]
+"payload/terminal/environment.d/**" = ["tests/workspace/test_palette.py"]
+"payload/clipboard/**/stylesheet.css" = ["tests/workspace/test_palette.py"]
+"payload/workspace/yazi-sidebar/init.lua" = ["tests/workspace/test_palette.py"]
+"payload/workspace/icons/**" = ["tests/workspace/test_palette.py"]
+"installer/generation.py" = ["tests/repo/test_repo.py"]
+"installer/fsops.py" = ["tests/repo/test_repo.py"]
+
+# R = payload/agents/lib/wb_relay, W = payload/workspace/lib/wb_workspace. A suite's own scripts select it without
+# being listed; a helper other scripts import is listed under every suite whose scripts import it.
+[selection.inputs]
+repo = ["*.md", "**/*.md", "docs/**", "LICENSE", ".gitignore", "scripts/**", "manifests/*-allowlist.toml", "tests/repo/**",
+        "tests/clipboard/**"]
+standards = ["**/*.md", "docs/**", "scripts/**", "manifests/standards-allowlist.toml"]
+tooling = ["tools/ci/**"]
+protocol = ["payload/agents/lib/wb_relay/protocol/**", "tests/relay/protocol/**", "tests/relay/__init__.py"]
+relay-runtime = ["payload/agents/lib/wb_relay/protocol/**", "payload/agents/lib/wb_relay/runtime/**",
+                 "payload/agents/lib/wb_relay/legacy/runtime.py", "payload/agents/lib/wb_relay/legacy/hooks.py",
+                 "payload/agents/lib/wb_relay/legacy/watch.py", "payload/agents/lib/wb_relay/legacy/view.py",
+                 "payload/agents/lib/wb_relay/legacy/settings.py", "payload/agents/lib/wb_relay/legacy/grammar.py",
+                 "payload/agents/lib/wb_relay/system.py", "payload/agents/lib/wb_relay/panes.py",
+                 "payload/agents/lib/wb_relay/dispatch.py", "payload/agents/lib/wb_relay/selection.py",
+                 "payload/agents/lib/wb_relay/shutdown.py", "payload/agents/bin/agent-pair", "payload/opencode/plugin/**",
+                 "payload/workspace/lib/wb_workspace/hooks.py", "tests/agents/test_offline.py", "tests/agents/fake_agent.py",
+                 "tests/relay/runtime/**", "tests/relay/__init__.py"]
+conformance = ["payload/agents/lib/wb_relay/**", "payload/agents/v3/**", "docs/relay-texts.md",
+               "scripts/build-relay-texts-doc.py", "tests/relay/conformance/**", "tests/relay/legacy_golden/**",
+               "tests/relay/__init__.py"]
+selection = ["payload/agents/lib/wb_relay/**", "payload/agents/bin/agent-pair", "templates/memory/relay-controls/**",
+             "payload/workspace/lib/wb_workspace/hooks.py", "payload/workspace/lib/wb_workspace/api.py",
+             "tests/agents/test_four_fake.py", "tests/agents/fake_agent.py", "tests/relay/selection/**",
+             "tests/relay/__init__.py"]
+legacy-split = ["payload/agents/lib/wb_relay/**", "payload/agents/bin/agent-pair", "payload/agents/v3/**",
+                "payload/workspace/menu.py", "tests/relay/legacy_split/**", "tests/relay/__init__.py"]
+safety = ["payload/agents/lib/wb_relay/**", "payload/agents/bin/agent-pair", "payload/agents/v3/**",
+          "payload/workspace/menu.py", "tests/relay/legacy_split/traces/**"]
+relay = ["payload/agents/lib/wb_relay/*.py", "payload/agents/lib/wb_relay/legacy/**", "payload/agents/bin/agent-pair",
+         "payload/agents/*.json", "payload/agents/policy/**", "payload/workspace/lib/wb_workspace/hooks.py",
+         "payload/workspace/lib/wb_workspace/api.py", "payload/workspace/tmux/**", "tests/agents/fake_agent.py"]
+four = ["payload/agents/lib/wb_relay/*.py", "payload/agents/lib/wb_relay/legacy/**", "payload/agents/bin/agent-pair",
+        "payload/agents/*.json", "payload/agents/policy/**", "payload/workspace/lib/wb_workspace/hooks.py",
+        "payload/workspace/lib/wb_workspace/api.py", "payload/workspace/tmux/**", "tests/agents/fake_agent.py",
+        "payload/agents/v3/**", "tests/agents/test_offline.py", "tests/agents/v3/**"]
+projection = ["payload/agents/lib/wb_relay/protocol/**", "payload/agents/v3/**", "scripts/build-relay-controls.py",
+              "templates/memory/relay-controls/**", "installer/**"]
+workspace = ["payload/workspace/**", "payload/agents/lib/wb_relay/lifecycle.py", "payload/agents/lib/wb_relay/selection.py",
+             "payload/agents/lib/wb_relay/session_files.py", "payload/agents/lib/wb_relay/system.py",
+             "tests/agents/fake_agent.py", "tests/workspace/workspace_loader.py", "tests/workspace/package_api/**",
+             "tests/workspace/v4/**"]
+copy = ["payload/workspace/**", "payload/agents/lib/wb_relay/lifecycle.py", "payload/agents/lib/wb_relay/selection.py",
+        "payload/agents/lib/wb_relay/session_files.py", "tests/agents/fake_agent.py", "tests/workspace/workspace_loader.py"]
+menu = ["payload/workspace/menu.py", "payload/workspace/palette.py", "payload/workspace/listbox.py",
+        "payload/workspace/tmux/**", "payload/workspace/lib/wb_workspace/**", "payload/shared/roles.toml",
+        "tests/workspace/optional_task/**"]
+menu-live = ["payload/workspace/menu.py", "payload/workspace/palette.py", "payload/workspace/listbox.py",
+             "payload/workspace/tmux/**", "payload/workspace/lib/wb_workspace/**", "payload/shared/roles.toml",
+             "tests/workspace/menu_harness.py", "tests/workspace/workspace_loader.py"]
+palette = ["payload/workspace/palette.py", "payload/workspace/listbox.py", "payload/workspace/dialog-theme/**",
+           "payload/shared/roles.toml", "payload/terminal/**", "payload/clipboard/**", "payload/workspace/tmux/**",
+           "payload/workspace/yazi-sidebar/init.lua", "payload/workspace/icons/**", "payload/agents/lib/wb_relay/views.py",
+           "payload/agents/v3/words.py", "payload/agents/v3/controls.py", "payload/workspace/menu.py",
+           "tests/workspace/workspace_loader.py"]
+budget = ["payload/agents/bin/agent-budget", "payload/workspace/palette.py"]
+memory = ["payload/memory/**", "templates/memory/**", "payload/workspace/palette.py", "scripts/build-relay-controls.py",
+          "tests/memory/**"]
+opencode = ["payload/opencode/**", "payload/agents/lib/wb_relay/cli.py", "payload/agents/lib/wb_relay/models.py",
+            "payload/agents/lib/wb_relay/selection.py", "payload/agents/lib/wb_relay/session_files.py",
+            "payload/agents/lib/wb_relay/legacy/hooks.py", "payload/agents/lib/wb_relay/system.py",
+            "templates/memory/repo-visibility.md", "scripts/build-relay-controls.py"]
+installer = ["installer/**", "install.sh", "manifests/third-party.toml", "templates/memory/**", "vendor/**", "licenses/**", "payload/gnome-look/**",
+             "payload/agents/applications/**", "payload/workspace/systemd/**", "payload/workspace/applications/**",
+             "payload/workspace/nautilus/**", "payload/workspace/gsettings.json", "payload/clipboard/gsettings.json",
+             "payload/clipboard/**/metadata.json", "payload/clipboard/**/schemas/**", "tests/installer/**"]
+views = ["docs/views/**", "tests/views/**"]
+qualification = ["tools/trials/**", "tests/qualification/**"]

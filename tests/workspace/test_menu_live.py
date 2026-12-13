@@ -40,6 +40,8 @@ FOUR_AGENTS_ON = bool(getattr(_menu, 'FOUR_AGENTS_ON', False))
 
 
 class LiveMenu(unittest.TestCase):
+    WRAP_WIDTH = 51   # the narrow pane of the wrapped-path test
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix='menu-live-'))
         self.socket = 'menu-live-' + uuid.uuid4().hex[:8]
@@ -311,6 +313,42 @@ print(match)
         x, y = self.client.find('crowds/REPORT.md')
         self.client.right_click(x + 3, y)
         self.see('Open REPORT.md')
+
+    def test_open_names_and_opens_a_path_the_pane_wrapped(self):
+        deck = self.tmp / 'docs' / ('views-' + 'x' * 50) / 'index.html'
+        deck.parent.mkdir(parents=True)
+        deck.write_text('<p>deck</p>\n')
+        rel, width = str(deck.relative_to(self.tmp)), self.WRAP_WIDTH
+        self.assertGreaterEqual(len(rel), 70)
+        first, rest = rel[:width - 2], rel[width - 2:]   # an agent's own wrap: the first line runs to the edge
+        (self.bin / 'xdg-open').write_text((self.bin / 'agent-chain').read_text())   # records its call, opens nothing
+        (self.bin / 'xdg-open').chmod(0o755)
+        ready = self.tmp / 'width-set'       # the path is printed once the pane has its width
+        shown = shlex.quote(f'while [ ! -e {shlex.quote(str(ready))} ]; do sleep 0.1; done; '
+                            f'printf "  %s\\n  %s\\n" {shlex.quote(first)} {shlex.quote(rest)}; exec sleep 100000')
+        # A narrow pane beside a wide one, in a window of the usual size (a client as narrow as the pane has no room
+        # for the first list).
+        subprocess.run(['tmux', '-L', self.socket, '-f', str(self.conf), 'new-session', '-d', '-s', 'w', '-x', '160',
+                        '-y', '48', '-c', str(self.tmp), 'bash --norc -c "exec sleep 100000"'], env=self.env, check=True,
+                       stdin=subprocess.DEVNULL, capture_output=True)
+        self.tmux('split-window', '-h', '-l', str(width), '-t', 'w', '-c', str(self.tmp), 'bash --norc -c ' + shown)
+        self.panes = [self.tmux('display-message', '-p', '-t', 'w', '#{pane_id}')]
+        self.client = Client(self.socket, 'w', env=self.env)
+        time.sleep(1.0)                                   # the client is attached: the window has its size
+        self.tmux('resize-pane', '-t', self.panes[0], '-x', str(width))
+        self.assertEqual(self.tmux('display-message', '-p', '-t', self.panes[0], '#{pane_width}'), str(width))
+        ready.write_text('')
+        self.assertTrue(self.client.wait_for(rest, 5), self.client.text())
+        for half in (first, rest):
+            x, y = self.client.find(half[:12])
+            self.client.right_click(x + 3, y)
+            self.see('Open index.html')
+            if half is first:
+                self.client.send('q')                   # close the menu; the second half is clicked next
+                self.assertTrue(self.client.wait_gone('Open index.html', 5), self.client.text())
+        self.client.click_label('Open index.html')
+        found = self.wait_call('xdg-open')
+        self.assertEqual(Path(found[-1][-1]).resolve(), deck.resolve())
 
     def test_pc_power_ticks_the_setting_and_switches_it(self):
         self.start(agents=1)

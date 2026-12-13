@@ -862,6 +862,351 @@ class Recovery(unittest.TestCase):
                 self.assertNotIn('Half done', text)
 
 
+# --- when nobody is there (release v4.0.1; decisions question-under-shutdown, wait-alarm-v4, explicit-answers-v4) ----
+BOTH = ('pair', 'four')
+
+
+def stuck_team(shape, task='Build the loader. MARK-TASK'):
+    """A team whose top holds the task and has said PAIR-STUCK (question #1); the shutdown is off."""
+    team = h.Team(shape, task=task)
+    top = team.topo.top
+    team.got(top)
+    team.say(top, 'PAIR-STUCK\nWhich database should the loader write to? MARK-Q')
+    return team
+
+
+def minutes(team, count, busy=None):
+    """count one-minute ticks; every effect they gave."""
+    out = []
+    for _ in range(count):
+        out += team.later(1, busy=busy if busy is not None else {})
+    return out
+
+
+class QuestionUnderShutdown(unittest.TestCase):
+    def test_with_the_shutdown_on_the_question_expires_once_and_a_second_stuck_stops_the_relay(self):
+        for shape in BOTH:
+            team = stuck_team(shape)
+            top = team.topo.top
+            team.relay.shutdown_switch(True, team.now, team.now)
+            self.assertEqual([o.what for o in minutes(team, 29)], [], shape)
+            outcomes = minutes(team, 2)
+            self.assertEqual([o.what for o in outcomes], ['expired'], shape)
+            self.assertEqual(team.state.questions[1].state, 'expired', shape)
+            note = team.got(top)
+            self.assertIn('Nobody answered your question #1', note, shape)
+            self.assertIn('PAIR-DONE', note, shape)              # the top may end; it holds the task
+            self.assertEqual(minutes(team, 60), [], shape)       # told once, nothing more
+            outcomes = team.say(top, 'PAIR-STUCK\nI still cannot choose. MARK-AGAIN')
+            self.assertEqual([o.what for o in outcomes], ['stopped'], shape)
+            self.assertEqual((team.state.life, team.state.end_reason), ('stopped', 'stuck'), shape)
+            self.assertTrue(team.relay.power_off_allowed(), shape)
+            notes = [(kind, text) for _, _, kind, text in team.state.notes]
+            self.assertIn(('question', 'Question #1, never answered: Which database should the loader write to? MARK-Q'),
+                          notes, shape)
+            self.assertTrue(any(kind == 'left open' and '#1' in text for kind, text in notes), shape)
+
+    def test_with_the_shutdown_off_the_question_waits_with_no_effect_at_all(self):
+        for shape in BOTH:
+            team = stuck_team(shape)
+            self.assertEqual(minutes(team, 300), [], shape)
+            self.assertEqual((team.state.life, team.state.questions[1].state), ('running', 'open'), shape)
+
+    def test_a_late_answer_by_its_number_still_reaches_the_asker_and_ends_the_notice(self):
+        for shape in BOTH:
+            team = stuck_team(shape)
+            top = team.topo.top
+            team.relay.shutdown_switch(True, team.now, team.now)
+            minutes(team, 31)
+            outcomes = team.relay.answer('Use the archive database.', team.now, question=1)
+            self.assertEqual([(o.what, o.role) for o in outcomes], [('answer', top)], shape)
+            self.assertIn('Use the archive database.', team.got(top), shape)
+            outcomes = team.say(top, 'PAIR-STUCK\nA new problem: the disk is full. MARK-NEW')
+            self.assertEqual([o.what for o in outcomes], ['stuck'], shape)   # an ordinary new question
+            self.assertEqual(team.state.life, 'running', shape)
+
+    def test_switching_the_shutdown_off_and_on_restarts_the_count_and_ends_the_notice(self):
+        for shape in BOTH:
+            team = stuck_team(shape)
+            top = team.topo.top
+            team.relay.shutdown_switch(True, team.now, team.now)
+            minutes(team, 20)
+            team.relay.shutdown_switch(False, None, team.now)
+            minutes(team, 20)
+            team.relay.shutdown_switch(True, team.now, team.now)               # a new shutdown period
+            self.assertEqual([o.what for o in minutes(team, 29)], [], shape)
+            self.assertEqual([o.what for o in minutes(team, 2)], ['expired'], shape)
+            team.got(top)
+            team.relay.shutdown_switch(False, None, team.now)                  # off: the notice ends
+            outcomes = team.say(top, 'PAIR-STUCK\nStill no database. MARK-OFF')
+            self.assertEqual([o.what for o in outcomes], ['stuck'], shape)
+            self.assertEqual(team.state.life, 'running', shape)
+
+    def test_any_other_valid_reply_ends_the_notice(self):
+        for shape in BOTH:
+            team = stuck_team(shape)
+            top = team.topo.top
+            team.relay.shutdown_switch(True, team.now, team.now)
+            minutes(team, 31)
+            team.got(top)
+            team.say(top, 'PAIR-NOTE\nI took the archive database, the safest choice.')
+            outcomes = team.say(top, 'PAIR-STUCK\nThe archive is read-only. MARK-RO')
+            self.assertEqual([o.what for o in outcomes], ['stuck'], shape)
+            self.assertEqual(team.state.life, 'running', shape)
+
+    def test_a_stalled_helper_never_stops_the_relay_before_the_question_expires(self):
+        for shape in BOTH:
+            team = h.Team(shape)
+            top = team.topo.top
+            child = team.topo.children(top)[0]
+            team.got(top)
+            team.say(top, f'PAIR-REQUEST {child}\nCheck the input. MARK-C')
+            team.got(child)
+            team.say(child, 'PAIR-NOTHING')                                    # it holds #2 and does nothing
+            team.say(top, 'PAIR-STUCK\nWhich database? MARK-Q')
+            team.relay.shutdown_switch(True, team.now, team.now)
+            outcomes = minutes(team, 29)
+            self.assertIn('check-in', [o.what for o in outcomes], shape)       # the lower rungs still happen
+            self.assertEqual(team.state.life, 'running', shape)
+            self.assertEqual([o.what for o in minutes(team, 2)][:1], ['expired'], shape)
+            self.assertEqual(team.state.life, 'running', shape)                # its rung starts again
+            minutes(team, 5)
+            self.assertEqual((team.state.life, team.state.end_reason), ('stopped', 'stuck'), shape)
+
+    def test_a_relay_with_no_task_and_no_question_waits_for_ever(self):
+        for shape in BOTH:
+            team = h.Team(shape, task='')
+            team.got(team.topo.top)
+            team.say(team.topo.top, 'PAIR-NOTHING')
+            team.relay.shutdown_switch(True, team.now, team.now)
+            self.assertEqual(minutes(team, 600), [], shape)
+            self.assertEqual(team.state.life, 'running', shape)
+
+
+def waiting_team(shape):
+    """A team whose leaf holds a request (MARK-R) from its lead and has its first PAIR-WAIT running."""
+    lead, leaf = {'pair': ('orchestrator', 'coder'), 'four': ('auditor', 'coder')}[shape]
+    team = h.Team(shape)
+    if lead != team.topo.top:
+        team.got(team.topo.top)
+        team.say(team.topo.top, 'PAIR-HANDOFF\nPlan: run the export. MARK-P')
+        team.got(lead)
+    else:
+        team.got(lead)
+    team.say(lead, f'PAIR-REQUEST {leaf}\nRun the export. MARK-R')
+    team.got(leaf)
+    team.say(leaf, 'PAIR-WAIT 30m\nThe export runs.')
+    return team, lead, leaf
+
+
+def renew(team, leaf, text='PAIR-WAIT 30m\nThe export runs.'):
+    """Wait for the wake-up, take it, and answer with text; the effects of that turn."""
+    for _ in range(40):
+        team.later(1, busy={})
+        if team.got(leaf) is not None:
+            return team.say(leaf, text)
+    raise AssertionError('no wake-up came')
+
+
+def read(team, role):
+    """The role takes what waits for it and answers with nothing to send."""
+    if team.got(role) is not None:
+        team.say(role, 'PAIR-NOTHING')
+
+
+class WaitAlarm(unittest.TestCase):
+    def told(self, team, lead):
+        return [m for m in team.state.messages.values() if m.to == lead and m.kind == 'escalation' and 'renewed' in m.body]
+
+    def test_ten_renewals_over_five_hours_tell_the_lead_exactly_once(self):
+        for shape in BOTH:
+            team, lead, leaf = waiting_team(shape)
+            for _ in range(10):
+                renew(team, leaf)
+            found = self.told(team, lead)
+            self.assertEqual(len(found), 1, shape)
+            self.assertIn(f'#{team.item("MARK-R").number}', found[0].body, shape)
+
+    def test_no_alarm_before_two_wake_ups_and_none_for_a_wait_renewed_early(self):
+        for shape in BOTH:
+            team, lead, leaf = waiting_team(shape)
+            team.say(leaf, 'PAIR-WAIT 30m\nThe export runs.')     # renewed on its own turn, before any wake-up
+            team.say(leaf, 'PAIR-WAIT 30m\nThe export runs.')
+            self.assertEqual(team.item('MARK-R').wakes, 0, shape)
+            renew(team, leaf)
+            self.assertEqual((team.item('MARK-R').wakes, self.told(team, lead)), (1, []), shape)
+
+    def test_two_wait_parts_answering_one_wake_up_count_once(self):
+        for shape in BOTH:
+            team, lead, leaf = waiting_team(shape)
+            renew(team, leaf, 'PAIR-WAIT #%d 30m\nThe export runs.\n---\nPAIR-WAIT 30m\nStill.'
+                  % team.item('MARK-R').number)
+            self.assertEqual(team.item('MARK-R').wakes, 1, shape)
+
+    def test_a_new_report_resets_the_count_and_the_alarm_never_comes_twice(self):
+        for shape in BOTH:
+            team, lead, leaf = waiting_team(shape)
+            renew(team, leaf, 'Rows 1 to 100 exported.\nPAIR-WAIT 30m')   # a report: new words
+            read(team, lead)                                                 # it reached the lead
+            self.assertEqual(team.item('MARK-R').wakes, 0, shape)
+            renew(team, leaf, 'Rows 1 to 100 exported.\nPAIR-WAIT 30m')   # the same words again: no reset
+            read(team, lead)
+            self.assertEqual(team.item('MARK-R').wakes, 1, shape)
+            for _ in range(4):
+                renew(team, leaf, 'Rows 1 to 100 exported.\nPAIR-WAIT 30m')
+                read(team, lead)
+            self.assertEqual(len(self.told(team, lead)), 1, shape)
+            renew(team, leaf, 'Rows 1 to 900 exported.\nPAIR-WAIT 30m')   # new again
+            read(team, lead)
+            for _ in range(4):
+                renew(team, leaf, 'Rows 1 to 900 exported.\nPAIR-WAIT 30m')
+                read(team, lead)
+            self.assertEqual(len(self.told(team, lead)), 1, shape)          # once in the item's life
+
+    def test_the_counts_survive_a_reload_of_the_saved_state(self):
+        from wb_relay.protocol import state_io
+        for shape in BOTH:
+            team, lead, leaf = waiting_team(shape)
+            renew(team, leaf)
+            again = reopened(team.relay)
+            item = next(i for i in again.state.items.values() if 'MARK-R' in i.body)
+            self.assertEqual((item.wakes, item.woke, item.alarmed), (1, team.item('MARK-R').woke, False), shape)
+            self.assertEqual(state_io.dump(again.state), state_io.dump(team.state), shape)
+
+
+class LateCheckpoint(unittest.TestCase):
+    def paused(self, shape):
+        team, lead, leaf = waiting_team(shape)
+        team.relay.pause('stop for the night', team.now, {leaf: True})
+        team.got(leaf)
+        return team, leaf
+
+    def test_a_checkpoint_after_resume_is_kept_as_a_note(self):
+        for shape in BOTH:
+            team, leaf = self.paused(shape)
+            team.relay.resume(team.now)
+            outcomes = team.say(leaf, 'Done: half the rows. Running: nothing. Resume: rerun the export. MARK-CP')
+            self.assertEqual([o.what for o in outcomes], ['late checkpoint'], shape)
+            self.assertIn('MARK-CP', team.state.notes[-1][3], shape)
+            self.assertEqual(team.state.life, 'running', shape)
+
+    def test_a_checkpoint_for_an_earlier_pause_never_counts_for_the_next_one(self):
+        for shape in BOTH:
+            team, leaf = self.paused(shape)
+            team.relay.resume(team.now)
+            team.relay.pause('again', team.now, {leaf: True})
+            outcomes = team.say(leaf, 'The first pause\'s checkpoint. MARK-CP1')
+            self.assertEqual([o.what for o in outcomes], ['late checkpoint'], shape)
+            self.assertEqual(team.state.pause['in'], [], shape)
+            team.got(leaf)                                         # the second pause's own request
+            outcomes = team.say(leaf, 'The second checkpoint. MARK-CP2')
+            self.assertEqual(([o.what for o in outcomes], team.state.pause['in']), (['checkpoint'], [leaf]), shape)
+
+
+class TypedControls(unittest.TestCase):
+    def test_pause_as_the_first_or_the_last_line_with_and_without_a_reason(self):
+        cases = (('PAIR-PAUSE', None), ('PAIR-PAUSE: lunch', 'lunch'), ('Going out for lunch.\nPAIR-PAUSE', 'Going out for lunch.'),
+                 ('PAIR-PAUSE\nback at two', 'back at two'))
+        for shape in BOTH:
+            for text, reason in cases:
+                team = h.Team(shape)
+                role = team.topo.leaves[-1]
+                outcomes = team.relay.human_typed(role, text, team.now)
+                self.assertEqual(team.state.life, 'paused', (shape, text))
+                expected = reason or f"paused from the {role}'s pane"
+                self.assertEqual(team.state.pause['reason'], expected, (shape, text))
+                self.assertIn('paused', [o.what for o in outcomes], (shape, text))
+
+    def test_pause_in_the_middle_of_a_message_pauses_nothing(self):
+        self.assertIsNone(h.grammar.pause_reason('Please do not PAIR-PAUSE yet.\nCarry on.'))
+        self.assertIsNone(h.grammar.pause_reason('Carry on.'))
+        self.assertEqual(h.grammar.pause_reason('pair_pause.'), '')
+
+    def test_typing_to_a_member_with_a_question_leaves_it_open_and_says_where_to_answer_once(self):
+        for shape in BOTH:
+            team = h.Team(shape)
+            top = team.topo.top
+            team.got(top)
+            team.say(top, 'PAIR-ASK\nThe December sample?')
+            first = team.relay.human_typed(top, 'Yes, the December one.', team.now)
+            self.assertEqual([o.what for o in first], ['question open'], shape)
+            team.relay.turn_ended(top, 'Understood.', team.now, origin='you')
+            self.assertEqual(team.state.questions[1].state, 'open', shape)
+            self.assertEqual([o.what for o in team.relay.human_typed(top, 'And thanks.', team.now)], [], shape)
+
+    def test_a_note_with_a_question_mark_stays_a_note(self):
+        for shape in BOTH:
+            team = h.Team(shape)
+            top = team.topo.top
+            team.got(top)
+            outcomes = team.say(top, 'PAIR-NOTE\nI used the December sample; was that right?')
+            self.assertEqual([o.what for o in outcomes], ['note'], shape)
+            self.assertEqual(team.state.questions, {}, shape)
+
+    def test_the_status_says_when_there_is_something_to_resume(self):
+        for shape in BOTH:
+            team = stuck_team(shape)
+            self.assertFalse(team.relay.status()['resumable'], shape)          # waiting on a question: nothing to resume
+            team.relay.pause('lunch', team.now, {})
+            self.assertTrue(team.relay.status()['resumable'], shape)
+            team.relay.resume(team.now)
+            team.relay.finish(team.now)
+            self.assertFalse(team.relay.status()['resumable'], shape)
+
+
+class SavedRelays(unittest.TestCase):
+    """A7: a relay saved by release v4 (recorded with that code in saved/) loads, resumes, pauses again and goes through
+    the real journal."""
+
+    def load(self, shape):
+        data = json.loads((Path(__file__).resolve().parent / 'saved' / f'v4-{shape}.json').read_text())
+        return h.Relay.restore(data, f'{h.FOLDER}/v4/{shape}'), data
+
+    def test_a_v4_relay_loads_with_every_new_field_at_its_default(self):
+        for shape in BOTH:
+            relay, data = self.load(shape)
+            st = relay.state
+            self.assertEqual((st.life, st.shutdown, st.counters['pause']), ('paused', None, 0), shape)
+            self.assertEqual({k: v for k, v in st.counters.items() if k != 'pause'}, data['counters'], shape)
+            self.assertTrue(all(i.wakes == 0 and not i.alarmed for i in st.items.values()), shape)
+            self.assertTrue(all(not q.notice for q in st.questions.values()), shape)
+            self.assertEqual(len(st.timers), 1, shape)
+
+    def test_from_the_loaded_state_resume_pause_again_and_the_old_checkpoint_is_a_note(self):
+        from wb_relay.protocol import state_io
+        for shape in BOTH:
+            relay, _ = self.load(shape)
+            leaf = next(d.to for d in relay.state.deliveries.values() if d.state == 'started')
+            delivery = next(d.id for d in relay.state.deliveries.values() if d.state == 'started')
+            self.assertEqual([o.what for o in relay.turn_ended(leaf, 'Checkpoint. MARK-OLD', 200.0, delivery=delivery)],
+                             ['late checkpoint'], shape)                 # its request names no pause: one that is over
+            self.assertEqual([o.what for o in relay.resume(210.0)], ['resumed'], shape)
+            self.assertEqual([o.what for o in relay.pause('again', 220.0, {leaf: True})], ['paused'], shape)
+            self.assertEqual(relay.state.pause['number'], 1, shape)
+            again = h.Relay.restore(json.loads(json.dumps(state_io.dump(relay.state))), f'{h.FOLDER}/v4/{shape}')
+            self.assertEqual(state_io.dump(again.state), state_io.dump(relay.state), shape)
+
+    def test_the_loaded_state_goes_through_the_real_journal(self):
+        import tempfile
+        from wb_relay.protocol import state_io
+        from wb_relay.runtime import protocol_api
+        from wb_relay.runtime.journal import Journal
+        for shape in BOTH:
+            relay, _ = self.load(shape)
+            relay.resume(300.0)
+            folder = Path(tempfile.mkdtemp(prefix='v4-saved-journal-'))
+            self.addCleanup(__import__('shutil').rmtree, folder, ignore_errors=True)
+            journal = Journal(folder, protocol_api.CODEC)
+            try:
+                journal.commit('k1', 'resume', None, 300.0, {}, [], json.dumps(state_io.dump(relay.state), sort_keys=True),
+                               {'turns': {}}, [])
+                state, _, _ = journal.last()
+                back = protocol_api.restore(state, f'{h.FOLDER}/v4/{shape}')
+                self.assertEqual(state_io.dump(back.state), state_io.dump(relay.state), shape)
+            finally:
+                journal.close()
+
+
 class Package(unittest.TestCase):
     def modules(self):
         return [p for p in sorted(h.PROTOCOL.glob('*.py')) if p.name != '__init__.py']

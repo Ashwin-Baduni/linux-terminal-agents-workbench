@@ -5,7 +5,7 @@ moves on deliveries and members (typing, failures, interruptions, urgent mail, c
 which Relay mixes in; the turns, the human's controls and time are here."""
 import re
 
-from . import effects, grammar, mail, notes, recovery, requests, state_io, topology
+from . import effects, grammar, mail, notes, recovery, requests, state_io, topology, unattended
 from .moves import Moves
 from .types import KNOWN_PROTOCOLS, PROTOCOL, Effect, ProtocolError, State
 
@@ -112,11 +112,10 @@ class Relay(Moves):
         if st.life != 'running' and not (st.life == 'paused' and 'checkpoint' in kinds):
             return [Effect('ignored', role, f'the relay is {st.life}')]
         if 'checkpoint' in kinds:
-            st.notes.append((now, role, 'checkpoint', text))
-            st.pause['in'].append(role)
-            return [Effect('checkpoint', role, text)]
+            return self._checkpoint(role, text, now, found)
         confirm = 'done' if 'confirm-done' in kinds else 'handoff' if 'confirm-handoff' in kinds else None
-        turn = requests.Turn(role, origin, now, mail.bound(st, found), kinds, confirm)
+        wakes = tuple((m.id, m.about) for m in mail.messages(st, found) if m.kind == 'wake') if found else ()
+        turn = requests.Turn(role, origin, now, mail.bound(st, found), kinds, confirm, wakes)
         reading = grammar.read(text, self.topo, role, st.members)
         faults, todo = requests.decide(st, self.topo, turn, reading)
         if faults:
@@ -133,7 +132,20 @@ class Relay(Moves):
             recovery.resolve(st, [draft], 'resent')
             outcomes.append(Effect('resolved', role, f'{draft} resent'))
         st.repairs.pop(role, None)
+        if not any(part.word == 'STUCK' for part in reading.parts):
+            unattended.end_notice(st, role)
         return outcomes
+
+    def _checkpoint(self, role, text, now, found):
+        """A reply to a checkpoint request: it counts toward its own pause only while that pause lasts. One for a pause
+        that is over (resumed, or replaced by a later pause; an older relay's request names none) is kept as a note."""
+        st = self.state
+        st.notes.append((now, role, 'checkpoint', text))
+        pauses = {m.pause for m in mail.messages(st, found) if m.kind == 'checkpoint'}
+        if st.life == 'paused' and st.pause and st.pause.get('number') is not None and st.pause['number'] in pauses:
+            st.pause['in'].append(role)
+            return [Effect('checkpoint', role, text)]
+        return [Effect('late checkpoint', role, text)]
 
     def _human_turn(self, role, text, now):
         """A turn the human started stays with them: only parts the agent addressed on purpose leave it, and the top's
@@ -153,14 +165,20 @@ class Relay(Moves):
     # --- the human ------------------------------------------------------------------------------------------------------------
     def human_typed(self, role, text, now, busy=None):
         """The human typed to a member: that starts the human's own turn, which is private (a relay turn it interrupts
-        is never settled by it). PAIR-PAUSE alone pauses the work."""
-        out = recovery.taken_over(self.state, self.topo, role, now, HUMAN_WROTE)
-        if role in self.state.brief_paused:  # the human acts: the brief is typed again after their turn
+        is never settled by it) and answers no question. PAIR-PAUSE as the first or the last line pauses the work."""
+        st = self.state
+        out = recovery.taken_over(st, self.topo, role, now, HUMAN_WROTE)
+        if role in st.brief_paused:  # the human acts: the brief is typed again after their turn
             out += self.brief_again(role, now, human=True)
             out.append(Effect('brief resumed', role, 'the human wrote to it; its brief comes again'))
-        found = re.fullmatch(r'\s*PAIR[-_]PAUSE\b[.:]?\s*(.*)', text.strip(), re.I | re.S)
-        if found and self.state.life == 'running':
-            return out + self.pause(found[1].strip() or f"paused from the {role}'s pane", now, busy or {})
+        for question in sorted(st.questions.values(), key=lambda q: q.id):
+            if question.role == role and question.state == 'open' and ('question open', question.id) not in st.told:
+                st.told.add(('question open', question.id))  # answers are explicit (decision: explicit-answers-v4)
+                out.append(Effect('question open', role, f'question #{question.id} stays open: what you type to the '
+                                  f'{role} answers nothing', tone='problem'))
+        reason = grammar.pause_reason(text)
+        if reason is not None and st.life == 'running':
+            return out + self.pause(reason or f"paused from the {role}'s pane", now, busy or {})
         return out  # the turn it starts is private; its end says so
 
     def answer(self, text, now, question=None):
@@ -179,6 +197,7 @@ class Relay(Moves):
             return [Effect('answer', self.topo.top)]
         late = found.state == 'expired'
         found.state, found.answer, found.answered = 'answered', text, now
+        unattended.answered(st, found, now)
         mail.queue(st, found.role, 'human', 'answer', notes.answer_body(found.text, text), now,
                    what='answer to your question' + (' (you have decided meanwhile)' if late else ''))
         return [Effect('answer', found.role)]
@@ -186,9 +205,10 @@ class Relay(Moves):
     def pause(self, reason, now, busy):
         st = self.state
         asked = [r for r in self.topo.order if busy.get(r) or mail.in_flight(st, r) or any(t.role == r for t in st.timers.values())]
+        number = st.next('pause')
         for role in asked:
-            mail.queue(st, role, 'relay', 'checkpoint', notes.checkpoint(reason), now, what='pause')
-        st.life, st.pause = 'paused', {'reason': reason, 'asked': asked, 'in': []}
+            mail.queue(st, role, 'relay', 'checkpoint', notes.checkpoint(reason), now, what='pause', pause=number)
+        st.life, st.pause = 'paused', {'reason': reason, 'asked': asked, 'in': [], 'number': number}
         return [Effect('paused', None, reason)]
 
     def resume(self, now):
@@ -212,11 +232,20 @@ class Relay(Moves):
         return [Effect('stopped', None, 'by you')]
 
     # --- time -------------------------------------------------------------------------------------------------------------------
-    def tick(self, now, busy=None, shutdown_on=False):
-        if self.state.life != 'running':
+    def shutdown_switch(self, on, since, now):
+        """The PC-wide shutdown as the runtime read it, before the events and the tick of its step: on or off, and when
+        this period began (unattended.py)."""
+        return unattended.switch(self.state, on, since, now)
+
+    def tick(self, now, busy=None, shutdown_on=None):
+        """Time passed. shutdown_on: the switch as last given to shutdown_switch unless the caller says otherwise."""
+        st = self.state
+        if st.life != 'running':
             return []
         busy = busy or {}
-        return recovery.timers_due(self.state, now, busy) + recovery.ladder(self.state, self.topo, now, busy, shutdown_on)
+        shutdown_on = st.shutdown is not None if shutdown_on is None else shutdown_on
+        return (unattended.expire(st, self.topo, now) + recovery.timers_due(st, now, busy)
+                + recovery.ladder(st, self.topo, now, busy, shutdown_on))
 
     # --- views ------------------------------------------------------------------------------------------------------------------
     def power_off_allowed(self):
@@ -237,4 +266,5 @@ class Relay(Moves):
                          for i in sorted(st.items.values(), key=lambda i: i.number) if i.state == 'open'],
                 'questions': [{'id': q.id, 'by': q.role, 'text': q.text, 'blocking': q.blocking}
                               for q in st.questions.values() if q.state == 'open'],
-                'drafts': len(self.drafts()), 'brief_paused': sorted(st.brief_paused)}
+                'drafts': len(self.drafts()), 'brief_paused': sorted(st.brief_paused),
+                'resumable': st.life == 'paused' or bool(st.brief_paused and st.life != 'stopped')}

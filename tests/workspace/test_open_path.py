@@ -75,5 +75,119 @@ class ClickedReference(unittest.TestCase):
         self.assertEqual(self.click(line, str(self.plain))[0], self.plain)
 
 
+
+class WrappedPath(unittest.TestCase):
+    """A path the pane wrapped onto two or more lines (an agent wraps a long path itself; tmux gives only the clicked
+    line): clicked_target joins the lines around the click across lines that reach the right edge (decision:
+    wrapped-path-open)."""
+    WIDTH = 51
+
+    def setUp(self):
+        self.w = load()
+        self.tmp = Path(tempfile.mkdtemp(prefix='wrapped path '))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.deck = self.tmp / 'docs' / ('views-' + 'x' * 44) / 'index.html'
+        self.deck.parent.mkdir(parents=True)
+        self.deck.write_text('<p>deck</p>\n')
+        self.rel = str(self.deck.relative_to(self.tmp))
+
+    def wrapped(self, text, indent='  ', left='', right=''):
+        """text as a pane of WIDTH columns shows it, cut at the edge, each line after the same indent and gutters."""
+        room = self.WIDTH - len(indent) - len(left) - len(right)
+        cut = [text[i:i + room] for i in range(0, len(text), room)]
+        return [left + indent + part.ljust(room if right else 0) + right for part in cut]
+
+    def target(self, lines, row, x, word=None):
+        word = word if word is not None else lines[row][x:].split(' ')[0]
+        return self.w.clicked_target(word, lines, row, x, self.WIDTH, str(self.tmp))
+
+    def test_either_half_of_a_wrapped_path_opens_the_whole_path(self):
+        lines = ['  The deck is ready:'] + self.wrapped(self.rel) + ['', '  Anything else?']
+        self.assertEqual(len(lines), 5)
+        for row in (1, 2):
+            found = self.target(lines, row, 5)
+            self.assertEqual(found[0], self.deck, row)
+
+    def test_a_path_wrapped_onto_three_lines(self):
+        deep = self.deck.parent / ('more-' + 'y' * 50)
+        deep.mkdir()
+        (deep / 'notes.md').write_text('notes\n')
+        rel = str((deep / 'notes.md').relative_to(self.tmp))
+        lines = self.wrapped(rel)
+        self.assertEqual(len(lines), 3)
+        for row in range(3):
+            self.assertEqual(self.target(lines, row, 4)[0], deep / 'notes.md', row)
+
+    def test_a_short_line_above_is_not_joined(self):
+        (self.tmp / 'ab').mkdir()
+        lines = ['  ab'] + self.wrapped(self.rel)
+        self.assertEqual(self.target(lines, 1, 4)[0], self.deck)
+
+    def test_indentation_and_a_gutter_are_left_out(self):
+        lines = self.wrapped(self.rel, indent='   ', left='│', right=' │')
+        self.assertTrue(all(len(line) == self.WIDTH for line in lines), lines)
+        for row in range(len(lines)):
+            self.assertEqual(self.target(lines, row, 6)[0], self.deck, row)
+
+    def test_a_word_twice_on_the_line_opens_the_one_clicked(self):
+        other = self.tmp / 'other'
+        other.mkdir()
+        (other / 'plain.md').write_text('x\n')
+        (self.tmp / 'plain.md').write_text('x\n')
+        line = 'plain.md and other/plain.md'
+        self.assertEqual(self.target([line], 0, 1)[0], self.tmp / 'plain.md')
+        self.assertEqual(self.target([line], 0, line.rindex('plain.md') + 1, 'other/plain.md')[0], other / 'plain.md')
+
+    def test_a_path_with_a_space_wrapped_at_the_space(self):
+        spaced = self.tmp / ('long folder ' + 'z' * 30) / 'REPORT.md'
+        spaced.parent.mkdir()
+        spaced.write_text('# r\n')
+        head, tail = str(spaced).rsplit(' ', 1)          # the pane broke the line at the space inside the path
+        width = len(head) + 2                            # its first line reaches the edge
+        lines = ['  ' + head, '  ' + tail]
+        word = tail.split(' ')[0]
+        self.assertEqual(self.w.clicked_target(word, lines, 1, 4, width, str(self.tmp))[0], spaced)
+
+    def test_a_second_half_that_exists_in_the_panes_folder_loses_to_the_whole_path(self):
+        lines = self.wrapped(self.rel)
+        tail = lines[1].strip()
+        (self.tmp / tail).parent.mkdir(parents=True, exist_ok=True)
+        (self.tmp / tail).write_text('a decoy\n')
+        self.assertEqual(self.target(lines, 1, 4)[0], self.deck)
+
+    def test_a_file_that_does_not_exist_gives_nothing(self):
+        lines = self.wrapped('docs/' + 'n' * 80 + '/missing.html')
+        self.assertIsNone(self.target(lines, 0, 4))
+        self.assertIsNone(self.target(lines, 1, 4))
+
+    def test_a_pane_scrolled_back_is_read_where_it_shows(self):
+        files = sys.modules['wb_workspace.files']
+        lines = ['  earlier output'] * 3 + self.wrapped(self.rel) + ['  later'] * 3
+        asked, stored = [], {}
+        values = {'@clicked': lines[4].strip(), '@clicked_line': lines[4], '@clicked_x': '5', '@clicked_y': '5',
+                  'pane_width': str(self.WIDTH), 'scroll_position': '10', 'history_size': '200',
+                  'pane_current_path': str(self.tmp), '@clicked_target': ''}
+
+        class Done:
+            def __init__(self, stdout):
+                self.stdout, self.returncode = stdout, 0
+
+        def tmux(*args, check=True, **kwargs):
+            if args[0] == 'display-message':
+                return Done('\x1f'.join(values[f[2:-1]] for f in args[-1].split('\x1f')) + '\n')
+            asked.append(args)
+            return Done('\n'.join(lines))
+        saved = files.tmux, files.option
+        files.tmux, files.option = tmux, lambda target, name, value: stored.update({name: value})
+        self.addCleanup(lambda: (setattr(files, 'tmux', saved[0]), setattr(files, 'option', saved[1])))
+        found = files.read_click('%1')
+        self.assertEqual(asked[0][-4:], ('-S', '-8', '-E', '-2'))   # row 5 of the screen, 10 lines back
+        self.assertEqual(found[0], self.deck)
+        self.assertEqual(stored['@clicked_target'].count(str(self.deck)), 1)
+        values['@clicked_target'] = stored['@clicked_target']        # the action reads what the menu stored
+        asked.clear()
+        self.assertEqual(files.read_click('%1')[0], self.deck)
+        self.assertEqual(asked, [])
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

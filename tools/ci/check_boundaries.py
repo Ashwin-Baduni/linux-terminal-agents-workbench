@@ -15,6 +15,11 @@ What it reads:
     literals, comment lines skipped.
   installer/*.py: import statements only (the installer must never import the payload).
 
+The two library packages (library = true in manifests/files.toml: wb_relay, wb_workspace) are importable names of
+their components: `import wb_x...` and `from wb_x... import ...`, at module level or inside a function, is an import
+edge to the module file it names, checked like any other import (declared, a lower layer, one of the target's public
+modules). Imports inside a package's own component are not edges.
+
 An installed path is mapped to a component through manifests/files.toml (target -> source -> component) or a
 component's `state` list. A folder resolves only when everything installed under it belongs to one component.
 
@@ -83,6 +88,34 @@ class Map:
         for target, source in self.source_of.items():
             if target.endswith('.py'):
                 self.modules.setdefault(PurePosixPath(target).stem, source)
+        # Library packages: {top-level name: the repository folder of the package}.
+        inits = {PurePosixPath(e.source).parent for e in manifest.entries
+                 if getattr(e, 'library', False) and e.source and e.source.endswith('/__init__.py')}
+        self.packages = {folder.name: str(folder) for folder in inits if folder.parent not in inits}
+        self.sources = set(self.source_of.values()) | {e.source for e in manifest.entries if e.source}
+
+    def package_file(self, module, names=()):
+        """The repository file an import of a library package names: `module` (dotted), or with names (from module
+        import names) each name as a submodule where one exists. [] when module is no library package."""
+        parts = module.split('.')
+        root = self.packages.get(parts[0])
+        if root is None:
+            return []
+
+        def file_of(dotted):
+            base = '/'.join([root, *dotted])
+            for candidate in (base + '.py', base + '/__init__.py'):
+                if candidate in self.sources:
+                    return candidate
+            return None
+        found = [file_of(parts[1:] + [name]) for name in names]
+        if names and all(found):
+            return found
+        for depth in range(len(parts) - 1, -1, -1):   # the deepest module that exists (a name may be an attribute)
+            hit = file_of(parts[1:depth + 1])
+            if hit:
+                return [hit]
+        return [root + '/__init__.py']
 
     def component(self, source):
         return self.arch.component_of(source)
@@ -231,6 +264,10 @@ class Scanner:
                     if top in FORBIDDEN_FROM_PAYLOAD:
                         self.findings.append(Finding('FAIL', f'{name}:{node.lineno}: payload imports {module} '
                                                      '(installer, scripts and tests are never imported by the payload)'))
+                    elif top in self.map.packages:
+                        names = [a.name for a in node.names] if isinstance(node, ast.ImportFrom) else []
+                        for target in self.map.package_file(module, names):
+                            self.add(name, node.lineno, {self.map.component(target)}, 'import', f'import {module}', target)
                     elif top in self.map.modules and top not in sys.stdlib_module_names:
                         source = self.map.modules[top]
                         self.add(name, node.lineno, {self.map.component(source)}, 'import', f'import {module}', source)
@@ -287,7 +324,7 @@ class Scanner:
             if isinstance(node, (ast.Import, ast.ImportFrom)) and not getattr(node, 'level', 0):
                 for module in ([a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or '']):
                     top = module.split('.')[0]
-                    if top in self.map.modules and top not in sys.stdlib_module_names:
+                    if (top in self.map.modules or top in self.map.packages) and top not in sys.stdlib_module_names:
                         self.findings.append(Finding('FAIL', f'{name}:{node.lineno}: the installer imports payload '
                                                      f'module {module} (it reads the payload as data only)'))
             elif isinstance(node, ast.Call) and call_name(node) in LOADERS:

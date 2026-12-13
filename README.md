@@ -61,7 +61,7 @@ The first line shows what would change. The second installs it and keeps a backu
 
 ## Just the clipboard
 
-Works with GNOME 50 and above on Wayland, on any distribution.
+Works with GNOME 50 on Wayland, on any distribution: its metadata declares GNOME Shell 50 only, so another release refuses it until the list names that release.
 
 ```bash
 git clone https://github.com/Ashwin-Baduni/linux-terminal-agents-workbench.git

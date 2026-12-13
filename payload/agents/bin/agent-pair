@@ -12,8 +12,8 @@ from wb_relay.__main__ import main  # noqa: E402
 if __name__ == '__main__':
     _sys.exit(main())
 
-# Names other programs read from this file by path: the Workspace menu its two model lists (architecture exception
-# W1, until it asks `agent-pair models --json`), and scripts that check which version-3 files and rules a new
-# four-agent relay uses.
+# Names other programs and tests read from this file by path (tests/relay/legacy_split/test_entry_points.py keeps
+# them): the two model lists, and which version-3 files and rules a new four-agent relay uses. The menu itself asks
+# `agent-pair models --json`.
 from wb_relay.legacy.four3_route import FOUR_PROTOCOL, four3  # noqa: E402,F401
 from wb_relay.models import CLAUDE_MODELS, codex_models  # noqa: E402,F401

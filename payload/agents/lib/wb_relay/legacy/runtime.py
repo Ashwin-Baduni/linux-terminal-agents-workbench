@@ -156,7 +156,9 @@ class Relay:
         self.status['rules'] = RULES
         # What hooks, the Workspace and the menu read: the runtime's state as the policy shows it (a pair's is its
         # status as it is; four agents add their journal's phase, owner, pause and question).
-        shown = self.policy.written(self.status)
+        shown = dict(self.policy.written(self.status))   # a copy: the pair's rules hand over the live status itself
+        # Whether Resume has anything to do (the menus and pickers offer it only then); version 4 says it itself.
+        shown.setdefault('resumable', self.status['mode'] in ('paused', 'waiting'))
         atomic_json(self.dir / 'status.json', shown)
         self.border(shown)
 
@@ -995,7 +997,20 @@ class Relay:
         and nothing else works (no agent mid-turn, no agent-budget job still working), after one 15-minute warning for
         the whole PC (the first pair to finish must not decide for the others). One finished
         relay leads the countdown; the others wait and take over if it goes. Keep the PC on, in the notification or in
-        any pair's controls, switches the shutdown off for every pair."""
+        any pair's controls, switches the shutdown off for every pair. The Workspace layout is saved first; a save that
+        fails, times out or cannot start keeps the PC on. Every way out releases the leader lock and clears the
+        countdown."""
+        try:
+            self.count_down_and_power_off()
+        finally:
+            leader = self.__dict__.pop('shutdown_leader', None)
+            if leader is not None:
+                leader.close()
+            if self.status.get('shutdown_due') is not None:
+                self.status['shutdown_due'] = None
+                self.save()
+
+    def count_down_and_power_off(self):
         import fcntl
         done = self.status['reason'] == 'done'
         leader, notice, blockers, checked, tried, due = None, None, None, -1e9, -1e9, None
@@ -1041,7 +1056,7 @@ class Relay:
                     handle = open(STATE / 'shutdown.leader', 'a')
                     try:
                         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                        leader = handle
+                        leader = self.shutdown_leader = handle
                     except OSError:
                         handle.close()  # Another finished pair leads the countdown.
                 if leader is None:
@@ -1086,11 +1101,21 @@ class Relay:
         self.status['shutdown_due'] = None
         self.save()
         self.say('Saving the Workspace layout, then shutting down.', 'shutdown')
+        problem = None
         try:
-            run(shlex.split(os.environ.get('AGENT_PAIR_SAVE_COMMAND', 'systemctl --user start workspace-save.service')),
-                check=False, timeout=120)
-        except (OSError, subprocess.TimeoutExpired):
-            pass
+            saved = run(shlex.split(os.environ.get('AGENT_PAIR_SAVE_COMMAND', 'systemctl --user start workspace-save.service')),
+                        check=False, timeout=120)
+            if saved.returncode:
+                problem = (saved.stderr or saved.stdout or '').strip() or f'exit code {saved.returncode}'
+        except subprocess.TimeoutExpired:
+            problem = 'the save took longer than two minutes'
+        except (OSError, ValueError) as exc:
+            problem = f'the save could not start: {exc}'
+        if problem:
+            # The layout is what a reopen restores: without it the PC stays on (the switch is already off).
+            self.say('The Workspace layout could not be saved, so the PC stays on', 'problem', detail=str(problem)[:200])
+            notify('Agent relay — the PC stays on', 'The Workspace layout could not be saved: ' + str(problem)[:300])
+            return
         try:
             result = run(shlex.split(os.environ.get('AGENT_PAIR_POWEROFF', 'systemctl poweroff')), check=False, timeout=60)
             problem = result.returncode and ((result.stderr or result.stdout).strip() or f'exit code {result.returncode}')
@@ -1099,8 +1124,6 @@ class Relay:
         if problem:
             self.say('Could not shut down: ' + str(problem)[:200], 'problem')
             notify('Agent relay — could not shut down', str(problem)[:300])
-        if leader is not None:
-            leader.close()
 
     def flash(self, on=None):
         """Ghostty draws no blinking text, so the countdown flag flashes by itself: amber, then dark, each second.
@@ -1128,9 +1151,12 @@ class Relay:
             except OSError:
                 fresh = False
             four = relay_shape(config) == 'four'
-            # Four agents waiting for the human's answer still count: their orchestrator decides alone after half an
-            # hour when the PC is to shut down, and carries on (FourPolicy.tick).
-            going = status.get('mode') == 'running' or (four and status.get('mode') == 'waiting'
+            # A relay waiting for the human's answer still counts where it goes on by itself once the PC is set to shut
+            # down: four agents (their orchestrator decides alone after half an hour, FourPolicy.tick) and every
+            # version 4 relay of either shape (its blocking question expires: decision question-under-shutdown).
+            # A pair under the older rules parks instead, so it does not keep the PC on.
+            going = status.get('mode') == 'running' or ((four or status.get('protocol') == 4)
+                                                        and status.get('mode') == 'waiting'
                                                         and status.get('reason') == 'needs you')
             if (going and relay and fresh and tmux('display-message', '-p', '-t', relay,
                                                    '#{@pair_dir}', check=False).stdout.strip() == str(folder)):

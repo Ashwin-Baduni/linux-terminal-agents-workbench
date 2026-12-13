@@ -139,6 +139,12 @@ def pc_row(facts):
     return Row('Shut down the PC when relays finish', do='power/on')
 
 
+def resumable(status):
+    """Whether Resume has something to do: the relay says so in its status; a status written before it did says it by
+    its mode (paused, or waiting for the human)."""
+    return bool(status.get('resumable', status.get('mode') in ('paused', 'waiting')))
+
+
 def relay_master(facts):
     """Right-click on a relay strip: only relay things, all in this one list: a question or
     notes for you when there are some (with how many), Pause or Resume, Position, Relay log, Conversation, the PC row
@@ -147,17 +153,17 @@ def relay_master(facts):
     status = relay.get('status') or {}
     mode = status.get('mode', 'running')
     rows = []
-    if question_text(status):
+    if question_text(status) and mode != 'stopped':
         rows.append(Row(f'Question for you (1) · from the {question_from(relay)[0]}', do='relay/answer'))
     if relay.get('notes'):
         count = relay.get('notes_count') or 0
         rows.append(Row(f'Notes for you ({count})' if count else 'Notes for you', do='relay/read/notes'))
     if rows:
         rows.append(SEP)
-    if mode == 'running':
-        rows.append(Row('Pause relay', do='relay/pause'))
-    elif mode in ('paused', 'waiting'):
+    if resumable(status):
         rows.append(Row('Resume relay', do='relay/resume'))
+    elif mode in ('running', 'waiting'):
+        rows.append(Row('Pause relay', do='relay/pause'))
     rows += [Row('Position', go='relay/strip'), Row('Relay log', do='relay/read/log'),
              Row('Conversation', do='relay/read/conversation'), SEP, pc_row(facts), SEP]
     if mode == 'stopped':
@@ -332,11 +338,11 @@ def relay_menu(path, rest, facts):
     parts = rest.split('/') if rest else []
     if not parts:
         rows = [Row('Status', do='relay/status')]
-        if mode == 'running':
-            rows.append(Row('Pause relay', do='relay/pause'))
-        elif mode in ('paused', 'waiting'):
+        if resumable(status):
             rows.append(Row('Resume relay', do='relay/resume'))
-        if question_text(status):
+        elif mode in ('running', 'waiting'):
+            rows.append(Row('Pause relay', do='relay/pause'))
+        if question_text(status) and mode != 'stopped':
             rows.append(Row(f"Answer the {question_from(relay)[0]}'s question", do='relay/answer'))
         # Skip only for a pair's outstanding coder report (Codex's review: four agents have no rounds to skip).
         if not four and status.get('ball') == 'coder' and status.get('open_round'):
@@ -692,16 +698,17 @@ def neighbours(me, others):
 
 
 def open_label(ws, me):
-    word = me.get('@clicked') or ''
-    if not word or not re.search(r'[/.][^ ]*[A-Za-z0-9]', word):
+    """The Open row's file: the target worked out once when the menu opened (ws.read_click, stored on the pane), so
+    the row names exactly what bin/open-path opens, a path the pane wrapped onto two lines included."""
+    if not (me.get('@clicked') or '').strip():
         return ''
     try:
-        path, _, _ = ws.clicked_reference(word, me.get('@clicked_line') or '', me.get('@clicked_x') or '',
-                                          me['pane_current_path'])
+        found = ws.read_click(me['pane_id'])
     except (OSError, ValueError):
         return ''
-    if not path.exists():
+    if not found or not found[0].exists():
         return ''
+    path = found[0]
     name = path.name or str(path)
     return name if len(name) <= 30 else name[:14] + '…' + name[-15:]
 

@@ -6,11 +6,13 @@ keyed by their own id become plain lists). load(data) returns a State equal to t
 
 The data carries its format and the protocol it follows. load refuses a format it does not know, a protocol this
 program does not run and a record it cannot read, with ProtocolError, before it builds anything: an older program
-never runs a newer relay's state under other rules. Pure: nothing here reads or writes a file."""
+never runs a newer relay's state under other rules. Data an older program wrote loads with every field a newer one
+added at its default (a record's missing field, a counter, a top-level field), so a saved relay keeps working after an
+upgrade; the other way round is refused. Pure: nothing here reads or writes a file."""
 from dataclasses import asdict, fields
 
-from .types import (KNOWN_PROTOCOLS, PROTOCOL, Delivery, Draft, Incident, Item, Message, ProtocolError, Question, State,
-                    Timer)
+from .types import (COUNTERS, KNOWN_PROTOCOLS, PROTOCOL, Delivery, Draft, Incident, Item, Message, ProtocolError,
+                    Question, State, Timer)
 
 FORMAT = 1
 # State fields that hold records keyed by one of their own fields: (field, record class, that field).
@@ -91,10 +93,13 @@ def load(data):
     state.notes = [tuple(n) for n in data.get('notes', ())]
     state.repairs = {role: tuple(v) for role, v in data.get('repairs', {}).items()}
     state.prefaces = {role: list(v) for role, v in data.get('prefaces', {}).items()}
-    for name in ('life', 'task', 'end_reason', 'pause'):
-        if name in data:
-            setattr(state, name, _plain(data[name]))
-    for name in ('briefs', 'counters', 'brief_tries'):  # data from before brief_tries existed keeps the default
+    state.counters = {**COUNTERS, **dict(data.get('counters') or {})}  # a counter newer than the data starts at 0
+    for name in ('briefs', 'brief_tries'):  # data from before brief_tries existed keeps the default
         if name in data:
             setattr(state, name, dict(data[name]))
+    done = {name for name, _, _ in RECORDS} | set(SETS) | set(PAIRED) | {
+        'topology', 'members', 'told', 'loops', 'notes', 'repairs', 'prefaces', 'counters', 'briefs', 'brief_tries'}
+    for field in fields(State):  # every other field (life, task, end_reason, pause, shutdown, ...): as dumped
+        if field.name not in done and field.name in data:
+            setattr(state, field.name, _plain(data[field.name]))
     return state

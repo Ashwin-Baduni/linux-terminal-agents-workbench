@@ -11,13 +11,14 @@ or once the human's own turn with that agent is over, the agent is asked about t
 settles only the delivery that started it.
 
 The ladder (findings 2 and 5, round 2 D4): an open item is covered while its holder works, a delivery to it is in
-flight, a wait or a retry on it is pending, work below it is open, or its holder waits for the human. Queued or
-uncertain mail is no cover. Otherwise the holder is asked twice, each lead above it once, then the human. An
+flight, a wait or a retry on it is pending, work below it is open, or its holder waits for the human (a blocking
+question not expired). Queued or uncertain mail is no cover. Otherwise the holder is asked twice, each lead above it
+once, then the human; while any blocking question is open and not expired, that last rung waits (unattended.py). An
 escalation states the item, holder, time and check-ins; it may quote only a part the holder addressed to that reader
 on that item and that reached it. The loop notice states facts only."""
 import difflib
 
-from . import mail, notes, requests
+from . import mail, notes, requests, unattended
 from .topology import HUMAN
 from .types import MINUTE, WORK_KINDS, Draft, Effect, Incident, Timer
 
@@ -202,6 +203,9 @@ def climb(st, topo, item, incident, now, shutdown_on):
     if incident.stage >= len(chain):
         return []  # the human already knows
     target = chain[incident.stage]
+    if target == HUMAN and unattended.blocked(st):
+        incident.acted = now  # a blocking question waits for the human: the stop as stuck waits with it
+        return []
     incident.stage, incident.acted = incident.stage + 1, now
     if target == item.holder:  # counted as an attempt when it is typed (mail.dispatch), not here
         mail.queue(st, target, 'relay', 'check-in', notes.checkin(item, incident.stage - 1, minutes), now, about=item.number)

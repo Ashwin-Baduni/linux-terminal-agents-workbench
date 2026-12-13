@@ -1,6 +1,6 @@
 ---
 name: workbench-development
-description: The terminal, Workspace, relay, palette, agent-budget, ai-memory helper and these memory rules are changed only in the workbench checkout and installed from it; relay changes reach both relay shapes; no windows on the person's screen from an agent
+description: The terminal, Workspace, relay, palette, agent-budget, ai-memory helper and these memory rules are changed only in the workbench checkout and installed from it; relay changes reach both relay shapes; no window on the person's screen that nobody asked for
 metadata:
   type: feedback
 ---
@@ -14,5 +14,5 @@ The workbench checkout (the folder `./install.sh` was run from) is the only sour
 - Run the tests for what changed in a scratch home (`tests/run.py <suite>`). `./install.sh --check` shows what an install would change, including any installed file that was edited by hand.
 - The relay is one relay with two shapes, the two-agent pair and the four agents. A change to its behaviour (words, waits, alarms, prompts, robustness, controls, colours) is designed, built and tested for both shapes in the same change, unless it truly cannot apply to one; name such an exception in the plan.
 - While a relay runs, install only changes that are compatible with it, or wait until none runs.
-- While working on the workbench, never run anything that can open a window on the person's screen (a menu, a dialog, the relay's pickers, `xdg-open`) against the real display: run it with no display, as the checkout's `AGENTS.md` shows.
+- While working on the workbench, never open a window on the person's screen that nobody asked for (a test, a scripted run, a menu, a dialog, the relay's pickers): run those with no display, as the checkout's `AGENTS.md` shows. Opening a finished result for the person who asked to see it (`xdg-open` on a page, picture or document) is allowed and expected.
 - A rule here that should hold for everyone is changed in the checkout (`templates/memory/rules/`). A personal rule is a note in `~/ai-memory/global/`.

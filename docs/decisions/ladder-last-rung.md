@@ -30,3 +30,7 @@ An item nobody moves would otherwise keep a relay running all night, and keep th
 ## How to check
 
 The tests above. `python3 tests/relay/conformance/test_conformance.py --show four_without_a_task_waits_for_the_human_as_long_as_it_takes` shows an hour with no check-in and no stop.
+
+## Update, release v4.0.1
+
+While a blocking question is open and not expired, the last rung waits; when the question expires under the shutdown or is answered, every incident starts its rung again ([question-under-shutdown](question-under-shutdown.md)).

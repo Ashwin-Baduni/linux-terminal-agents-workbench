@@ -109,6 +109,8 @@ DECK = {
 }
 
 
+ON_CLASS = ' class="on"'   # the lit button of a tab strip or a stepper (kept out of f-strings: Python 3.11)
+
 def refuse_a_screen():
     """Stop unless no window can reach a screen: no DISPLAY, no TMUX, and a WAYLAND_DISPLAY (if any) that names no
     socket (GTK falls back to the desktop's own socket when it is merely unset)."""
@@ -2371,7 +2373,7 @@ class Deck:
         shown = [(cid, window) for cid, window in TAB_WINDOWS if cid in self.sc.captures]
         strip = ''.join(f'<button type="button" role="tab" id="tab-{cid}" aria-controls="tabp-{cid}" '
                         f'aria-selected="{"true" if n == 0 else "false"}" tabindex="{0 if n == 0 else -1}"'
-                        f'{" class=\"on\"" if n == 0 else ""}>{esc(window)}</button>' for n, (cid, window) in enumerate(shown))
+                        f'{ON_CLASS if n == 0 else ""}>{esc(window)}</button>' for n, (cid, window) in enumerate(shown))
         # One tab at a time, each whole screen at full width: two whole screens side by side are too small to read.
         panels = ''.join(f'<div class="tabp{" on" if n == 0 else ""}" role="tabpanel" id="tabp-{cid}" aria-labelledby="tab-{cid}">'
                          f'<p class="tabh"><b>{esc(about[cid][1])}.</b> {esc(about[cid][2])}</p>'
@@ -2403,7 +2405,7 @@ class Deck:
                  'each saved before the next. Click a step to light it.')):
             record = self.arch[name]
             labels = deck_arch.node_labels(REPO, name)
-            buttons = ''.join(f'<button type="button" data-step="{i}"{" class=\"on\"" if i == 0 else ""}>'
+            buttons = ''.join(f'<button type="button" data-step="{i}"{ON_CLASS if i == 0 else ""}>'
                               f'{esc(step["title"])}</button>' for i, step in enumerate(steps[name]))
             data = json.dumps(steps[name], ensure_ascii=False).replace('</', '<\\/')
             body = (f'<div class="archbox"><div class="archsteps">{buttons}</div>'
@@ -2621,7 +2623,7 @@ class Deck:
     def folder_slides(self):
         tree = self.v4['four']['tree']
         rows = []
-        for rel, kind, count in tree:
+        for rel, _kind, count in tree:
             depth = rel.rstrip('/').count('/')
             if rel.startswith('controls/') and depth >= 2:
                 continue   # one line per role folder is enough: the four files are the same for each role

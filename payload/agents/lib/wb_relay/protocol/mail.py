@@ -17,9 +17,10 @@ ABOUT_WORK = ('check-in', 'wake', 'escalation', 'retry', 'reconcile')
 
 
 def queue(st, to, sender, kind, body, now, about=None, how=None, urgent=False, draft=None, state='queued', what=None,
-          not_before=None):
+          not_before=None, pause=None):
     message = Message(st.next('message'), to, sender, kind, body, about,
-                      notes.what(kind, about, how, urgent) if what is None else what, state, now, urgent, draft, not_before)
+                      notes.what(kind, about, how, urgent) if what is None else what, state, now, urgent, draft, not_before,
+                      pause)
     st.messages[message.id] = message
     return message
 
@@ -45,10 +46,15 @@ def close_item(st, number, state, now):
 
 
 def stop(st, reason, now, text='', role=None):
-    """The relay ends: what it leaves undone goes into the human's notes first, then queued mail is dropped."""
+    """The relay ends: what it leaves undone goes into the human's notes first, then queued mail is dropped. Stopped as
+    stuck, each blocking question never answered goes beside it, in the asker's words (they were for the human)."""
     left = notes.left_open(st)
     if left:
         st.notes.append((now, 'relay', 'left open', left))
+    if reason == 'stuck':
+        for q in sorted(st.questions.values(), key=lambda q: q.id):
+            if q.blocking and q.state in ('open', 'expired'):
+                st.notes.append((now, q.role, 'question', f'Question #{q.id}, never answered: {q.text}'))
     st.life, st.end_reason = 'stopped', reason
     for message in st.messages.values():
         if message.state == 'queued':
@@ -188,6 +194,11 @@ def started(st, delivery, now):
         item = st.items.get(message.about) if message.about else None
         if item and message.kind in EXPECTS_REPLY and item.delivered is None:
             item.delivered = item.progress = now  # the alarm's clock starts when the work reaches its holder
+        if item and item.state == 'open' and message.kind == 'fyi' and message.sender == item.holder \
+                and message.to == item.issuer:
+            words = ' '.join(message.body.lower().split())  # a new report reached its reader (unattended.py)
+            if words and words != item.report:
+                item.report, item.progress, item.wakes = words, now, 0
         incident = st.incidents.get(message.about) if message.kind == 'check-in' else None
         if incident:
             incident.received += 1

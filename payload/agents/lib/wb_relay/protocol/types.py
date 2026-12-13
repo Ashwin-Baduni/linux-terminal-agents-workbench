@@ -15,6 +15,7 @@ WORK_KINDS = ('task', 'plan', 'request', 'reply', 'result', 'fyi')
 # Priority at dispatch: repairs first, then the relay's own notices about work in hand, then ordinary mail.
 PRIORITY = {'repair': 0, 'reconcile': 1, 'retry': 1, 'cancel': 1}
 UNREAD = ('queued', 'typed', 'uncertain', 'held')  # message states that never reached the receiver
+COUNTERS = {'item': 0, 'message': 0, 'delivery': 0, 'draft': 0, 'question': 0, 'pause': 0}
 
 
 def unread(st, message):
@@ -80,6 +81,11 @@ class Item:
     accepted_by: str = None
     evidence: str = None
     held_result: int = None  # a closing message the loop check holds: the item stays open until it is released
+    # The wait alarm (unattended.py): wake-ups its holder answered with PAIR-WAIT on it again, counted once each.
+    woke: int = None         # the last wake message counted
+    wakes: int = 0           # wake-ups counted since the last new report
+    report: str = None       # the last distinct report that reached its issuer
+    alarmed: bool = False    # the issuer was told, once in the item's life
 
 
 @dataclass
@@ -98,6 +104,7 @@ class Message:
     urgent: bool = False
     draft: str = None   # a repair note: the draft it is about
     not_before: float = None  # a remark that rides on the next delivery; alone only from this time on
+    pause: int = None   # a checkpoint request: the pause it belongs to (None: an older relay's, a pause that is over)
 
 
 @dataclass
@@ -138,6 +145,7 @@ class Question:
     state: str = 'open'  # open, answered, expired
     answer: str = None
     answered: float = None
+    notice: bool = False  # expired under the shutdown and its asker told: PAIR-STUCK again stops the relay as stuck
 
 
 @dataclass
@@ -184,7 +192,7 @@ class State:
     end_reason: str = None
     briefs: dict = field(default_factory=dict)      # role -> its brief, sent again after a compaction between turns
     ready: set = field(default_factory=set)
-    counters: dict = field(default_factory=lambda: {'item': 0, 'message': 0, 'delivery': 0, 'draft': 0, 'question': 0})
+    counters: dict = field(default_factory=lambda: dict(COUNTERS))
     items: dict = field(default_factory=dict)
     messages: dict = field(default_factory=dict)
     deliveries: dict = field(default_factory=dict)
@@ -202,6 +210,7 @@ class State:
     pause: dict = None
     brief_tries: dict = field(default_factory=dict)  # role -> briefs queued again since its last brief started a turn
     brief_paused: set = field(default_factory=set)   # roles typed nothing until they answer READY or the human acts
+    shutdown: float = None  # while the PC is set to shut down: when that period began (unattended.py); None while off
 
     def next(self, counter):
         self.counters[counter] += 1

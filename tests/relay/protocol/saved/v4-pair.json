@@ -1,0 +1,291 @@
+{
+ "brief_paused": [],
+ "brief_tries": {},
+ "briefs": {
+  "coder": "brief for the coder",
+  "orchestrator": "brief for the orchestrator"
+ },
+ "counters": {
+  "delivery": 5,
+  "draft": 0,
+  "item": 2,
+  "message": 6,
+  "question": 1
+ },
+ "deliveries": [
+  {
+   "at": 0.0,
+   "holds": null,
+   "id": 1,
+   "messages": [
+    1
+   ],
+   "prefaces": [],
+   "reminder": false,
+   "state": "answered",
+   "text": "[relay → orchestrator · Agent 1 · setup]\n\nbrief for the orchestrator",
+   "to": "orchestrator",
+   "why": "",
+   "within": null
+  },
+  {
+   "at": 0.0,
+   "holds": null,
+   "id": 2,
+   "messages": [
+    2
+   ],
+   "prefaces": [],
+   "reminder": false,
+   "state": "answered",
+   "text": "[relay → coder · Agent 2 · setup]\n\nbrief for the coder",
+   "to": "coder",
+   "why": "",
+   "within": null
+  },
+  {
+   "at": 0.0,
+   "holds": null,
+   "id": 3,
+   "messages": [
+    3
+   ],
+   "prefaces": [],
+   "reminder": false,
+   "state": "answered",
+   "text": "[human → orchestrator · Agent 1 · the task #1]\n\nBuild the loader.\n\n[relay → orchestrator] Give the coder work under PAIR-REQUEST coder. When the whole task is done and checked: PAIR-DONE. Text under no header reaches nobody.",
+   "to": "orchestrator",
+   "why": "",
+   "within": null
+  },
+  {
+   "at": 60.0,
+   "holds": null,
+   "id": 4,
+   "messages": [
+    4
+   ],
+   "prefaces": [],
+   "reminder": false,
+   "state": "answered",
+   "text": "[orchestrator · Agent 1 → coder · Agent 2 · request #2 · a reply is expected]\n\nRun the export.\n\n[relay → coder] Finished #2? Put PAIR-REPLY #2 on its own line, then the result. Progress for the orchestrator: PAIR-FYI orchestrator #2. Need an answer first? PAIR-REQUEST orchestrator.",
+   "to": "coder",
+   "why": "",
+   "within": null
+  },
+  {
+   "at": 120.0,
+   "holds": null,
+   "id": 5,
+   "messages": [
+    6
+   ],
+   "prefaces": [],
+   "reminder": false,
+   "state": "started",
+   "text": "[relay → coder · Agent 2 · pause]\n\nThe human paused the work: \"stop for the night\". Finish only what is already running and start nothing new, then write a short checkpoint as plain text: what is done, what is running or stopped, how to resume.",
+   "to": "coder",
+   "why": "",
+   "within": null
+  }
+ ],
+ "drafts": [],
+ "end_reason": null,
+ "format": 1,
+ "incidents": [],
+ "items": [
+  {
+   "accepted_by": null,
+   "body": "Build the loader.",
+   "closed": null,
+   "delivered": 0.0,
+   "estimate": null,
+   "evidence": null,
+   "held_result": null,
+   "holder": "orchestrator",
+   "issuer": "human",
+   "kind": "task",
+   "number": 1,
+   "opened": 0.0,
+   "parent": null,
+   "progress": 0.0,
+   "state": "open"
+  },
+  {
+   "accepted_by": null,
+   "body": "Run the export.",
+   "closed": null,
+   "delivered": 60.0,
+   "estimate": null,
+   "evidence": null,
+   "held_result": null,
+   "holder": "coder",
+   "issuer": "orchestrator",
+   "kind": "request",
+   "number": 2,
+   "opened": 0.0,
+   "parent": 1,
+   "progress": 60.0,
+   "state": "open"
+  }
+ ],
+ "life": "paused",
+ "loops": [],
+ "members": {
+  "coder": "Agent 2",
+  "orchestrator": "Agent 1"
+ },
+ "messages": [
+  {
+   "about": null,
+   "body": "brief for the orchestrator",
+   "created": 0.0,
+   "draft": null,
+   "id": 1,
+   "kind": "brief",
+   "not_before": null,
+   "sender": "relay",
+   "state": "answered",
+   "to": "orchestrator",
+   "urgent": false,
+   "what": "setup"
+  },
+  {
+   "about": null,
+   "body": "brief for the coder",
+   "created": 0.0,
+   "draft": null,
+   "id": 2,
+   "kind": "brief",
+   "not_before": null,
+   "sender": "relay",
+   "state": "answered",
+   "to": "coder",
+   "urgent": false,
+   "what": "setup"
+  },
+  {
+   "about": 1,
+   "body": "Build the loader.",
+   "created": 0.0,
+   "draft": null,
+   "id": 3,
+   "kind": "task",
+   "not_before": null,
+   "sender": "human",
+   "state": "answered",
+   "to": "orchestrator",
+   "urgent": false,
+   "what": "the task #1"
+  },
+  {
+   "about": 2,
+   "body": "Run the export.",
+   "created": 0.0,
+   "draft": null,
+   "id": 4,
+   "kind": "request",
+   "not_before": null,
+   "sender": "orchestrator",
+   "state": "answered",
+   "to": "coder",
+   "urgent": null,
+   "what": "request #2 · a reply is expected"
+  },
+  {
+   "about": 2,
+   "body": "Half done.",
+   "created": 60.0,
+   "draft": null,
+   "id": 5,
+   "kind": "fyi",
+   "not_before": null,
+   "sender": "coder",
+   "state": "queued",
+   "to": "orchestrator",
+   "urgent": null,
+   "what": "progress on #2 · it stays open"
+  },
+  {
+   "about": null,
+   "body": "The human paused the work: \"stop for the night\". Finish only what is already running and start nothing new, then write a short checkpoint as plain text: what is done, what is running or stopped, how to resume.",
+   "created": 120.0,
+   "draft": null,
+   "id": 6,
+   "kind": "checkpoint",
+   "not_before": null,
+   "sender": "relay",
+   "state": "received",
+   "to": "coder",
+   "urgent": false,
+   "what": "pause"
+  }
+ ],
+ "notes": [],
+ "pause": {
+  "asked": [
+   "coder"
+  ],
+  "in": [],
+  "reason": "stop for the night"
+ },
+ "prefaces": {},
+ "protocol": 4,
+ "questions": [
+  {
+   "answer": null,
+   "answered": null,
+   "asked": 60.0,
+   "blocking": true,
+   "id": 1,
+   "role": "orchestrator",
+   "state": "open",
+   "text": "Which database should the loader write to?"
+  }
+ ],
+ "ready": [
+  "coder",
+  "orchestrator"
+ ],
+ "remind": [],
+ "repairs": {},
+ "talk": [
+  [
+   [
+    "coder",
+    "orchestrator"
+   ],
+   [
+    "half done."
+   ]
+  ],
+  [
+   [
+    "orchestrator",
+    "coder"
+   ],
+   [
+    "run the export."
+   ]
+  ]
+ ],
+ "task": "Build the loader.",
+ "timers": [
+  [
+   [
+    "coder",
+    2
+   ],
+   {
+    "due": 1860.0,
+    "item": 2,
+    "kind": "wait",
+    "reason": "",
+    "renewals": 0,
+    "role": "coder"
+   }
+  ]
+ ],
+ "told": [],
+ "topology": "pair"
+}

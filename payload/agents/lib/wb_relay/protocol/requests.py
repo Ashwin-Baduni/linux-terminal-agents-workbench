@@ -22,6 +22,7 @@ class Turn:
     bound: object = None    # the Item the delivery that started it is about
     kinds: tuple = ()       # the kinds of that delivery's messages
     confirm: str = None     # a confirmation that delivery asked for: 'done', 'handoff'
+    wakes: tuple = ()       # (message id, item) of the wake messages in that delivery (unattended.renewed)
 
 
 # --- items ------------------------------------------------------------------------------------------------------------

@@ -196,7 +196,8 @@ class TheRealMap(unittest.TestCase):
         return next(path for path in owned if any(architecture.matches(p, path) for p in paths))
 
     def chosen(self, *files):
-        return changed.select(files, self.arch, run.SUITES).suites
+        """The reverse-dependency part of the selection (the wide one adds contracts, readers and narrow)."""
+        return changed.reverse(files, self.arch, run.SUITES).suites
 
     def test_every_registered_script_belongs_to_one_component(self):
         # A script no component owns could never be chosen by a change to its own code.
@@ -248,7 +249,7 @@ class TheRealMap(unittest.TestCase):
 
     def test_a_component_without_suites_runs_the_installer_and_repo(self):
         for name in ('terminal', 'gnome-look', 'clipboard'):
-            chosen = changed.select([self.representative(name)], self.arch, run.SUITES)
+            chosen = changed.reverse([self.representative(name)], self.arch, run.SUITES)
             self.assertEqual(set(chosen.suites), {'installer', 'repo'}, name)
             self.assertEqual(chosen.suites, [suite for suite in run.SUITES if suite in ('installer', 'repo')], name)
             self.assertIn(f'{name} has no suite of its own', ' '.join(chosen.notes))
@@ -269,6 +270,114 @@ class TheRealMap(unittest.TestCase):
         chosen = changed.select(['payload/workspace/brand_new_thing.py'], self.arch, run.SUITES)
         self.assertTrue(chosen.everything)
         self.assertIn('belongs to no component', ' '.join(chosen.notes))
+
+
+class TwoSelections(unittest.TestCase):
+    """The narrow selection (--changed) and the wide one (--changed --wide) on the real map (decision:
+    changed-two-selections)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.arch = architecture.load(REPO)
+        cls.files = architecture.repository_files(REPO)
+
+    def narrow(self, *files):
+        return changed.narrow(files, self.arch, run.SUITES, REPO)
+
+    def wide(self, *files):
+        return changed.wide(files, self.arch, run.SUITES, REPO)
+
+    def suite_of(self, script):
+        return next(name for name, scripts in run.SUITES.items() if script in scripts)
+
+    def test_every_direct_reader_runs_in_both_selections(self):
+        cases = {
+            'docs/relay-texts.md': ['relay/legacy_golden/test_texts_doc.py'],
+            'scripts/build-relay-controls.py': ['agents/test_controls_projection.py',
+                                                'memory/starter/test_starter_privacy.py', 'agents/test_opencode.py'],
+            'templates/memory/relay-controls/v4/pair/coder/2-your-words.md': [
+                'agents/test_controls_projection.py', 'memory/starter/test_starter_privacy.py', 'agents/test_opencode.py'],
+            'payload/terminal/ghostty/themes/amoled-black': ['workspace/test_palette.py'],
+            'payload/terminal/claude/themes/amoled.json': ['workspace/test_palette.py'],
+            'payload/clipboard/clipboard-list@linux-terminal-agents-workbench/stylesheet.css': ['workspace/test_palette.py'],
+            'payload/workspace/yazi-sidebar/init.lua': ['workspace/test_palette.py'],
+            'payload/workspace/icons/workspace-agents.svg': ['workspace/test_palette.py'],
+            'installer/generation.py': ['repo/test_repo.py'],
+            'installer/fsops.py': ['repo/test_repo.py'],
+        }
+        for path, scripts in cases.items():
+            self.assertIn(path, self.files, path)
+            for script in scripts:
+                for chosen in (self.narrow(path), self.wide(path)):
+                    self.assertIn(self.suite_of(script), chosen.suites, (path, script))
+
+    def test_the_views_deck_runs_for_every_file_it_is_built_from(self):
+        inventory = changed.views_inventory(REPO)
+        self.assertIn('installer/*.py', inventory)
+        for path in ('installer/plan.py', 'payload/agents/bin/agent-budget', 'payload/terminal/ghostty/themes/amoled-black',
+                     'payload/clipboard/clipboard-list@linux-terminal-agents-workbench/extension.js'):
+            self.assertIn('views', self.narrow(path).suites, path)
+
+    def test_the_narrow_choices_of_a_few_changes(self):
+        self.assertEqual(self.narrow('README.md').suites, ['repo', 'standards'])
+        self.assertEqual(self.narrow('tests/workspace/test_listbox.py').suites, ['repo', 'standards', 'palette'])
+        self.assertEqual(self.narrow('payload/terminal/ghostty/config').suites, ['repo', 'standards', 'palette'])
+        rule = set(self.narrow('payload/agents/lib/wb_relay/protocol/policy.py').suites)
+        self.assertLessEqual({'protocol', 'relay-runtime', 'conformance', 'selection', 'legacy-split', 'safety',
+                              'projection'}, rule)
+        self.assertTrue({'qualification', 'relay', 'four', 'menu', 'workspace', 'installer'}.isdisjoint(rule), rule)
+        self.assertIn('views', rule)   # the deck is built from the protocol: a direct reader
+
+    def test_a_changed_suite_script_selects_its_own_suite(self):
+        for name, scripts in run.SUITES.items():
+            self.assertIn(name, self.narrow(f'tests/{scripts[0]}').suites, name)
+
+    def test_repo_and_standards_always_run_and_are_no_match(self):
+        chosen = self.narrow('tools/a_new_tool.py')    # the repo component owns it; no suite declares it
+        self.assertLessEqual({'repo', 'standards'}, set(chosen.suites))
+        self.assertIn('tools/a_new_tool.py', ' '.join(chosen.notes))
+        self.assertEqual(set(chosen.suites), set(self.wide('tools/a_new_tool.py').suites))
+
+    def test_wide_adds_the_contract_and_agreement_tests(self):
+        chosen = self.wide('payload/terminal/ghostty/config')
+        self.assertIn('palette', chosen.suites)
+        self.assertTrue(any('agreement of terminal with palette' in why for why in chosen.why['palette']), chosen.why)
+        self.assertIn('installer', chosen.suites)
+
+    def test_the_inputs_table_is_honest(self):
+        self.assertEqual(set(self.arch.inputs), set(run.SUITES), 'every suite declares its inputs, and only suites do')
+        for suite, globs in self.arch.inputs.items():
+            for glob in globs:
+                self.assertTrue(any(architecture.matches(glob, path) for path in self.files), f'{suite}: {glob}')
+        for glob, tests in self.arch.readers.items():
+            self.assertTrue(any(architecture.matches(glob, path) for path in self.files), glob)
+            for test in tests:
+                self.assertIn(test, {f'tests/{s}' for scripts in run.SUITES.values() for s in scripts}, test)
+        scripts = {f'tests/{s}' for listed in run.SUITES.values() for s in listed}
+        for path in self.files:
+            self.assertTrue(path in scripts
+                            or any(architecture.matches(g, path) for globs in self.arch.inputs.values() for g in globs)
+                            or any(architecture.matches(g, path) for g in self.arch.run_everything), path)
+
+    def test_narrow_is_always_part_of_wide(self):
+        for path in self.files:
+            narrow, wide = set(self.narrow(path).suites), set(self.wide(path).suites)
+            self.assertLessEqual(narrow, wide, path)
+        several = ['README.md', 'payload/workspace/menu.py', 'docs/relay-texts.md', 'tools/trials/check.py']
+        self.assertLessEqual(set(self.narrow(*several).suites), set(self.wide(*several).suites))
+
+    def test_wide_contains_the_reverse_dependency_selection(self):
+        for path in ('payload/agents/lib/wb_relay/protocol/policy.py', 'payload/workspace/menu.py', 'README.md',
+                     'payload/terminal/ghostty/config'):
+            self.assertLessEqual(set(changed.reverse([path], self.arch, run.SUITES).suites), set(self.wide(path).suites))
+
+    def test_a_dry_run_says_what_wide_would_add(self):
+        out = io.StringIO()
+        with mock.patch.object(changed, 'changed_files', return_value=('0' * 40, ['README.md'])), \
+                contextlib.redirect_stdout(out):
+            selection = run.choose_changed('HEAD', False, False, True)
+        self.assertEqual(selection.suites, ['repo', 'standards'])
+        self.assertIn('--wide would add: ', out.getvalue())
 
 
 class Git(unittest.TestCase):
@@ -351,7 +460,7 @@ class Runner(unittest.TestCase):
         return code, out.getvalue(), ran
 
     def test_a_dry_run_says_why_a_component_without_suites_runs_the_floor(self):
-        code, printed, ran = self.run_main('--changed', '--dry-run', files=['payload/terminal/starship.toml'])
+        code, printed, ran = self.run_main('--changed', '--wide', '--dry-run', files=['payload/terminal/starship.toml'])
         self.assertEqual((code, ran), (0, []))
         self.assertIn('terminal has no suite of its own', printed)
         self.assertIn('installer', printed)
@@ -359,7 +468,7 @@ class Runner(unittest.TestCase):
         self.assertIn('repo checks the manifests', printed)
 
     def test_a_dry_run_says_what_it_would_run_and_runs_nothing(self):
-        code, printed, ran = self.run_main('--changed', '--dry-run', files=['tools/ci/public_check.py'])
+        code, printed, ran = self.run_main('--changed', '--wide', '--dry-run', files=['tools/ci/public_check.py'])
         self.assertEqual((code, ran), (0, []))
         self.assertIn('Changed since origin/main (merge base abc1234): 1 file(s) in 1 component(s): repo', printed)
         for suite in ('repo', 'standards', 'tooling', 'views'):

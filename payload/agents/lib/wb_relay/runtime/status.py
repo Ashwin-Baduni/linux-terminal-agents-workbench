@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from ..legacy.grammar import clock, question_line
 from ..legacy.settings import LEAD
-from ..protocol import notes as protocol_notes, topology
+from ..protocol import grammar, notes as protocol_notes, topology
 
 PARTNER = {'orchestrator': 'coder', 'coder': 'orchestrator', 'researcher': 'orchestrator', 'auditor': 'orchestrator'}
 PAUSE_LINE = ('(Relay: the human asks to pause the work. Finish only what is already running and start nothing new; '
@@ -32,6 +32,7 @@ class Status:
         shown.update(shape=self.shape, protocol=4, order=list(self.order), life=st.life, end_reason=st.end_reason,
                      holds=view['holds'], open=view['open'], questions=questions, question=(questions or [None])[0],
                      paused=st.pause, check_ins=timers, drafts=view['drafts'],
+                     resumable=bool(view['resumable'] or (self.rec.get('held') and st.life != 'stopped')),
                      phase={'setup': 'setup', 'stopped': 'done'}.get(st.life, 'running'),
                      owes=next((role for role in self.order if view['holds'].get(role)), None),
                      **{role + '_ready': role in st.ready for role in self.order})
@@ -93,6 +94,6 @@ class Status:
     @staticmethod
     def human_line(role, text, status):
         """The line added to what the human types to a member: private talk, or the pause it asks for."""
-        if (text or '').strip().upper().startswith(('PAIR-PAUSE', 'PAIR_PAUSE')) and not status.get('paused'):
+        if grammar.pause_reason(text) is not None and not status.get('paused'):
             return PAUSE_LINE
         return protocol_notes.human_line(topology.get(status.get('shape') or 'pair'), role)

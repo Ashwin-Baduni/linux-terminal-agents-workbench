@@ -256,7 +256,7 @@ class Sharded(unittest.TestCase):
             self.assertNotEqual(socket, support.LIVE_SOCKET)
         # One shard's tests all ran in that shard's own folders.
         by_home = {}
-        for test, home, socket, folder in seen:
+        for _test, home, socket, folder in seen:
             by_home.setdefault(home, set()).add((socket, folder))
         self.assertTrue(all(len(pairs) == 1 for pairs in by_home.values()), by_home)
 

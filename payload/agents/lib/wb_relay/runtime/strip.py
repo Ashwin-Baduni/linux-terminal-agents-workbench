@@ -71,6 +71,14 @@ def line(effect):
         return 'Your answer was not sent', 'problem', detail, '', False, None
     if what == 'checkpoint':
         return f"The {role}'s checkpoint is saved", '', '', detail[:300], False, None
+    if what == 'late checkpoint':
+        return f"The {role}'s checkpoint came after the pause ended", '', 'it is saved in the notes', detail[:300], False, None
+    if what == 'expired':
+        return (f"Nobody answered the {role}'s question; it is told to go on", 'problem', detail, '', False,
+                (f'Agent relay — the {role} goes on without your answer', detail))
+    if what == 'question open':
+        return (f"The {role}'s question is still open", 'problem', detail, 'answer it with Question for you, here on the '
+                'strip, or agent-pair control <relay> answer --question <number>', True, None)
     if what == 'compacted':
         return f"The {role}'s conversation was compacted", '', '', '', False, None
     if what == 'interrupted':

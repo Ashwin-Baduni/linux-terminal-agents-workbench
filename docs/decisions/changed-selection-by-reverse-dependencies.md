@@ -1,6 +1,6 @@
 # `tests/run.py --changed` runs the suites of the changed components and of every component that uses them
 
-- Status: accepted
+- Status: superseded by [changed-two-selections](changed-two-selections.md) (2026-12-14: the reverse-dependency selection is now part of `--changed --wide`)
 - Date: 2026-12-13
 - Applies to: `tests/run.py` (`--changed [BASE]`, `--dry-run`, `--except`), `tools/ci/changed.py`, `tools/ci/architecture.py`, `manifests/architecture.toml`
 - Enforced by: `tests/run.py tooling` (`tests/repo/test_changed.py`); `tests/run.py repo` (`test_architecture.py`, the map is sound); review

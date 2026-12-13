@@ -65,8 +65,8 @@ from wb_workspace.transcripts import (
     claude_conversation, claude_prompt, CLAUDE_TOOLS, codex_conversation, codex_entries, copy_everything,
     extract_item, HIDDEN_TOOLS, IMAGE_FILE, IMAGE_PATH, output_text, render_conversation, tidy, tool_line)
 from wb_workspace.files import (
-    clicked_reference, find_file, git_root, open_file, pane_output, parse_reference, preview, render_preview, review,
-    worktree)
+    clicked_reference, clicked_target, find_file, git_root, open_file, pane_output, parse_reference, preview, read_click,
+    render_preview, review, stored_target, worktree)
 from wb_workspace.monitor import codex_title_name, monitor, monitor_once, monitor_pane, runs_codex, status_for_thread
 from wb_workspace.hooks import forward_to_pair, hook, PAIR_EVENTS, shell_done, shell_start, take_urgent, TURN
 from wb_workspace.actions import (

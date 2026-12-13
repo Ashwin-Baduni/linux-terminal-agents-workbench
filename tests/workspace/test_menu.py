@@ -251,6 +251,23 @@ class Relays(unittest.TestCase):
                     self.assertIn('Close relay strip', labels(menu.build('relay', f)))
         self.assertEqual(labels(menu.build('relay/end', f))[0], 'Stop all four agents')
 
+    def test_resume_and_answer_follow_what_the_relay_says_it_can_do(self):
+        question = {'text': 'Which GPU?', 'by': 'coder', 'id': 1}
+        for shape in ('pair', 'four'):
+            for status, resume, answer in (
+                    ({'mode': 'waiting', 'reason': 'needs you', 'protocol': 4, 'resumable': False, 'question': question},
+                     False, True),
+                    ({'mode': 'paused', 'protocol': 4, 'resumable': True}, True, False),
+                    ({'mode': 'stopped', 'protocol': 4, 'resumable': False, 'question': question}, False, False)):
+                relay = {'shape': shape, 'legacy': False, 'number': 2, 'dir': '/x', 'status': status, 'config': {},
+                         'joined': True, 'position': 'bottom', 'notes': False}
+                for path in ('relay', '.'):
+                    shown = labels(menu.build(path, facts(4, kind='relay' if path == '.' else 'agent', relay=relay)))
+                    where = (shape, status['mode'], path)
+                    self.assertEqual('Resume relay' in shown, resume, where)
+                    self.assertEqual(any(label.startswith(('Answer the', 'Question for you')) for label in shown), answer,
+                                     where)
+
     def test_closing_a_relay_member_offers_its_controls_first(self):
         m = menu.build('close', EveryPath.SCENARIOS['pair member'])
         self.assertEqual(labels(m)[:2], ['Relay 1 controls', 'Close it anyway'])

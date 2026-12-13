@@ -4,15 +4,17 @@
   tests/run.py                  every suite
   tests/run.py --quick          every suite except the relay (which takes several minutes)
   tests/run.py memory repo      only the named suites
-  tests/run.py --changed        only the suites the files changed since origin/main need: those of the components
-                                that own them and of every component that uses those (tools/ci/changed.py, through
-                                manifests/architecture.toml); every suite for a [run-everything] path or a file no
-                                component owns; the installer and repo suites for a component with no suite of its
-                                own (terminal, gnome-look, clipboard). --changed=BASE counts from another commit,
-                                and --dry-run says which suites it would run, and why, without running them. Name
-                                no suites with it.
-  tests/run.py --quick --except views   leave named suites out (never in release mode); the CI workflow leaves out
-                                the views deck, whose check needs a working bubblewrap
+  tests/run.py --changed        while working: the narrow selection for the files changed since origin/main: the
+                                suites whose declared inputs, direct readers or own scripts match a changed file,
+                                plus repo and standards ([selection] of manifests/architecture.toml, through
+                                tools/ci/changed.py); a file that matches nothing selects the wide set, and the
+                                report names it; every suite for a [run-everything] path.
+  tests/run.py --changed --wide before a release, once: the wide selection, which contains the narrow one: the suites
+                                of the components that own the changed files and of every component that uses
+                                those, their contract and agreement tests, and the direct readers.
+                                --changed=BASE counts from another commit, and --dry-run says which suites it would
+                                run, and why (and what --wide would add), without running them. Name no suites with it.
+  tests/run.py --quick --except views   leave named suites out (never in release mode)
   tests/run.py --shards 4       split the relay suite (SHARDABLE) over 4 processes, each with a scratch home and
                                 tmux socket of its own; its counts are the sum, equal to a serial run's
                                 (tools/ci/shard.py)
@@ -88,9 +90,8 @@ SUITES = {
     'repo': ['repo/test_repo.py', 'repo/test_publication.py', 'repo/test_test_safety.py', 'repo/test_run_results.py',
              'repo/test_architecture.py', 'repo/test_boundaries.py'],
     'standards': ['repo/test_standards.py'],
-    # The runner and the CI tools (tools/ci): ending what a run started, choosing suites from a change, sharding, the
-    # workflow.
-    'tooling': ['repo/test_run_cleanup.py', 'repo/test_changed.py', 'repo/test_shard.py', 'repo/test_ci_workflow.py'],
+    # The runner and its tools (tools/ci): ending what a run started, choosing suites from a change, sharding.
+    'tooling': ['repo/test_run_cleanup.py', 'repo/test_changed.py', 'repo/test_shard.py'],
     'installer': ['installer/test_installer.py', 'installer/test_memory_rules_merge.py', 'installer/test_generations.py'],
     'memory': ['memory/test_ai_memory.py', 'memory/starter/test_starter_content.py',
                'memory/starter/test_starter_privacy.py'],
@@ -103,7 +104,10 @@ SUITES = {
     'menu-live': ['workspace/test_menu_live.py'],
     'four': ['agents/test_four_policy.py', 'agents/test_four_fake.py',
              'agents/v3/test_words.py', 'agents/v3/test_policy.py', 'agents/v3/test_controls.py',
-             'agents/v3/test_four3_fake.py', 'agents/test_controls_projection.py'],
+             'agents/v3/test_four3_fake.py'],
+    # The relay's reference files rendered from the code (scripts/build-relay-controls.py, both generations) and the
+    # installer that ships them: a suite of its own, so neither protocol nor four carries it.
+    'projection': ['agents/test_controls_projection.py'],
     # The relay's independent oracle (hand-written expected outcomes, both shapes) and its exact texts, in process.
     'conformance': ['relay/conformance/test_conformance.py', 'relay/legacy_golden/test_legacy_golden.py',
                     'relay/legacy_golden/test_texts_doc.py'],
@@ -117,7 +121,7 @@ SUITES = {
     'relay-runtime': ['relay/runtime/test_journal.py', 'relay/runtime/test_delivery.py', 'relay/runtime/test_crash.py',
                       'relay/runtime/test_turns.py', 'relay/runtime/test_route4.py', 'relay/runtime/test_urgent.py',
                       'relay/runtime/test_codex.py', 'relay/runtime/test_hooks.py', 'relay/runtime/test_codex_fake.py',
-                      'relay/runtime/test_review.py'],
+                      'relay/runtime/test_review.py', 'relay/runtime/test_shutdown.py'],
     # The pure version 4 protocol (wb_relay.protocol): its rules, words, grammar, controls, topologies and saved state.
     'protocol': ['relay/protocol/test_rules.py', 'relay/protocol/test_registry.py', 'relay/protocol/test_grammar.py',
                  'relay/protocol/test_controls.py', 'relay/protocol/test_topology.py',
@@ -159,8 +163,6 @@ OPTIONAL_SKIPS = {
     ('workspace/test_menu_live.py', 'LiveMenu.test_pair_four_agents_shows_dimmed_while_being_merged'):
         'runs only while Pair four agents is switched off; '
         'LiveMenu.test_four_agent_steps_name_where_you_are_and_the_last_agent_becomes_the_coder runs otherwise',
-    ('repo/test_ci_workflow.py', 'Workflow.test_actionlint_finds_nothing'):
-        'actionlint is an extra check of the workflow; the other tests parse it and check its structure without it',
     ('agents/test_opencode.py', 'Wrapper.test_version_works_anywhere'):
         'needs OpenCode itself, which the staged home never holds; '
         'Wrapper.test_without_opencode_the_wrapper_says_how_to_install_it runs instead',
@@ -562,21 +564,26 @@ def summary(results, late, require_all, optional, interrupted=None):
     return not reasons, required
 
 
-def choose_changed(base, quick):
-    """--changed: the Selection for the files changed since base (tools/ci/changed.py), printed with its reasons. Where
-    git cannot list the changes (a base that is no commit here, a typo) nothing runs and the exit status is 2: guessing
-    "everything" would cost a quarter of an hour on a typo. --quick drops the slow suites from the selection."""
+def choose_changed(base, quick, wide=False, dry_run=False):
+    """--changed: the narrow Selection for the files changed since base (tools/ci/changed.py), or with wide the wide
+    one, printed with its reasons; a dry run of the narrow one also says what --wide would add. Where git cannot list
+    the changes (a base that is no commit here, a typo) nothing runs and the exit status is 2: guessing "everything"
+    would cost a quarter of an hour on a typo. --quick drops the slow suites from the selection."""
     try:
         ancestor, files = changed.changed_files(REPO, base)
     except changed.ChangedError as error:
         print(f'Cannot list the changes since {base}: {error}\nName a commit that exists here: --changed=BASE.',
               file=sys.stderr)
         sys.exit(2)
-    selection = changed.select(files, changed.architecture.load(REPO), SUITES)
+    arch = changed.architecture.load(REPO)
+    selection = (changed.wide if wide else changed.narrow)(files, arch, SUITES, REPO)
     where = f'{base} (merge base {ancestor[:7]})'
     slow = [name for name in selection.suites if quick and name in SLOW]
     selection.suites = [name for name in selection.suites if name not in slow]
     print('\n'.join(changed.report(selection, where)))
+    if dry_run and not wide:
+        more = [name for name in changed.wide(files, arch, SUITES, REPO).suites if name not in selection.suites]
+        print('--wide would add: ' + (', '.join(more) if more else 'nothing'))
     if slow:
         print(f'--quick leaves out the slow suite(s): {", ".join(slow)}')
     return selection
@@ -591,6 +598,8 @@ def main():
     parser.add_argument('--changed', nargs='?', const=changed.DEFAULT_BASE, metavar='BASE',
                         help=f'run only the suites the files changed since BASE ({changed.DEFAULT_BASE}) need, and '
                              'say why; write --changed=BASE to name one')
+    parser.add_argument('--wide', action='store_true',
+                        help='with --changed: the wide selection, run once before a release (it contains the narrow one)')
     parser.add_argument('--dry-run', action='store_true',
                         help='with --changed: say which suites it chooses, run nothing')
     parser.add_argument('--shards', type=int, default=1, metavar='N',
@@ -621,7 +630,9 @@ def main():
         parser.error('--changed chooses the suites itself; do not name any')
     if args.dry_run and not args.changed:
         parser.error('--dry-run goes with --changed')
-    selection = choose_changed(args.changed, args.quick) if args.changed else None
+    if args.wide and not args.changed:
+        parser.error('--wide goes with --changed')
+    selection = choose_changed(args.changed, args.quick, args.wide, args.dry_run) if args.changed else None
     if selection:
         chosen = selection.suites
     else:
@@ -706,7 +717,7 @@ def main():
                 'left_out': left_out,
                 'changed': None if selection is None else {
                     'files': selection.changed, 'suites': selection.suites, 'everything': selection.everything,
-                    'notes': selection.notes},
+                    'notes': selection.notes, 'wide': args.wide},
                 'totals': totals(results), 'suites': suites, 'final_cleanup': late,
                 'required_skips': [{'script': r.script, **skip} for r, skip in required]}, indent=2) + '\n')
         return code
