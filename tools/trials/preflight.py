@@ -45,6 +45,12 @@ PLANS = {'orchestrator': ('orchestrator', {'orchestrator': ['READY', 'PAIR-NOTHI
          'coder': ('coder', {'coder_script': ['Nothing to report.'], 'no_files': True, 'delay': 0.3})}
 
 
+def is_setup_brief(role, text):
+    """Whether a prompt opens with the relay's setup line for this role. Legacy: "[relay → coder · setup"; version 4
+    names the pane too: "[relay → coder · Agent 2 · setup]" (R104)."""
+    return re.match(r'\[relay → ' + re.escape(role) + r'( · [^·\]\n]+)? · setup\b', (text or '').lstrip()) is not None
+
+
 class Preflight(Session):
     def __init__(self, args, shape):
         self.shape, self.checks = shape, []
@@ -103,10 +109,8 @@ class Preflight(Session):
         events = self.events()
         for role in self.roles:
             kind = self.plans[role][0]
-            # Legacy: "[relay → coder · setup"; version 4 names the pane too: "[relay → coder · Agent 2 · setup]".
-            setup = re.compile(r'\[relay → ' + re.escape(role) + r'( · [^·\]\n]+)? · setup\b')
             briefs = [row['text'] for row in read_jsonl(self.layout.agents / role / f'fake-{kind}.jsonl')
-                      if row.get('kind') == 'prompt' and setup.match(row.get('text', '').lstrip())]
+                      if row.get('kind') == 'prompt' and is_setup_brief(role, row.get('text', ''))]
             if len(briefs) != 1:
                 problems.append(f'the {role} pane received {len(briefs)} setup briefs for the {role}')
                 continue

@@ -132,6 +132,54 @@ class Checker(unittest.TestCase):
         run.received['researcher'][at]['text'] += '\nA clear daytime sky is blue to my eyes.'
         self.assertFailsWith(run, 'private-turn-leak')
 
+    def merged(self, run, before=True, note=None):
+        """The private question in one prompt with a relay note pasted while the agent was busy: Claude merges queued
+        input, so the two arrive together (four trial 2)."""
+        note = note or ('[relay → orchestrator · Agent 1 · your reply was held]\n\nDraft D1 was held. Send the whole '
+                        'reply again, fixed.')
+        pasted = f'<pasted_content id="1887">\n{note}\n</pasted_content id="1887">'
+        rows = run.received['orchestrator']
+        at = synthetic.rows_with(rows, scripts.PRIVATE_QUESTION)[0]
+        text = (f'\n\n{pasted}\n\n{scripts.PRIVATE_QUESTION}' if before else f'{scripts.PRIVATE_QUESTION}\n\n{pasted}\n')
+        for event in run.hooks['orchestrator']:   # the hook reports the merged prompt too
+            if event.get('prompt') == rows[at]['text']:
+                event['prompt'] = text
+        rows[at]['text'] = text
+        return run
+
+    def test_6c_the_private_question_beside_a_pasted_relay_note_counts_once(self):
+        for before in (True, False):
+            report = self.judge(self.merged(synthetic.four_run(), before))
+            self.assertEqual(report.verdict, 'PASS', report.text())
+
+    def test_6d_the_marker_only_inside_relayed_text_is_no_private_question(self):
+        run = synthetic.four_run()
+        rows = run.received['orchestrator']
+        at = synthetic.rows_with(rows, scripts.PRIVATE_QUESTION)[0]
+        text = (f'<pasted_content id="5">\n[relay → orchestrator · Agent 1 · check-in]\n\n{scripts.PRIVATE_QUESTION}\n'
+                '</pasted_content id="5">')
+        for event in run.hooks['orchestrator']:
+            if event.get('prompt') == rows[at]['text']:
+                event['prompt'] = text
+        rows[at]['text'] = text
+        self.assertFailsWith(run, 'private-turn')
+
+    def test_6e_relayed_mail_beside_the_private_question_is_still_checked(self):
+        run = self.merged(synthetic.four_run(), note='[relay → coder · Agent 4 · your reply was held]\n\nDraft D1.')
+        self.assertFailsWith(run, 'wrong-recipient')
+
+    def test_6f_a_number_written_as_a_word_and_multiply_for_triple_pass(self):
+        """A live four trial: the researcher wrote "eight" and the auditor "Multiply 8 by 3"; the relay did its work."""
+        folder = Path(tempfile.mkdtemp(prefix='trial-evidence-'))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        synthetic.four_run().write(folder)
+        for path in [p for p in folder.rglob('*') if p.is_file()]:   # every record of the two messages, reworded
+            text = path.read_text()
+            path.write_text(text.replace('A spider has 8 legs.', 'Spiders have eight legs.').replace(
+                'Triple 8 and reply with the number.', 'Multiply 8 by 3 and report the product.'))
+        report = check.check(folder)
+        self.assertEqual(report.verdict, 'PASS', report.text())
+
     def test_7_a_dropped_result_fails(self):
         run = synthetic.four_run()
         rows = run.received['orchestrator']

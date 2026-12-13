@@ -260,7 +260,7 @@ That word is not yours.
 
 ## PAIR-HANDOFF
 
-a plan for researcher: it holds the plan, gives the steps out and returns the checked result.
+a plan for the auditor: it holds the plan, gives the steps out and returns the checked result.
 
 ```
 PAIR-HANDOFF

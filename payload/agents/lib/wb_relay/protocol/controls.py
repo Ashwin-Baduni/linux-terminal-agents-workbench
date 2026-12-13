@@ -17,7 +17,8 @@ def fill(text, topo, role, number=41, draft='D3'):
     partners, lead, children = topo.partners(role), topo.lead(role), topo.children(role)
     strangers = [r for r in topo.order if r != role and not topo.linked(role, r)]
     values = {'partner': partners[0], 'lead': lead, 'child': children[0] if children else None, 'self': role,
-              'stranger': strangers[0] if strangers else None, 'number': number, 'draft': draft}
+              'holder': topo.plan_holder, 'stranger': strangers[0] if strangers else None, 'number': number,
+              'draft': draft}
     needed = [key for key in values if '{' + key + '}' in text]
     if any(values[key] is None for key in needed):
         return None
@@ -48,13 +49,30 @@ def how(topo, role):
 
 
 def worked(topo, role):
-    """One request and its reply, from this role's side."""
+    """One request and its reply, from this role's side. The planner also sees its plan go out under PAIR-HANDOFF and
+    come back under PAIR-RESULT: with a request as its only example, a small model sent its plan as a request
+    (decision: v4-default)."""
     child, lead = (topo.children(role) or [None])[0], topo.lead(role)
+    if role == topo.planner:
+        asked = next((c for c in topo.children(role) if c != topo.plan_holder), None)
+        text = (f'For example, you write:\n  PAIR-REQUEST {asked}\n  Count the rows in the sample.\nIt arrives as '
+                f'request #41 and is answered with PAIR-REPLY #41. ') if asked else ''
+        return text + (f'A plan goes under PAIR-HANDOFF, never PAIR-REQUEST:\n  PAIR-HANDOFF\n  Plan: build the loader, '
+                       f'then check it on the sample.\nThe {topo.plan_holder} gets it as plan #42; its checked result '
+                       'comes back as "result of plan #42".')
     if child:
         return (f'For example, you write:\n  PAIR-REQUEST {child}\n  Create alpha.txt and show its content.\nThe {child} '
                 f'gets it as request #41 and answers:\n  PAIR-REPLY #41\n  Created alpha.txt; cat shows hello.')
     return (f'For example, the {lead} writes "PAIR-REQUEST {role}" with a step under it; you get it as request #41 and '
             f'answer:\n  PAIR-REPLY #41\n  Created alpha.txt; cat shows hello.')
+
+
+def two_parts(topo, role):
+    """Two parts in one reply, from this role's side: small models wrote a note straight under their reply, and the
+    relay held it (decision: v4-default)."""
+    child = (topo.children(role) or [None])[0]
+    first = f'PAIR-REQUEST {child}\n  Run the tests.' if child else 'PAIR-REPLY #41\n  Created alpha.txt.'
+    return f'Two parts need a line holding only --- between them:\n  {first}\n  ---\n  PAIR-NOTE\n  The sample is from December.'
 
 
 # An OpenCode agent runs in a sandbox (see opencode-sandbox), so it cannot fetch, install or reach anything outside its
@@ -121,8 +139,8 @@ def brief(topo, role, members, folder, status_command, controls, agents=None, sa
     return (f'A relay connects {topo.count_word} agents working on one job in {folder}. It copies the parts of your final '
             f'reply to the agents they are addressed to. You never start or call another agent yourself.\n{team}\n\n'
             f'You are the {role.upper()}. {duty(topo, role)} You can reach the {reach}.\n\n'
-            f'{how(topo, role)}\n{worked(topo, role)}\n'
-            f'Nothing to send: write PAIR-NOTHING. Your words: {words}.\n\n'
+            f'{how(topo, role)}\n{worked(topo, role)}\n{two_parts(topo, role)}\n'
+            f'Nothing to send: PAIR-NOTHING alone, no text under it. Your words: {words}.\n\n'
             'Every message you get starts with a bracket saying who sent it and what it is, and ends with a line from the '
             'relay saying what you can do with it. A message with no bracket is the human: your answer stays with them; '
             f'to pass something on, put it under PAIR-FYI {partners[0]}.\n'

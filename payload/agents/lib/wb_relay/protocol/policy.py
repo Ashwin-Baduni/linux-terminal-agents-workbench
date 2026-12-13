@@ -125,7 +125,8 @@ class Relay(Moves):
             return recovery.loose(st, self.topo, role, todo[0]['text'], now)
         outcomes = effects.apply(st, self.topo, turn, todo)
         draft = mail.repair_draft(st, found)
-        sent = [e['body'] for e in todo if e['do'] == 'send']
+        # Every part with words is the correction: a short reply split from the note it held is the same words.
+        sent = [part.body for part in reading.parts if part.body]
         if draft and st.drafts[draft].state == 'open' and recovery.corrects(st.drafts[draft], sent):
             # A draft closes by PAIR-DRAFT or by its correction: the reply to its note that sends its words again. An
             # unrelated send, or a quiet reply, gives nothing up.

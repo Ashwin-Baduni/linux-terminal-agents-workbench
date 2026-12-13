@@ -11,10 +11,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import protocol_harness as h  # noqa: E402
 
 h.stage_or_rerun()
-BRIEF_WORDS = 320  # today's four-agent briefs are 620 to 775 words; a short core is the design
+BRIEF_WORDS = 360  # the legacy four-agent briefs are 620 to 775 words; a short core is the design. 320 until the
+# planner's plan example and the two-part example, which small models copy, were added (decision: v4-default)
 
 
-SANDBOXED_WORDS = 480  # the core and the sandbox note together
+SANDBOXED_WORDS = 520  # the core and the sandbox note together (480 before the examples above)
 
 
 def brief(shape, role, **options):
@@ -73,7 +74,8 @@ class Briefs(unittest.TestCase):
             for block in blocks:  # the receiver it names is a partner of this role, and PAIR-REPLY names none
                 reply = '\n'.join(line[2:] for line in block.strip('\n').splitlines())
                 reading = h.grammar.read(reply, topo, role, h.topology.members(topo))
-                self.assertEqual((reading.faults, len(reading.parts)), ([], 1), (shape, role, reply))
+                parts = 1 + reply.count('\n---\n')   # the two-part example is two parts, the others one
+                self.assertEqual((reading.faults, len(reading.parts)), ([], parts), (shape, role, reply))
 
 
 class Sandboxed(unittest.TestCase):

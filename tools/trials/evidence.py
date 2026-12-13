@@ -69,12 +69,41 @@ class Segment:
     words: set = field(default_factory=set)
 
 
-def segments(text):
-    """The relayed messages in one prompt, in order; [] when the prompt has no header (the human typed it)."""
-    found = list(HEADER.finditer(text or ''))
-    result = []
+# Claude Code wraps a paste in <pasted_content id=N> ... </pasted_content id=N>. Queued input is merged into one
+# prompt, so a relay note pasted while the agent was busy and the human's own typing can arrive together.
+PASTED = re.compile(r'<pasted_content\b[^>]*>(?P<inner>.*?)</pasted_content\b[^>]*>', re.S)
+
+
+def _spans(text):
+    """Each relayed message's (header match, end): a message pasted inside a <pasted_content> block ends at that
+    block's end at the latest, so text typed after the block is not taken for part of it."""
+    text = text or ''
+    blocks = [(m.start(), m.end('inner')) for m in PASTED.finditer(text)]
+    found = list(HEADER.finditer(text))
+    spans = []
     for index, match in enumerate(found):
         end = found[index + 1].start() if index + 1 < len(found) else len(text)
+        inside = next((b for b in blocks if b[0] <= match.start() < b[1]), None)
+        spans.append((match, min(end, inside[1]) if inside else end))
+    return spans
+
+
+def human_text(text):
+    """What the human typed or pasted in one prompt: the prompt without its relayed messages and without the paste
+    tags. A paste that holds no relay header is the human's. '' when the prompt is only relayed mail."""
+    text = text or ''
+    keep, at = [], 0
+    for match, end in _spans(text):
+        keep.append(text[at:match.start()])
+        at = end
+    keep.append(text[at:])
+    return re.sub(r'</?pasted_content\b[^>]*>', ' ', ''.join(keep)).strip()
+
+
+def segments(text):
+    """The relayed messages in one prompt, in order; [] when the prompt has no header (the human typed it)."""
+    result = []
+    for match, end in _spans(text):
         sender = match['sender']
         if sender.startswith(('the human', 'human')):
             sender = 'human'

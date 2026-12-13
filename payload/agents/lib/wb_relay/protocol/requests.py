@@ -162,14 +162,17 @@ def wait(st, topo, turn, part):
 
 
 def done(st, topo, turn, part):
-    """DONE with work still open, or with mail from an agent or the human that its receiver has not received yet (a
-    reply or result: an item closes when it is queued; the human's answer; any other message), asks for confirmation
-    first; confirmed, the relay ends 'partial' and the notes name what was never read. A clean end needs delivery."""
+    """DONE with work still open, with mail from an agent or the human that its receiver has not received yet (a
+    reply or result: an item closes when it is queued; the human's answer; any other message), or with a held draft
+    (any member's: only its author may drop it), asks for confirmation first; confirmed, the relay ends 'partial' and
+    the notes name what was never read or sent. A clean end needs delivery, and every draft resent or dropped
+    (decision: v4-default)."""
     left = sorted(i.number for i in st.items.values() if i.state == 'open' and i.kind != 'task')
     waiting = [(m.kind, m.about, m.sender, m.to) for m in stranded(st)]
-    if (left or waiting) and turn.confirm != 'done':
-        return None, {'do': 'confirm', 'what': 'done', 'open': left, 'unread': waiting}
-    return None, {'do': 'done', 'text': part.body, 'partial': bool(left or waiting)}
+    held = sorted(((d.id, d.role) for d in st.drafts.values() if d.state == 'open'), key=lambda d: int(d[0][1:]))
+    if (left or waiting or held) and turn.confirm != 'done':
+        return None, {'do': 'confirm', 'what': 'done', 'open': left, 'unread': waiting, 'drafts': held}
+    return None, {'do': 'done', 'text': part.body, 'partial': bool(left or waiting or held)}
 
 
 def draft(st, topo, turn, part):

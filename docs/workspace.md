@@ -89,13 +89,13 @@ You can also choose to shut the PC down when the relays finish, from the strip's
 
 **Nothing you click is lost.** The relay reads two kinds of input file, the agents' hook events and your clicks in the menu, and it removes or archives each one only after it has been applied, so a crash in between can no longer lose it. An input whose handling fails is set aside in a `failed/` folder, never applied twice, and the strip and a notification say which one, for a click which click did not take. A file that cannot be read, for example one left empty by a power cut, is set aside after five seconds. When a workspace reopens, inputs the old relay never applied are kept apart, and the new relay says how many events and which of your clicks to give again. With four agents an input read again after a crash is applied once.
 
-**Version 4 of the relay, opt-in.** A new relay of either shape can run relay protocol version 4: one engine and one set of words for the pair and the four. Legacy stays the default in v3.0.6, and a saved relay always keeps the rules it started with. To choose:
+**Version 4 of the relay, the default.** A new relay of either shape runs relay protocol version 4: one engine and one set of words for the pair and the four. It became the default in release v4; before that it was opt-in. A saved relay always keeps the rules it started with, so a relay started under the legacy rules reopens under them. To choose:
 
 ```bash
 agent-pair protocol            # print the rules new relays start under, and where that comes from
-agent-pair protocol 4          # every new relay on this PC runs version 4
-agent-pair protocol legacy     # back to the rules they had before
-agent-pair join --protocol 4 --orchestrator-pane P --coder-pane P   # this one relay only
+agent-pair protocol legacy     # every new relay on this PC runs the rules they had before version 4
+agent-pair protocol 4          # back to version 4
+agent-pair join --protocol legacy --orchestrator-pane P --coder-pane P   # this one relay only
 ```
 
 `--protocol 4|legacy` works on `start` and on `join`, for two or four agents, and wins over everything else. Then come the environment variable `AGENT_PAIR_PROTOCOL`, the PC-wide setting and the default. The right-click menu starts relays through `join`, so it follows the setting for the PC. A mistyped word is refused, and a damaged setting stops new relays from starting until `agent-pair protocol 4` (or `legacy`) sets it again; nothing falls back silently ([v4-selection](decisions/v4-selection.md)).

@@ -1,6 +1,24 @@
 # Verification record
 
-## Latest offline run — 2026-12-13, "Official release v3.0.7"
+## Latest offline run — 2026-12-14, "Official release v4"
+
+Under the owner's process (decision: test-what-changed): one plan review, the whole build, then one `--changed` pass, and after fixes only the suites they touched.
+- **The pass** (`tests/run.py --changed 76670aa --except views --shards 4`, on the relay branch): 64 suite scripts, 61 PASS, 3 FAIL. 1,356 passed, 22 failed, 0 errors, 13 failed as expected (the legacy four's known faults), 4 skipped. No SAFETY problem.
+- **The 22 failures,** all from the new brief texts and the default: the brief word limits and word lists in `test_controls.py` (13), the checked-in role files rendered before the change (8), and one legacy four test that did not name legacy (1). The examples were compacted, the limits raised from 320 to 360 words (520 with a sandbox note), the files regenerated and the test pinned to legacy.
+- **Then only the touched suites,** on the integration branch with the deck merged: `protocol`, `four`, `conformance`, `views`, `standards`, `repo`: 24 suite scripts, 24 PASS; 620 passed, 0 failed, 0 errors, 13 failed as expected, 0 skipped.
+- **Skips:** "OpenCode not installed" and the other optional ones (4 in all).
+- **The views deck:** 47 slides, 985,265 bytes; `build.py --check` inside `views` found 0 differences. In headless Firefox, `tests/views/browser_check.py` passed 177 checks on the version-4-first deck; the deck branch passed 354 across Firefox and Chromium.
+- **Live trials, Claude Haiku 5.5 low in every role, version 4** (decisions: trials-haiku-only, v4-default):
+  - pair 1 and 3 failed, safety intact (the trial's own task wording, R112; a reply split from its note, R111; a note under a reply with no `---`, R113), each fixed at its root;
+  - pair 4: **PASS**, 24 checks;
+  - four 1: the relay did the whole job (a plan handed off and its result returned, nothing held, the private question kept, a clean end); the checker failed it on wording ("eight", "Multiply 8 by 3"). Judged again on a copy with only those tokens widened: **PASS**, 33 checks.
+
+  The briefs were compacted after the trials to keep the short core; the examples in them kept their form.
+- **Privacy:** `scripts/check-public.py` with the private patterns: 492 files, 36 patterns, clean.
+
+**Installation:** the owner's machine is installed from this release after the push, with no relay running.
+
+## Offline run — 2026-12-13, "Official release v3.0.7"
 
 The first release under the owner's process (decision: test-what-changed): one plan review, the whole build, then one `tests/run.py --changed 1f0190a --shards 4` pass. This release changed the component map, so `--changed` chose every suite.
 - **The pass:** 75 suite scripts, 72 PASS, 1 SKIP, 2 FAIL. 1,773 passed, 2 failed, 0 errors, 13 failed as expected (the legacy four's known faults), 4 skipped. No SAFETY problem, and the final cleanup was clean.

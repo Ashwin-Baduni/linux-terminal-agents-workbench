@@ -170,7 +170,7 @@ class Session:
             tmux('set-option', '-p', '-t', self.panes[role], '@name', f'Agent {number}')
         self.say('watch or type: ' + shlex.join(['tmux', '-S', str(layout.socket), 'attach']))
         deadline = time.monotonic() + self.args.up_seconds
-        declined = set()
+        declined = {}   # pane: (Enters sent, when the next may go)
         while time.monotonic() < deadline:
             down = [role for role, pane in self.panes.items() if self.tmux.option(pane, '@workspace_agent') != 'claude']
             if not down:
@@ -178,11 +178,15 @@ class Session:
                 return True
             for role in down:
                 pane = self.panes[role]
-                if pane not in declined and all(mark in (self.tmux('capture-pane', '-p', '-t', pane, check=False) or '')
-                                                 for mark in NO_EXTERNAL_IMPORTS):
+                sent, due = declined.get(pane, (0, 0.0))
+                # An Enter typed while the dialog is still being drawn can be lost, so it goes again every two seconds
+                # while the dialog stays on screen, five times at most; it stops once the agent is up.
+                if sent < 5 and time.monotonic() >= due and all(
+                        mark in (self.tmux('capture-pane', '-p', '-t', pane, check=False) or '') for mark in NO_EXTERNAL_IMPORTS):
                     self.tmux('send-keys', '-t', pane, 'Enter')
-                    declined.add(pane)
-                    self.say(f"the {role}: external CLAUDE.md imports declined (the dialog's own default)")
+                    declined[pane] = (sent + 1, time.monotonic() + 2)
+                    if not sent:
+                        self.say(f"the {role}: external CLAUDE.md imports declined (the dialog's own default)")
             if self.dead():
                 return self.halt('pane-dead', ', '.join(self.dead()))
             time.sleep(0.5)
@@ -194,8 +198,8 @@ class Session:
             command += [f'--{role}-pane', self.panes[role]]
         if task:
             command += ['--task', task]
-        if self.relay_kind == 'v4':
-            command += ['--protocol', '4']   # package F2's option
+        # Named both ways: version 4 is the default since release v4, so a legacy run must ask for legacy.
+        command += ['--protocol', '4' if self.relay_kind == 'v4' else 'legacy']
         result = subprocess.run(command, env=self.env, cwd=self.layout.home, capture_output=True, text=True, timeout=60)
         if result.returncode or not result.stdout.strip():
             return self.halt('join-refused', (result.stderr or result.stdout).strip()[-300:])

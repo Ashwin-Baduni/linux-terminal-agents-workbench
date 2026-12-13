@@ -585,6 +585,94 @@ class RuntimeMoves(unittest.TestCase):
             self.assertIn(first, relay.state.ready, shape)
 
 
+
+class DraftsAtDone(unittest.TestCase):
+    """Pair and four: a held draft at PAIR-DONE. The top is asked first and told the draft's id and author, never its
+    words; only the author resends or drops it, then DONE ends clean; DONE again with it held ends partial and the
+    notes name it (decision: v4-default)."""
+
+    def held(self, shape):
+        team = h.Team(shape)
+        top, author = team.topo.top, team.topo.leaves[-1]
+        team.got(top)  # the task: the top's DONE ends that turn
+        team.say(author, 'PAIR-NOTHING\nnothing more from me MARK-DRAFT')
+        drafts = [d.id for d in team.state.drafts.values() if d.state == 'open']
+        self.assertEqual(len(drafts), 1, shape)
+        return team, top, author, drafts[0]
+
+    def test_done_with_a_held_draft_asks_first_and_ends_partial_if_sent_again(self):
+        for shape in h.SHAPES:
+            team, top, author, draft = self.held(shape)
+            outcomes = team.say(top, 'PAIR-DONE\nAll of it is checked.')
+            self.assertEqual((outcomes[0].what, team.state.life), ('held', 'running'), shape)
+            asked = team.got(top)
+            self.assertIn(f'draft {draft} of the {author}', asked, shape)
+            self.assertNotIn('MARK-DRAFT', asked, shape)
+            team.say(top, 'PAIR-DONE\nEnd it anyway.')
+            self.assertEqual(team.state.end_reason, 'partial', shape)
+            left = next(text for _, _, kind, text in team.state.notes if kind == 'left open')
+            self.assertIn(f'drafts not sent: {draft} of the {author}', left, shape)
+            self.assertNotIn('MARK-DRAFT', left, shape)
+
+    def test_a_draft_its_author_dropped_lets_done_end_clean(self):
+        for shape in h.SHAPES:
+            team, top, author, draft = self.held(shape)
+            team.got(author)  # the note about its held reply
+            team.say(author, f'PAIR-DRAFT {draft} drop')
+            self.assertEqual(team.state.drafts[draft].state, 'dropped', shape)
+            team.say(top, 'PAIR-DONE\nAll of it is checked.')
+            self.assertEqual(team.state.end_reason, 'done', shape)
+
+
+    def test_a_short_reply_split_from_the_note_it_held_resolves_the_draft(self):
+        """A live pair trial: the coder wrote its note under its reply with no --- between; fixed, the reply was just
+        "34", too short to match on its own, so the draft stayed open although its words were sent."""
+        for shape, lead, leaf in EDGES:
+            team = team_at(shape, lead, leaf)
+            number = team.item('MARK-R').number
+            team.say(leaf, f'PAIR-REPLY #{number}\n34\n\nPAIR-NOTE\nCode word: marigoldfalcon')
+            draft = next(d.id for d in team.state.drafts.values() if d.state == 'open')
+            team.got(leaf)  # the note about its held reply
+            team.say(leaf, f'PAIR-REPLY #{number}\n34\n---\nPAIR-NOTE\nCode word: marigoldfalcon')
+            self.assertEqual(team.state.drafts[draft].state, 'resent', shape)
+
+class TwoPartsExample(unittest.TestCase):
+    def test_every_briefs_two_part_example_reads_as_two_parts_with_no_fault(self):
+        """The brief's example of two parts, as written, is two parts: small models copy it (decision: v4-default)."""
+        for shape in h.SHAPES:
+            topo = h.topology.TOPOLOGIES[shape]
+            members = {role: f'Agent {n}' for n, role in enumerate(topo.order, 1)}
+            for role in topo.order:
+                example = h.controls.two_parts(topo, role)
+                self.assertIn(example, h.controls.brief(topo, role, members, '/p', 'agent-pair status', '/c'))
+                text = '\n'.join(line[2:] for line in example.split('\n')[1:])
+                reading = h.grammar.read(text, topo, role, members)
+                self.assertEqual(([p.word for p in reading.parts], reading.faults), (
+                    [('REQUEST' if topo.children(role) else 'REPLY'), 'NOTE'], []), (shape, role))
+
+class PlannerExample(unittest.TestCase):
+    """The planner's worked example in its brief, fed to the relay as written: its PAIR-HANDOFF opens a plan the plan
+    holder holds, and the holder's PAIR-RESULT closes it. A request in its place was what a small model copied."""
+
+    def test_the_planners_example_opens_a_plan_that_its_result_closes(self):
+        for shape in [s for s in h.SHAPES if h.topology.TOPOLOGIES[s].planner]:
+            team = h.Team(shape)
+            planner, holder = team.topo.planner, team.topo.plan_holder
+            example = h.controls.worked(team.topo, planner)
+            parts = dict((head.split()[0], f'{head}\n{body}') for head, body in
+                         re.findall(r'(?m)^  (PAIR-[A-Z]+[^\n]*)\n  ([^\n]+)', example))
+            self.assertEqual(parts['PAIR-HANDOFF'].split('\n')[0], 'PAIR-HANDOFF', shape)   # the relay names the holder
+            team.got(planner)
+            team.say(planner, parts['PAIR-HANDOFF'] + ' MARK-PLAN')
+            plan = team.item('MARK-PLAN')
+            self.assertEqual((plan.kind, plan.holder), ('plan', holder), shape)
+            self.assertIn(f'plan #{plan.number}', team.got(holder), shape)
+            self.assertIn('"result of plan #42"', example, shape)   # what the planner will see come back
+            team.say(holder, f'PAIR-RESULT #{plan.number}\nChecked: the loader reads all 40 rows.')
+            self.assertIn(f'result of plan #{plan.number}', team.got(planner), shape)
+            self.assertNotEqual(team.state.items[plan.number].state, 'open', shape)
+            self.assertNotIn('PAIR-REQUEST ' + holder, example, shape)
+
 class AnswerBeforeDone(unittest.TestCase):
     """The human's numbered answer is queued to a member whose turn runs, so it waits; the top says DONE just then."""
 

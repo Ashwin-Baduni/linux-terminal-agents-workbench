@@ -2,10 +2,11 @@
 
 For example, you write:
   PAIR-REQUEST researcher
-  Create alpha.txt and show its content.
-The researcher gets it as request #41 and answers:
-  PAIR-REPLY #41
-  Created alpha.txt; cat shows hello.
+  Count the rows in the sample.
+It arrives as request #41 and is answered with PAIR-REPLY #41. A plan goes under PAIR-HANDOFF, never PAIR-REQUEST:
+  PAIR-HANDOFF
+  Plan: build the loader, then check it on the sample.
+The auditor gets it as plan #42; its checked result comes back as "result of plan #42".
 
 Two parts in one reply, one for an agent and one for the human:
 ```

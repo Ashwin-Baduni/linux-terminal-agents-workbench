@@ -200,11 +200,15 @@ def cancelled(item, issuer):
     return f'Stop work on #{item}: the {issuer} withdrew it.'
 
 
-def confirm_done(open_items, unread=()):
-    """open_items: item numbers; unread: (kind, item, sender, receiver) of mail not read yet (types.stranded)."""
+def confirm_done(open_items, unread=(), drafts=()):
+    """open_items: item numbers; unread: (kind, item, sender, receiver) of mail not read yet (types.stranded); drafts:
+    (draft id, author) of replies the relay still holds. Ids and roles only, never a draft's words."""
     text = ('Still open: ' + ', '.join(f'#{n}' for n in open_items) + '. ') if open_items else ''
     if unread:
         text += 'Not read yet: ' + ', '.join(mail_line(*m) for m in unread) + '. '
+    if drafts:
+        text += ('Held, never sent: ' + ', '.join(f'draft {d} of the {role}' for d, role in drafts)
+                 + ' (its author resends it, or gives it up with PAIR-DRAFT <id> drop). ')
     return text + 'Accept, answer or cancel what is open, or send PAIR-DONE again to end anyway.'
 
 

@@ -62,6 +62,9 @@ def main():
         print('Allow external CLAUDE.md file imports?\n  ❯ No, disable external imports\n    Yes, allow external imports',
               flush=True)
         sys.stdin.readline()
+        if os.environ['FAKE_IMPORTS_DIALOG'] == 'late':   # the first Enter came before the dialog listened: lost
+            sys.stdin.readline()
+        print('\x1b[2J\x1b[H', end='', flush=True)          # answered, the dialog leaves the screen
     os.execv(sys.executable, ['claude', str(FAKE), *args])
 
 

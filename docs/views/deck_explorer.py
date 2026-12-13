@@ -174,6 +174,52 @@ def outcome(ws, menu, recorder, commands, pane, ctx, action, plain):
     return {'specs': specs, 'commands': [list(c) for c in commands], 'calls': calls, 'error': error}
 
 
+def record_relay_forms(pickers, pane, unpair):
+    """The relay's own dialogs that the menu reaches only through agent-pair, for the deck's live replicas: the
+    four-agent Unpair question (the spec pickers.own_dialog() gives listbox.py, with the arguments unpair: the tuple
+    its relay controls pass) and the New pair window form for pane (the zenity arguments pickers.start_dialog()
+    passes, since the own dialog has no drop-down). pickers.run is replaced by a recorder that answers Cancel, so
+    nothing is shown, started or paired. {'question': spec, 'new-pair-window': spec}."""
+    seen = []
+
+    def run(args, check=True, **kwargs):
+        seen.append({'args': [str(a) for a in args], 'input': kwargs.get('input')})
+        return subprocess.CompletedProcess(args, 1, '', '')
+    pickers.run = run
+    pickers.dialog('--question', '--width=440', *unpair)
+    question = next((json.loads(s['input']) for s in seen if s['input']), None)
+    del seen[:]
+    pickers.start_from_pane(pane)
+    form = next((s['args'][1:] for s in seen if s['args'][:1] == ['zenity']), None)
+    if question is None or form is None:
+        raise RuntimeError('the Unpair question or the New pair window form showed no dialog')
+    return {'question': question, 'new-pair-window': zenity_form(form)}
+
+
+def zenity_form(args):
+    """A zenity --forms call as a dialog spec of the own dialog's shape: its window title, text, fields (a drop-down
+    with its values, a typing box) and buttons. Marked 'zenity': the real one is drawn by zenity."""
+    spec, fields = {'zenity': True, 'title': '', 'window_title': '', 'text': '', 'ok': 'OK', 'cancel': 'Cancel'}, []
+    for arg in args:
+        name, _, value = arg[2:].partition('=')
+        if name == 'title':
+            spec['window_title'] = value
+        elif name == 'text':
+            spec['text'] = value
+        elif name == 'ok-label':
+            spec['ok'] = value
+        elif name == 'cancel-label':
+            spec['cancel'] = value
+        elif name == 'add-combo':
+            fields.append({'label': value, 'combo': []})
+        elif name == 'combo-values':
+            fields[-1]['combo'] = value.split('|')
+        elif name in ('add-entry', 'add-multiline-entry'):
+            fields.append({'label': value, 'multiline': name == 'add-multiline-entry'})
+    spec['fields'] = fields
+    return spec
+
+
 # --- in the page ------------------------------------------------------------------------------------------------------
 
 PANGO_TAG = re.compile(r'<(/?)(span|b|i|small|tt)((?:\s+[a-z_]+="[^"]*")*)\s*>')
@@ -261,7 +307,7 @@ DOES = {
 }
 # The real dialog photographed for each kind of dialog the explorer shows (its id among the deck's pictures).
 SHOTS = {'step': 'step-agents', 'task': 'walk-four-5', 'answer': 'answer', 'entry': 'rename', 'notes': 'notes',
-         'status': 'status', 'workspaces': 'workspaces', 'new-workspace': 'new-workspace'}
+         'status': 'status', 'workspaces': 'workspaces', 'new-workspace': 'new-workspace', 'zenity': 'new-pair-window'}
 
 
 def does(action):
@@ -283,6 +329,8 @@ def button_list(spec, kind_of):
 def dialog_kind(spec):
     if 'chooser' in spec:
         return 'chooser'
+    if spec.get('zenity'):
+        return 'zenity'
     title = re.sub(r'<[^>]+>', '', spec.get('window_title') or spec.get('title') or '')
     labels = ' '.join(re.sub(r'<[^>]+>', '', str(f.get('label', ''))) for f in spec.get('fields', []))
     if 'Task' in labels:
@@ -312,15 +360,19 @@ def dialog_page(spec, kind_of):
     if 'rows' in spec:
         shown['r'] = [[pango_html(str(cell)) for cell in row[1:]] for row in spec['rows']]
     if 'fields' in spec:
+        # Each field: its label, whether it is a box of several lines, its text as the dialog opens, the sample text
+        # the explorer shows typed in (a task, an answer), and a drop-down's values (zenity only).
         sample = {'task': SAMPLE_TASK, 'answer': SAMPLE_ANSWER}.get(kind, '')
-        shown['f'] = [[pango_html(str(f.get('label', ''))), bool(f.get('multiline')), esc(f.get('text') or sample)]
-                      for f in spec['fields']]
+        label = esc if kind == 'zenity' else (lambda text: pango_html(str(text)))
+        shown['f'] = [[label(f.get('label', '')), bool(f.get('multiline')), esc(f.get('text') or ''), esc(sample)]
+                      + ([[esc(value) for value in f['combo']]] if f.get('combo') else []) for f in spec['fields']]
     return shown
 
 
-def page_data(data, kind_of, paint, guides):
+def page_data(data, kind_of, paint, guides, forms=None):
     """The explorer's data in the page: steps, dialogs and outcomes, each kept once; contexts name them by number.
-    A step's rows are the rows its dialog showed (the recorded spec), each with where it goes or what it does."""
+    A step's rows are the rows its dialog showed (the recorded spec), each with where it goes or what it does. forms:
+    the relay's own dialogs (record_relay_forms()), kept with the dialogs and named in 'forms' by their number."""
     tables = {'steps': [], 'dialogs': [], 'targets': [], 'words': []}
     index = {name: {} for name in tables}
 
@@ -360,8 +412,9 @@ def page_data(data, kind_of, paint, guides):
             targets[action] = keep('targets', {key: value for key, value in shown.items() if value or key == 'x'})
         contexts.append({'id': cid, 'label': esc(context['label']), 'name': esc(context['name']), 'paths': paths,
                          'targets': targets})
+    named = {name: keep('dialogs', dialog_page(spec, kind_of)) for name, spec in (forms or {}).items()}
     return {'contexts': contexts, 'steps': tables['steps'], 'dialogs': tables['dialogs'], 'targets': tables['targets'],
-            'words': tables['words'], 'shots': SHOTS, 'guides': guides}
+            'words': tables['words'], 'shots': SHOTS, 'guides': guides, 'forms': named}
 
 
 def click_paths(data):
@@ -409,28 +462,49 @@ def css(look):
         f'.xm .xsep{{border-top:1px solid {m["border"]};margin:2px 0}}'
         # the dialogs: listbox.py in the dialog stylesheet
         f'.xd{{background:{look["bg"]};color:{d["text"]};border-radius:16px;box-shadow:0 0 0 1px {d["edge"]};'
-        f'font-weight:700;padding:18px 20px 16px;max-width:34em;margin:0 auto 10px}}'
+        f'font-weight:700;padding:18px 20px 16px;max-width:34em;margin:0 auto 10px;'
+        f'font-family:Ubuntu,"Ubuntu Sans",system-ui,sans-serif}}'
         f'.xd .xw{{font-size:.72em;color:{d["side"]};text-align:center;margin:-8px 0 8px;font-weight:400}}'
         f'.xd .xh{{font-size:1.1em;font-weight:800;text-align:center;margin-bottom:10px}}'
         f'.xd .xx{{color:{d["side"]};font-size:.9em;margin-bottom:10px;overflow-wrap:anywhere}}.xd .xx.msg{{color:{d["text"]}}}'
-        f'.xd .xl{{border:1px solid {d["edge"]};border-radius:10px;overflow:hidden;max-height:20em;overflow-y:auto}}'
+        f'.xd .xl{{border:1px solid {d["edge"]};border-radius:10px;overflow:hidden;max-height:20em;overflow-y:auto;position:relative}}'
         f'.xd .xl .row{{padding:7px 12px;cursor:pointer;display:flex;gap:1.2em}}.xd .xl .row span+span:last-child{{margin-left:auto}}'
+        f'.xd .xl .row span{{min-width:0;overflow-wrap:anywhere}}'
         f'.xd .xl .row:hover{{background:{d["row_hover"]}}}'
         f'.xd .xl .row.sel{{background:{d["row_sel_bg"]};color:{d["row_sel_fg"]};box-shadow:inset 3px 0 {d["row_sel_bar"]}}}'
         f'.xd .xl .row.pulse{{outline:2px solid {d["row_sel_bar"]};outline-offset:-2px}}'
         f'.xd .xf{{margin:6px 0}}.xd .xf .xfl{{margin-bottom:4px}}.xd .xf .xfv{{background:{d["entry_bg"]};border:1px solid {d["edge"]};'
         f'border-radius:10px;padding:8px 10px;color:{d["text"]};font-weight:400;min-height:1.2em;white-space:pre-wrap}}'
         f'.xd .xf .xfv.multi{{min-height:4.5em}}'
+        # a drop-down (zenity's form only): its value and a chevron drawn by borders; a click shows the next value
+        f'.xd .xf .xfv.combo{{cursor:pointer;display:flex;align-items:center;justify-content:space-between}}'
+        f'.xd .xf .xfv.combo::after{{content:"";width:.42em;height:.42em;border-right:2px solid;border-bottom:2px solid;'
+        f'transform:rotate(45deg);margin:-.25em .3em 0 1em}}'
         f'.xd .xb{{display:flex;justify-content:center;gap:10px;margin-top:14px;flex-wrap:wrap}}'
         f'.xd .xb button{{font:inherit;font-weight:700;background:{d["button_bg"]};color:{d["text"]};border:1px solid {d["edge"]};'
-        f'border-radius:10px;padding:7px 16px;cursor:pointer}}{kinds}'
+        f'border-radius:10px;padding:7px 16px;cursor:pointer;flex:1 1 0;min-width:5.5em}}{kinds}'
         f'.xd .xb button:hover{{background:{d["hover_bg"]};border-color:{d["hover"]};color:{d["hover"]}}}'
         f'.xt .xcmd{{font:12px/1.4 "JetBrains Mono",monospace;color:{d["text"]};background:{d["entry_bg"]};border-radius:8px;'
         f'padding:6px 10px;margin:6px 0;overflow-wrap:anywhere;font-weight:400}}.xt .xcmd::before{{content:"$ ";color:{d["side"]}}}'
         f'.xt .xcall{{font:11px/1.35 "JetBrains Mono",monospace;color:{d["side"]};overflow-wrap:anywhere;margin:2px 0}}'
         f'.xt .xwhat{{color:{d["text"]};font-weight:400;margin:0 0 8px}}.xt .xclosed{{color:{d["side"]};font-weight:400}}'
+        # the live menus: rows of a captured tmux menu, rose under the pointer or the keys as menu-selected-style
+        f'.term .mr{{cursor:pointer}}.term .mr.dim{{cursor:default}}'
+        f'.term .mr:not(.dim):hover,.term .mr.on{{background:{m["sel_bg"]};color:{m["sel_fg"]};font-weight:700}}'
+        f'.term.live{{outline:none}}.term.live:focus-visible{{box-shadow:0 0 0 2px {m["sel_fg"]}}}'
+        # the live dialogs of chapter 4: the replica, and the photograph one click away
+        f'.dlg.live .lp{{display:none;gap:4px;justify-content:flex-end;margin:0 0 4px}}.js .dlg.live .lp{{display:flex}}'
+        f'.dlg.live .lp button{{font:inherit;font-size:.72em;padding:.15em .8em;border-radius:999px;border:1px solid var(--line);'
+        f'background:var(--card);color:var(--ink);cursor:pointer}}.dlg.live .lp button.on{{background:var(--ink);color:var(--card)}}'
+        f'.js .dlg.live>img{{display:none}}.js .dlg.live.photo>img{{display:block}}'
+        f'.dlg.live .lv{{display:none;outline:none;border-radius:16px}}.js .dlg.live .lv{{display:block}}'
+        f'.js .dlg.live.photo .lv{{display:none}}.lv .xd{{margin:0;max-width:none}}'
+        f'.lv:focus-visible .xd{{box-shadow:0 0 0 1px {d["edge"]},0 0 0 3px {d["hover"]}}}'
+        f'.cols3 .lv .xd{{font-size:.82em;padding:14px 14px 12px}}'
+        f'.tight .lv .xd{{font-size:.74em;padding:10px 12px}}.tight .lv .xd .xl{{max-height:8.5em}}'
         f'@media (max-width:760px){{.xp{{grid-template-columns:1fr}}.xp .xstage{{padding:8px;min-height:12em}}'
-        f'.xm{{font-size:12px}}.xd{{padding:12px 10px}}.xp .xside{{display:none}}.xp .xside.open{{display:block}}}}'
+        f'.xm{{font-size:12px}}.xd{{padding:12px 10px}}.xp .xside{{display:none}}.xp .xside.open{{display:block}}'
+        f'.lv .xd,.cols3 .lv .xd{{font-size:.8em;padding:10px}}}}'
         f'@media (min-width:761px){{.xp .xsidebtn{{display:none}}}}')
 
 
@@ -440,9 +514,80 @@ JS = r"""
   var D=JSON.parse(node.textContent), byId={};
   D.contexts.forEach(function(c){byId[c.id]=c;});
   function plain(h){var t=document.createElement('div');t.innerHTML=h;return t.textContent;}
-  function figure(label){var p=document.querySelector('pre[aria-label="'+label+'"]');return p?p.closest('figure').cloneNode(true):null;}
+  function figure(label){var p=document.querySelector('pre[aria-label="'+label+'"]');if(!p)return null;
+    // a copy to compare with: the live rows of the original stay where they are
+    var f=p.closest('figure').cloneNode(true),c=f.querySelector('pre');
+    c.classList.remove('live');c.removeAttribute('tabindex');c.setAttribute('role','img');
+    [].forEach.call(f.querySelectorAll('.mr'),function(m){m.removeAttribute('class');});
+    return f;}
   function shot(kind,given){var id=given||D.shots[kind];var img=id&&document.getElementById('img-'+id);if(!img)return null;
     var c=document.createElement('img');c.src=img.getAttribute('src');c.alt='the real dialog, photographed';return c;}
+  // the steps from the first list to path, as clicking through them stacks them
+  function prefixes(ctx,path){var out=['.'];if(path==='.')return out;var parts=path.split('/');
+    for(var i=1;i<parts.length;i++){var p=parts.slice(0,i).join('/');if(ctx.paths[p]!==undefined)out.push(p);}
+    out.push(path);return out;}
+  function whereOf(ctx,stack){return stack.slice(1).map(function(p){return D.steps[ctx.paths[p]].p;}).join(' / ');}
+  // --- the renderer: one tmux first list, one later step, one dialog; the explorer and the live views share it
+  function buttons(list,handlers){
+    var box=document.createElement('div');box.className='xb';
+    list.forEach(function(b){var e=document.createElement('button');e.type='button';e.className='k-'+b[1];e.textContent=b[0];
+      e.addEventListener('click',function(){(handlers[b[0]]||handlers['*']||function(){})();});box.appendChild(e);});
+    return box;
+  }
+  function firstList(s,onRow){
+    var m=document.createElement('div');m.className='xm';
+    m.innerHTML='<div class="xmt"><span class="t">'+s.t+'</span></div>';
+    s.r.forEach(function(r,i){
+      if(r===null){var hr=document.createElement('div');hr.className='xsep';m.appendChild(hr);return;}
+      var e=document.createElement('div');e.className='row'+(r[3]?' dim':'');e.innerHTML=r[0];e.setAttribute('data-i',i);
+      if(!r[3]) e.addEventListener('click',function(){onRow(i);});
+      m.appendChild(e);});
+    return m;
+  }
+  function stepBox(s,where,sel,onRow,handlers){
+    var d=document.createElement('div');d.className='xd';
+    d.innerHTML='<div class="xh">'+s.t+'</div><div class="xx">'+where+(s.n?'<br>'+s.n:'')+'</div>';
+    var l=document.createElement('div');l.className='xl';
+    s.r.forEach(function(r,i){var e=document.createElement('div');e.className='row'+(i===sel?' sel':'');e.setAttribute('data-i',i);
+      e.innerHTML='<span>'+r[0]+'</span>';e.addEventListener('click',function(){onRow(i);});l.appendChild(e);});
+    d.appendChild(l);d.appendChild(buttons(s.b,handlers));
+    return d;
+  }
+  function field(f,live){
+    var e=document.createElement('div');e.className='xf';
+    if(f[4]){e.innerHTML='<div class="xfl">'+f[0]+'</div><div class="xfv combo" role="button" tabindex="0">'+f[4][0]+'</div>';
+      var box=e.querySelector('.combo'),k=0;
+      var next=function(){k=(k+1)%f[4].length;box.innerHTML=f[4][k];};
+      box.addEventListener('click',next);
+      box.addEventListener('keydown',function(ev){if(ev.key==='Enter'||ev.key===' '){next();ev.preventDefault();ev.stopPropagation();}});
+      return e;}
+    // the explorer shows a form answered with its sample; a live view shows it as it opens
+    e.innerHTML='<div class="xfl">'+f[0]+'</div><div class="xfv'+(f[1]?' multi':'')+'">'+(live?f[2]:(f[2]||f[3]))+'</div>';
+    return e;
+  }
+  function dialogBox(x,live){
+    var d=document.createElement('div');d.className='xd';
+    if(x.k==='chooser'){d.innerHTML='<div class="xw">'+x.t+'</div><div class="xx msg">GNOME’s own folder chooser opens here (not styled by the Workspace).</div>';return d;}
+    var h=(x.t?'<div class="xh">'+x.t+'</div>':'<div class="xw">'+x.w+'</div>');
+    d.innerHTML=h+(x.x?'<div class="xx'+(x.r||x.f?'':' msg')+'">'+x.x+'</div>':'');
+    if(x.r){var l=document.createElement('div');l.className='xl';x.r.forEach(function(r,i){var e=document.createElement('div');
+      e.className='row'+(i===0?' sel':'');e.innerHTML=r.map(function(c){return '<span>'+c+'</span>';}).join('');
+      e.addEventListener('click',function(){[].forEach.call(l.children,function(o){o.classList.remove('sel');});e.classList.add('sel');});
+      l.appendChild(e);});d.appendChild(l);}
+    if(x.f){x.f.forEach(function(f){d.appendChild(field(f,live));});}
+    d.appendChild(buttons(x.b,{'*':function(){}}));
+    return d;
+  }
+  function outcome(t){
+    var o=document.createElement('div');o.className='xt';
+    var w=document.createElement('p');w.className='xwhat';w.innerHTML=D.words[t.x]+' <span class="xclosed">(recorded from the code; nothing was run)</span>';o.appendChild(w);
+    (t.d||[]).forEach(function(i){o.appendChild(dialogBox(D.dialogs[i],false));});
+    (t.c||[]).forEach(function(c){var e=document.createElement('div');e.className='xcmd';e.innerHTML=c;o.appendChild(e);});
+    (t.w||[]).forEach(function(c){var e=document.createElement('div');e.className='xcall';e.innerHTML='Workspace: '+c;o.appendChild(e);});
+    if(t.e){var e=document.createElement('div');e.className='xcall';e.innerHTML='It stops: '+t.e;o.appendChild(e);}
+    return o;
+  }
+  // --- the explorer
   function Explorer(root){
     var guideName=root.getAttribute('data-guide'), G=guideName?D.guides[guideName]:null;
     var ctx=byId[G?G.context:root.getAttribute('data-context')], stack=[], sel=0, target=null, targetLabel='', closed=false, gi=0, running=false;
@@ -466,60 +611,13 @@ JS = r"""
       if(target){target=null;}else if(stack.length>1){stack.pop();sel=0;}
       draw();
     }
-    function buttons(list, handlers){
-      var box=document.createElement('div');box.className='xb';
-      list.forEach(function(b){var e=document.createElement('button');e.type='button';e.className='k-'+b[1];e.textContent=b[0];
-        e.addEventListener('click',function(){(handlers[b[0]]||handlers['*']||function(){})();});box.appendChild(e);});
-      return box;
-    }
-    function firstList(s){
-      var m=document.createElement('div');m.className='xm';
-      m.innerHTML='<div class="xmt"><span class="t">'+s.t+'</span></div>';
-      s.r.forEach(function(r,i){
-        if(r===null){var hr=document.createElement('div');hr.className='xsep';m.appendChild(hr);return;}
-        var e=document.createElement('div');e.className='row'+(r[3]?' dim':'');e.innerHTML=r[0];e.setAttribute('data-i',i);
-        if(!r[3]) e.addEventListener('click',function(){open(r);});
-        m.appendChild(e);});
-      return m;
-    }
-    function crumbTitles(){
-      return stack.slice(1).map(function(p){return stepOf(p).p;});
-    }
-    function dialogStep(s){
-      var d=document.createElement('div');d.className='xd';
-      var where=crumbTitles().join(' / ');
-      d.innerHTML='<div class="xh">'+s.t+'</div><div class="xx">'+where+(s.n?'<br>'+s.n:'')+'</div>';
-      var l=document.createElement('div');l.className='xl';
-      s.r.forEach(function(r,i){var e=document.createElement('div');e.className='row'+(i===sel?' sel':'');e.setAttribute('data-i',i);
-        e.innerHTML='<span>'+r[0]+'</span>';e.addEventListener('click',function(){sel=i;open(r);});l.appendChild(e);});
-      d.appendChild(l);
-      d.appendChild(buttons(s.b,{'Cancel':function(){closed=true;draw();},'Choose':function(){if(s.r[sel])open(s.r[sel]);},
-        'Back':function(){back();}}));
-      return d;
-    }
-    function dialog(x){
-      var d=document.createElement('div');d.className='xd';
-      if(x.k==='chooser'){d.innerHTML='<div class="xw">'+x.t+'</div><div class="xx msg">GNOME’s own folder chooser opens here (not styled by the Workspace).</div>';return d;}
-      var h=(x.t?'<div class="xh">'+x.t+'</div>':'<div class="xw">'+x.w+'</div>');
-      d.innerHTML=h+(x.x?'<div class="xx'+(x.r||x.f?'':' msg')+'">'+x.x+'</div>':'');
-      if(x.r){var l=document.createElement('div');l.className='xl';x.r.forEach(function(r,i){var e=document.createElement('div');
-        e.className='row'+(i===0?' sel':'');e.innerHTML=r.map(function(c){return '<span>'+c+'</span>';}).join('');
-        e.addEventListener('click',function(){[].forEach.call(l.children,function(o){o.classList.remove('sel');});e.classList.add('sel');});
-        l.appendChild(e);});d.appendChild(l);}
-      if(x.f){x.f.forEach(function(f){var e=document.createElement('div');e.className='xf';
-        e.innerHTML='<div class="xfl">'+f[0]+'</div><div class="xfv'+(f[1]?' multi':'')+'">'+f[2]+'</div>';d.appendChild(e);});}
-      d.appendChild(buttons(x.b,{'*':function(){}}));
-      return d;
-    }
-    function outcome(t){
-      var o=document.createElement('div');o.className='xt';
-      var w=document.createElement('p');w.className='xwhat';w.innerHTML=D.words[t.x]+' <span class="xclosed">(recorded from the code; nothing was run)</span>';o.appendChild(w);
-      (t.d||[]).forEach(function(i){o.appendChild(dialog(D.dialogs[i]));});
-      (t.c||[]).forEach(function(c){var e=document.createElement('div');e.className='xcmd';e.innerHTML=c;o.appendChild(e);});
-      (t.w||[]).forEach(function(c){var e=document.createElement('div');e.className='xcall';e.innerHTML='Workspace: '+c;o.appendChild(e);});
-      if(t.e){var e=document.createElement('div');e.className='xcall';e.innerHTML='It stops: '+t.e;o.appendChild(e);}
-      return o;
-    }
+    // another slide's live view opens the explorer here: the place, the step, and the row it clicked
+    root.xgo=function(cid,path,i){
+      if(!byId[cid]||byId[cid].paths[path]===undefined)return;
+      ctx=byId[cid];stack=prefixes(ctx,path);sel=0;target=null;closed=false;gi=0;running=false;
+      var s=stepOf(path),row=s.r[i];
+      if(row&&!(s.f&&row[3])){if(!s.f)sel=i;open(row);}else draw();
+    };
     function compare(kind, first){
       side.innerHTML='';
       var cap=document.createElement('p');
@@ -544,9 +642,11 @@ JS = r"""
       if(target){var t=D.targets[ctx.targets[target]];stage.appendChild(outcome(t));
         var k=(t.d||[]).length?D.dialogs[t.d[0]].k:'';compare(k,null);
         note.textContent=(t.d||[]).length?'The dialog this row opens, from the spec the code gave it.':'This row acts at once.';}
-      else if(s.f){stage.appendChild(firstList(s));compare('',ctx.first||'the first list');
+      else if(s.f){stage.appendChild(firstList(s,function(i){open(s.r[i]);}));compare('',ctx.first||'the first list');
         note.textContent='The first list opens at the pointer. Under the pointer a row turns rose; a faint row does nothing here.';}
-      else{stage.appendChild(dialogStep(s));compare('step',null);
+      else{stage.appendChild(stepBox(s,whereOf(ctx,stack),sel,function(i){sel=i;open(s.r[i]);},
+          {'Cancel':function(){closed=true;draw();},'Choose':function(){if(s.r[sel])open(s.r[sel]);},'Back':function(){back();}}));
+        compare('step',null);
         note.textContent='Every later step opens in the middle of the screen. Up and Down move the rose row, Enter or Choose opens it, Back goes one step back.';}
       if(G&&next){next.textContent=gi<=G.walk.length?'Next':'Again';}
     }
@@ -572,6 +672,53 @@ JS = r"""
     reset();
   }
   [].forEach.call(document.querySelectorAll('.xp'),function(r){Explorer(r);});
+  // the explorer of chapter 3 at a place, a step and a row, then its slide (window.deckGo: the deck's own Back/Next)
+  function goExplorer(cid,path,i){
+    var root=document.querySelector('#explorer .xp');if(!root||!root.xgo)return;
+    root.xgo(cid,path,i);
+    if(window.deckGo)window.deckGo('explorer');
+    var st=root.querySelector('.xstage');if(st)st.focus({preventScroll:true});
+  }
+  // --- live dialogs (chapter 4): the photographed dialog drawn from the spec it was given, beside the photograph
+  function Live(fig){
+    var ref=JSON.parse(fig.getAttribute('data-live')), box=fig.querySelector('.lv'), el;
+    function rows(){return [].slice.call(box.querySelectorAll('.xl .row'));}
+    function current(){var r=rows();for(var k=0;k<r.length;k++){if(r[k].classList.contains('sel'))return k;}return 0;}
+    function pick(i){var r=rows();if(!r.length)return;i=Math.max(0,Math.min(r.length-1,i));
+      r.forEach(function(e,k){e.classList.toggle('sel',k===i);});
+      var l=r[i].parentNode, top=r[i].offsetTop, bottom=top+r[i].offsetHeight;
+      if(top<l.scrollTop)l.scrollTop=top;else if(bottom>l.scrollTop+l.clientHeight)l.scrollTop=bottom-l.clientHeight;}
+    if(ref.s){var ctx=byId[ref.s], s=D.steps[ctx.paths[ref.p]];
+      el=stepBox(s,whereOf(ctx,prefixes(ctx,ref.p)),ref.i||0,pick,{'Choose':function(){goExplorer(ref.s,ref.p,current());}});}
+    else el=dialogBox(D.dialogs[ref.d],true);
+    box.appendChild(el);
+    box.addEventListener('keydown',function(e){
+      if((e.key==='ArrowDown'||e.key==='ArrowUp')&&rows().length){pick(current()+(e.key==='ArrowDown'?1:-1));e.preventDefault();e.stopPropagation();}
+      else if(e.key==='Enter'&&ref.s&&e.target===box){goExplorer(ref.s,ref.p,current());e.preventDefault();}
+    });
+    var switches=[].slice.call(fig.querySelectorAll('.lp button'));
+    switches.forEach(function(b){b.addEventListener('click',function(){
+      fig.classList.toggle('photo',b.getAttribute('data-v')==='photo');
+      switches.forEach(function(o){o.classList.toggle('on',o===b);o.setAttribute('aria-pressed',o===b?'true':'false');});});});
+  }
+  [].forEach.call(document.querySelectorAll('.dlg.live'),function(f){Live(f);});
+  // --- live menus (chapters 1 and 3): the rows of a captured tmux menu, rose under the pointer or Up and Down
+  [].forEach.call(document.querySelectorAll('pre.term.live'),function(pre){
+    var rows=[].slice.call(pre.querySelectorAll('.mr:not(.dim)')), at=-1, fig=pre.closest('figure');
+    var note=fig&&fig.nextElementSibling&&fig.nextElementSibling.classList.contains('mnote')?fig.nextElementSibling:null;
+    function mark(i){at=i;rows.forEach(function(r,k){r.classList.toggle('on',k===i);});}
+    function act(r){var go=r.getAttribute('data-go');
+      if(go){var g=go.split(' ');goExplorer(g[0],'.',+g[1]);}
+      else if(note){note.textContent=r.getAttribute('data-says')||'';}}
+    rows.forEach(function(r,i){r.addEventListener('mouseenter',function(){mark(i);});
+      r.addEventListener('click',function(){mark(i);act(r);});});
+    pre.addEventListener('mouseleave',function(){mark(-1);});
+    pre.addEventListener('keydown',function(e){
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){var d=e.key==='ArrowDown'?1:-1;
+        mark(at<0?(d>0?0:rows.length-1):(at+d+rows.length)%rows.length);e.preventDefault();e.stopPropagation();}
+      else if(e.key==='Enter'&&at>=0){act(rows[at]);e.preventDefault();}
+    });
+  });
 })();
 """
 

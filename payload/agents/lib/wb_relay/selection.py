@@ -3,8 +3,9 @@
 A saved relay keeps the rules it was started with: dispatch reads them from its config, and nothing here changes
 that. Only a new session chooses, from the first of: --protocol on start and join; the environment variable
 AGENT_PAIR_PROTOCOL; the PC-wide setting `agent-pair protocol 4|legacy` writes (protocol.json in the relay's state
-folder); DEFAULT_NEW. "legacy" is what a new relay of that shape ran before version 4: a pair names no protocol and
-four agents run FOUR_PROTOCOL, so a legacy config gains no key. decision: v4-selection
+folder); DEFAULT_NEW, version 4 since release v4. "legacy" is what a new relay of that shape ran before version 4: a
+pair names no protocol and four agents run FOUR_PROTOCOL, so a legacy config gains no key. decision: v4-selection,
+v4-default
 
 For a version 4 relay this module also gives what its start writes: the folder its briefs name (pinned in its
 config), each member's brief and first message, the read-only copy of the reference files its members see (written
@@ -28,7 +29,7 @@ print = Late(system, 'print')
 V4 = 4
 V4_SHAPES = ('pair', 'four')
 CHOICES = ('4', 'legacy')           # what --protocol, AGENT_PAIR_PROTOCOL and the setting take
-DEFAULT_NEW = 'legacy'              # the rules of a new session when nothing else chooses
+DEFAULT_NEW = '4'                   # the rules of a new session when nothing else chooses (decision: v4-default)
 PROTOCOL_ENV = 'AGENT_PAIR_PROTOCOL'
 CONTROLS_ROOT_ENV = 'AGENT_PAIR_CONTROLS_ROOT'
 SETTING_FILE = 'protocol.json'      # {"new": "4" or "legacy"}: written by `agent-pair protocol` only

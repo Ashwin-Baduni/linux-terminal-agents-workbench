@@ -107,7 +107,7 @@ def done(st, topo, turn, effect, parent):
 
 def confirm(st, topo, turn, effect, parent):
     if effect['what'] == 'done':
-        text = notes.confirm_done(effect['open'], effect['unread'])
+        text = notes.confirm_done(effect['open'], effect['unread'], effect.get('drafts', ()))
         mail.queue(st, turn.role, 'relay', 'confirm-done', text, turn.now, what='before PAIR-DONE')
     else:
         mail.queue(st, turn.role, 'relay', 'confirm-handoff', notes.confirm_handoff(effect['item']), turn.now,

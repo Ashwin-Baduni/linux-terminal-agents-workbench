@@ -43,3 +43,5 @@ A relay started under version 4 runs one engine for both shapes: the protocol in
 The conformance suite now runs every scenario written in version 4's words once per shape, through the protocol and through the real runtime, and no scenario is deferred. The plan words (`PAIR-HANDOFF` and the auditor's `PAIR-RESULT`) remain the four's named exception, because the pair's topology has no planner.
 
 Version 4 is opt-in for new relays in v3.0.6 ([v4-selection](v4-selection.md)). Relays under the legacy rules keep their two policies, and the exceptions above, until no relay is left on them.
+
+Since release v4, version 4 is the default for new relays of both shapes ([v4-default](v4-default.md)).

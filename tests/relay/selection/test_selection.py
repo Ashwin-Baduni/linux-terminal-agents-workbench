@@ -96,6 +96,20 @@ class Precedence(Selection):
         for shape in ('pair', 'four'):
             self.assertEqual(self.s.new_protocol(shape), self.default(shape), shape)
 
+    def test_the_shipped_default_is_version_4_and_a_saved_legacy_relay_keeps_its_rules(self):
+        """Since release v4 a fresh start runs version 4: the literal, not derived from DEFAULT_NEW. A relay saved under
+        the legacy rules still reopens under them, because its config decides, not the default (decision: v4-default)."""
+        self.assertEqual(self.s.DEFAULT_NEW, '4')
+        self.assertEqual((self.s.new_protocol('pair'), self.s.new_protocol('four')), (4, 4))
+        dispatch = sys.modules['wb_relay.dispatch']
+        legacy_pair, legacy_four = {}, {'shape': 'four', 'protocol': self.pair.FOUR_PROTOCOL}
+        self.assertEqual(dispatch.protocol_of(legacy_pair), ('pair', None))
+        self.assertEqual(dispatch.protocol_of(legacy_four), ('four', 3))
+        version_4 = dispatch.policy_for({'protocol': 4})
+        for config in (legacy_pair, legacy_four):
+            self.assertIsNot(dispatch.policy_for(config), version_4, config)
+        self.assertEqual((self.s.new_protocol('pair', 'legacy'), self.s.new_protocol('four', 'legacy')), (None, 3))
+
     def test_an_empty_environment_variable_is_unset(self):
         os.environ['AGENT_PAIR_PROTOCOL'] = ''
         self.put_setting('4')

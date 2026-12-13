@@ -29,6 +29,19 @@ from tools.trials.evidence import write_json, write_jsonl  # noqa: E402
 TOOL = support.REPO / 'tools/trials/preflight.py'
 
 
+
+class SetupLine(unittest.TestCase):
+    """R104: the pre-flight finds a brief by its setup line, which version 4 writes with the pane's name."""
+
+    def test_both_relays_setup_lines_are_found_and_nothing_else(self):
+        for text in ('[relay → coder · setup · T:coder]\n\nA relay connects you',
+                     '  [relay → coder · Agent 2 · setup]\n\nA relay connects two agents',
+                     '[relay → coder · Agent 12 · setup]'):
+            self.assertTrue(preflight.is_setup_brief('coder', text), text)
+        for text in ('[relay → orchestrator · Agent 1 · setup]', '[relay → coder · Agent 2 · reply to your request #2]',
+                     'A relay connects [relay → coder · setup]', '[orchestrator → coder · setup]', ''):
+            self.assertFalse(preflight.is_setup_brief('coder', text), text)
+
 class Inside(unittest.TestCase):
     """Preflight.inside and Preflight.joined on recorded panes, no tmux."""
 

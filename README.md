@@ -36,7 +36,7 @@ Close a workspace and it is saved. Open it again and everything is where you lef
 
 **Workspace.** Panes, a file browser and a right-click menu, all driven by the mouse.
 
-**Agent relays.** Two or four visible agents that hand work to each other, each in its own pane. Click through the menus and the pairing walks in [the views deck](docs/views/index.html) (open the file locally). New relays can opt into version 4, one engine and one set of words for both: `--protocol 4` for one relay, or `agent-pair protocol 4` for every new one on the PC. Legacy stays the default for now.
+**Agent relays.** Two or four visible agents that hand work to each other, each in its own pane. Click through the menus, the dialogs and the pairing walks in [the views deck](docs/views/index.html) (open the file locally). New relays run version 4, one engine and one set of words for both, with `PAIR-NOTHING`, `PAIR-FYI`, `PAIR-ACCEPT` and the rest in the pair too. `--protocol legacy` keeps the old rules for one relay, `agent-pair protocol legacy` for every new one on the PC.
 
 **OpenCode, if you want it.** A third kind of agent for pairs. It stays in a sandbox and works only in folders you mark as public.
 
@@ -77,7 +77,7 @@ The last line moves GNOME's notification list to Super+M. Log out and back in, t
 
 ## More
 
-- [Every view, in one deck](docs/views/index.html): the terminal, the Workspace with one to four agents, every menu and dialog, the relay of two and of four, the memory folder, the clipboard and the colours, each captured or rendered from this code (download it and open it in a browser).
+- [Every view, in one deck](docs/views/index.html): the terminal, the Workspace with one to four agents, every menu and dialog, the relay of two and of four, the memory folder, the clipboard and the colours, each captured or rendered from this code; its menus, dialogs and tabs answer a click (download it and open it in a browser).
 - [Installing](docs/install.md): every option, what happens to your existing files and what a rollback covers.
 - [Using the workspace](docs/workspace.md): menus, agent pairs and saved workspaces.
 - [Shared memory](docs/memory.md): one place for both agents, and the rules it starts with.

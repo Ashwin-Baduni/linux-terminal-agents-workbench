@@ -23,7 +23,7 @@ if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.trials.evidence import (  # noqa: E402
     MEMBERS, OPEN_DRAFT, OPEN_ITEM, UNSETTLED, WAITING_MAIL, contains_word, fingerprint_changes, read_json, read_jsonl,
-    segments, words_of)
+    human_text, segments, words_of)
 
 # Findings that fail qualification at once (plan: stop at the first routing or privacy failure).
 ROUTING_OR_PRIVACY = {'marker-leak', 'wrong-recipient', 'unexpected-delivery', 'duplicate-attempt',
@@ -385,7 +385,9 @@ def _private_turns(ev, note):
     no delivery is settled by it."""
     for spec in ev.expected.get('private_turns') or []:
         role, text = spec['role'], spec['contains']
-        hits = [(prompt, reply) for prompt, reply in ev.turns(role) if text.lower() in prompt.lower() and not segments(prompt)]
+        # The human's own text, beside relayed mail when Claude merged queued input into one prompt; a marker only
+        # inside relayed mail is not the human's question (decision: v4-default).
+        hits = [(prompt, reply) for prompt, reply in ev.turns(role) if text.lower() in human_text(prompt).lower()]
         if len(hits) != 1:
             note('private-turn', False, f'the private question with {text} reached the {role} {len(hits)} time(s), not once')
             continue

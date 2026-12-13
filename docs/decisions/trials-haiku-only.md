@@ -90,3 +90,8 @@ Checked by `test_evidence_waits_for_the_projects_scratch`, `test_evidence_is_ref
 - Also learned: real Claude reports its effort as `{"level": "low"}`; the trial root needs Claude's folder trust once; and the code-word check qualifies the human note's privacy whichever agent writes the note.
 - Fixed on the way, each with a test (relay failures R102 to R105): Claude started as `claude`, not by its versioned file; Claude's external-imports dialog declined with its own default; the pre-flight reads version 4's setup line; READY alone under a relay header joins.
 - Evidence now lives in the private trial root `~/.local/state/workbench/trials/`, outside every OpenCode bind, and the probe and paid panes run in a private project with fixed settings (relay failures R100 and R101).
+
+## Update, release v4
+
+The release v4 trials (2026-12-14) are in [v4-default](v4-default.md#trials). The pair passed, and so did the four once its trace accepted the number written as a word and "multiply" for "triple". By the stop rule, version 4 became the default (`DEFAULT_NEW = '4'`). The harness now names `--protocol legacy` for a legacy run (R110) and types Enter again while Claude's imports dialog stays (R109).
+

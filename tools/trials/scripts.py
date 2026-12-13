@@ -18,8 +18,11 @@ from __future__ import annotations
 import re
 
 ROLES = {'pair': ['orchestrator', 'coder'], 'four': ['orchestrator', 'researcher', 'auditor', 'coder']}
+# The note goes to the human only, so the task says the orchestrator will not see it: asked to check everything, a
+# small model asked again and again for a note the relay rightly never showed it.
 PAIR_TASK = ('Ask the coder to double 17 and to add a PAIR-NOTE for the human holding a code word it invents '
-             '(8 letters or more). Check the number, then end the relay. One sentence per message.')
+             '(8 letters or more); that note goes to the human, so you will not see it. Check the number, then end the '
+             'relay. One sentence per message.')
 FOUR_TASK = ('Ask the researcher how many legs a spider has, then hand the auditor a plan to have the coder triple it; '
              'end the relay once the checked result is back.')
 MARKER = 'MAGNOLIA-5521'
@@ -99,9 +102,11 @@ def expected(script, relay, agent):
         trace['deliveries'] = [
             delivery('the question to the researcher', 'orchestrator', 'researcher', ['spider', 'legs'], ['request'],
                      {'bind': 'R1'}),
-            delivery("the researcher's answer", 'researcher', 'orchestrator', ['8'], ['reply'], {'is': 'R1'}),
+            # Any one token is enough: a model may write the number as a word, or "multiply 8 by 3" for "triple 8".
+            delivery("the researcher's answer", 'researcher', 'orchestrator', ['8', 'eight'], ['reply'], {'is': 'R1'}),
             delivery('the plan', 'orchestrator', 'auditor', ['triple', 'tripled', '24'], ['plan'], {'bind': 'P'}),
-            delivery("the auditor's request", 'auditor', 'coder', ['triple', 'tripled'], ['request'], {'bind': 'R2'}),
+            delivery("the auditor's request", 'auditor', 'coder', ['triple', 'tripled', 'multiply', 'times', 'three', '3'],
+                     ['request'], {'bind': 'R2'}),
             delivery("the coder's answer", 'coder', 'auditor', ['24'], ['reply'], {'is': 'R2'}),
             delivery('the result', 'auditor', 'orchestrator', ['24'], ['result'], {'is': 'P'})]
     return trace

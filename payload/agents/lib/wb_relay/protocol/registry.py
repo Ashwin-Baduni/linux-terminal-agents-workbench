@@ -2,8 +2,8 @@
 legal and illegal. The grammar reads words from here, the policy dispatches on `effect`, and the briefs, footers and
 reference files are written from here, so a word cannot exist in one place and not another.
 
-Examples use placeholders filled per role and topology: {partner} {lead} {child} {self} {stranger} (a member the role
-has no link to), {number} (a work item in the example's situation) and {draft}. A situation says what must hold for
+Examples use placeholders filled per role and topology: {partner} {lead} {child} {holder} (the plan holder) {self}
+{stranger} (a member the role has no link to), {number} (a work item in the example's situation) and {draft}. A situation says what must hold for
 the example: 'any', 'holds' (the role holds {number} from its lead), 'issued' (it gave {number} to a child), 'plan'
 (it holds plan {number}), 'drafts' (it has the held draft {draft}), 'top', 'planner', 'not-top', 'not-planner',
 'not-plan-holder', 'human' (typed by the human, not written by an agent)."""
@@ -82,7 +82,7 @@ WORDS = {w.name: w for w in (
          (('top', 'PAIR-DONE\nAll of it is checked.'),),
          (('not-top', 'PAIR-DONE', 'not-your-word'),)),
     Word('HANDOFF', '', 'planner', 'handoff', 'required', True,
-         'a plan for {child}: it holds the plan, gives the steps out and returns the checked result.',
+         'a plan for the {holder}: it holds the plan, gives the steps out and returns the checked result.',
          (('planner', 'PAIR-HANDOFF\nPlan: build the loader, then check it on the sample.'),),
          (('not-planner', 'PAIR-HANDOFF\nPlan: build the loader.', 'not-your-word'), ('planner', 'PAIR-HANDOFF', 'empty-part'))),
     Word('RESULT', 'number?', 'plan_holder', 'result', 'required', True,

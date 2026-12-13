@@ -10,6 +10,7 @@ this checkout and once for a copy with six producers changed; no screen is used)
 import base64
 import hashlib
 import html
+from html.parser import HTMLParser
 import io
 import json
 import os
@@ -138,7 +139,8 @@ def interrupted_record(build, scratch, **values):
 
 def pre_text(page, label):
     """The words of the terminal capture shown with this label (its <pre aria-label=...>), tags removed."""
-    found = re.search(r'<pre class="term" role="img" aria-label="' + re.escape(label) + r'">(.*?)</pre>', page, re.S)
+    found = re.search(r'<pre class="term[^"]*" role="[a-z]+" aria-label="' + re.escape(label) + r'"[^>]*>(.*?)</pre>', page,
+                      re.S)
     if not found:
         raise AssertionError(f'no capture labelled {label!r} in the page')
     return html.unescape(re.sub(r'<[^>]+>', '', found[1]))
@@ -151,6 +153,37 @@ def menu_rows(whole, border):
     inner = sum(map(cells, border)) - 2
     return [segment.strip() for line in whole.split('\n') for segment in line.split('│')[1:-1]
             if segment.strip() and sum(map(cells, segment)) == inner]
+
+
+class LiveRows(HTMLParser):
+    """The live rows of a captured menu (<span class="mr" ...>): each one's attributes and its words, inner spans and
+    all."""
+
+    def __init__(self):
+        super().__init__()
+        self.rows, self.depth = [], 0
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if self.depth:
+            self.depth += tag == 'span'
+        elif tag == 'span' and 'mr' in (attrs.get('class') or '').split():
+            self.rows.append([attrs, ''])
+            self.depth = 1
+
+    def handle_endtag(self, tag):
+        if self.depth and tag == 'span':
+            self.depth -= 1
+
+    def handle_data(self, data):
+        if self.depth:
+            self.rows[-1][1] += data
+
+
+def live_rows(part):
+    parser = LiveRows()
+    parser.feed(part)
+    return [(attrs, words.strip()) for attrs, words in parser.rows]
 
 
 def slide_html(page, slide_id):
@@ -211,8 +244,8 @@ class Deck(unittest.TestCase):
                        'relay-sequence', 'default-protocol', 'pair-animated', 'four-animated', 'briefs-pair',
                        'briefs-four', 'chain', 'words', 'v4-pair-animated', 'v4-four-animated', 'v4-briefs',
                        'v4-briefs-four', 'v4-relay-line', 'v4-again', 'v4-start', 'v4-end', 'v4-chain-pair',
-                       'v4-chain-four', 'v4-words', 'relay-folder', 'installed', 'tab-log', 'tab-conversation', 'memory',
-                       'clipboard', 'colours'):
+                       'v4-chain-four', 'v4-words', 'relay-folder', 'installed', 'relay-tabs', 'memory', 'clipboard',
+                       'colours'):
             self.assertIn(wanted, slides)
         self.assertEqual(self.page.count('class="anim '), 4, 'the relay of two and of four, legacy and version 4, animated')
         for word in ('PAIR-REQUEST', 'PAIR-REPLY', 'PAIR-FYI', 'PAIR-WAIT', 'PAIR-NOTHING', 'PAIR-ACCEPT',
@@ -256,13 +289,133 @@ class Deck(unittest.TestCase):
         self.assertIn('.screen.zoom .term,.cols2 .screen.zoom .term{font-size:max(10px,2.6vw)}', phone)
         self.assertRegex(self.page, r'\.screen\{[^}]*overflow:auto[^}]*max-width:100%')
 
-    def test_the_usage_and_jobs_tabs_each_have_a_whole_slide(self):
-        """Two whole screens side by side are too small to read."""
-        for slide_id, label in (('tab-usage', 'System usage'), ('tab-jobs', 'Agent jobs')):
-            with self.subTest(slide=slide_id):
+    def test_the_relay_tabs_share_one_slide_each_tab_a_whole_panel(self):
+        """The relay's four tabs are one slide: a strip of their tmux window names switches between their captures, one
+        at a time, each at full width (two whole screens side by side are too small to read)."""
+        part = slide_html(self.page, 'relay-tabs')
+        tabs = re.findall(r'<button type="button" role="tab" id="tab-([a-z-]+)"[^>]*>([^<]+)</button>', part)
+        self.assertEqual([cid for cid, _ in tabs], ['tab-log', 'tab-conversation', 'tab-usage', 'tab-jobs'])
+        self.assertEqual([name for _, name in tabs], [window for _, window in load_build().TAB_WINDOWS])
+        self.assertIn('role="tablist"', part)
+        self.assertEqual(part.count('aria-selected="true"'), 1)
+        self.assertEqual(len(re.findall(r'class="tabp on"', part)), 1)
+        slide = next(s for s in self.record['slides'] if s['id'] == 'relay-tabs')
+        for cid, label in (('tab-log', 'Relay log'), ('tab-conversation', 'Conversation'), ('tab-usage', 'System usage'),
+                           ('tab-jobs', 'Agent jobs')):
+            with self.subTest(tab=cid):
+                panel = re.search(r'<div class="tabp[^"]*" role="tabpanel" id="tabp-' + cid + r'".*?</figure></div>', part,
+                                  re.S)
+                self.assertIsNotNone(panel, 'no panel')
+                self.assertIn(f'aria-label="{label}"', panel[0])
+                self.assertNotIn('class="cols2', panel[0])
+                self.assertIn(cid, slide['views'])
+                self.assertEqual(self.record['views'][cid]['kind'], 'capture')
+        for gone in ('tab-log', 'tab-conversation', 'tab-usage', 'tab-jobs'):
+            self.assertNotIn(gone, [s['id'] for s in self.record['slides']], 'a tab still has a slide of its own')
+
+    def test_the_slide_count_is_the_pages_own(self):
+        """The title slide's count, the sections of the page and views.json's slides agree, each slide once."""
+        count = len(re.findall(r'<section class="slide', self.page))
+        self.assertEqual(count, len(self.record['slides']))
+        self.assertEqual(len({s['id'] for s in self.record['slides']}), count)
+        self.assertIn(f'in {count} slides', self.page)
+
+    def test_every_chapter_four_dialog_is_drawn_live(self):
+        """Each photographed dialog of chapter 4 is drawn live beside its photograph, from a spec the page holds (a menu
+        step: its place, a path the place has and a row of it; or a recorded dialog), with a Live / Photo switch and the
+        stylesheet's hooks for a row under the pointer, the selected row and a button under the pointer. Each live view
+        is in views.json as rendered, with its producer."""
+        data = self.explorer()
+        contexts = {c['id']: c for c in data['contexts']}
+        css = ''.join(re.findall(r'<style>(.*?)</style>', self.page, re.S))
+        for slide_id in ('buttons', 'hover', 'select', 'workspaces', 'needs-you', 'zenity'):
+            part = slide_html(self.page, slide_id)
+            figures = re.findall(r'<figure class="dlg[^"]*".*?</figure>', part, re.S)
+            self.assertGreaterEqual(len(figures), 2, slide_id)
+            for figure in figures:
+                with self.subTest(slide=slide_id, figure=figure[:90]):
+                    self.assertRegex(figure, r'^<figure class="dlg live" data-live="')
+                    ref = json.loads(html.unescape(re.search(r'data-live="([^"]+)"', figure)[1]))
+                    if 's' in ref:
+                        step = data['steps'][contexts[ref['s']]['paths'][ref['p']]]
+                        self.assertLess(ref['i'], len(step['r']))
+                        self.assertNotIn('f', step, 'a live step is a later step, not the first list')
+                    else:
+                        self.assertLess(ref['d'], len(data['dialogs']))
+                    self.assertIn('data-v="live"', figure)
+                    self.assertIn('data-v="photo"', figure)
+                    self.assertRegex(figure, r'<div class="lv" tabindex="0" role="group"')
+                    self.assertRegex(figure, r'<img (?:id="img-[^"]+" )?alt="[^"]+" width="\d+"')
+            slide = next(s for s in self.record['slides'] if s['id'] == slide_id)
+            live = [view for view in slide['views'] if view.startswith('live-')]
+            self.assertTrue(live)
+            for view in live:
+                self.assertEqual(self.record['views'][view]['kind'], 'rendered')
+                self.assertIn('recorded', self.record['views'][view]['producer'])
+        for hook in ('.xd .xl .row:hover{', '.xd .xl .row.sel{', '.xd .xb button:hover{', '.js .dlg.live>img{display:none}',
+                     '.js .dlg.live.photo>img{display:block}', '.js .dlg.live.photo .lv{display:none}'):
+            self.assertIn(hook, css)
+        self.assertIn("document.querySelectorAll('.dlg.live')", self.page)
+        self.assertEqual(sorted(data['forms']), ['new-pair-window', 'question'])
+        form = data['dialogs'][data['forms']['new-pair-window']]
+        self.assertEqual([f[0] for f in form['f'] if len(f) > 4], ['Orchestrator', 'Coder'], 'the drop-downs')
+        self.assertEqual(sorted(f[4][0] for f in form['f'] if len(f) > 4), ['Claude', 'Codex'])
+        question = data['dialogs'][data['forms']['question']]
+        self.assertEqual([label for label, _ in question['b']], ['Keep the relay', 'Unpair'])
+
+    def test_the_menu_slides_carry_live_rows_built_from_the_code(self):
+        """The zoomed menus of chapters 1 and 3 are live: each row tmux drew is a row the code built, in order. A
+        Workspace menu's rows are menu.py's first list for its explorer place, and a click opens the explorer at that
+        row; a faint row is not live. The plain terminal's rows are agent-terminal.conf's display-menu rows, and a click
+        says what the row runs."""
+        data = self.explorer()
+        contexts = {c['id']: c for c in data['contexts']}
+        first, close = load_build().solo_menus()[:2]
+        cases = (('plain-terminal', 'its right-click menu', first), ('plain-terminal', 'the Close step', close),
+                 ('right-click', 'the first list', 'agent2'), ('right-click-elsewhere', 'the Directory first list', 'directory'),
+                 ('right-click-elsewhere', 'the relay strip first list', 'strip4'))
+        for slide_id, label, source in cases:
+            with self.subTest(menu=label):
                 part = slide_html(self.page, slide_id)
-                self.assertIn(f'aria-label="{label}"', part)
-                self.assertNotIn('class="cols2', part)
+                pre = re.search(r'<pre class="term live" role="group" aria-label="' + re.escape(label)
+                                + r'" tabindex="0">.*?</pre>', part, re.S)
+                self.assertIsNotNone(pre, 'the menu is not live')
+                rows = live_rows(pre[0])
+                if isinstance(source, str):
+                    built = [(i, row) for i, row in enumerate(data['steps'][contexts[source]['paths']['.']]['r'])
+                             if row is not None]
+                    self.assertEqual([words for _, words in rows],
+                                     [html.unescape(re.sub(r'<[^>]+>', '', row[0])) for _, row in built])
+                    for (attrs, words), (i, row) in zip(rows, built):
+                        if row[3]:
+                            self.assertIn('dim', attrs['class'].split())
+                            self.assertNotIn('data-go', attrs)
+                        else:
+                            self.assertEqual(attrs.get('data-go'), f'{source} {i}', words)
+                else:
+                    built = [row for row in source['rows'] if row]
+                    self.assertEqual(len(rows), len(built))
+                    for (attrs, words), (name, key, _) in zip(rows, built):
+                        self.assertTrue(words.startswith(name) and words.endswith(f'({key})'), words)
+                        self.assertTrue(attrs.get('data-says'), words)
+        self.assertIn("document.querySelectorAll('pre.term.live')", self.page)
+        css = ''.join(re.findall(r'<style>(.*?)</style>', self.page, re.S))
+        rose = support_palette_rose()
+        self.assertRegex(css, r'\.term \.mr:not\(\.dim\):hover,\.term \.mr\.on\{background:[^;]+;color:' + re.escape(rose))
+
+    def test_the_page_script_uses_nothing_firefox_lacks(self):
+        """The deck is read in Firefox: its scripts use no API only Chromium-based browsers have, and no key code a
+        browser may not send. tests/views/browser_check.py drives every click and key path in headless Firefox and
+        Chromium; it needs Playwright, so it runs by hand after a build."""
+        scripts = ''.join(re.findall(r'<script>(.*?)</script>', self.page, re.S))
+        self.assertTrue(scripts)
+        for api in (r'scrollIntoViewIfNeeded', r'userAgentData', r'\bwebkit[A-Z]\w*', r'document\.all\b', r'createShadowRoot',
+                    r'\b(?:e|ev|event)\.path\b', r'\.keyCode\b', r'\.which\b', r'\.srcElement\b', r'showModalDialog'):
+            with self.subTest(api=api):
+                self.assertNotRegex(scripts, api)
+        checker = (Path(__file__).resolve().parent / 'browser_check.py').read_text()
+        for wanted in ("'firefox'", 'live_dialogs', 'live_menus', 'tabs', 'walks', 'deck_navigation', 'explorer'):
+            self.assertIn(wanted, checker)
 
     # --- nothing of the build machine ---------------------------------------------------------------------------------
     def test_the_usage_and_jobs_tabs_show_the_fixture_machine_only(self):

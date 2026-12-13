@@ -27,6 +27,12 @@ Every view is made from THIS checkout's code, never drawn by hand:
     the spec menu.dialogs() gives the Workspace's own dialog (recorded, answered Cancel), each final row what menu.do()
     would do on a stand-in that records changes and makes none; laid out as a clickable replica whose colours come
     from workspace.conf's menu styles and the dialog stylesheet, beside photographs of the real dialogs.
+  - live views drawn by the explorer's renderer: each photographed dialog of chapter 4 from the spec it was given
+    (LIVE: a recorded menu step or outcome, or one of agent-pair's own dialogs recorded by
+    deck_explorer.record_relay_forms()), with a Live / Photo switch; and the rows of the captured menus of chapters 1
+    and 3 made live over the capture, each checked against the row menu.py built (or agent-terminal.conf binds) and
+    opening the explorer at that row. tests/views/browser_check.py drives every click and key path in headless
+    Firefox and Chromium (Playwright, by hand: uvx --with playwright python tests/views/browser_check.py).
   - the relay's Archify diagrams (deck_arch.py): native sources in docs/views/arch, rendered by `--arch` with the
     pinned Archify's finalize (headless), the diagram's own SVG kept in views.json with its source's digest, so an
     ordinary build needs neither node nor a browser.
@@ -269,6 +275,74 @@ def menu_box(text):
     return None
 
 
+def menu_rows_in(text, box):
+    """[(row, its words)] for each row of the menu box (menu_box()) that is not a separator, top to bottom: the cells
+    between its two sides, a wide character once."""
+    top, left, bottom, right = box
+    lines, found = plain(text).split('\n'), []
+    for number in range(top + 1, bottom):
+        cells = cell_map(lines[number])
+        if cells.get(left) == '├':
+            continue
+        words, column = [], left + 1
+        while column < right:
+            ch = cells.get(column)
+            words.append(ch or ' ')
+            column += cell_width(ch) if ch else 1
+        found.append((number, ''.join(words).strip()))
+    return found
+
+
+SOLO_CONF = REPO / 'payload/workspace/tmux/agent-terminal.conf'
+MENU_FLAGS = set('bcCHsStTxy')   # display-menu's flags that take a value (-O and -M take none)
+
+
+def display_menu(command):
+    """A tmux display-menu command (its words) as {'title', 'rows': [[label, key, command] or None for a
+    separator]}."""
+    words = shlex.split(command) if isinstance(command, str) else command
+    at, title, rows = words.index('display-menu') + 1, '', []
+    while at < len(words) and words[at].startswith('-') and len(words[at]) >= 2:
+        flag, attached = words[at][1], words[at][2:]
+        takes = flag in MENU_FLAGS and not attached
+        title = (words[at + 1] if takes else attached).strip() if flag == 'T' else title
+        at += 2 if takes else 1
+    while at < len(words):
+        if words[at] == '':
+            rows.append(None)
+            at += 1
+        else:
+            rows.append(words[at:at + 3])
+            at += 3
+    return {'title': title, 'rows': rows}
+
+
+def solo_menus():
+    """The plain terminal's right-click menu and its Close step as agent-terminal.conf binds them, read from the
+    binding itself: [menu (display_menu())], the first list first, then each step a row of it opens."""
+    text = re.sub(r'\\\n', ' ', SOLO_CONF.read_text())
+    line = next((l for l in text.splitlines() if 'MouseDown3Pane' in l and 'display-menu' in l), None)
+    if line is None:
+        raise SystemExit(f'build.py: {SOLO_CONF.name} binds no right-click menu')
+    menus = [display_menu(line)]
+    menus += [display_menu(row[2]) for row in menus[0]['rows'] if row and row[2].startswith('display-menu')]
+    return menus
+
+
+def solo_says(command):
+    """What a row of the plain terminal's menu does, in words, from its own command in agent-terminal.conf."""
+    if not command:
+        return 'Closes the menu: nothing changes.'
+    if command.startswith('display-menu'):
+        return f'Opens its next step, {display_menu(command)["title"]}, shown beside it.'
+    words = shlex.split(command)
+    if words[:2] == ['run-shell', '-b']:
+        run = [word for word in shlex.split(words[2]) if '=' not in word.split('/')[0]]
+        shown = ' '.join([Path(run[0]).name] + run[1:]).replace('#{pane_id}', '<this pane>')
+        return f'Runs {shown}. Recorded from agent-terminal.conf; nothing runs here.'
+    return f'Runs the tmux command {command}. Recorded from agent-terminal.conf; nothing runs here.'
+
+
 def cropped(lines, top, bottom, left, right):
     """The sgr_runs() lines for rows top..bottom-1 and terminal cells left..right-1; each run keeps its own style. A
     wide character cut by an edge leaves a space for each of its cells inside; a combining mark goes with the
@@ -297,21 +371,40 @@ def cropped(lines, top, bottom, left, right):
     return out
 
 
-def term_html(text, label, crop=None):
+def runs_html(runs):
+    """sgr_runs() runs of one line as HTML: a class per style, box characters stretched to the line height."""
+    out = []
+    for fg, bg, bold, faint, part in runs:
+        css = ''.join([f'color:{fg};' if fg and fg != FG else '', f'background:{bg};' if bg and bg != BG else '',
+                       'font-weight:700;' if bold else '', 'opacity:.5;' if faint else ''])
+        body = BOX.sub(lambda m: f'<i>{m[1]}</i>', html.escape(part))
+        name = STYLES.name(css)
+        out.append(f'<span class="{name}">{body}</span>' if name else body)
+    return ''.join(out)
+
+
+def term_html(text, label, crop=None, live=None):
     """One <pre class="term"> for terminal text: a class per style, box characters stretched to the line height. Blank
     lines stay (a screen keeps its height); only the final line break goes. crop=(top, bottom, left, right) keeps
-    those rows and columns only."""
-    out = []
+    those rows and columns only. live=(box, {row: attributes}): the cells inside the menu box (menu_box()) on each
+    of those rows become one live row (<span class="mr" attributes>) that the page lights and clicks; the screen
+    around it stays as captured."""
     lines = sgr_runs(text[:-1] if text.endswith('\n') else text)
-    for runs in cropped(lines, *crop) if crop else lines:
-        for fg, bg, bold, faint, part in runs:
-            css = ''.join([f'color:{fg};' if fg and fg != FG else '', f'background:{bg};' if bg and bg != BG else '',
-                           'font-weight:700;' if bold else '', 'opacity:.5;' if faint else ''])
-            body = BOX.sub(lambda m: f'<i>{m[1]}</i>', html.escape(part))
-            name = STYLES.name(css)
-            out.append(f'<span class="{name}">{body}</span>' if name else body)
-        out.append('\n')
-    return f'<pre class="term" role="img" aria-label="{html.escape(label)}">' + ''.join(out)[:-1] + '</pre>'
+    top, bottom, left, right = crop or (0, len(lines), 0, max(
+        (sum(cell_width(ch) for run in runs for ch in run[4]) for runs in lines), default=0))
+    (_, box_left, _, box_right), rows = live or ((0, 0, 0, 0), {})
+    out = []
+    for number in range(top, min(bottom, len(lines))):
+        if number in rows:
+            parts = [cropped(lines, number, number + 1, a, b)[0]
+                     for a, b in ((left, box_left + 1), (box_left + 1, box_right), (box_right, right))]
+            out.append(f'{runs_html(parts[0])}<span {rows[number]}>{runs_html(parts[1])}</span>{runs_html(parts[2])}')
+        else:
+            out.append(runs_html(cropped(lines, number, number + 1, left, right)[0] if crop else lines[number]))
+    role = 'role="group"' if live else 'role="img"'
+    tail = ' tabindex="0"' if live else ''
+    return (f'<pre class="term{" live" if live else ""}" {role} aria-label="{html.escape(label)}"{tail}>'
+            + '\n'.join(out) + '</pre>')
 
 
 def plain(text):
@@ -1037,7 +1130,7 @@ def guard(task, spec):
         contexts = spec.get('contexts') if 'contexts' in spec else [spec]
         if not isinstance(contexts, list) or not contexts:
             refuse('menu: no pane given')
-        for context in contexts:
+        for context in contexts + ([spec['forms']] if 'forms' in spec else []):
             if not isinstance(context, dict) or not re.fullmatch(r'%\d+', str(context.get('pane', ''))):
                 refuse(f'menu: {context!r} does not name a tmux pane id')
 
@@ -1072,8 +1165,13 @@ def inside(task):
 
         def at_home(text):
             return text.replace(staged, '~').replace(os.environ['VIEWS_BUILD_SCRATCH'], '<the build\'s scratch folder>')
-        print(json.dumps(deck_explorer.record(workspace, menu, spec['contexts'], at_home, status_tool),
-                         ensure_ascii=False))
+        recorded = deck_explorer.record(workspace, menu, spec['contexts'], at_home, status_tool)
+        if 'forms' in spec:
+            # The relay's own dialogs (the Unpair question, the New pair window form), recorded and answered Cancel.
+            from wb_relay import pickers
+            forms = deck_explorer.record_relay_forms(pickers, spec['forms']['pane'], unpair_question(Path(pickers.__file__)))
+            recorded['forms'] = json.loads(at_home(json.dumps(forms, ensure_ascii=False)))
+        print(json.dumps(recorded, ensure_ascii=False))
     elif task == 'menu':
         workspace = load_staged('workspace', share / 'workspace.py')
         import menu
@@ -1390,6 +1488,11 @@ os.execv("/usr/bin/sleep", [sys.argv[2], "infinity"])
 '''
 
 
+# The relay's tabs in the captured relay of four: each capture and the tmux window it shows (its name on the tab strip).
+TAB_WINDOWS = (('tab-log', 'Relay log 1'), ('tab-conversation', 'Conversation 1'), ('tab-usage', 'Resources'),
+               ('tab-jobs', 'Agent jobs'))
+
+
 class Scenes:
     """The Workspace scenes on the private inner server, their outer clients, and the captures."""
 
@@ -1589,8 +1692,7 @@ class Scenes:
             self.keep(scene, scene, 'payload/workspace/tmux/workspace.conf pane-border-format; stand-in panes', T[scene])
         self.keep('pair', 'pair', 'workspace.conf labels; relay options from wb_relay.views relay_title/relay_label', T['pair'])
         self.keep('four', 'four', 'the same, four agents; tab strip from workspace.conf and workspace-tabs.sh', T['four'])
-        for cid, window in (('tab-log', 'Relay log 1'), ('tab-conversation', 'Conversation 1'), ('tab-usage', 'Resources'),
-                            ('tab-jobs', 'Agent jobs')):
+        for cid, window in TAB_WINDOWS:
             if not s.sandbox and cid in ('tab-usage', 'tab-jobs'):
                 continue
             self.tm('select-window', '-t', f'four:{window}')
@@ -1946,38 +2048,94 @@ class Deck:
         self.v4_default = v4['default']['word'] == '4'
 
     # ----- building blocks
-    def screen(self, cid, label, small=False, cls='', zoom=False):
+    def screen(self, cid, label, small=False, cls='', zoom=False, live=None):
         """A captured screen. zoom=True crops it to its menu and the text around it: a whole 160-column screen shrunk
-        into half a slide leaves a menu too small to read."""
+        into half a slide leaves a menu too small to read. live: the attributes of each row of that menu, top to
+        bottom (separators left out), which make the rows live (term_html())."""
         c = self.sc.captures[cid]
         groups = ['builder', 'palette', 'workspace'] + (['relay'] if cid in RELAY_VIEWS else []) + (
             ['tabs'] if cid in ('tab-usage', 'tab-jobs') else [])
         self.views.setdefault(cid, {'kind': 'capture', 'producer': c['producer'], 'inputs': groups})
         bar = f'<div class="tbar">{esc(c["title"])}</div>' if c['title'] else ''
-        crop = None
+        crop, box = None, menu_box(c['text']) if zoom or live is not None else None
+        if (zoom or live is not None) and not box:
+            raise SystemExit(f'build.py: the {cid} capture shows no menu to crop to')
         if zoom:
-            box = menu_box(c['text'])
-            if not box:
-                raise SystemExit(f'build.py: the {cid} capture shows no menu to crop to')
             top, left, bottom, right = box
             rows = plain(c['text']).rstrip('\n').split('\n')
             width = max(sum(map(cell_width, row)) for row in rows)
             crop = (max(0, top - ZOOM_ROWS), min(len(rows), bottom + 1 + ZOOM_ROWS),
                     max(0, left - ZOOM_COLUMNS), min(width, right + 1 + ZOOM_COLUMNS))
             cls = f'{cls} zoom'.strip()
-        return f'<figure class="screen{" sm" if small else ""} {cls}">{bar}{term_html(c["text"], label, crop)}</figure>'
+        shown = None
+        if live is not None:
+            shown = (box, {number: attributes for (number, _), attributes in zip(menu_rows_in(c['text'], box), live)})
+        return (f'<figure class="screen{" sm" if small else ""} {cls}">{bar}{term_html(c["text"], label, crop, shown)}'
+                '</figure>')
 
-    def shot(self, sid, alt, cap=''):
+    def live_menu(self, cid, label, context=None, menu=None):
+        """A zoomed menu capture whose rows are live: under the pointer (or Up and Down) a row turns rose as in tmux.
+        context: an explorer place (EXPLORER_PLACES) whose first list menu.py built; each row is checked against the
+        row tmux drew, and a click opens the explorer at that row. menu: a menu of agent-terminal.conf
+        (solo_menus()) instead; a click says what its row runs. Then a line under it for what a click says."""
+        drawn = [words for _, words in menu_rows_in(self.sc.captures[cid]['text'], menu_box(self.sc.captures[cid]['text']))]
+        rows = []
+        if context:
+            page = self.explorer['page']
+            step = page['steps'][next(c for c in page['contexts'] if c['id'] == context)['paths']['.']]
+            built = [(i, row) for i, row in enumerate(step['r']) if row is not None]
+            words = [html.unescape(re.sub(r'<[^>]+>', '', row[0])) for _, row in built]
+            if words != drawn:
+                raise SystemExit(f'build.py: the {cid} capture shows rows {drawn}, menu.py built {words}')
+            # data-go: the place and the row's number in the first list, where a click opens the explorer
+            rows = ['class="mr dim"' if row[3] else f'class="mr" data-go="{context} {i}"' for i, row in built]
+            producer = (f"menu.py build('.') for the explorer's place {context} (deck_explorer.record), each row checked "
+                        f'against the {cid} capture it is laid over; menu-selected-style from workspace.conf')
+            say = 'Point at a row: it turns rose, as in tmux. Click it (or Up, Down and Enter) to open the menu explorer there.'
+        else:
+            built = [row for row in menu['rows'] if row]
+            if len(built) != len(drawn) or not all(words.startswith(row[0]) and words.endswith(f'({row[1]})')
+                                                   for row, words in zip(built, drawn)):
+                raise SystemExit(f'build.py: the {cid} capture shows rows {drawn}, agent-terminal.conf binds {built}')
+            rows = [f'class="mr" data-says="{esc(solo_says(row[2]))}"' for row in built]
+            producer = (f"agent-terminal.conf's display-menu binding (build.py solo_menus()), each row checked against "
+                        f'the {cid} capture it is laid over')
+            say = 'Point at a row: it turns rose, as in tmux. Click it (or Up, Down and Enter) to see what it runs.'
+        self.views.setdefault(f'live-{cid}', {'kind': 'rendered', 'producer': producer, 'inputs': [
+            'builder', 'palette', 'workspace'] + (['relay'] if cid in RELAY_VIEWS else [])})
+        return f'{self.screen(cid, label, zoom=True, live=rows)}<p class="cap mnote" aria-live="polite">{esc(say)}</p>'
+
+    def image(self, sid, alt):
+        """A photograph's <img>: each picture's bytes once in the page; a later use copies them at load."""
         d = self.dg.shots[sid]
         groups = ['builder', 'palette', 'workspace', 'dialogs'] + (['relay'] if sid in RELAY_VIEWS else [])
         self.views.setdefault(sid, {'kind': 'capture', 'producer': d['producer'], 'inputs': groups})
         data, width = self.encoded.setdefault(sid, png(d['image']))
-        if sid in self.placed:   # each picture's bytes once in the page: a later use copies them at load
-            image = f'<img alt="{esc(alt)}" width="{width}" data-same="img-{sid}">'
-        else:
-            self.placed.add(sid)
-            image = f'<img id="img-{sid}" alt="{esc(alt)}" width="{width}" src="data:image/png;base64,{data}">'
-        return f'<figure class="dlg">{image}' + (f'<figcaption class="cap">{cap}</figcaption>' if cap else '') + '</figure>'
+        if sid in self.placed:
+            return f'<img alt="{esc(alt)}" width="{width}" data-same="img-{sid}">'
+        self.placed.add(sid)
+        return f'<img id="img-{sid}" alt="{esc(alt)}" width="{width}" src="data:image/png;base64,{data}">'
+
+    def shot(self, sid, alt, cap=''):
+        return (f'<figure class="dlg">{self.image(sid, alt)}' + (f'<figcaption class="cap">{cap}</figcaption>' if cap else '')
+                + '</figure>')
+
+    def live_shot(self, sid, alt):
+        """A photographed dialog drawn live beside its photograph: the explorer's renderer draws the spec the code gave
+        it (LIVE), with its rows and buttons answering the pointer and the keys; Live / Photo switches between them."""
+        base = HOVERS.get(sid, sid)
+        ref = self.explorer['page']['live'][base]
+        kind, *where = LIVE[base]
+        producer = (f'menu.py dialogs() for the step {where[1]}: the spec it gives listbox.py' if kind == 'step' else
+                    f'menu.py do() for {where[1]}: the dialog spec it gives listbox.py' if kind == 'dialog' else
+                    f"wb_relay.pickers: the {where[0]} dialog's spec or zenity arguments")
+        self.views.setdefault(f'live-{base}', {'kind': 'rendered', 'producer': producer + ', recorded (deck_explorer.py); '
+                                               "drawn by the explorer's renderer",
+            'inputs': ['builder', 'palette', 'workspace', 'dialogs'] + (['relay'] if base in RELAY_VIEWS else [])})
+        return (f'<figure class="dlg live" data-live="{esc(json.dumps(ref))}"><div class="lp" role="group" '
+                f'aria-label="show the dialog"><button type="button" class="on" data-v="live" aria-pressed="true">Live'
+                f'</button><button type="button" data-v="photo" aria-pressed="false">Photo</button></div><div class="lv" '
+                f'tabindex="0" role="group" aria-label="{esc(alt)}, live"></div>{self.image(sid, alt)}</figure>')
 
     def slide(self, sid, kicker, headline, lead, body, foot, views=(), rendered=()):
         for name, producer, groups in rendered:
@@ -2011,15 +2169,19 @@ class Deck:
                             'views': [], 'html': None})
 
     def workspace_slides(self):
+        first, close = solo_menus()[:2]
         self.slide('plain-terminal', 'Chapter 1 · One agent', 'In a plain terminal an agent gets one pane and a small menu',
                    'An agent started in an ordinary Ghostty tab runs in a private one-pane tmux: no labels, no strip. '
-                   'Right-click gives four actions and Close, which asks first.',
+                   'Right-click gives four actions and Close, which asks first. Point at the menus: they answer as tmux '
+                   'does, and a click says what the row runs.',
                    f'<div class="cols2">{self.screen("solo", "an agent in a plain terminal", cls="solo")}<div class="stack">'
-                   f'{self.screen("menu-solo", "its right-click menu", zoom=True)}'
-                   f'{self.screen("menu-solo-close", "the Close step", zoom=True)}</div></div>',
+                   f'{self.live_menu("menu-solo", "its right-click menu", menu=first)}'
+                   f'{self.live_menu("menu-solo-close", "the Close step", menu=close)}</div></div>',
                    'Captured from agent-terminal.conf on a private tmux server; the agent screen is a stand-in (no real agent '
                    'runs). bin/agent-terminal starts it this way. The two menus are cropped to the menu and the text around '
-                   'it.', ['solo', 'menu-solo', 'menu-solo-close'])
+                   'it; their rows are live, read from the display-menu binding in agent-terminal.conf and checked against '
+                   'the capture. Nothing a row names is run.',
+                   ['solo', 'menu-solo', 'menu-solo-close', 'live-menu-solo', 'live-menu-solo-close'])
         rows = [('ws1', 'One agent: its name and state sit on the pane border',
                  'Every pane is named Agent N. Working is blue, the colour that also marks every time.'),
                 ('ws2', 'Two agents: the heavy white border marks the pane you are in',
@@ -2039,21 +2201,25 @@ class Deck:
         self.slide('right-click', 'Chapter 3 · What happens when you click',
                    'Right-click opens a short first list at the pointer',
                    'It was opened by real mouse bytes on "src/app.js", so its first row offers to open that file. '
-                   'Under the pointer a row turns rose. Every other step opens as a dialog in the middle of the screen.',
-                   f'<div class="cols2">{self.screen("menu-first", "the first list", zoom=True)}'
+                   'Under the pointer a row turns rose: point at the left one, then click a row to follow it in the menu '
+                   'explorer. Every other step opens as a dialog in the middle of the screen.',
+                   f'<div class="cols2"><div>{self.live_menu("menu-first", "the first list", context="agent2")}</div>'
                    f'{self.screen("menu-hover", "the pointer on Pairing agents", zoom=True)}</div>',
                    'Captured: the MouseDown3Pane binding in workspace.conf runs workspace-control menu, which builds '
                    'menu.py master() and shows it with tmux display-menu. Cropped to the menu and the text around it; the '
-                   'whole screen is on the slides before.', ['menu-first', 'menu-hover'])
+                   'whole screen is on the slides before. The left menu\'s rows are live: menu.py\'s rows for this pane, '
+                   'checked against the capture; the right one is the capture with the real pointer on a row.',
+                   ['menu-first', 'menu-hover', 'live-menu-first'])
         self.slide('right-click-elsewhere', 'Chapter 3 · What happens when you click',
                    'The Directory and the relay strip have first lists of their own',
                    'On the Directory, Paste is drawn faint: it does nothing there. On a relay strip the list holds only '
                    'relay things, the question and the notes for you first.',
-                   f'<div class="cols2">{self.screen("menu-directory", "the Directory first list", zoom=True)}'
-                   f'{self.screen("menu-relay", "the relay strip first list", zoom=True)}</div>',
+                   f'<div class="cols2"><div>{self.live_menu("menu-directory", "the Directory first list", context="directory")}'
+                   f'</div><div>{self.live_menu("menu-relay", "the relay strip first list", context="strip4")}</div></div>',
                    'Captured the same way: menu.py master() for the Directory, relay_master() for the strip. Cropped to '
-                   'the menu and the text around it.',
-                   ['menu-directory', 'menu-relay'])
+                   'the menu and the text around it; the rows are live, menu.py\'s rows checked against each capture, and '
+                   'a click opens the menu explorer at that row.',
+                   ['menu-directory', 'menu-relay', 'live-menu-directory', 'live-menu-relay'])
         steps = len(self.explorer['page']['steps'])
         reached = len(self.explorer['menus'])
         self.slide('explorer', 'Chapter 3 · What happens when you click',
@@ -2070,6 +2236,10 @@ class Deck:
                    rendered=[('explorer', 'menu.py build(), dialogs(), do(), recorded (deck_explorer.py)',
                               ['workspace', 'dialogs'])])
 
+    LIVE_FOOT = (' Live: the same dialog drawn again by the menu explorer\'s renderer from the spec the code gave it '
+                 '(recorded by deck_explorer.py, never shown), its colours from the dialog stylesheet; Photo switches to '
+                 'the real one.')
+
     def dialog_slides(self):
         kinds = [(kind, palette.BUTTON_COLOURS[kind], words) for kind, words in
                  [('go', 'the action the box offers: Open, Choose, Start, Send…')] +
@@ -2082,50 +2252,60 @@ class Deck:
                    'and Keep (held back; red is kept for "needs you"), plain for Back and Other. The first word of the '
                    'label decides.',
                    f'<div class="legend wide">{legend}</div><div class="cols2 tight">'
-                   f'{self.shot("step-agents", "Cancel, Choose and Back")}{self.shot("workspaces", "Cancel, Open and New")}'
-                   f'{self.shot("rename", "Cancel and OK")}{self.shot("question", "Keep the relay and Unpair")}</div>',
-                   'Captured: listbox.py on a private Xvfb at GDK_SCALE=2; button classes from palette.button_kind(), edges '
-                   'from dialog-theme/gtk-4.0/gtk.css. Legend from palette.BUTTON_COLOURS and its word lists.',
-                   ['step-agents', 'workspaces', 'rename', 'question'])
+                   f'{self.live_shot("step-agents", "Cancel, Choose and Back")}{self.live_shot("workspaces", "Cancel, Open and New")}'
+                   f'{self.live_shot("rename", "Cancel and OK")}{self.live_shot("question", "Keep the relay and Unpair")}</div>',
+                   'Photo: listbox.py on a private Xvfb at GDK_SCALE=2; button classes from palette.button_kind(), edges '
+                   'from dialog-theme/gtk-4.0/gtk.css. Legend from palette.BUTTON_COLOURS and its word lists.' + self.LIVE_FOOT,
+                   ['step-agents', 'workspaces', 'rename', 'question',
+                    'live-step-agents', 'live-workspaces', 'live-rename', 'live-question'])
         self.slide('hover', 'Chapter 4 · Dialogs and their colours', 'Under the pointer every button turns rose',
-                   'Rose is "you" in the palette: the thing your pointer is on. At rest no button is rose.',
-                   f'<div class="cols3">{self.shot("step-agents-hover-main", "Choose under the pointer")}'
-                   f'{self.shot("workspaces-hover-new", "New under the pointer")}'
-                   f'{self.shot("answer-hover-main", "Send answer under the pointer")}</div>',
-                   'Captured: xdotool moved the pointer on the private Xvfb, then the dialog was photographed.',
-                   ['step-agents-hover-main', 'workspaces-hover-new', 'answer-hover-main'])
+                   'Rose is "you" in the palette: the thing your pointer is on. At rest no button is rose. Point at a '
+                   'button of a live dialog, or switch to its photograph, taken with the real pointer on it.',
+                   f'<div class="cols3">{self.live_shot("step-agents-hover-main", "Choose under the pointer")}'
+                   f'{self.live_shot("workspaces-hover-new", "New under the pointer")}'
+                   f'{self.live_shot("answer-hover-main", "Send answer under the pointer")}</div>',
+                   'Photo: xdotool moved the pointer on the private Xvfb, then the dialog was photographed.' + self.LIVE_FOOT,
+                   ['step-agents-hover-main', 'workspaces-hover-new', 'answer-hover-main',
+                    'live-step-agents', 'live-workspaces', 'live-answer'])
         self.slide('select', 'Chapter 4 · Dialogs and their colours',
                    'The selected row is rose; a row under the pointer only greys',
                    'The selected row is the one Enter picks: rose words and a rose bar. Down moves it. The pointer alone '
-                   'only lights a row faint grey, so it is never in doubt what Enter does.',
-                   f'<div class="cols2">{self.shot("step-pairing-down", "Down pressed: the second row is selected")}'
-                   f'{self.shot("step-agents-hover-row", "the pointer on a row")}</div>',
-                   'Captured: Down pressed in a real step (menu.py pairing_menu), and the pointer on a row of another.',
-                   ['step-pairing-down', 'step-agents-hover-row'])
+                   'only lights a row faint grey, so it is never in doubt what Enter does. Click a live dialog, then '
+                   'press Up and Down.',
+                   f'<div class="cols2">{self.live_shot("step-pairing-down", "Down pressed: the second row is selected")}'
+                   f'{self.live_shot("step-agents-hover-row", "the pointer on a row")}</div>',
+                   'Photo: Down pressed in a real step (menu.py pairing_menu), and the pointer on a row of another.'
+                   + self.LIVE_FOOT,
+                   ['step-pairing-down', 'step-agents-hover-row',
+                    'live-step-pairing-down', 'live-step-agents'])
         self.slide('workspaces', 'Chapter 4 · Dialogs and their colours',
                    'The Workspaces list colours how long ago each was used',
                    'Open workspaces say Active in blue; closed ones keep their age in one colour, green under a day, coral '
                    'from a day on. New offers recent folders first.',
-                   f'<div class="cols2 wide-left">{self.shot("workspaces", "the Workspaces list")}'
-                   f'{self.shot("new-workspace", "New workspace")}</div>',
-                   'Captured: workspace picker() and new_folder() with sample folders under ~/projects; the open rows are this '
-                   'build\'s own sessions.', ['workspaces', 'new-workspace'])
+                   f'<div class="cols2 wide-left">{self.live_shot("workspaces", "the Workspaces list")}'
+                   f'{self.live_shot("new-workspace", "New workspace")}</div>',
+                   'Photo: workspace picker() and new_folder() with sample folders under ~/projects; the open rows are this '
+                   'build\'s own sessions.' + self.LIVE_FOOT, ['workspaces', 'new-workspace',
+                    'live-workspaces', 'live-new-workspace'])
         self.slide('needs-you', 'Chapter 4 · Dialogs and their colours',
                    'Boxes that need you start with the time, who, and what they want',
                    'The question box heads its words the way a note does: the time in blue, who in its role colour, '
                    '"asks you" in red. Notes list newest first. A status box has a lone green OK.',
-                   f'<div class="cols3">{self.shot("answer", "the question box")}{self.shot("notes", "notes for you")}'
-                   f'{self.shot("status", "relay status")}</div>',
-                   'Captured: menu-do relay/answer, relay/read/notes and relay/status on the strip of the captured four-agent '
-                   'relay; Escape sends nothing.', ['answer', 'notes', 'status'])
+                   f'<div class="cols3">{self.live_shot("answer", "the question box")}{self.live_shot("notes", "notes for you")}'
+                   f'{self.live_shot("status", "relay status")}</div>',
+                   'Photo: menu-do relay/answer, relay/read/notes and relay/status on the strip of the captured four-agent '
+                   'relay; Escape sends nothing.' + self.LIVE_FOOT, ['answer', 'notes', 'status',
+                    'live-answer', 'live-notes', 'live-status'])
         self.slide('zenity', 'Chapter 4 · Dialogs and their colours',
                    'Only a form with drop-downs still falls back to zenity',
                    'The Workspace\'s own dialog has no drop-down, so New pair window opens in zenity, styled by the same '
                    'stylesheet: role words in colour in its text, buttons placed and tinted the same way.',
-                   f'<div class="cols2 wide-left">{self.shot("new-pair-window", "New pair window in zenity")}'
-                   f'{self.shot("step-relay", "a relay member steps: Relay 1")}</div>',
-                   'Captured: agent-pair new-pair-window (zenity on the private Xvfb only) and menu.py relay_menu() for a '
-                   'member of the captured relay.', ['new-pair-window', 'step-relay'])
+                   f'<div class="cols2 wide-left">{self.live_shot("new-pair-window", "New pair window in zenity")}'
+                   f'{self.live_shot("step-relay", "a relay member steps: Relay 1")}</div>',
+                   'Photo: agent-pair new-pair-window (zenity on the private Xvfb only) and menu.py relay_menu() for a '
+                   'member of the captured relay. The live form is drawn from the arguments pickers.start_dialog() passes '
+                   'zenity; a click on a drop-down shows its next value.' + self.LIVE_FOOT, ['new-pair-window', 'step-relay',
+                    'live-new-pair-window', 'live-step-relay'])
 
     def path_slides(self):
         """The two pairing walks from the right-click to a running relay, clicked step by step for the reader."""
@@ -2171,26 +2351,44 @@ class Deck:
             self.legacy_slides()
             self.v4_slides()
         self.folder_slides()
-        for cid, sid, headline, lead in (
-                ('tab-log', 'tab-log', 'The relay log tab keeps every strip line',
-                 'Relay log opens as a tab of the workspace, in the same colours, and follows as lines are added.'),
-                ('tab-conversation', 'tab-conversation', 'The conversation tab shows what each agent was sent',
-                 'Each message under its time and who → whom, the relay\'s brackets in grey, the words in white.')):
-            self.slide(sid, 'Chapter 6 · The relay', headline, lead, self.screen(cid, headline),
-                       'Captured: menu-do relay/read/log and relay/read/conversation, which open agent-pair view DIR … '
-                       '--follow as tabs (workspace relay_view()).', [cid])
-        # One tab per slide: two whole screens side by side are too small to read.
-        for cid, label, headline, lead in (
-                ('tab-usage', 'System usage', 'System usage opens as a tab: htop above the GPU',
-                 'It ran on a sample machine, not the one that built this page: its four CPUs, load, uptime, memory, '
-                 'clock and GPU are fixtures.'),
-                ('tab-jobs', 'Agent jobs', 'Agent jobs opens as a tab: what the agents\' jobs have claimed',
-                 'agent-budget, refreshed every five seconds, on the same sample machine: its numbers are fixtures too.')):
-            if cid in self.sc.captures:
-                self.slide(cid, 'Chapter 6 · The relay', headline, lead, self.screen(cid, label),
-                           'Captured: menu-do usage and jobs (workspace resources()). htop and agent-budget are the real '
-                           'programs, run in a bwrap sandbox whose /proc and /sys readings, host name, user and clock are '
-                           'fixtures (build.py FIXTURE); watch\'s title line and nvidia-smi are stand-ins.', [cid])
+        self.tabs_slide()
+
+    def tabs_slide(self):
+        """The relay's four tabs on one slide: a strip of their names (the tmux windows, TAB_WINDOWS) switches between
+        their captures, each at full width with its own caption."""
+        about = {
+            'tab-log': ('Relay log', 'The relay log tab keeps every strip line',
+                        'Relay log opens as a tab of the workspace, in the same colours, and follows as lines are added.'),
+            'tab-conversation': ('Conversation', 'The conversation tab shows what each agent was sent',
+                                 'Each message under its time and who → whom, the relay\'s brackets in grey, the words in '
+                                 'white.'),
+            'tab-usage': ('System usage', 'System usage opens as the tab Resources: htop above the GPU',
+                          'It ran on a sample machine, not the one that built this page: its four CPUs, load, uptime, '
+                          'memory, clock and GPU are fixtures.'),
+            'tab-jobs': ('Agent jobs', 'Agent jobs opens as a tab: what the agents\' jobs have claimed',
+                         'agent-budget, refreshed every five seconds, on the same sample machine: its numbers are '
+                         'fixtures too.')}
+        shown = [(cid, window) for cid, window in TAB_WINDOWS if cid in self.sc.captures]
+        strip = ''.join(f'<button type="button" role="tab" id="tab-{cid}" aria-controls="tabp-{cid}" '
+                        f'aria-selected="{"true" if n == 0 else "false"}" tabindex="{0 if n == 0 else -1}"'
+                        f'{" class=\"on\"" if n == 0 else ""}>{esc(window)}</button>' for n, (cid, window) in enumerate(shown))
+        # One tab at a time, each whole screen at full width: two whole screens side by side are too small to read.
+        panels = ''.join(f'<div class="tabp{" on" if n == 0 else ""}" role="tabpanel" id="tabp-{cid}" aria-labelledby="tab-{cid}">'
+                         f'<p class="tabh"><b>{esc(about[cid][1])}.</b> {esc(about[cid][2])}</p>'
+                         f'{self.screen(cid, about[cid][0])}</div>' for n, (cid, window) in enumerate(shown))
+        self.slide('relay-tabs', 'Chapter 6 · The relay', 'The relay\'s log, its conversation, the machine and the jobs open '
+                   'as tabs of the workspace',
+                   'Each is a tmux window beside the agents, named on the tab strip as below. Click a name, or use Left and '
+                   'Right on it, to see that tab as it was captured.',
+                   f'<div class="rtabs"><div class="tabs" role="tablist" aria-label="the tabs of the captured relay of '
+                   f'four">{strip}</div>{panels}</div>',
+                   'Captured: menu-do relay/read/log and relay/read/conversation open agent-pair view DIR … --follow as tabs '
+                   '(workspace relay_view()); menu-do usage and jobs (workspace resources()) run htop and agent-budget in a '
+                   'bwrap sandbox whose /proc and /sys readings, host name, user and clock are fixtures (build.py FIXTURE); '
+                   'watch\'s title line and nvidia-smi are stand-ins. The names on the strip are the tmux windows\' own.',
+                   [cid for cid, _ in shown],
+                   rendered=[('relay-tabs', 'build.py tabs_slide(): the captured tabs behind a strip of their tmux window '
+                              'names (TAB_WINDOWS)', ['workspace', 'relay'])])
 
     # ----- the relay's diagrams (Archify) and which rules a new relay runs
     def arch_slides(self):
@@ -2531,7 +2729,9 @@ class Deck:
                    'Stand-ins: the agents\' own screens and the Directory (Yazi); the usage and jobs tabs run on a sample '
                    'machine. Times are a sample evening. The relays of version 4 ran with synthetic replies and a '
                    'tmux stand-in; the explorer records what a row would run and never runs it, and its replicas are '
-                   'drawn from recorded data beside photographs of the real dialogs. These surfaces have no slide:',
+                   'drawn from recorded data beside photographs of the real dialogs, as are the live dialogs of chapter 4 '
+                   '(a switch shows the photograph) and the live menu rows laid over their captures. These surfaces have '
+                   'no slide:',
                    f'<div class="card"><ul class="plain">{lines}</ul></div>',
                    'The inventory with each surface\'s slide or reason, and every reachable menu step with the clicks '
                    'that reach it, are in docs/views/views.json.')
@@ -2839,6 +3039,15 @@ EXTRA_JS = """
     });
     show(0);
   });
+  // the relay's tabs: a click or Left and Right on the strip shows one tab's capture
+  [].forEach.call(document.querySelectorAll('.rtabs'),function(box){
+    var tabs=[].slice.call(box.querySelectorAll('[role=tab]')), panels=[].slice.call(box.querySelectorAll('[role=tabpanel]'));
+    function pick(n,focus){tabs.forEach(function(t,k){var on=k===n;t.classList.toggle('on',on);t.setAttribute('aria-selected',on?'true':'false');
+      t.tabIndex=on?0:-1;panels[k].classList.toggle('on',on);});if(focus)tabs[n].focus();}
+    tabs.forEach(function(t,n){t.addEventListener('click',function(){pick(n);});
+      t.addEventListener('keydown',function(e){var d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;
+        if(d){pick((n+d+tabs.length)%tabs.length,true);e.preventDefault();e.stopPropagation();}});});
+  });
 })();
 """
 
@@ -2849,9 +3058,10 @@ ANIMATION_CSS = (f'.anim{{position:relative;min-height:22em}}.anim .frame{{posit
                  f'padding:.4em .6em;font:600 .8em "JetBrains Mono",monospace;display:flex;gap:.6em;align-items:baseline}}'
                  f'.agent b{{color:var(--c)}}.agent em{{font-style:normal;color:{palette.SIDE};margin-left:auto}}'
                  f'.agent.to{{border-color:{palette.READ}}}.agent.to em{{color:{palette.TIME}}}.agent.from em{{color:{palette.DONE}}}'
-                 f'.msg{{background:{palette.BACKGROUND};color:{palette.READ};border-radius:10px;margin:.6em 0;padding:.5em .8em;'
-                 f'font:.72em/1.35 "JetBrains Mono",monospace}}.msg .mh{{color:{palette.SIDE};font-weight:700}}'
-                 f'.msg pre{{margin:.3em 0 0;white-space:pre-wrap;max-height:9.5em;overflow:hidden}}'
+                 # scoped to the animation: the dialogs' message text is .xx.msg, in the dialog's own font
+                 f'.anim .msg{{background:{palette.BACKGROUND};color:{palette.READ};border-radius:10px;margin:.6em 0;padding:.5em .8em;'
+                 f'font:.72em/1.35 "JetBrains Mono",monospace}}.anim .msg .mh{{color:{palette.SIDE};font-weight:700}}'
+                 f'.anim .msg pre{{margin:.3em 0 0;white-space:pre-wrap;max-height:9.5em;overflow:hidden}}'
                  f'@media (prefers-reduced-motion:reduce){{.anim .frame{{animation:none!important;opacity:0}}.anim .frame.last{{opacity:1!important}}}}')
 
 
@@ -3034,7 +3244,7 @@ INVENTORY = [
     {'id': 'strip-state', 'surface': 'Relay strip state word and PC-off flag', 'slides': ['four']},
     {'id': 'strip-lines', 'surface': 'Relay strip lines', 'slides': ['pair', 'four', 'pair-animated', 'four-animated',
                                                                    'v4-pair-animated', 'v4-four-animated']},
-    {'id': 'tab-strip', 'surface': 'Tab strip', 'slides': ['four', 'tab-log']},
+    {'id': 'tab-strip', 'surface': 'Tab strip', 'slides': ['four', 'relay-tabs']},
     {'id': 'window-title', 'surface': 'Window title with coloured dots', 'slides': ['workspace-1']},
     {'id': 'first-list', 'surface': 'Right-click first list on an agent', 'slides': ['right-click']},
     {'id': 'first-list-directory', 'surface': 'First list on the Directory', 'slides': ['right-click-elsewhere']},
@@ -3043,10 +3253,10 @@ INVENTORY = [
      'excluded': 'one more row ("Cancel PC shutdown (HH:MM)") in the same list; the countdown is not staged'},
     {'id': 'solo-menu', 'surface': 'Plain-terminal agent menu and its Close step', 'slides': ['plain-terminal']},
     {'id': 'solo', 'surface': 'One agent in a plain terminal', 'slides': ['plain-terminal']},
-    {'id': 'tab-log', 'surface': 'Relay log tab', 'slides': ['tab-log']},
-    {'id': 'tab-conversation', 'surface': 'Conversation tab', 'slides': ['tab-conversation']},
-    {'id': 'tab-jobs', 'surface': 'Agent jobs tab', 'slides': ['tab-jobs']},
-    {'id': 'tab-usage', 'surface': 'System usage tab', 'slides': ['tab-usage']},
+    {'id': 'tab-log', 'surface': 'Relay log tab', 'slides': ['relay-tabs']},
+    {'id': 'tab-conversation', 'surface': 'Conversation tab', 'slides': ['relay-tabs']},
+    {'id': 'tab-jobs', 'surface': 'Agent jobs tab', 'slides': ['relay-tabs']},
+    {'id': 'tab-usage', 'surface': 'System usage tab', 'slides': ['relay-tabs']},
     {'id': 'directory', 'surface': 'Directory sidebar (Yazi)', 'slides': ['workspace-4'],
      'note': 'a stand-in: the Yazi snap may write to the real home'},
     {'id': 'viewers', 'surface': 'Viewer panes: Preview, Logs, Changes, History',
@@ -3119,7 +3329,7 @@ h1{font-size:clamp(34px,5.2vw,76px);line-height:1.04;max-width:16ch}h2{font-size
 .cols2{display:grid;gap:clamp(10px,1.2vw,18px);grid-template-columns:1fr 1fr;align-items:start}.cols2.wide-left{grid-template-columns:1.5fr 1fr}
 .cols3{display:grid;gap:clamp(10px,1.2vw,18px);grid-template-columns:repeat(3,1fr);align-items:start}
 .cols4{display:grid;gap:clamp(8px,1vw,14px);grid-template-columns:repeat(4,1fr);align-items:start}
-.stack{display:flex;flex-direction:column;gap:clamp(8px,1vw,14px)}
+.stack{display:flex;flex-direction:column;gap:clamp(8px,1vw,14px)}.cols2>*,.cols3>*,.stack>*{min-width:0}
 .small{font-size:.86em;color:var(--ink2)}.foot{font-size:.76em;color:var(--ink2);max-width:140ch;margin:0}.cap{font-size:.78em;color:var(--ink2);margin-top:.25em}
 .quote{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.72em;background:var(--quote);border-left:3px solid var(--sky);border-radius:6px;padding:.55em .8em;margin:.35em 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .scroll{max-height:46vh;overflow:auto}.scrollbox{max-height:56vh;overflow:auto}
@@ -3154,10 +3364,14 @@ figure{margin:0}.dlg img{display:block;max-width:100%%;height:auto;border-radius
 @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .js .slide.on>*{animation:rise .38s ease both}.js .slide.on>.body{animation-delay:.08s}.js .slide.on>.foot{animation-delay:.14s}
 @media (prefers-reduced-motion:reduce){.js .slide.on>*{animation:none}.bar .track{transition:none}}
+.rtabs{display:flex;flex-direction:column;gap:8px;min-width:0}.rtabs .tabs{display:flex;flex-wrap:wrap;gap:6px}
+.rtabs .tabs button{font:inherit;font-size:.86em;padding:.3em .9em;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.rtabs .tabs button.on{background:var(--ink);color:var(--card)}.tabp{display:flex;flex-direction:column;gap:6px;min-width:0}.js .tabp{display:none}.js .tabp.on{display:flex}
+.tabh{margin:0;font-size:.9em;color:var(--body)}.mnote{min-height:1.2em}
 @media (max-width:760px){.cols2,.cols2.wide-left,.cols3,.cols4,.walk,.swatches{grid-template-columns:1fr}.slide{justify-content:flex-start}.bar .where{display:none}.stage.four{grid-template-columns:1fr 1fr}.anim{min-height:30em}
   .js .slide.on{height:100vh;height:100dvh;min-height:0;overflow:hidden}.js .slide.on>.body{flex:1;min-height:0;overflow:auto}
   .term,.screen.sm .term,.cols2 .screen .term,.screen.solo .term{font-size:3.4px}.anim .screen .term{font-size:8px}
-  .body>.screen .term{font-size:8px}.screen.zoom .term,.cols2 .screen.zoom .term{font-size:max(10px,2.6vw)}
+  .body>.screen .term{font-size:8px}.tabp>.screen .term{font-size:8px}.screen.zoom .term,.cols2 .screen.zoom .term{font-size:max(10px,2.6vw)}
   table.t td{overflow-wrap:anywhere}.scroll{max-height:none}.agent{flex-wrap:wrap}}
 @media print{.js .slide{display:flex;min-height:auto;page-break-after:always}.bar{display:none!important}}
 """
@@ -3179,7 +3393,12 @@ SCRIPT = """
   }
   function fromHash(){var m=/^#(\\d+)$/.exec(location.hash);return m?parseInt(m[1],10)-1:0;}
   prev.addEventListener('click',function(){show(i-1);}); next.addEventListener('click',function(){show(i+1);});
-  document.addEventListener('keydown',function(e){if(e.altKey||e.ctrlKey||e.metaKey)return;
+  window.deckGo=function(id){var k=slides.indexOf(document.getElementById(id));if(k>=0)show(k);};
+  document.addEventListener('keydown',function(e){if(e.altKey||e.ctrlKey||e.metaKey||e.defaultPrevented)return;
+    // a key a control takes is its own: typing, and Space on a button or anything focusable, never move the slide
+    var t=e.target, tag=t&&t.tagName;
+    if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||(t&&t.isContentEditable))return;
+    if(e.key===' '&&t&&t.closest&&t.closest('button,a,[tabindex]'))return;
     if(e.key==='ArrowRight'||e.key==='PageDown'||e.key===' '){show(i+1);e.preventDefault();}
     else if(e.key==='ArrowLeft'||e.key==='PageUp'){show(i-1);e.preventDefault();}
     else if(e.key==='Home'){show(0);}else if(e.key==='End'){show(slides.length-1);}});
@@ -3293,7 +3512,9 @@ def facts(scenes, texts, tree, clip, memory, v4, explorer, look):
             'menu': digest(tree), 'palette': digest(palette_entries()),
             'explorer': {'steps': digest(page['steps']), 'dialogs': digest(page['dialogs']),
                          'targets': digest(page['targets']), 'contexts': digest(page['contexts']),
-                         'guides': digest(page['guides']), 'look': look},
+                         'guides': digest(page['guides']), 'look': look, 'live': page['live'],
+                         'forms': page['forms']},
+            'solo_menu': solo_menus(),
             'v4': {'default': v4['default']['word'],
                    **{name: digest(v4[name]['log']) for name in ('pair', 'four', 'launched', 'activation')},
                    'tree': digest(v4['four']['tree']), 'system_prompt': digest(v4['launched']['system_prompt'])},
@@ -3388,6 +3609,47 @@ GUIDES = [  # (name, the rows clicked from the first list, the captured relay it
 ]
 
 
+# Each photographed dialog of chapter 4 and the recorded spec its live replica is drawn from: a later step of the menu
+# (an explorer place, its path, the selected row), a dialog a final row opens (the place, the action, which of its
+# dialogs) or one of the relay's own dialogs (deck_explorer.record_relay_forms()). The real dialog is the photograph.
+LIVE = {
+    'step-agents': ('step', 'agent4', 'agents', 0),
+    'step-pairing-down': ('step', 'agent4', 'pairing', 1),   # Down pressed: the second row selected
+    'step-relay': ('step', 'member4', 'relay', 0),
+    'workspaces': ('dialog', 'agent4', 'projects', 0),
+    'new-workspace': ('dialog', 'agent4', 'new-workspace', 0),
+    'rename': ('dialog', 'agent4', 'rename', 0),
+    'answer': ('dialog', 'strip4', 'relay/answer', 0),
+    'notes': ('dialog', 'strip4', 'relay/read/notes', 0),
+    'status': ('dialog', 'member4', 'relay/status', 0),
+    'question': ('form', 'question'),
+    'new-pair-window': ('form', 'new-pair-window'),
+}
+HOVERS = {'step-agents-hover-main': 'step-agents', 'step-agents-hover-row': 'step-agents',
+          'workspaces-hover-new': 'workspaces', 'answer-hover-main': 'answer'}   # a photograph with the pointer on it
+
+
+def live_refs(page):
+    """{photograph: where its live replica's spec is in the page's data}: {'s', 'p', 'i'} for a step (its place, path
+    and selected row), {'d'} for a dialog (its number). A spec LIVE names that the record does not hold stops the build."""
+    contexts, found = {c['id']: c for c in page['contexts']}, {}
+    for sid, (kind, *where) in LIVE.items():
+        if kind == 'step':
+            cid, path, row = where
+            if path not in contexts[cid]['paths']:
+                raise RuntimeError(f'LIVE {sid}: the place {cid} has no menu step {path}')
+            found[sid] = {'s': cid, 'p': path, 'i': row}
+        elif kind == 'dialog':
+            cid, action, which = where
+            target = page['targets'][contexts[cid]['targets'][action]] if action in contexts[cid]['targets'] else {}
+            if len(target.get('d', [])) <= which:
+                raise RuntimeError(f'LIVE {sid}: {action} at {cid} opens no dialog {which}')
+            found[sid] = {'d': target['d'][which]}
+        else:
+            found[sid] = {'d': page['forms'][where[0]]}
+    return found
+
+
 def explorer_places(scenes):
     found = []
     for cid, label, (scene, which), _ in EXPLORER_PLACES:
@@ -3416,10 +3678,11 @@ def explorer_model(raw, look):
                 usable = [row for row in built if row is not None and not row['dim']]
                 entry['pick'] = next(i for i, row in enumerate(usable) if row['label'] == entry['pick'])
         guides[name] = {'context': 'agent4', 'walk': walk, 'running': running, 'done': done, 'shots': shots}
-    page = deck_explorer.page_data(raw, palette.button_kind, tmux_painted, guides)
+    page = deck_explorer.page_data(raw, palette.button_kind, tmux_painted, guides, raw.get('forms'))
     firsts = {cid: first for cid, _, _, first in EXPLORER_PLACES}
     for context in page['contexts']:
         context['first'] = firsts[context['id']]
+    page['live'] = live_refs(page)
     return {'page': page, 'menus': deck_explorer.click_paths(raw)}
 
 
@@ -3488,7 +3751,8 @@ def main():
         scenes.shoot()
         tree = stage.inside('menu', {'pane': scenes.panes['ws4'][0]})
         look = replica_look()
-        explorer = explorer_model(stage.inside('menu', {'contexts': explorer_places(scenes)}), look)
+        explorer = explorer_model(stage.inside('menu', {'contexts': explorer_places(scenes),
+                                                        'forms': {'pane': scenes.panes['ws2'][0]}}), look)
         timings['tmux'] = round(time.monotonic() - t, 1)
         clip, memory = clipboard_model(stage), memory_model(stage)
         fresh = facts(scenes, texts, tree, clip, memory, v4, explorer, look)

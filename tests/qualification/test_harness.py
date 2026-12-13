@@ -425,6 +425,14 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(facts['stop'], {'reason': 'done', 'detail': ''})
         self.assertEqual(printed.count('external CLAUDE.md imports declined'), 2)
 
+    def test_an_enter_the_imports_dialog_lost_is_typed_again(self):
+        """A real probe: the one Enter came while Claude was still drawing the dialog, so it stayed and no
+        SessionStart came. The harness types Enter again while the dialog stays on screen."""
+        with mock.patch.dict(os.environ, {'FAKE_IMPORTS_DIALOG': 'late'}):
+            run_dir, facts, printed = self.rehearse('pair')
+        self.assertEqual(facts['stop'], {'reason': 'done', 'detail': ''})
+        self.assertEqual(printed.count('external CLAUDE.md imports declined'), 2)   # said once per pane
+
     def test_the_one_command_rehearsal_runs_the_preflight_then_the_script(self):
         root = Path(tempfile.mkdtemp(prefix='q'))
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)

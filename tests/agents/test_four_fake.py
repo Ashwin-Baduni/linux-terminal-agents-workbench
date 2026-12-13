@@ -398,8 +398,9 @@ class FourUnits(unittest.TestCase):
         self.assertIs(self.pair.policy_for({}), self.pair.PairPolicy)
 
     def test_join_refuses_what_a_relay_of_four_cannot_be(self):
+        # The legacy four's versions 2 and 3: named, because version 4 is the default (decision: v4-default).
         env = dict(os.environ, AGENT_PAIR_STATE=tempfile.mkdtemp(prefix='agent-pair-four-state-'),
-                   WORKSPACE_TMUX_SOCKET='agent-pair-four-none-' + uuid.uuid4().hex[:6])
+                   WORKSPACE_TMUX_SOCKET='agent-pair-four-none-' + uuid.uuid4().hex[:6], AGENT_PAIR_PROTOCOL='legacy')
         env.pop('DISPLAY', None)
         env.pop('WAYLAND_DISPLAY', None)
         self.addCleanup(shutil.rmtree, env['AGENT_PAIR_STATE'], ignore_errors=True)

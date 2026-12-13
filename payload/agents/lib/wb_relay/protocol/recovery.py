@@ -55,7 +55,7 @@ def corrects(draft, bodies):
     held = ' '.join(line for line in draft.text.lower().split('\n')
                     if not line.strip().startswith(('pair-', 'pair_')) and line.strip() != '---')
     held = ' '.join(held.split())
-    for body in bodies:
+    for body in [*bodies, ' '.join(bodies)] if len(bodies) > 1 else bodies:   # the parts alone, then together
         sent = ' '.join(body.lower().split())
         if len(sent) >= 8 and held and (sent in held or held in sent or similar(sent, held, 0.6)):
             return True

@@ -40,7 +40,8 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 |---|---|---|
 | [one-relay-two-shapes](one-relay-two-shapes.md) | One relay for two or four agents; every change reaches both shapes. | accepted |
 | [relay-controls-in-memory](relay-controls-in-memory.md) | Each role's reference files are rendered from the relay's code into versioned folders under `~/ai-memory/relay-controls/`; unversioned folders are never written. | accepted |
-| [v4-selection](v4-selection.md) | A new relay runs version 4 only when chosen (`--protocol`, `AGENT_PAIR_PROTOCOL`, `agent-pair protocol`, then the default, `legacy` in v3.0.6); a saved relay keeps its rules. | accepted |
+| [v4-selection](v4-selection.md) | A new relay runs version 4 only when chosen (`--protocol`, `AGENT_PAIR_PROTOCOL`, `agent-pair protocol`, then the default: `legacy` until v3.0.7, `4` since v4, see v4-default); a saved relay keeps its rules. | accepted |
+| [v4-default](v4-default.md) | New relays run version 4 by default; with it the planner's brief shows `PAIR-HANDOFF`, `PAIR-DONE` names held drafts and ends `partial` if sent again, and the trial checker reads the human's text beside relayed mail. | accepted |
 | [relay-protocol-4](relay-protocol-4.md) | Version 4 is one engine and one set of words for both shapes: a journal per relay, receipt by exact text, every message typed once, `PAIR-SEND` retired. | accepted |
 | [route4-over-shared-runtime](route4-over-shared-runtime.md) | Version 4 runs as one adapter, `Route4`, over the shared runtime, and owns its delivery outright. | accepted |
 | [ladder-last-rung](ladder-last-rung.md) | The quiet ladder's last rung always stops the relay as stuck, notes first; the shutdown opt-in alone decides power-off; a relay with no open work waits. | accepted |
