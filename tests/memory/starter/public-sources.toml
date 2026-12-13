@@ -146,6 +146,141 @@ origin = "generated"
 generator = "scripts/build-relay-controls.py"
 
 [[source]]
+path = "templates/memory/relay-controls/v4/README.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/README.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/auditor/1-who-you-are.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/auditor/2-your-words.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/auditor/3-examples.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/auditor/4-when-the-relay-writes-to-you.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/coder/1-who-you-are.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/coder/2-your-words.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/coder/3-examples.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/coder/4-when-the-relay-writes-to-you.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/orchestrator/1-who-you-are.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/orchestrator/2-your-words.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/orchestrator/3-examples.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/orchestrator/4-when-the-relay-writes-to-you.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/researcher/1-who-you-are.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/researcher/2-your-words.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/researcher/3-examples.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/four/researcher/4-when-the-relay-writes-to-you.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/pair/README.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/pair/coder/1-who-you-are.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/pair/coder/2-your-words.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/pair/coder/3-examples.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/pair/coder/4-when-the-relay-writes-to-you.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/pair/orchestrator/1-who-you-are.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/pair/orchestrator/2-your-words.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/pair/orchestrator/3-examples.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
+path = "templates/memory/relay-controls/v4/pair/orchestrator/4-when-the-relay-writes-to-you.md"
+origin = "generated"
+generator = "scripts/build-relay-controls.py"
+
+[[source]]
 path = "templates/memory/repo-visibility.md"
 origin = "written"
 sha256 = "3024f4835019994c91be41b8a6d707fb5d23f0dbed7343284d75aed6738f3901"

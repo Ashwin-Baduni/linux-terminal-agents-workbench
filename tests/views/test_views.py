@@ -144,6 +144,15 @@ def pre_text(page, label):
     return html.unescape(re.sub(r'<[^>]+>', '', found[1]))
 
 
+def menu_rows(whole, border):
+    """The rows of the menu whose top border is border, read from a full capture: a row is text between two │ exactly
+    as wide, in terminal cells, as the space inside the border (pane borders use │ too, never at that width)."""
+    cells = load_build().cell_width
+    inner = sum(map(cells, border)) - 2
+    return [segment.strip() for line in whole.split('\n') for segment in line.split('│')[1:-1]
+            if segment.strip() and sum(map(cells, segment)) == inner]
+
+
 def slide_html(page, slide_id):
     found = re.search(r'<section class="slide[^"]*" id="' + re.escape(slide_id) + r'".*?</section>', page, re.S)
     if not found:
@@ -228,8 +237,7 @@ class Deck(unittest.TestCase):
                     whole = '\n'.join(self.record['facts']['views'][view]['labels'])
                     border = re.search(r'╭[^╮\n]*╮', whole)[0]
                     title = re.search(r'╭─+ (.+?) ─+╮', border)[1]
-                    # A menu row is exactly as wide as the menu's top border; pane borders use │ too, never that width.
-                    rows = [m.strip() for m in re.findall('│(.{%d})│' % (len(border) - 2), whole) if m.strip()]
+                    rows = menu_rows(whole, border)
                     self.assertGreaterEqual(len(rows), 2, f'no menu rows found in the full {view} capture')
                     for wanted in [title] + rows:
                         self.assertIn(wanted, crop)
@@ -768,6 +776,12 @@ class Crop(unittest.TestCase):
         wide, accent = '界', 'e' + chr(0x301)  # two cells; one cell (e and a combining acute)
         screen = f'{wide} ╭─ M ─╮\n{accent}  │ Row │\n   ╰─────╯\n'
         self.assertEqual(build.menu_box(screen), (0, 3, 2, 9))
+
+    def test_menu_rows_are_measured_in_terminal_cells(self):
+        """A row holding a wide character is as wide as the others on screen though it has fewer characters."""
+        wide = '界'
+        whole = '╭─ M ──────╮\n│ Open     │\n│ Open ' + wide + '. │\n╰──────────╯   │ pane │'   # 10 cells inside
+        self.assertEqual(menu_rows(whole, '╭─ M ──────╮'), ['Open', 'Open ' + wide + '.'])
 
     def test_an_incomplete_menu_box_is_not_a_menu(self):
         build = load_build()

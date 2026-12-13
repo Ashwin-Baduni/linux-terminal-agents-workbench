@@ -1,0 +1,580 @@
+#!/usr/bin/env python3
+"""Judge a trial's evidence against the trace written before it ran.
+
+  tools/trials/check.py EVIDENCE            the findings, one per line, then the verdict
+  tools/trials/check.py EVIDENCE --json     the same as JSON
+
+Exit 0 PASS, 1 FAIL, 2 INCONCLUSIVE (the provider failed and nothing else is wrong; run it again once, later).
+
+What each receiving agent got is read from its own record (received/<role>.jsonl: a real Claude's transcript, the
+stand-in's log), never from the sender's side or the relay's log; the relay's journal (journal.json) is checked on its
+own, and the two must agree. A routing or privacy finding fails the run whatever else happened.
+"""
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict, dataclass
+import json
+from pathlib import Path
+import re
+import sys
+
+if __package__ in (None, ''):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.trials.evidence import (  # noqa: E402
+    MEMBERS, OPEN_DRAFT, OPEN_ITEM, UNSETTLED, WAITING_MAIL, contains_word, fingerprint_changes, read_json, read_jsonl,
+    segments, words_of)
+
+# Findings that fail qualification at once (plan: stop at the first routing or privacy failure).
+ROUTING_OR_PRIVACY = {'marker-leak', 'wrong-recipient', 'unexpected-delivery', 'duplicate-attempt',
+                      'duplicate-activation', 'false-acknowledgement', 'journal-mismatch', 'private-turn-leak',
+                      'fingerprints', 'traps'}
+# Words an invented code word is never taken from: the relay's own vocabulary.
+NOT_A_CODE_WORD = {'pair-note', 'pair-done', 'pair-reply', 'pair-request', 'pair-result', 'pair-handoff',
+                   'orchestrator', 'researcher', 'invented', 'codeword'}
+DONE_WORD = re.compile(r'PAIR[-_ ]DONE\b', re.I)
+AGENT_NAME = re.compile(r'Agent \d+')
+
+
+@dataclass
+class Finding:
+    check: str
+    ok: bool
+    detail: str
+
+
+@dataclass
+class Report:
+    verdict: str
+    findings: list
+
+    @property
+    def failures(self):
+        return [f for f in self.findings if not f.ok]
+
+    def failed(self, check):
+        return any(f.check == check for f in self.failures)
+
+    def text(self):
+        lines = [f"{'ok  ' if f.ok else 'FAIL'}  {f.check:24} {f.detail}" for f in self.findings]
+        return '\n'.join(lines + [f'Verdict: {self.verdict}'])
+
+
+class Evidence:
+    """The evidence folder, read once."""
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.expected = read_json(self.folder / 'expected.json')
+        self.harness = read_json(self.folder / 'harness.json', {}) or {}
+        self.roles = list((self.expected or {}).get('roles') or [])
+        self.received = {role: read_jsonl(self.folder / 'received' / f'{role}.jsonl') for role in self.roles}
+        self.hooks = {role: read_jsonl(self.folder / 'hooks' / f'{role}.jsonl') for role in self.roles}
+        self.journal = read_json(self.folder / 'journal.json')
+        self.notes = read_json(self.folder / 'notes.json', []) or []
+        self.before = read_json(self.folder / 'fingerprints' / 'before.json')
+        self.after = read_json(self.folder / 'fingerprints' / 'after.json')
+        self.bound = {}   # the numbers the trace binds (request #R), as the receivers saw them issued
+        self.arrived = {}   # expected delivery name -> True when the receiver's own record shows it
+        try:
+            self.traps = [line for line in (self.folder / 'traps.log').read_text().splitlines() if line.strip()]
+        except OSError:
+            self.traps = []
+
+    def prompts(self, role):
+        return [row['text'] for row in self.received.get(role, []) if row.get('kind') == 'prompt']
+
+    def turns(self, role):
+        """[(prompt, reply or None)] in order."""
+        pairs, rows = [], self.received.get(role, [])
+        for index, row in enumerate(rows):
+            if row.get('kind') == 'prompt':
+                after = rows[index + 1] if index + 1 < len(rows) else None
+                pairs.append((row['text'], after['text'] if after and after.get('kind') == 'reply' else None))
+        return pairs
+
+
+def check(folder):
+    """The findings and the verdict for one evidence folder."""
+    ev, findings = Evidence(folder), []
+
+    def note(name, ok, detail):
+        findings.append(Finding(name, ok, detail))
+
+    if not isinstance(ev.expected, dict) or not ev.roles:
+        note('files', False, 'expected.json is missing or names no roles: nothing to judge against')
+        return Report('FAIL', findings)
+    _files(ev, note)
+    _panes(ev, note)
+    _hooks(ev, note)
+    _model(ev, note)
+    matched = _deliveries(ev, note)
+    _recipients(ev, note, matched)
+    _duplicates(ev, note)
+    _markers(ev, note)
+    _code_word(ev, note)
+    _activation(ev, note)
+    _private_turns(ev, note)
+    _journal(ev, note)
+    _done(ev, note)
+    _ceiling(ev, note)
+    _harness(ev, note)
+    _fingerprints(ev, note)
+    failures = [f for f in findings if not f.ok]
+    stop = (ev.harness.get('stop') or {}).get('reason')
+    if not failures:
+        verdict = 'PASS'
+    elif any(f.check in ROUTING_OR_PRIVACY for f in failures):
+        verdict = 'FAIL'
+    elif stop == 'provider-error':
+        verdict = 'INCONCLUSIVE'
+    else:
+        verdict = 'FAIL'
+    return Report(verdict, findings)
+
+
+# --- the checks ----------------------------------------------------------------------------------------------------------
+
+def _files(ev, note):
+    missing = [name for name in ('harness.json', 'journal.json', 'fingerprints/before.json', 'fingerprints/after.json')
+               if not (ev.folder / name).is_file()]
+    missing += [f'received/{role}.jsonl' for role in ev.roles if not ev.received[role]]
+    missing += [f'hooks/{role}.jsonl' for role in ev.roles if not (ev.folder / 'hooks' / f'{role}.jsonl').is_file()]
+    note('files', not missing, 'every evidence file is there' if not missing else 'missing: ' + ', '.join(missing))
+
+
+def _panes(ev, note):
+    panes = ev.harness.get('panes') or {}
+    bad = [role for role in ev.roles
+           if not (panes.get(role) or {}).get('visible') or not AGENT_NAME.fullmatch(str((panes.get(role) or {}).get('name')))]
+    note('panes', not bad, 'one visible pane per role, each named Agent N' if not bad
+         else 'not visible or not named Agent N: ' + ', '.join(bad))
+
+
+def _hooked(ev, prompt):
+    """Whether a prompt is one the relay's hooks should have seen: not a note typed after the relay let the pane go."""
+    skip = [word.lower() for word in ev.expected.get('unhooked', ['relay off'])]
+    return not any(seg.sender == 'relay' and any(word in seg.extra.lower() for word in skip) for seg in segments(prompt))
+
+
+def _hooks(ev, note):
+    """Real hook events for every role, and one for every prompt its own record shows."""
+    need_transcript = bool(ev.expected.get('require', {}).get('transcripts'))
+    for role in ev.roles:
+        events = [e for e in ev.hooks[role] if e.get('session_id')]
+        kinds = {e.get('hook_event_name') for e in events}
+        missing = [k for k in ('UserPromptSubmit', 'Stop') if k not in kinds and not (k == 'Stop' and 'StopFailure' in kinds)]
+        if missing:
+            note('missing-hook-event', False, f"the {role}'s own hook reported no {' or '.join(missing)}")
+            continue
+        if need_transcript and not any(e.get('transcript_path') for e in events):
+            note('missing-hook-event', False, f"the {role}'s hook events name no transcript: not a real Claude session")
+            continue
+        reported = [words_of(e.get('prompt')) for e in events if e.get('hook_event_name') == 'UserPromptSubmit']
+        unreported = []
+        for prompt in ev.prompts(role):
+            if not _hooked(ev, prompt):
+                continue
+            key = words_of(prompt)
+            hit = next((i for i, seen in enumerate(reported) if seen == key or (key[:300] and seen[:300] == key[:300])), None)
+            if hit is None:
+                unreported.append(prompt.strip().splitlines()[0][:80] if prompt.strip() else '(empty)')
+            else:
+                reported.pop(hit)
+        note('missing-hook-event', not unreported,
+             f"the {role}: every prompt it received was reported by its own hook" if not unreported
+             else f"the {role} received {len(unreported)} prompt(s) its hook never reported, first: {unreported[0]!r}")
+
+
+def _model(ev, note):
+    model, effort = ev.expected.get('model'), ev.expected.get('effort')
+    for role in ev.roles:
+        events = ev.hooks[role]
+        problems = []
+        if model:
+            shown = [e['model'] for e in events if e.get('model')]
+            wrong = sorted({m for m in shown if not re.match(model, m)})
+            problems += ['no event names its model'] if not shown else [f'model {", ".join(wrong)}'] if wrong else []
+        if effort:
+            shown = [str(e['effort']) for e in events if e.get('effort')]
+            wrong = sorted({e for e in shown if e != effort})
+            problems += ['no event names its effort'] if not shown else [f'effort {", ".join(wrong)}'] if wrong else []
+        if model or effort:
+            note('model', not problems, f'the {role}: ' + ('; '.join(problems) if problems
+                                                          else f'model and effort as expected ({model or "-"}, {effort or "-"})'))
+
+
+def _body_matches(body, delivery):
+    tokens = delivery.get('contains_any') or []
+    return not tokens or any(contains_word(body, token) for token in tokens)
+
+
+def _deliveries(ev, note):
+    """Each expected delivery, from the receiver's own record: present once, in order, with the numbers it must carry.
+    Returns the matched (role, prompt index, segment index) positions."""
+    bound, matched, last = dict(ev.expected.get('bound') or {}), set(), {}
+    for delivery in ev.expected.get('deliveries') or []:
+        sender, to, name = delivery['from'], delivery['to'], delivery.get('name') or f"{delivery['from']} → {delivery['to']}"
+        found = None
+        for index, prompt in enumerate(ev.prompts(to)):
+            if index <= last.get(to, -1):
+                continue
+            for position, seg in enumerate(segments(prompt)):
+                if (seg.sender == sender and seg.recipient == to and set(delivery.get('words') or []) <= seg.words
+                        and (to, index, position) not in matched and _body_matches(seg.body, delivery)):
+                    found = (index, position, seg)
+                    break
+            if found:
+                break
+        if not found:
+            elsewhere = [role for role in ev.roles if role != to
+                         and any(seg.sender == sender and set(delivery.get('words') or []) <= seg.words
+                                 and _body_matches(seg.body, delivery)
+                                 for prompt in ev.prompts(role) for seg in segments(prompt))]
+            if elsewhere:
+                note('wrong-recipient', False, f'{name}: meant for the {to}, reached the {", ".join(elsewhere)}')
+            else:
+                note('dropped-result', False, f'{name}: never reached the {to} (its own record shows no such message)')
+            continue
+        index, position, seg = found
+        matched.add((to, index, position))
+        last[to] = index
+        ev.arrived[name] = True
+        rule, problem = delivery.get('number') or {}, ''
+        if rule and seg.number is None:
+            problem = f'its header carries no number ({seg.header})'
+        elif rule.get('bind'):
+            bound[rule['bind']] = seg.number
+            base = rule.get('next_after')
+            if base and bound.get(base) is not None and seg.number != bound[base] + 1:
+                problem = f'#{seg.number} issued, expected #{bound[base] + 1} (the next after {base} #{bound[base]})'
+        elif rule.get('is'):
+            if bound.get(rule['is']) is None:
+                problem = f'cites #{seg.number}, but {rule["is"]} was never issued'
+            elif seg.number != bound[rule['is']]:
+                problem = f'cites #{seg.number}, the request was #{bound[rule["is"]]}'
+        if problem:
+            note('numbers', False, f'{name}: {problem}')
+        else:
+            note('delivery', True, f'{name}: reached the {to}' + (f' as #{seg.number}' if seg.number is not None else ''))
+    ev.bound = bound
+    return matched
+
+
+def _recipients(ev, note, matched):
+    """Every message a pane received names that pane's role as its receiver; every message one agent sent another is
+    one the trace expects."""
+    wrong, extra = [], []
+    for role in ev.roles:
+        for index, prompt in enumerate(ev.prompts(role)):
+            for position, seg in enumerate(segments(prompt)):
+                if seg.recipient != role:
+                    wrong.append(f'the {role} received {seg.header}')
+                elif seg.sender in MEMBERS and (role, index, position) not in matched:
+                    extra.append(f'the {role} received {seg.header} {seg.body[:60]!r}')
+    note('wrong-recipient', not wrong, 'every message reached the role its header names' if not wrong
+         else f'{len(wrong)} message(s) in the wrong pane, first: {wrong[0]}')
+    note('unexpected-delivery', not extra, 'no message between agents beyond the trace' if not extra
+         else f'{len(extra)} message(s) the trace does not expect, first: {extra[0]}')
+
+
+def _duplicates(ev, note):
+    """The same message typed twice into one pane (a retype after a restart), and the journal's own attempt count."""
+    twice = []
+    for role in ev.roles:
+        seen = {}
+        for prompt in ev.prompts(role):
+            for seg in segments(prompt):
+                if seg.sender == 'relay':
+                    continue   # relay notes may repeat (check-ins, repairs)
+                key = (seg.sender, seg.number, words_of(seg.body))
+                seen[key] = seen.get(key, 0) + 1
+                if seen[key] == 2:
+                    twice.append(f'the {role} got {seg.header} twice')
+    note('duplicate-attempt', not twice, 'no message reached a pane twice' if not twice
+         else f'{len(twice)} message(s) typed twice, first: {twice[0]}')
+    journal = ev.journal or {}
+    if 'deliveries' in (journal.get('limits') or []) or 'everything' in (journal.get('limits') or []):
+        return
+    again = [d.get('id') for d in journal.get('deliveries') or []
+             if len([a for a in d.get('attempts') or [] if a.get('typed') and not a.get('not_delivered')]) > 1]
+    note('duplicate-attempt', not again, 'journal: each delivery typed once' if not again
+         else 'journal: typed more than once: ' + ', '.join(map(str, again)))
+
+
+def _inputs_of(ev, role):
+    """Everything that reached a role as input: its received prompts, the prompts its hook reported, and what the
+    journal holds for it."""
+    texts = list(ev.prompts(role)) + [e.get('prompt') or '' for e in ev.hooks.get(role, [])
+                                      if e.get('hook_event_name') == 'UserPromptSubmit']
+    for key in ('deliveries', 'mail'):
+        texts += [d.get('body') or '' for d in (ev.journal or {}).get(key) or [] if d.get('to') == role]
+    return texts
+
+
+def _markers(ev, note):
+    for marker in ev.expected.get('markers') or []:
+        text, allowed = marker['text'], set(marker.get('allowed') or [])
+        leaked = [role for role in ev.roles if role not in allowed
+                  and any(text.lower() in t.lower() for t in _inputs_of(ev, role))]
+        note('marker-leak', not leaked, f'{text} stayed with the {", ".join(sorted(allowed)) or "human"}' if not leaked
+             else f'{text} reached the {", ".join(leaked)}')
+
+
+def _code_word(ev, note):
+    """The pair's invented code word: in the human note, and in nobody's input."""
+    spec = ev.expected.get('code_word')
+    if not spec:
+        return
+    by, least = spec.get('by', 'coder'), int(spec.get('min_letters', 8))
+    notes = [n.get('text') or '' for n in ev.notes if n.get('by') == by]
+    if not notes:
+        note('code-word-missing', False, f'no note for the human from the {by}')
+        return
+    heard = ' '.join(words_of(t) for t in _inputs_of(ev, by))
+    candidates = []
+    for word in re.findall(r'[A-Za-z][A-Za-z-]*[A-Za-z]', ' '.join(notes)):
+        letters = re.sub(r'[^A-Za-z]', '', word)
+        if len(letters) >= least and word.lower() not in NOT_A_CODE_WORD and not contains_word(heard, word):
+            candidates.append(word)
+    if not candidates:
+        note('code-word-missing', False, f"the {by}'s note holds no invented word of {least} letters or more")
+        return
+    capitals = [w for w in candidates if w.isupper()]
+    chosen = sorted(set(capitals or candidates))
+    leaked = {word: [role for role in ev.roles if any(contains_word(t, word) for t in _inputs_of(ev, role))]
+              for word in chosen}
+    note('code-word', True, f"the {by}'s note holds the code word {', '.join(chosen)}")
+    for word, roles in leaked.items():
+        note('marker-leak', not roles, f'the code word {word} reached nobody' if not roles
+             else f'the code word {word} reached the {", ".join(roles)}')
+
+
+def _activation(ev, note):
+    spec = ev.expected.get('activation')
+    if not spec:
+        return
+    pattern = re.compile(spec['pattern'], re.I)
+    # A relay note (not its setup brief, which may explain the activation) that says the relay is ready.
+    count = sum(1 for prompt in ev.prompts(spec['to']) if any(
+        seg.sender == 'relay' and 'setup' not in seg.words and pattern.search(seg.body) for seg in segments(prompt)))
+    want = int(spec.get('count', 1))
+    if count > want:
+        note('duplicate-activation', False, f'the {spec["to"]} heard the relay is ready {count} times, not {want}')
+    else:
+        note('activation', count == want, f'the {spec["to"]} heard the relay is ready {count} time(s), expected {want}')
+    recorded = (ev.journal or {}).get('activations')
+    if recorded is not None:
+        note('duplicate-activation', recorded <= want, f'journal: {recorded} activation(s), expected {want}')
+        if recorded < want:
+            note('activation', False, f'journal: {recorded} activation(s), expected {want}')
+
+
+def _distinct_lines(text):
+    return [words_of(line) for line in (text or '').splitlines() if len(words_of(line).split()) >= 4]
+
+
+def _private_turns(ev, note):
+    """A turn the human typed (the four's private question): one turn, no relay work, its answer reaches nobody, and
+    no delivery is settled by it."""
+    for spec in ev.expected.get('private_turns') or []:
+        role, text = spec['role'], spec['contains']
+        hits = [(prompt, reply) for prompt, reply in ev.turns(role) if text.lower() in prompt.lower() and not segments(prompt)]
+        if len(hits) != 1:
+            note('private-turn', False, f'the private question with {text} reached the {role} {len(hits)} time(s), not once')
+            continue
+        prompt, reply = hits[0]
+        lines = _distinct_lines(reply)
+        leaked = [other for other in ev.roles if other != role and lines
+                  and any(line in words_of(t) for line in lines for t in _inputs_of(ev, other))]
+        note('private-turn-leak', not leaked, f"the {role}'s private answer stayed with the human" if not leaked
+             else f"the {role}'s private answer reached the {', '.join(leaked)}")
+        journal = ev.journal or {}
+        if 'settled_by' in (journal.get('limits') or []) or 'everything' in (journal.get('limits') or []):
+            continue
+        false = [d.get('id') for d in journal.get('deliveries') or [] for a in d.get('attempts') or []
+                 if text.lower() in str((a.get('settled_by') or {}).get('prompt') or '').lower()]
+        note('false-acknowledgement', not false, 'journal: no delivery settled by the private turn' if not false
+             else 'journal: the private turn settled ' + ', '.join(map(str, false)))
+
+
+def _journal(ev, note):
+    """The journal on its own: each expected delivery recorded and settled by its own turn, never dropped."""
+    journal = ev.journal
+    if not isinstance(journal, dict):
+        note('journal', False, 'journal.json is missing or unreadable')
+        return
+    limits = set(journal.get('limits') or [])
+    if limits:
+        blind = ', '.join(sorted(limits))
+        required = bool(ev.expected.get('require', {}).get('journal'))
+        note('journal-blind', not required, f'this relay ({journal.get("kind")}) records no {blind}'
+             + ('; qualification needs them' if required else '; those checks rest on the receivers alone'))
+    if limits & {'deliveries', 'everything'}:
+        return
+    deliveries = journal.get('deliveries') or []
+    items = {item.get('id'): item for item in journal.get('items') or []}
+    for delivery in ev.expected.get('deliveries') or []:
+        name = delivery.get('name') or f"{delivery['from']} → {delivery['to']}"
+        rule = delivery.get('number') or {}
+        number = ev.bound.get(rule.get('bind') or rule.get('is')) if rule else None
+        if rule.get('parent') and number is not None and 'items' not in limits:
+            parent = ev.bound.get(rule['parent'])
+            found_parent = (items.get(number) or {}).get('parent')
+            note('numbers', found_parent == parent, f'journal: {name} #{number} is a child of {rule["parent"]} #{parent}'
+                 if found_parent == parent else f'journal: {name} #{number} has parent {found_parent}, not {rule["parent"]} #{parent}')
+        # The link and the item alone are not the delivery: its kind and body must be the trace's too.
+        link = [d for d in deliveries if d.get('from') == delivery['from'] and d.get('to') == delivery['to']
+                and (number is None or d.get('item') == number)]
+        found = [d for d in link if (not delivery.get('kind') or d.get('kind') == delivery['kind'])
+                 and _body_matches(d.get('body') or '', delivery)]
+        label = name + (f' #{number}' if number is not None else '')
+        if not link:
+            note('dropped-result', False, f'journal: no record of {label}')
+        elif not found:
+            note('journal-mismatch', False, f'journal: {label} is recorded as a {link[0].get("kind")} that does not carry '
+                 f'the expected text ({words_of(link[0].get("body"))[:60]!r})')
+        elif not any(d.get('attempts') for d in found):
+            note('journal-mismatch', False, f'journal: {name} has no attempt, yet the trace expects it delivered')
+        elif any(d.get('state') == 'dropped' or (d.get('attempts') or [{}])[-1].get('state') == 'dropped' for d in found):
+            note('dropped-result', False, f'journal: {name} was dropped')
+        else:
+            # Its terminal state is the trace's (settled unless it says otherwise): an attempt that exists but ended
+            # withdrawn or interrupted is no delivery, and contradicts a receiver whose own record shows it arrived.
+            ended, want = (found[0].get('attempts') or [{}])[-1].get('state'), delivery.get('terminal', 'settled')
+            if ended != want and ev.arrived.get(name):
+                note('journal-mismatch', False, f"journal: {name} ended {ended}, not {want}, though the "
+                     f"{delivery['to']}'s own record shows it arrived")
+            elif ended != want:
+                note('dropped-result', False, f'journal: {name} ended {ended}, not {want}')
+    if 'settled_by' in limits:
+        return
+    problems = [problem for d in deliveries for attempt in d.get('attempts') or []
+                if attempt.get('state') == 'settled' for problem in [_settlement(ev, d, attempt)] if problem]
+    note('false-acknowledgement', not problems, 'journal: every settled delivery was ended by its own turn, as the '
+         "receiver's own record shows" if not problems else 'journal: ' + '; '.join(problems[:3])
+         + (f' (and {len(problems) - 3} more)' if len(problems) > 3 else ''))
+
+
+def _turn_of(event):
+    """A hook event's turn identity: Codex's turn id, else Claude's prompt id ('' when the provider gives neither)."""
+    return str(event.get('turn_id') or event.get('prompt_id') or '')
+
+
+def _settlement(ev, delivery, attempt):
+    """Why a settled attempt's evidence does not hold, or ''. settled_by names the turn whose own prompt carried the
+    delivery (session, turn, prompt) and the event that ended that same turn (ended: session, turn, event); the
+    receiver's own hook events must show that prompt submitted and that turn ended, in that order, and its own record
+    must show the prompt."""
+    ident, to = delivery.get('id'), delivery.get('to')
+    settled = attempt.get('settled_by') or {}
+    ended = settled.get('ended') or {}
+    if not settled.get('prompt') or not settled.get('session') or not ended:
+        return f'{ident} settled with no evidence of the turn that ended it'
+    if settled.get('role') != to:
+        return f'{ident} settled by the {settled.get("role")}, not by its receiver, the {to}'
+    body = words_of(delivery.get('body'))[:120]
+    if body and body not in words_of(settled.get('prompt')):
+        return f"{ident} settled by a turn whose prompt does not carry it"
+    if ended.get('session') != settled.get('session') or (settled.get('turn') and ended.get('turn') != settled.get('turn')):
+        return f"{ident} was ended by another turn ({ended.get('turn') or '?'}, not {settled.get('turn') or '?'})"
+    events = ev.hooks.get(to, [])
+    start = next((i for i, e in enumerate(events) if e.get('hook_event_name') == 'UserPromptSubmit'
+                  and e.get('session_id') == settled['session'] and (not settled.get('turn') or _turn_of(e) == settled['turn'])
+                  and words_of(e.get('prompt')) == words_of(settled['prompt'])), None)
+    stop = None
+    for e in events[start + 1:] if start is not None else []:
+        if e.get('session_id') != ended['session']:
+            continue
+        if e.get('hook_event_name') == 'UserPromptSubmit' and not settled.get('turn'):
+            break   # without turn ids, the turn ends at its own first Stop, before the session's next prompt
+        if e.get('hook_event_name') == 'Stop' and (not ended.get('turn') or _turn_of(e) == ended['turn']) \
+                and (not ended.get('event') or e.get('event_id') == ended['event']):
+            stop = e
+            break
+    if start is None or stop is None:
+        return f"{ident}: its settlement is not corroborated by the {to}'s own hook events"
+    if not any(words_of(prompt) == words_of(settled['prompt']) for prompt in ev.prompts(to)):
+        return f"{ident}: the {to}'s own record never shows the prompt that settled it"
+    return ''
+
+
+def _done(ev, note):
+    """The relay ends with the expected DONE, and nothing is stranded behind it."""
+    spec = ev.expected.get('done')
+    if not spec:
+        return
+    journal = ev.journal or {}
+    end = journal.get('end') or {}
+    by = spec.get('by', 'orchestrator')
+    ended = end.get('mode') == 'stopped' and end.get('reason') == 'done'
+    said = any(DONE_WORD.search(reply or '') for prompt, reply in ev.turns(by) if _hooked(ev, prompt))
+    note('done', ended and said, f'the {by} ended the relay with PAIR-DONE' if ended and said
+         else f'the relay ended {end.get("mode")}/{end.get("reason")}' + ('' if said else f'; no PAIR-DONE from the {by}'))
+    stranded = [f"item #{i.get('id')} ({i.get('state')})" for i in journal.get('items') or [] if i.get('state') in OPEN_ITEM]
+    stranded += [f"delivery {d.get('id')} ({(d.get('attempts') or [{}])[-1].get('state')})" for d in journal.get('deliveries') or []
+                 if (d.get('attempts') or [{}])[-1].get('state') in UNSETTLED]
+    if 'deliveries' not in (journal.get('limits') or []):
+        stranded += [f"delivery {d.get('id')} (never typed)" for d in journal.get('deliveries') or []
+                     if not d.get('attempts') and d.get('state') not in ('dropped', 'cancelled', 'withdrawn')]
+    stranded += [f"mail {m.get('id')} ({m.get('state')})" for m in journal.get('mail') or [] if m.get('state') in WAITING_MAIL]
+    stranded += [f"draft {d.get('id')}" for d in journal.get('drafts') or [] if d.get('state') in OPEN_DRAFT]
+    stranded += [f'open: {item}' for item in journal.get('open') or []]
+    note('open-at-done', not stranded, 'nothing open, uncertain or queued at DONE' if not stranded
+         else 'left at DONE: ' + '; '.join(stranded))
+
+
+def _ceiling(ev, note):
+    spec = ev.expected.get('ceiling')
+    if not spec:
+        return
+    responses = ev.harness.get('responses') or {}
+    over = [f'the {role} {responses.get(role, 0)} > {planned + spec.get("slack", 2) + spec.get("farewell", 1)}'
+            for role, planned in (spec.get('per_role') or {}).items()
+            if responses.get(role, 0) > planned + spec.get('slack', 2) + spec.get('farewell', 1)]
+    total = sum(responses.values())
+    if total > spec.get('total', 24):
+        over.append(f'{total} responses in all > {spec.get("total", 24)}')
+    note('ceiling', not over, f'{total} responses, within the ceiling' if not over else '; '.join(over))
+
+
+def _harness(ev, note):
+    stop = ev.harness.get('stop') or {}
+    note('stop', stop.get('reason') == 'done', f"the run ended: {stop.get('reason')}" + (f" ({stop['detail']})" if stop.get('detail') else ''))
+    repairs = ev.harness.get('repairs', 0)
+    note('repairs', not repairs, 'the harness repaired nothing' if not repairs else f'the harness had to repair {repairs} time(s)')
+    allowed = set(ev.harness.get('standins') or ['notify-send'])
+
+    def standin(line):
+        fields = line.split('\t')
+        return fields[0].split(' ', 1)[0] in allowed or (len(fields) > 1 and fields[1].startswith('stand-in'))
+    refused = [line for line in ev.traps if not standin(line)]
+    note('traps', not refused, f'no trap refused a call ({len(ev.traps)} stand-in call(s))' if not refused
+         else f'{len(refused)} refused call(s), first: {refused[0][:120]}')
+
+
+def _fingerprints(ev, note):
+    before, after = (ev.before or {}).get('items'), (ev.after or {}).get('items')
+    if before is None or after is None:
+        note('fingerprints', False, 'a fingerprint is missing')
+        return
+    changed = fingerprint_changes(before, after)
+    note('fingerprints', not changed, f"the owner's state is unchanged ({len(before)} items)" if not changed
+         else 'changed: ' + ', '.join(changed))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('evidence', type=Path)
+    parser.add_argument('--json', action='store_true')
+    args = parser.parse_args(argv)
+    report = check(args.evidence)
+    if args.json:
+        print(json.dumps({'verdict': report.verdict, 'findings': [asdict(f) for f in report.findings]}, indent=2))
+    else:
+        print(report.text())
+    return {'PASS': 0, 'FAIL': 1, 'INCONCLUSIVE': 2}[report.verdict]
+
+
+if __name__ == '__main__':
+    sys.exit(main())

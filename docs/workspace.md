@@ -89,6 +89,33 @@ You can also choose to shut the PC down when the relays finish, from the strip's
 
 **Nothing you click is lost.** The relay reads two kinds of input file, the agents' hook events and your clicks in the menu, and it removes or archives each one only after it has been applied, so a crash in between can no longer lose it. An input whose handling fails is set aside in a `failed/` folder, never applied twice, and the strip and a notification say which one, for a click which click did not take. A file that cannot be read, for example one left empty by a power cut, is set aside after five seconds. When a workspace reopens, inputs the old relay never applied are kept apart, and the new relay says how many events and which of your clicks to give again. With four agents an input read again after a crash is applied once.
 
+**Version 4 of the relay, opt-in.** A new relay of either shape can run relay protocol version 4: one engine and one set of words for the pair and the four. Legacy stays the default in v3.0.6, and a saved relay always keeps the rules it started with. To choose:
+
+```bash
+agent-pair protocol            # print the rules new relays start under, and where that comes from
+agent-pair protocol 4          # every new relay on this PC runs version 4
+agent-pair protocol legacy     # back to the rules they had before
+agent-pair join --protocol 4 --orchestrator-pane P --coder-pane P   # this one relay only
+```
+
+`--protocol 4|legacy` works on `start` and on `join`, for two or four agents, and wins over everything else. Then come the environment variable `AGENT_PAIR_PROTOCOL`, the PC-wide setting and the default. The right-click menu starts relays through `join`, so it follows the setting for the PC. A mistyped word is refused, and a damaged setting stops new relays from starting until `agent-pair protocol 4` (or `legacy`) sets it again; nothing falls back silently ([v4-selection](decisions/v4-selection.md)).
+
+Under version 4 the pair speaks the four's words. The orchestrator puts work for the coder under `PAIR-REQUEST coder`, and the coder answers it by number with `PAIR-REPLY #41`. Text with no header from the orchestrator reaches nobody, and above twelve words it is asked who it was for. `PAIR-SEND` is retired: a reply to you stays with you, and to pass something on an agent puts it under `PAIR-FYI coder`. `PAIR-NOW` exists in both shapes. A pair started from a terminal shows this before-and-after example once per PC; a pair started from the menu does not yet. Each role's reference files are in `~/ai-memory/relay-controls/v4/pair/` or `v4/four/`.
+
+What else changes for you with version 4:
+
+- **A held task gets check-ins, then a stop.** An orchestrator that holds the task and replies `PAIR-NOTHING`, or asks you a question that does not block it, is asked again at about 5 and 10 minutes. The relay then stops as stuck, at about 15 to 20 minutes, with what was open in Notes for you. With PC shutdown on, that stop can switch the PC off. A relay of four on version 3 does the same for a held task ([ladder-last-rung](decisions/ladder-last-rung.md)).
+- **A relay started without a task waits for you** as long as it takes. The orchestrator hears once that the relay is ready, and nothing more comes until you give it work.
+- **Nothing is typed after a reopen until you press Resume.**
+- **What you type is always taken.** If a relay message's turn had already started, that turn is interrupted, your turn never counts as its answer, and the agent is asked about it by its number afterwards. A message typed whose turn never started is never typed again, and its lead (you, for the orchestrator) is told. A turn that holds your words beside a relay message, typed together or added to a running Codex turn, is yours, and its reply stays with you.
+- **Every member joins with READY.** A reply to the brief that does not start with READY is asked again, up to three times, and then you are told.
+- **A brief that never arrives is not typed again and again.** If a member's brief starts no turn (a question or a dialog may be open in its pane), the relay sends it once more. If that is missed too, nothing more is typed to that member: its border reads Unreachable, and the strip and a desktop notice say so. Look at its pane, then press **Resume relay**; typing also starts again when the member answers READY or you write to it.
+- **`PAIR-DONE` asks first** while any message from an agent or from you has not reached its receiver, your answers included, and names it. `PAIR-DONE` again ends the relay anyway, and Notes for you list that mail as never read. Whenever the relay stops, what was left goes into Notes for you first.
+- **Nothing is lost or typed twice in a crash.** Each relay keeps a journal, `journal-v4.db`, and a message whose arrival is uncertain is held and never typed again, for a pair as for four agents.
+- **An OpenCode member is sealed off** from the relay's folder: it sees only its read-only reference files and its own long messages, and its hooks go through a socket that passes only what OpenCode itself reports and cannot speak for another role. A relay folder it cannot be sure of (version 4's files beside a damaged config, say) stops the sandbox rather than opening it ([opencode-sealed-session](decisions/opencode-sealed-session.md)).
+
+`agent-pair status` and the relay controls show a version 4 pair's phase instead of a round, and the answer box names who asked.
+
 **Known limitations.** These turned up in live runs and are not fixed yet. None of them stops a relay from working:
 
 - A Codex member that writes its full answer as commentary and only a short final message passes on just that short message.
@@ -98,7 +125,7 @@ You can also choose to shut the PC down when the relays finish, from the strip's
 - A relay joined with a task already given still opens with the line asking for the task once both agents say READY.
 - Small models as auditors sometimes dictate whole files for the coder, and Codex coders sometimes end a report with `PAIR-DONE`. The report still reaches the right agent.
 
-With the optional opencode component, OpenCode can be one of the two agents. OpenCode sends your prompts and code to a third-party model gateway, so it runs only in folders you list as public in `~/ai-memory/repo-visibility.md`. It always runs inside a sandbox that sees only that folder, has no sudo and reaches only the hosts in `~/.config/opencode-sandbox/allowed-hosts`. A sandboxed agent asks its partner for anything outside with a `NEED:` line. [Installing](install.md#opencode-optional) explains the setup.
+With the optional opencode component, OpenCode can be one of the two agents. OpenCode sends your prompts and code to a third-party model gateway, so it runs only in folders you list as public in `~/ai-memory/repo-visibility.md`. It always runs inside a sandbox that sees only that folder, has no sudo and reaches only the hosts in `~/.config/opencode-sandbox/allowed-hosts`. The folder's `.scratch`, where private working files are kept, shows as an empty read-only folder. A sandboxed agent asks its partner for anything outside with a `NEED:` line. [Installing](install.md#opencode-optional) explains the setup.
 
 **Copy everything** copies the available conversation or terminal history. Ordinary agent tabs get the mouse menu too when started through the installed shell wrappers. The Workspace's own dialogs are pure black with bold text, in the same colours.
 
@@ -108,7 +135,7 @@ With the optional opencode component, OpenCode can be one of the two agents. Ope
 
 Nothing keeps running without a window. Closing a workspace with its X, or with **Workspace → Quit** in the right-click menu, stops its agents and saves it. A workspace the PC shut down is saved the same way. The save records the split, which agent was in which pane, its conversation, and each relay member's role.
 
-Choose a closed workspace in the Workspaces list and click **Open**. It comes back as it was, and each agent is resumed on its conversation, so you can carry on typing. A relay of two or four comes back whole and paused, with the shutdown choice off. A relay that cannot come back whole, for example because a member's pane is gone, returns as plain chats, and a notice says why. Click **Resume relay** on its strip when you are ready. The lead hears that the relay is running again, and so does an agent that still owes a report. Only the last five closed workspaces are kept.
+Choose a closed workspace in the Workspaces list and click **Open**. It comes back as it was, and each agent is resumed on its conversation, so you can carry on typing. A relay of two or four comes back whole and paused, with the shutdown choice off. A relay that cannot come back whole, for example because a member's pane is gone, returns as plain chats, and a notice says why. Click **Resume relay** on its strip when you are ready. The lead hears that the relay is running again, and so does an agent that still owes a report. A version 4 relay types nothing at all until you press Resume. Only the last five closed workspaces are kept.
 
 ## Checking the setup
 

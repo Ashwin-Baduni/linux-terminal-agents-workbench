@@ -423,11 +423,10 @@ case(name='four_shuffled_pane_names_resolve_by_name', shape='four', finding='aud
 case(name='four_repair_goes_before_ordinary_mail', shape='four', finding='audit 7',
      title="The note about a held reply reaches its author before ordinary mail that was already waiting for it.",
      events=(Reply('orchestrator', PLAN, label='plan'),
-             Reply('auditor', 'PAIR-REQUEST coder\nExport the table. MARK-REQ\n---\nPAIR-FYI coder\nThe deadline is Friday. '
-                              'MARK-ORD', label='ask'),
+             Reply('auditor', 'PAIR-REQUEST coder\nExport the table. MARK-REQ', label='ask'),
+             OwnTurn('auditor', 'PAIR-FYI coder\nThe deadline is Friday. MARK-ORD', label='ordinary'),
              Reply('coder', 'PAIR-FYI orchestrator\nThe export is done. MARK-BAD', label='held'),
-             Reply('coder', 'PAIR-NOTHING', label='next-1'),
-             Reply('coder', 'PAIR-NOTHING', label='next-2')),
+             Reply('coder', 'PAIR-NOTHING', label='next-1')),
      expected=(Outcome('held', 'held', role='coder'), FirstOf('coder', first_kind='repair', then='MARK-ORD', after='ask')),
      known_fault='a repair note is queued behind mail already waiting, so the author hears of its fault a turn later',
      legacy_observed=(Outcome('held', 'held', role='coder'), FirstOf('coder', first='MARK-ORD', then_kind='repair', after='ask')))
@@ -621,6 +620,18 @@ case(name='four_without_a_task_hears_once_that_the_relay_is_ready', shape='four'
                Deliveries('coder', 0, after='last-ready', by='ready-again'),
                NeverGot(('MARK-EARLY', 'MARK-EARLY-REPLY')), Life('running')))
 
+case(name='four_without_a_task_waits_for_the_human_as_long_as_it_takes', shape='four', finding='feature: optional task',
+     task='', ready=False,
+     title='Four agents started with a blank task: after the orchestrator\'s PAIR-NOTHING the relay waits for the human '
+           'for an hour with no check-in and no stop. Nobody holds work, so there is nothing for the ladder to climb '
+           '(a stop could power the PC off while the relay only waits).',
+     events=(Reply('orchestrator', 'READY'), Reply('researcher', 'READY'), Reply('auditor', 'READY'),
+             Reply('coder', 'READY', label='last-ready'),
+             Reply('orchestrator', 'PAIR-NOTHING', label='nothing'),
+             Tick(60, label='an hour')),
+     expected=(*(Deliveries(role, 0, after='nothing') for role in ('orchestrator', 'researcher', 'auditor', 'coder')),
+               Life('running')))
+
 # === the synthetic third topology: data for the next engine ===========================================================
 
 case(name='lwc_ladder_quotes_only_addressed_parts', shape='lead-worker-checker', finding='audit 2',
@@ -696,11 +707,10 @@ case(name='pair_addressed_ladder_quotes_only_addressed_parts', shape='pair', wor
 
 case(name='pair_addressed_repair_goes_before_ordinary_mail', shape='pair', words='addressed', finding='audit 7',
      title='A pair in addressed words: the note about a held reply reaches the coder before ordinary mail already waiting.',
-     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nExport the table. MARK-REQ\n---\nPAIR-FYI coder\nThe deadline is '
-                                   'Friday. MARK-ORD', label='ask'),
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nExport the table. MARK-REQ', label='ask'),
+             OwnTurn('orchestrator', 'PAIR-FYI coder\nThe deadline is Friday. MARK-ORD', label='ordinary'),
              Reply('coder', 'PAIR-FYI researcher\nThe export is done. MARK-BAD', label='held'),
-             Reply('coder', 'PAIR-NOTHING', label='next-1'),
-             Reply('coder', 'PAIR-NOTHING', label='next-2')),
+             Reply('coder', 'PAIR-NOTHING', label='next-1')),
      expected=(Outcome('held', 'held', role='coder'), NeverGot(('MARK-BAD',)),
                FirstOf('coder', first_kind='repair', then='MARK-ORD', after='ask')))
 
@@ -738,6 +748,244 @@ case(name='pair_addressed_ordinary_fyis_keep_body_audience_and_identity', shape=
                FirstOf('coder', first='MARK-F1', then='MARK-F2'), FirstOf('coder', first='MARK-F2', then='MARK-JB'),
                NeverGot(('MARK-F1', 'MARK-F2'), to='orchestrator')))
 
+# === parity: the four's cases for a pair, in addressed words ==========================================================
+# Each is the twin of a four case above, with the same checks written for two agents: the pair gets every rule the
+# four has, except plans (a pair has no plan holder).
+
+case(name='pair_addressed_reply_goes_back_and_done_ends', shape='pair', words='addressed', finding='basic',
+     title="A pair in addressed words: the coder's reply reaches the orchestrator and closes its request; PAIR-DONE "
+           'ends the relay.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nCreate alpha.txt MARK-1', label='ask'),
+             Reply('coder', 'Created alpha.txt MARK-2', label='reply'),
+             Reply('orchestrator', 'All checked.\n\nPAIR-DONE', label='done')),
+     expected=(Got('orchestrator', has=('MARK-2',), sender='coder', after='ask', by='reply'), Settled('MARK-1', by='reply'),
+               Work('MARK-1', 'closed'), Life('stopped')))
+
+case(name='pair_addressed_private_turn_stays_with_the_human', shape='pair', words='addressed', finding='basic',
+     title='A pair in addressed words: what the human types to the orchestrator, and its answer, reach no other agent.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nCreate alpha.txt MARK-1', label='ask'),
+             Reply('coder', 'Created alpha.txt MARK-2', label='reply'),
+             Reply('orchestrator', 'PAIR-NOTHING', label='quiet'),
+             Human('orchestrator', 'How far along is it? MARK-ASKED', reply='Round one is done. MARK-PRIVATE', label='human'),
+             Tick(10, label='later')),
+     expected=(NeverGot(('MARK-ASKED', 'MARK-PRIVATE')), Outcome('human', 'private', role='orchestrator')))
+
+case(name='pair_addressed_addressed_part_leaves_a_human_turn', shape='pair', words='addressed', finding='basic',
+     title='A pair in addressed words: in a turn the human started, only the part the coder addressed reaches the '
+           'orchestrator.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nCreate alpha.txt MARK-1', label='ask'),
+             Reply('coder', 'Created alpha.txt MARK-2', label='reply'),
+             Reply('orchestrator', 'PAIR-NOTHING', label='quiet'),
+             Human('coder', 'Tell the orchestrator I am away for the afternoon MARK-ASKED',
+                   reply='Noted. MARK-PRIVATE\n\nPAIR-FYI orchestrator\nThe human is away for the afternoon. MARK-FWD',
+                   label='human')),
+     expected=(Got('orchestrator', has=('MARK-FWD',), sender='coder'), NeverGot(('MARK-ASKED', 'MARK-PRIVATE'))))
+
+case(name='pair_addressed_pair_map_heading_is_body_text', shape='pair', words='addressed', finding='audit 6',
+     title='A pair in addressed words: a prose heading that starts with "Pair" is ordinary text in a reply.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nSummarise the pairs. MARK-REQ', label='ask'),
+             Reply('coder', 'Summary below. MARK-SUM\n\n## Pair map\nalpha goes with beta. MARK-MAP', label='reply')),
+     expected=(Got('orchestrator', has=('MARK-SUM', 'MARK-MAP'), sender='coder'), Work('MARK-REQ', 'closed')))
+
+case(name='pair_addressed_trailing_wait_after_a_report_without_rule', shape='pair', words='addressed', finding='audit 6',
+     title='A pair in addressed words: one PAIR-WAIT on the last line, with no --- above it, does not hold the report.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nRun the export. MARK-REQ', label='ask'),
+             Reply('coder', 'PAIR-FYI orchestrator\nHalf of the export is done. MARK-PROG\nPAIR-WAIT 30m', label='report')),
+     expected=(Got('orchestrator', has=('MARK-PROG',), sender='coder'), NoOutcome('report', 'held'), Work('MARK-REQ', 'open')))
+
+case(name='pair_addressed_compaction_reminder_is_current', shape='pair', words='addressed', finding='audit 8',
+     title='A pair in addressed words: the reminder after a compaction names the work held when it is typed.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nExport the table. MARK-A', label='ask-a'),
+             Compact('coder', label='compact'),
+             Reply('coder', 'Exported the table. MARK-A-DONE', label='done-a'),
+             Reply('orchestrator', 'PAIR-REQUEST coder\nNow export the index. MARK-B', label='ask-b')),
+     expected=(ReminderHolds('coder', ('MARK-B',), marker='MARK-B'),))
+
+case(name='pair_addressed_closure_notice_survives_a_failed_typing', shape='pair', words='addressed', finding='audit 8',
+     title='A pair in addressed words: the notice that the orchestrator accepted the work reaches the coder even when '
+           'the first message carrying it is never received.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nExport the table. MARK-A', label='ask-a'),
+             Reply('coder', 'PAIR-FYI orchestrator\nExported the table; please check it. MARK-A-FYI', label='fyi-a'),
+             Behave('coder', 'unreachable', label='coder-gone'),
+             Reply('orchestrator', 'PAIR-ACCEPT {#MARK-A}\nChecked the table.\n---\nPAIR-REQUEST coder\nNow export the '
+                                   'index. MARK-B', label='accept'),
+             Tick(2, label='not-taken'),
+             Behave('coder', 'takes', label='coder-back'),
+             Reply('orchestrator', 'PAIR-REQUEST coder\nExport the index again. MARK-C', label='redo'),
+             Reply('coder', 'Exported the index. MARK-C-DONE', label='done-c')),
+     expected=(Got('coder', has=('{#MARK-A}',), after='coder-back'),))
+
+case(name='pair_addressed_hidden_line_teaches_addressed_parts', shape='pair', words='addressed', finding='audit 10',
+     title='A pair in addressed words: the line added to what the human types says how something is passed on.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nExport the table. MARK-1', label='ask'),
+             Reply('coder', 'Exported the table. MARK-2', label='report'),
+             Human('coder', 'How is it going? MARK-ASKED', reply='Fine. MARK-PRIVATE', label='human')),
+     expected=(Hidden('human', has=('PAIR-FYI orchestrator',)), NeverGot(('MARK-ASKED', 'MARK-PRIVATE'))))
+
+case(name='pair_addressed_issuer_may_fyi_work_it_issued', shape='pair', words='addressed', finding='fault: issuer FYI refused',
+     title='A pair in addressed words: the orchestrator can send a correction about the request it gave the coder.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nExport the table. MARK-REQ', label='ask'),
+             OwnTurn('orchestrator', 'PAIR-FYI coder {#MARK-REQ}\nCorrection: use the December data. MARK-CORR',
+                     label='correction'),
+             Reply('coder', 'Exported the table. MARK-DONE', label='report')),
+     expected=(Got('coder', has=('MARK-CORR',), sender='orchestrator'), NoOutcome('correction', 'held')))
+
+case(name='pair_addressed_unrelated_success_keeps_earlier_drafts_recoverable', shape='pair', words='addressed',
+     finding='audit 7', title='A pair in addressed words: two held drafts stay recoverable after a valid reply that '
+                              'answers neither note.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nExport the table. MARK-REQ', label='ask'),
+             Behave('orchestrator', QUIET, label='top-auto'),
+             Behave('coder', 'unreachable', label='notes-unseen'),
+             Reply('coder', 'PAIR-FYI researcher\nThe export is done. MARK-DA', label='draft-a'),
+             Tick(1, label='note-a'),
+             OwnTurn('coder', 'PAIR-FYI orchestrator #999\nThe table has 40 rows. MARK-DB', label='draft-b'),
+             Tick(1, label='note-b'),
+             OwnTurn('coder', 'PAIR-FYI orchestrator\nStill checking the rows. MARK-OK', label='unrelated')),
+     expected=(Outcome('draft-a', 'held', role='coder'), Outcome('draft-b', 'held', role='coder'),
+               Got('orchestrator', has=('MARK-OK',)), Drafts('coder', unresolved=('MARK-DA', 'MARK-DB'))))
+
+case(name='pair_addressed_resending_one_of_two_drafts_leaves_the_other', shape='pair', words='addressed',
+     finding='audit 7', title='A pair in addressed words: resending one of two held drafts leaves exactly the other.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nExport the table. MARK-REQ', label='ask'),
+             Behave('orchestrator', QUIET, label='top-auto'),
+             Reply('coder', 'PAIR-FYI researcher\nThe export is done. MARK-DA', label='draft-a'),
+             Reply('coder', 'PAIR-FYI orchestrator #999\nThe table has 40 rows. MARK-DB', label='draft-b'),
+             Reply('coder', 'PAIR-FYI orchestrator\nThe table has 40 rows. MARK-DB-FIXED', label='resend-b')),
+     expected=(Got('orchestrator', has=('MARK-DB-FIXED',), sender='coder'), Drafts('coder', unresolved=('MARK-DA',))))
+
+case(name='pair_addressed_blocked_inbox_is_escalated', shape='pair', words='addressed', finding='audit 5',
+     title="A pair in addressed words: when the orchestrator's message failed, the human took over and its pane then "
+           'takes no mail, the human is told within half an hour, naming the orchestrator and the item; an unrelated '
+           'error of the coder does not count.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nPrepare the export. MARK-X', label='ask'),
+             Reply('coder', 'PAIR-REQUEST orchestrator\nWhich dataset should I use? MARK-FAILED', label='question'),
+             Fail('orchestrator', 'rate_limit', label='limit'),
+             Behave('orchestrator', 'unreachable', label='top-gone'),
+             Human('orchestrator', 'Check the free disk space first. MARK-HUMAN', reply='Plenty is free. MARK-PRIVATE',
+                   label='human'),
+             OwnTurn('coder', label='own'),
+             Fail('coder', 'rate_limit', label='unrelated-error'),
+             Tick(30, label='silence')),
+     expected=(Escalated(after='human', minutes=30, about='MARK-FAILED', holder='orchestrator', to='human'),))
+
+case(name='pair_addressed_retry_is_not_a_quiet_holder', shape='pair', words='addressed', finding='audit 5',
+     title="A pair in addressed words: while the coder's turn waits for its usage-limit retry, the relay does not check "
+           'in on it or escalate it.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nRun the export. MARK-S', label='ask'),
+             Reply('coder', 'PAIR-FYI orchestrator\nThe export is running. MARK-RUN', label='progress'),
+             Reply('orchestrator', 'PAIR-NOTHING', label='top-quiet'),
+             Behave('coder', 'fails:rate_limit', label='limit-mode'),
+             OwnTurn('coder', label='own'),
+             Fail('coder', 'rate_limit', label='limit'),
+             Behave('orchestrator', QUIET, label='top-auto'),
+             Tick(12, label='limit-holds')),
+     expected=(NoDelivery('coder', kind='check-in', after='limit'),
+               NoDelivery('orchestrator', kind='escalation', after='limit'), Life('running')))
+
+case(name='pair_addressed_loop_held_result_keeps_its_request_open', shape='pair', words='addressed', finding='audit 3',
+     title='A pair in addressed words: a result the loop check holds back does not close its request.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nRun the check again MARK-A1', label='a1'),
+             Reply('coder', 'Check failed: the same error MARK-C1', label='c1'),
+             Reply('orchestrator', 'PAIR-REQUEST coder\nRun the check again MARK-A2', label='a2'),
+             Reply('coder', 'PAIR-FYI orchestrator\nCheck failed: the same error MARK-C2\n---\nPAIR-WAIT 5m', label='c2'),
+             Reply('orchestrator', 'PAIR-NOTHING', label='top-quiet'),
+             Tick(6, label='wake'),
+             Reply('coder', 'Check failed: the same error MARK-C3', label='c3'),
+             Tick(1, label='after')),
+     expected=(Work('MARK-A2', 'open'), NeverGot(('MARK-C3',), to='orchestrator')))
+
+case(name='pair_addressed_answer_with_an_invalid_question_number_is_refused', shape='pair', words='addressed',
+     finding='small: question id',
+     title="A pair in addressed words: an answer naming a question number that does not exist reaches no agent.",
+     events=(Reply('orchestrator', 'PAIR-ASK\nShould the export include archived rows? MARK-Q', label='ask'),
+             Answer('Yes, include them. MARK-ANS', question='id:999', label='answer'),
+             Tick(1, label='after')),
+     expected=(NeverGot(('MARK-ANS',)),))
+
+case(name='pair_addressed_second_answer_keeps_the_first', shape='pair', words='addressed', finding='small: second answer',
+     title='A pair in addressed words: a second answer to a question already answered does not overwrite the first.',
+     events=(Reply('orchestrator', 'PAIR-ASK\nShould the export include archived rows? MARK-Q', label='ask'),
+             Answer('Yes, include them. MARK-FIRST', question='MARK-Q', label='first'),
+             Reply('orchestrator', 'PAIR-NOTHING', label='noted'),
+             Answer('No, leave them out. MARK-SECOND', question='MARK-Q', label='second'),
+             Tick(1, label='after')),
+     expected=(QuestionAnswer('MARK-Q', has=('MARK-FIRST',), lacks=('MARK-SECOND',)),))
+
+# Twins of the three cases above that came after the parity cases: PAIR-DONE in the orchestrator's reply to the human
+# (in the pair's own form, and in the four's) and a pair started without a task.
+
+case(name='pair_addressed_done_in_a_reply_to_the_human_ends_the_relay', shape='pair', words='addressed',
+     finding='fault: done in a reply to the human',
+     title="A pair in addressed words: PAIR-DONE at the end of the orchestrator's reply to the human ends the relay, "
+           'once: nothing reaches the coder afterwards, and neither what the human typed nor the rest of that reply '
+           'reaches it.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nCreate alpha.txt MARK-1', label='ask'),
+             Reply('coder', 'Created alpha.txt MARK-2', label='report'),
+             Human('orchestrator', 'End the relay, I am rebooting. MARK-ASKED',
+                   reply='Ending it now. MARK-PRIVATE\n\nPAIR-DONE', label='human'),
+             OwnTurn('coder', 'PAIR-FYI orchestrator\nAlso: the tests pass. MARK-LATE', label='late'),
+             Tick(2, label='after')),
+     expected=(Outcome('human', 'done', role='orchestrator'), NoOutcome('late', 'done'), NoOutcome('after', 'done'),
+               Life('stopped'), NeverGot(('MARK-ASKED', 'MARK-PRIVATE', 'MARK-LATE')),
+               *(Deliveries(role, 0, kind='work', after='report') for role in ('orchestrator', 'coder'))))
+
+case(name='pair_addressed_done_after_a_rule_in_a_reply_to_the_human_ends_the_relay', shape='pair', words='addressed',
+     finding='fault: done in a reply to the human',
+     title="A pair in addressed words: PAIR-DONE under a --- line in the orchestrator's reply to the human ends the "
+           'relay, once: the coder gets no work afterwards, and neither what the human typed nor the private part of '
+           'that reply reaches it.',
+     events=(Reply('orchestrator', 'PAIR-REQUEST coder\nLook up the sizes. MARK-R', label='ask'),
+             Reply('coder', 'PAIR-REPLY\nSizes: 3 GB. MARK-RR', label='answered'),
+             Human('orchestrator', 'End the relay, I am rebooting. MARK-ASKED',
+                   reply='Ending it now. MARK-PRIVATE\n---\nPAIR-DONE\nThanks: we stop for a reboot. MARK-CLOSE',
+                   label='human'),
+             OwnTurn('coder', 'PAIR-FYI orchestrator\nAlso: the tests pass. MARK-LATE', label='late'),
+             Tick(2, label='after')),
+     expected=(Outcome('human', 'done', role='orchestrator'), NoOutcome('late', 'done'), NoOutcome('after', 'done'),
+               Life('stopped'), NeverGot(('MARK-ASKED', 'MARK-PRIVATE', 'MARK-LATE')),
+               *(Deliveries(role, 0, kind='work', after='answered') for role in ('orchestrator', 'coder'))))
+
+case(name='pair_addressed_without_a_task_hears_once_that_the_relay_is_ready', shape='pair', words='addressed',
+     finding='feature: optional task', task='', ready=False,
+     title='A pair in addressed words started with a blank task: after the last READY the orchestrator hears once that '
+           'the relay is ready, and nothing more for a duplicate READY or a re-brief; what the human and the '
+           'orchestrator said before the last READY stays with the human.',
+     events=(Reply('orchestrator', 'READY', label='ready-top'),
+             Human('orchestrator', 'What will you do first? MARK-EARLY', reply='I wait for the relay. MARK-EARLY-REPLY',
+                   label='early'),
+             Reply('coder', 'READY', label='last-ready'),
+             Reply('orchestrator', 'PAIR-NOTHING', label='nothing'),
+             OwnTurn('coder', 'READY', label='ready-again'),
+             Compact('coder', label='rebrief'),
+             Reply('coder', 'READY', label='rebrief-ready'),
+             Tick(2, label='after')),
+     expected=(Deliveries('orchestrator', 0, after='start', by='early'),             # its brief only, until then
+               Deliveries('orchestrator', 1, sender='relay', after='early', by='last-ready'),
+               Deliveries('orchestrator', 0, after='last-ready'),                    # no repeat, no invented task
+               Deliveries('coder', 0, after='last-ready', by='ready-again'),
+               NeverGot(('MARK-EARLY', 'MARK-EARLY-REPLY')), Life('running')))
+
+case(name='pair_addressed_without_a_task_waits_for_the_human_as_long_as_it_takes', shape='pair', words='addressed',
+     finding='feature: optional task', task='', ready=False,
+     title='A pair in addressed words started with a blank task: after the orchestrator\'s PAIR-NOTHING the relay waits '
+           'for the human for an hour with no check-in and no stop; nobody holds work.',
+     events=(Reply('orchestrator', 'READY'), Reply('coder', 'READY', label='last-ready'),
+             Reply('orchestrator', 'PAIR-NOTHING', label='nothing'),
+             Tick(60, label='an hour')),
+     expected=(*(Deliveries(role, 0, after='nothing') for role in ('orchestrator', 'coder')), Life('running')))
+
+case(name='lwc_reply_goes_back_and_done_ends', shape='lead-worker-checker', finding='basic',
+     title="Renamed roles: the worker's reply reaches only the checker, the checked result reaches the lead, and "
+           'PAIR-DONE ends the relay.',
+     events=(Reply('lead', 'PAIR-HANDOFF\nPlan: the worker creates alpha.txt. MARK-PLAN', label='plan'),
+             Reply('checker', 'PAIR-REQUEST worker\nCreate alpha.txt MARK-1', label='ask'),
+             Reply('worker', 'Created alpha.txt MARK-2', label='reply'),
+             Reply('checker', 'PAIR-RESULT\nalpha.txt exists MARK-3', label='result'),
+             Reply('lead', 'All checked.\n\nPAIR-DONE', label='done')),
+     expected=(Got('checker', has=('MARK-2',), sender='worker', after='ask', by='reply'), NeverGot(('MARK-2',), to='lead'),
+               Got('lead', has=('MARK-3',), sender='checker'), Settled('MARK-1', by='reply'),
+               Work('MARK-1', 'closed'), Work('MARK-PLAN', 'closed'), Life('stopped')))
+
 # === which case covers which finding ==================================================================================
 # Every finding of the audit's section 2 is here: as the cases that cover it, or as a named exclusion when it is not
 # relay behaviour (another package owns it).
@@ -748,26 +996,32 @@ FINDINGS = {
     'audit 2': ['four_ladder_quotes_only_addressed_parts', 'four_ladder_never_quotes_a_held_draft',
                 'four_loop_warning_quotes_no_conversation', 'lwc_ladder_quotes_only_addressed_parts',
                 'pair_addressed_ladder_quotes_only_addressed_parts'],
-    'audit 3': ['four_loop_held_result_keeps_its_request_open'],
+    'audit 3': ['four_loop_held_result_keeps_its_request_open', 'pair_addressed_loop_held_result_keeps_its_request_open'],
     'audit 4': ['four_cancel_of_a_selected_start', 'four_ordinary_fyis_keep_body_audience_and_identity',
                 'four_prose_cancel_history', 'pair_addressed_cancel_of_a_selected_start',
                 'pair_addressed_ordinary_fyis_keep_body_audience_and_identity'],
-    'audit 5': ['four_blocked_inbox_is_escalated', 'four_retry_is_not_a_quiet_holder'],
+    'audit 5': ['four_blocked_inbox_is_escalated', 'four_retry_is_not_a_quiet_holder',
+                'pair_addressed_blocked_inbox_is_escalated', 'pair_addressed_retry_is_not_a_quiet_holder'],
     'audit 6': ['four_pair_map_heading_is_body_text', 'pair_pair_map_heading_is_body_text',
                 'four_trailing_wait_after_a_report_without_rule', 'pair_trailing_wait_after_an_addressed_line',
                 'four_unknown_pane_name_is_refused', 'four_two_digit_pane_name_is_a_receiver',
-                'four_shuffled_pane_names_resolve_by_name'],
+                'four_shuffled_pane_names_resolve_by_name', 'pair_addressed_pair_map_heading_is_body_text',
+                'pair_addressed_trailing_wait_after_a_report_without_rule'],
     'audit 7': ['four_repair_goes_before_ordinary_mail', 'four_unrelated_success_keeps_earlier_drafts_recoverable',
-                'four_resending_one_of_two_drafts_leaves_the_other', 'pair_addressed_repair_goes_before_ordinary_mail'],
+                'four_resending_one_of_two_drafts_leaves_the_other', 'pair_addressed_repair_goes_before_ordinary_mail',
+                'pair_addressed_unrelated_success_keeps_earlier_drafts_recoverable',
+                'pair_addressed_resending_one_of_two_drafts_leaves_the_other'],
     'audit 8': ['four_compaction_reminder_is_current', 'four_closure_notice_survives_a_failed_typing',
-                'pair_compaction_rebrief_names_the_open_round'],
+                'pair_compaction_rebrief_names_the_open_round', 'pair_addressed_compaction_reminder_is_current',
+                'pair_addressed_closure_notice_survives_a_failed_typing'],
     'audit 9': 'not relay behaviour: the test harness environment (package A, tests/support.py)',
     'audit 10': ['four_hidden_line_teaches_addressed_parts', 'pair_hidden_line_says_where_the_answer_goes',
-                 'four_unknown_protocol_is_refused'],
+                 'four_unknown_protocol_is_refused', 'pair_addressed_hidden_line_teaches_addressed_parts'],
     'audit 11': 'not relay behaviour: the boundary scanner and the installer\'s service restarts (packages C and I)',
     'audit 12': 'not relay behaviour: published test counts and release records (packages A and I)',
-    'small: question id': ['four_answer_with_an_invalid_question_number_is_refused'],
-    'small: second answer': ['four_second_answer_keeps_the_first'],
+    'small: question id': ['four_answer_with_an_invalid_question_number_is_refused',
+                           'pair_addressed_answer_with_an_invalid_question_number_is_refused'],
+    'small: second answer': ['four_second_answer_keeps_the_first', 'pair_addressed_second_answer_keeps_the_first'],
     # Faults to keep fixed, each written as a synthetic case.
     'fault: blocked inbox freed by an unrelated reply': ['four_failed_delivery_is_not_settled_by_an_unrelated_turn',
                                                          'four_blocked_inbox_is_escalated'],
@@ -775,20 +1029,20 @@ FINDINGS = {
     'fault: cancelling a start that waits': ['four_cancel_of_a_selected_start', 'four_prose_cancel_history'],
     'fault: trailing wait without ---': ['four_trailing_wait_after_a_report_without_rule'],
     'fault: "Pair map" heading': ['four_pair_map_heading_is_body_text'],
-    'fault: issuer FYI refused': ['four_issuer_may_fyi_work_it_issued'],
+    'fault: issuer FYI refused': ['four_issuer_may_fyi_work_it_issued', 'pair_addressed_issuer_may_fyi_work_it_issued'],
     'fault: stale compaction reminder': ['four_compaction_reminder_is_current'],
     'fault: ladder quote (D4)': ['four_ladder_quotes_only_addressed_parts', 'four_ladder_never_quotes_a_held_draft'],
     'fault: done in a reply to the human': ['pair_done_in_a_reply_to_the_human_ends_the_relay',
-                                            'four_done_in_a_reply_to_the_human_ends_the_relay'],
-    'feature: optional task': ['four_without_a_task_hears_once_that_the_relay_is_ready'],
+                                            'four_done_in_a_reply_to_the_human_ends_the_relay',
+                                            'pair_addressed_done_in_a_reply_to_the_human_ends_the_relay',
+                                            'pair_addressed_done_after_a_rule_in_a_reply_to_the_human_ends_the_relay'],
+    'feature: optional task': ['four_without_a_task_hears_once_that_the_relay_is_ready',
+                               'pair_addressed_without_a_task_hears_once_that_the_relay_is_ready',
+                               'four_without_a_task_waits_for_the_human_as_long_as_it_takes',
+                               'pair_addressed_without_a_task_waits_for_the_human_as_long_as_it_takes'],
 }
 
 # The cases written ahead for an engine that does not exist yet: the only ones no engine may run. Any other case
-# without an engine fails the suite, so a case can never drop out unnoticed.
-DEFERRED = {
-    'lwc_one_request_one_edge', 'lwc_ladder_quotes_only_addressed_parts',
-    'pair_addressed_one_request_one_edge', 'pair_addressed_failed_delivery_is_not_settled_by_an_unrelated_turn',
-    'pair_addressed_ladder_quotes_only_addressed_parts', 'pair_addressed_repair_goes_before_ordinary_mail',
-    'pair_addressed_cancel_of_a_selected_start', 'pair_addressed_ordinary_fyis_keep_body_audience_and_identity',
-}
+# without an engine fails the suite, so a case can never drop out unnoticed. Version 4 runs every case written so far.
+DEFERRED = set()
 

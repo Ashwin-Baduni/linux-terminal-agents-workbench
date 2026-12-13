@@ -52,7 +52,7 @@ OpenCode is a terminal agent that reaches many models, some of them free, throug
 
 - It runs only in folders you list as public in `~/ai-memory/repo-visibility.md`. The list starts empty, so nothing is public until you add a folder.
 - The `opencode` wrapper stops it from reading Claude Code's files, which hold your shared memory.
-- Every run, yours or a pair's, happens inside `opencode-sandbox`: only that folder is visible, there is no sudo, and the network reaches only the hosts in `~/.config/opencode-sandbox/allowed-hosts`.
+- Every run, yours or a pair's, happens inside `opencode-sandbox`: only that folder is visible, there is no sudo, and the network reaches only the hosts in `~/.config/opencode-sandbox/allowed-hosts`. The folder's `.scratch`, where private working files are kept, is covered by an empty read-only folder.
 
 The component installs the wrapper, the sandbox, the relay plugin, the list of allowed hosts and the `bubblewrap` and `npm` packages. The public-folder list comes with the memory component, which opencode brings along, because the memory's private-by-default rule reads it too. Install OpenCode itself as your user, never with sudo:
 
@@ -82,6 +82,7 @@ Nothing is overwritten without a backup. The plan names every file before anythi
   - `MEMORY.md` gets one block of working rules between `<!-- BEGIN LINUX TERMINAL AGENTS WORKBENCH: memory rules -->` and `<!-- END LINUX TERMINAL AGENTS WORKBENCH: memory rules -->`, after its first heading and the paragraph under it. A later install replaces only the text between the markers. An edit inside them is reported by `--check` and replaced by `--install`, with your text in the backup. Damaged or doubled markers stop the installer before anything changes, and so does a `MEMORY.md` that is a symlink.
   - `rules/` gets the rule notes it lacks. A note is updated only while it is still what the installer last wrote; one you changed, or one that was there first, stays yours and is listed under `kept`.
   - `relay-controls/v3/` and `relay-controls/legacy/` (with the agents component) are installed like any other file. An unversioned `relay-controls/<role>/` folder or `README.md` from an older relay is left alone.
+  - `relay-controls/v4/` (with the agents component) gets the reference files of relay protocol version 4, for the pair and the four, the way `rules/` gets its notes: a file is updated only while it is still what the installer last wrote. One you edited stays yours and is listed under `kept`, and a rollback leaves it.
   - `repo-visibility.md` is added only when it is missing.
   - `global/` is added as an empty folder when it is missing. Notes already at the top level stay where they are; `ai-memory tidy` moves them into it when you choose (see [memory.md](memory.md)).
 
@@ -180,6 +181,7 @@ These stay after a rollback:
 - sign-ins
 - memory you wrote after installing: in a `~/ai-memory/MEMORY.md` you have added to, only the rules block is rolled back, so lines you added outside it stay. An index the installation created loses the block, because the rollback also removes the rule notes it links to; an index that was there before gets its earlier block back, or none.
 - rule notes in `~/ai-memory/rules/` you changed after installing
+- version 4 relay role files in `~/ai-memory/relay-controls/v4/` you changed
 
 In an index that was there before, a rules block you edited after installing counts as a change: the rollback lists it and restores nothing until you run it again with `--keep-changed`, which keeps the whole index as it is. An index the installation created, with a block you edited, stays as it is. Whenever `~/ai-memory/MEMORY.md` stays, whole or with only its block rolled back, and whether or not that installation changed it, a file the rollback would remove stays if one of the index's lines links to it, and it is listed. The rollback checks the index as it stands right before each removal, so none of its lines points at nothing.
 

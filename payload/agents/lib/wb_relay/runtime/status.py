@@ -1,0 +1,98 @@
+"""What a version 4 relay shows (Status, part of Route4): the status.json the menu, the hooks, the Workspace and
+`agent-pair status` read, and the views they ask a policy for without a running relay. The keys are the ones the menu
+reads today (the status contract): shape, protocol, order, question, questions, notes, holds, open, paused, life,
+end_reason, check_ins, phase, owes and each member's <role>_ready. Questions have numbers (NUMBERED_QUESTIONS), in
+both shapes."""
+from __future__ import annotations
+
+from ..legacy.grammar import clock, question_line
+from ..legacy.settings import LEAD
+from ..protocol import notes as protocol_notes, topology
+
+PARTNER = {'orchestrator': 'coder', 'coder': 'orchestrator', 'researcher': 'orchestrator', 'auditor': 'orchestrator'}
+PAUSE_LINE = ('(Relay: the human asks to pause the work. Finish only what is already running and start nothing new; '
+              'the relay asks you for a short checkpoint if you have work running.)')
+
+
+class Status:
+    def status_defaults(self):
+        return {'shape': self.shape, 'protocol': 4, 'order': list(self.order),
+                **{role + '_ready': False for role in self.order}}
+
+    def written(self, status):
+        """The runtime's status as the protocol's state shows it. A blocking question (PAIR-STUCK) makes the border say
+        the relay waits for the human; the other members' work goes on."""
+        st, view = self.v4.state, self.v4.status()
+        shown = dict(status)
+        asked = sorted((q for q in st.questions.values() if q.state == 'open'), key=lambda q: (not q.blocking, q.id))
+        questions = [{'id': q.id, 'by': q.role, 'text': q.text, 'asked': q.asked, 'blocking': q.blocking} for q in asked]
+        timers = {}
+        for timer in st.timers.values():
+            timers[timer.role] = min(timer.due, timers.get(timer.role, timer.due))
+        shown.update(shape=self.shape, protocol=4, order=list(self.order), life=st.life, end_reason=st.end_reason,
+                     holds=view['holds'], open=view['open'], questions=questions, question=(questions or [None])[0],
+                     paused=st.pause, check_ins=timers, drafts=view['drafts'],
+                     phase={'setup': 'setup', 'stopped': 'done'}.get(st.life, 'running'),
+                     owes=next((role for role in self.order if view['holds'].get(role)), None),
+                     **{role + '_ready': role in st.ready for role in self.order})
+        if shown['mode'] == 'running' and any(q['blocking'] for q in questions):
+            shown['mode'], shown['reason'] = 'waiting', 'needs you'
+        return shown
+
+    def held_count(self):
+        return sum(1 for message in self.v4.state.messages.values() if message.state == 'queued')
+
+    # --- without a relay: the command line, the menu and the hooks ---------------------------------------------------
+    @staticmethod
+    def partner(role):
+        return PARTNER.get(role, LEAD)
+
+    @staticmethod
+    def goes_to(role, status):
+        return 'whoever its headers name'
+
+    @staticmethod
+    def phase_words(status):
+        if status.get('life') in (None, 'setup'):
+            return 'setting up (waiting for READY)'
+        open_now = [item for item in status.get('open') or [] if item.get('kind') != 'task']
+        return f"{len(open_now)} request{'s' if len(open_now) != 1 else ''} open"
+
+    @staticmethod
+    def member_state(role, status):
+        holds, due = (status.get('holds') or {}).get(role) or [], (status.get('check_ins') or {}).get(role)
+        if due:
+            return f'waiting on its own work, the relay wakes it at {clock(due)}'
+        return 'holds ' + ', '.join(holds) if holds else 'holds nothing'
+
+    @staticmethod
+    def status_notes(status):
+        lines = []
+        for question in status.get('questions') or []:
+            lines.append(('Waiting for you: the ' if question.get('blocking') else 'Open question from the ')
+                         + str(question.get('by')) + f" (#{question.get('id')}): "
+                         + question_line(question.get('text') or '')[:200])
+        pause = status.get('paused')
+        if pause:
+            missing = [role for role in pause.get('asked', []) if role not in pause.get('in', [])]
+            lines.append(f"Paused by the human ({pause.get('reason')})" + (
+                '; checkpoints still to come from the ' + ', '.join(missing) + '.' if missing
+                else '; every checkpoint is in. Resume to carry on.'))
+        if status.get('drafts'):
+            count = status['drafts']
+            lines.append(f"{count} held repl{'ies' if count != 1 else 'y'} wait to be resent or dropped.")
+        if status.get('shutdown'):
+            lines.append('The PC shuts down once every relay is done (a 15-minute warning first; on for every relay).')
+        return lines
+
+    @staticmethod
+    def control_rows(status):
+        question = status.get('question') or {}
+        return [('answer', f"Answer the {question.get('by', 'orchestrator')}'s question")] if question.get('text') else []
+
+    @staticmethod
+    def human_line(role, text, status):
+        """The line added to what the human types to a member: private talk, or the pause it asks for."""
+        if (text or '').strip().upper().startswith(('PAIR-PAUSE', 'PAIR_PAUSE')) and not status.get('paused'):
+            return PAUSE_LINE
+        return protocol_notes.human_line(topology.get(status.get('shape') or 'pair'), role)

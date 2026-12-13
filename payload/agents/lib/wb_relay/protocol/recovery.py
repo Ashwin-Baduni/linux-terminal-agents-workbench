@@ -1,0 +1,258 @@
+"""When something goes wrong: held replies, deliveries that may not have arrived, turns that stopped, holders nobody
+moves, and loops.
+
+Drafts (finding 7): a held reply is a draft with an id and stable fault codes; its repair note goes first in line and
+names the draft, what was held and the exact fix. It stays unresolved until it is resent (the valid reply to its note,
+or PAIR-DRAFT D3 on a fixed reply) or dropped (PAIR-DRAFT D3 drop); another success resolves nothing.
+
+Deliveries (finding 1): a typed message whose turn never started is uncertain; one whose turn stopped on an error is
+interrupted. Neither is typed again, and neither blocks the inbox. Its item stays open and visible: after a retry,
+or once the human's own turn with that agent is over, the agent is asked about the identified item. A later turn
+settles only the delivery that started it.
+
+The ladder (findings 2 and 5, round 2 D4): an open item is covered while its holder works, a delivery to it is in
+flight, a wait or a retry on it is pending, work below it is open, or its holder waits for the human. Queued or
+uncertain mail is no cover. Otherwise the holder is asked twice, each lead above it once, then the human. An
+escalation states the item, holder, time and check-ins; it may quote only a part the holder addressed to that reader
+on that item and that reached it. The loop notice states facts only."""
+import difflib
+
+from . import mail, notes, requests
+from .topology import HUMAN
+from .types import MINUTE, WORK_KINDS, Draft, Effect, Incident, Timer
+
+STEP = 5 * MINUTE
+QUIET = 1 * MINUTE  # a reconcile note waits this long for other mail to ride on
+MAX_REPAIRS = 3     # notes in a row for the same fault; after that the ladder takes over
+LOOP_REPEATS = 3
+QUOTE = 160
+
+
+# --- drafts --------------------------------------------------------------------------------------------------------------
+def hold(st, topo, role, text, faults, parts, now):
+    draft = Draft(f"D{st.next('draft')}", role, text, tuple(f.code for f in faults), now)
+    st.drafts[draft.id] = draft
+    code, count = st.repairs.get(role, (None, 0))
+    count = count + 1 if code == faults[0].code else 1
+    st.repairs[role] = (faults[0].code, count)
+    if count <= MAX_REPAIRS:
+        mail.queue(st, role, 'relay', 'repair', notes.repair(draft, faults, parts), now, draft=draft.id)
+    return [Effect('held', role, '; '.join(f.detail for f in faults))]
+
+
+def loose(st, topo, role, text, now):
+    """A hub's text with no header, above the word count: it reached nobody, as any headerless text does, and the
+    hub is asked who it was for, with a draft to send it on as it is. The count changes only that prompt."""
+    draft = Draft(f"D{st.next('draft')}", role, text, ('no-header',), now, loose=True)
+    st.drafts[draft.id] = draft
+    mail.queue(st, role, 'relay', 'repair', notes.loose(draft, topo.children(role) or topo.partners(role)), now, draft=draft.id)
+    return [Effect('quiet', role, f'no header: it reached nobody; asked who it was for ({draft.id})')]
+
+
+def corrects(draft, bodies):
+    """Whether text sent in reply to a draft's note is that draft corrected: some part carries the draft's words
+    (contained in them, containing them, or nearly the same). Another success is no evidence about the draft."""
+    held = ' '.join(line for line in draft.text.lower().split('\n')
+                    if not line.strip().startswith(('pair-', 'pair_')) and line.strip() != '---')
+    held = ' '.join(held.split())
+    for body in bodies:
+        sent = ' '.join(body.lower().split())
+        if len(sent) >= 8 and held and (sent in held or held in sent or similar(sent, held, 0.6)):
+            return True
+    return False
+
+
+def resolve(st, ids, state):
+    for draft_id in ids:
+        if draft_id in st.drafts and st.drafts[draft_id].state == 'open':
+            st.drafts[draft_id].state = state
+    for message in st.messages.values():
+        if message.kind == 'repair' and message.draft in ids and message.state == 'queued':
+            message.state = 'dropped'
+
+
+# --- deliveries that went wrong --------------------------------------------------------------------------------------------
+def uncertain(st, topo, delivery, now):
+    """The delivery started no turn: it is not typed again; the inbox is free; for an agent's mail the receiver's
+    lead is told once (the human, for the top)."""
+    delivery.state = 'uncertain'
+    out = [Effect('uncertain', delivery.to, f'a message to the {delivery.to} started no turn', tone='problem')]
+    for message in mail.messages(st, delivery):
+        message.state = 'uncertain'
+        if message.sender not in st.members or ('uncertain', message.id) in st.told:
+            continue
+        st.told.add(('uncertain', message.id))
+        item = st.items.get(message.about) if message.about else None
+        lead = topo.lead(message.to)
+        if lead:  # about no item: the note is about the receiver, not about the item's holder
+            mail.queue(st, lead, 'relay', 'escalation', notes.uncertain(st, message, item), now,
+                       what=f'about the {message.to}')
+        else:
+            out.append(Effect('alert', message.to, notes.uncertain(st, message, item), item=message.about, tone='problem'))
+    return out
+
+
+def interrupted(st, topo, role, delivery, now, error, retry_at):
+    """The agent's turn stopped on an API error. A retry is cover until it is due; then the agent is asked to carry on
+    with the item that turn was about."""
+    item = mail.bound(st, delivery) if delivery else None
+    if delivery:
+        delivery.state = 'interrupted'
+        for message in mail.messages(st, delivery):
+            message.state = 'interrupted'
+    on = f' on {notes.label(item)}' if item else ''
+    if retry_at is None:
+        return [Effect('alert', role, f"the {role}'s turn{on} stopped on an error ({error}) that waiting cannot cure",
+                       item=item.number if item else None, tone='problem')]
+    st.timers[(role, 'retry')] = Timer(role, item.number if item else 0, retry_at, error, kind='retry')
+    return [Effect('error', role, f"the {role}'s turn{on} stopped on an error ({error}); it is tried again later",
+                   item=item.number if item else None, tone='problem')]
+
+
+def taken_over(st, topo, role, now, why):
+    """The agent's pane started a turn that is not the relay's (the human typed to it, or its conversation was
+    cleared): a delivery in flight to it is never settled by that turn. One whose own turn had started is interrupted;
+    one typed whose turn never started stays uncertain (no identity, no receipt)."""
+    out = []
+    for delivery in mail.in_flight(st, role):  # states are read as each is reached: interrupt() may settle the next
+        if delivery.state == 'started':
+            out += interrupt(st, topo, delivery, now, why)
+        elif delivery.state == 'attempted':
+            out += uncertain(st, topo, delivery, now)
+    return out
+
+
+def interrupt(st, topo, delivery, now, why):
+    """A started delivery whose turn ended without its end being seen: interrupted, never settled, its item still open.
+    Urgent mail typed into that turn and never reported read is uncertain."""
+    out = [e for unread in mail.unread_within(st, delivery) for e in uncertain(st, topo, unread, now)]
+    delivery.state, delivery.why = 'interrupted', why
+    for message in mail.messages(st, delivery):
+        message.state = 'interrupted'
+    return out + [Effect('interrupted', delivery.to, f'its relay turn ended unanswered: {why}')]
+
+
+def human_done(st, topo, role, now):
+    """The human's own turn with this agent is over: a retry no longer waits, and each interrupted item it holds is
+    raised with it by number."""
+    retry = st.timers.pop((role, 'retry'), None)
+    out = []
+    for delivery in sorted(st.deliveries.values(), key=lambda d: d.id):
+        item = mail.bound(st, delivery)
+        if delivery.to == role and delivery.state == 'interrupted' and item and item.state == 'open' \
+                and ('reconcile', delivery.id) not in st.told:
+            st.told.add(('reconcile', delivery.id))
+            why = delivery.why or (f'an error: {retry.reason}' if retry else 'an error')
+            # It rides on the next message to the agent; alone, it waits a quiet minute (the human may still be there).
+            mail.queue(st, role, 'relay', 'reconcile', notes.reconcile(item, why), now, about=item.number,
+                       not_before=now + QUIET)
+            out.append(Effect('reconcile', role, f'asked about {notes.label(item)}', item=item.number))
+    return out
+
+
+# --- time ---------------------------------------------------------------------------------------------------------------------
+def timers_due(st, now, busy):
+    out = []
+    for key, timer in sorted(st.timers.items(), key=lambda kv: kv[1].due):
+        if timer.due > now or busy.get(timer.role):
+            continue
+        del st.timers[key]
+        item = st.items.get(timer.item) if timer.item else None
+        if timer.kind == 'retry':
+            body = f'Your last turn stopped on an error ({timer.reason}). Carry on where you left off.'
+            mail.queue(st, timer.role, 'relay', 'retry', body, now, about=timer.item or None)
+        else:
+            mail.queue(st, timer.role, 'relay', 'wake', f'Your PAIR-WAIT is over: {timer.reason or "your job"}.', now,
+                       about=item.number if item else None)
+        out.append(Effect('wake' if timer.kind == 'wait' else 'retry', timer.role, item=timer.item or None))
+    return out
+
+
+def covered(st, topo, item, busy):
+    holder = item.holder
+    return bool(busy.get(holder) or mail.in_flight(st, holder) or (holder, item.number) in st.timers
+                or (holder, 'retry') in st.timers
+                or ((holder, 0) in st.timers and len(requests.held(st, holder)) == 1)
+                or requests.issued(st, holder, parent=item.number)
+                or any(q.role == holder and q.blocking and q.state == 'open' for q in st.questions.values()))
+
+
+def ladder(st, topo, now, busy, shutdown_on):
+    out, handled = [], set()
+    for item in sorted((i for i in st.items.values() if i.state == 'open'), key=lambda i: i.number):
+        if st.life != 'running':
+            break  # the last rung stopped the relay
+        incident = st.incidents.get(item.number)
+        if covered(st, topo, item, busy):
+            if incident:
+                incident.acted = now
+            continue
+        if item.holder in handled:
+            continue  # one check-in per agent at a time: its oldest stalled item first
+        handled.add(item.holder)
+        if not incident:
+            st.incidents[item.number] = Incident(item.number, item.holder, now, now)
+        elif now - incident.acted >= STEP:
+            out += climb(st, topo, item, incident, now, shutdown_on)
+    return out
+
+
+def climb(st, topo, item, incident, now, shutdown_on):
+    chain, minutes = topo.levels(item.holder), int((now - incident.since) // MINUTE)
+    if incident.stage >= len(chain):
+        return []  # the human already knows
+    target = chain[incident.stage]
+    incident.stage, incident.acted = incident.stage + 1, now
+    if target == item.holder:  # counted as an attempt when it is typed (mail.dispatch), not here
+        mail.queue(st, target, 'relay', 'check-in', notes.checkin(item, incident.stage - 1, minutes), now, about=item.number)
+        return [Effect('check-in', target, f'quiet for {minutes} minutes with #{item.number} open', item=item.number)]
+    if target == HUMAN:
+        # The last rung: the human is told and the relay stops as stuck, what is left going into the notes first. The
+        # PC powers off only by the runtime's own shutdown opt-in and its gates.
+        why = 'nobody it reports to could move it' if topo.lead(item.holder) else 'its check-ins did not move it'
+        text = notes.alert(item, item.holder, minutes, why)
+        mail.stop(st, 'stuck', now, text)
+        return [Effect('alert', item.holder, text, item=item.number, tone='problem'),
+                Effect('stopped', item.holder, 'stuck: nobody could move ' + notes.label(item)
+                       + (', and the PC is set to shut down' if shutdown_on else ''), tone='problem')]
+    body = notes.escalation(st, item, minutes, incident.attempts, incident.received, quote(st, item, target))
+    mail.queue(st, target, 'relay', 'escalation', body, now, about=item.number, what=f'about the {item.holder}')
+    return [Effect('lead told', target, f'the {item.holder} has not moved #{item.number} for {minutes} minutes',
+                   item=item.number, tone='problem')]
+
+
+def quote(st, item, reader):
+    """D4: the latest part the holder addressed to this reader, on this item, that reached it; else nothing."""
+    found = [m for m in st.messages.values() if m.sender == item.holder and m.to == reader and m.about == item.number
+             and m.kind in WORK_KINDS and m.state in ('received', 'answered')]
+    if not found:
+        return ''
+    text = ' '.join(max(found, key=lambda m: m.id).body.split())
+    return text if len(text) <= QUOTE else text[:QUOTE - 1] + '…'
+
+
+# --- loops ---------------------------------------------------------------------------------------------------------------------
+def similar(a, b, ratio=0.9):
+    return bool(a and b) and difflib.SequenceMatcher(None, a, b).ratio() >= ratio
+
+
+def loop(st, topo, sender, to, body, about, now):
+    """(held, outcomes): whether this message repeats an exchange for the third time, so it is held, and the notice of
+    it (facts only) to the top, or to the human when the top is one of the two."""
+    mine = st.talk.setdefault((sender, to), [])
+    mine.append(' '.join(body.lower().split())[:600])
+    del mine[:-LOOP_REPEATS]
+    back = st.talk.get((to, sender), [])
+    if not (len(mine) >= LOOP_REPEATS and all(similar(mine[-1], other) for other in mine[:-1])
+            and len(back) >= LOOP_REPEATS - 1 and similar(back[-1], back[-2])):
+        return False, []
+    link = frozenset((sender, to))
+    if link in st.loops:
+        return True, []
+    st.loops.add(link)
+    items = sorted({m.about for m in st.messages.values() if {m.sender, m.to} == set(link) and m.about} | ({about} - {None}))
+    text = notes.loop(sender, to, LOOP_REPEATS, items[-2:])
+    if topo.top in link:
+        return True, [Effect('alert', sender, text, item=about, tone='problem')]
+    mail.queue(st, topo.top, 'relay', 'escalation', text, now, about=about, what=f'about the {sender} and the {to}')
+    return True, [Effect('loop', topo.top, text, item=about, tone='problem')]

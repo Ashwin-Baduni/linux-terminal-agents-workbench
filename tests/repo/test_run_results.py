@@ -170,8 +170,8 @@ class Runner(unittest.TestCase):
 
     def conformance(self, unsupported=None):
         """The conformance suite, copied into a scratch tests folder (its support.py a link to this checkout's), run in
-        release mode with the runner's own declarations. unsupported: a pair scenario given words no engine reads for
-        the pair, as if it had lost its engine."""
+        release mode with the runner's own declarations. unsupported: a pair scenario given a vocabulary no engine
+        reads, as if it had lost its engine (version 4 reads addressed words for the pair, so those no longer do)."""
         tests = scratch(self) / 'tests'
         shutil.copytree(TESTS / 'relay/conformance', tests / 'relay/conformance',
                         ignore=shutil.ignore_patterns('__pycache__'))
@@ -184,7 +184,7 @@ class Runner(unittest.TestCase):
             old = f"case(name='{unsupported}', shape='pair', finding='basic',"
             self.assertEqual(scenarios.read_text().count(old), 1, old)
             scenarios.write_text(scenarios.read_text().replace(
-                old, f"case(name='{unsupported}', shape='pair', words='addressed', finding='basic',"))
+                old, f"case(name='{unsupported}', shape='pair', words='unread', finding='basic',"))
         return self.main(tests.parent, {'conformance': [CONFORMANCE]}, ['--require-all'], True,
                          mock.patch.object(run, 'HERE', tests))
 
@@ -287,12 +287,12 @@ class Runner(unittest.TestCase):
                          {f'Scenarios.test_{name}__no_engine' for name in deferred})
 
     def test_release_mode_fails_when_a_supported_scenario_loses_its_engine(self):
-        # Today: the scenarios deferred to the next engine are declared one by one, so release mode is green.
+        # Since version 4 every scenario has an engine: none is deferred, none skips, and release mode is green.
         code, printed, report = self.conformance()
         self.assertEqual(code, 0, printed)
         deferred = sorted(skip['test'] for skip in report['suites'][0]['skipped'])
         self.assertEqual(deferred, sorted(test for script, test in run.OPTIONAL_SKIPS if script == CONFORMANCE))
-        self.assertEqual(len(deferred), 8)
+        self.assertEqual(len(deferred), 0)
         # An ordinary scenario that loses its engine skips with the same words, and release mode fails on it. (The
         # suite's own check, that only DEFERRED cases may have no engine, fails it too; the runner must not need that.)
         code, printed, report = self.conformance('pair_report_goes_back_and_done_ends')

@@ -40,12 +40,18 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 |---|---|---|
 | [one-relay-two-shapes](one-relay-two-shapes.md) | One relay for two or four agents; every change reaches both shapes. | accepted |
 | [relay-controls-in-memory](relay-controls-in-memory.md) | Each role's reference files are rendered from the relay's code into versioned folders under `~/ai-memory/relay-controls/`; unversioned folders are never written. | accepted |
+| [v4-selection](v4-selection.md) | A new relay runs version 4 only when chosen (`--protocol`, `AGENT_PAIR_PROTOCOL`, `agent-pair protocol`, then the default, `legacy` in v3.0.6); a saved relay keeps its rules. | accepted |
+| [relay-protocol-4](relay-protocol-4.md) | Version 4 is one engine and one set of words for both shapes: a journal per relay, receipt by exact text, every message typed once, `PAIR-SEND` retired. | accepted |
+| [route4-over-shared-runtime](route4-over-shared-runtime.md) | Version 4 runs as one adapter, `Route4`, over the shared runtime, and owns its delivery outright. | accepted |
+| [ladder-last-rung](ladder-last-rung.md) | The quiet ladder's last rung always stops the relay as stuck, notes first; the shutdown opt-in alone decides power-off; a relay with no open work waits. | accepted |
+| [opencode-sealed-session](opencode-sealed-session.md) | An OpenCode member of a version 4 relay gets the session's read-only reference files and a role-fixed hook socket, never the relay folder. | accepted |
 
 ### Colours and UI
 
 | Record | Decision | Status |
 |---|---|---|
 | [one-palette](one-palette.md) | One palette defines every colour; every word is painted by meaning. | accepted |
+| [no-palette-fallback-copies](no-palette-fallback-copies.md) | Code that can import the palette keeps no fallback copy of it; a tool that runs without it prints plain text. | accepted |
 | [role-catalogue](role-catalogue.md) | One role catalogue (`payload/shared/roles.toml`) names every role; the palette builds its role words from it. | accepted |
 | [views-deck-generated](views-deck-generated.md) | The views deck (`docs/views`) is captured or rendered from the code, never drawn; `build.py --check` fails when it differs. | accepted |
 
@@ -58,3 +64,9 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 
 | Record | Decision | Status |
 |---|---|---|
+| [trials-haiku-only](trials-haiku-only.md) | The relay's qualification trials run Claude Haiku 5.5 at low effort in every role, on one isolated launch line, run by the integration owner before a default switch. | accepted |
+| [test-what-changed](test-what-changed.md) | Before a push, run only the suites the change reaches (`tests/run.py --changed`); a second agent reviews the plan once, not the code round after round. | accepted |
+| [runner-ends-what-it-starts](runner-ends-what-it-starts.md) | Each suite runs in its own process group; what is left in it, or still names the run's scratch folder, is ended, also when the runner is stopped by a signal. | accepted |
+| [changed-selection-by-reverse-dependencies](changed-selection-by-reverse-dependencies.md) | `tests/run.py --changed` runs the suites of the changed components and of every component that uses them; what the map cannot rule out runs everything; a base git cannot resolve stops the run. | accepted |
+| [relay-suite-in-shards](relay-suite-in-shards.md) | `--shards N` splits the relay's end-to-end scripts over isolated processes with the results of a serial run; releases use 4. | accepted |
+| [ci-on-github-actions](ci-on-github-actions.md) | CI on GitHub Actions runs the repository checks and the quick suites in an Ubuntu 26.04 container, public, with no secret and no third-party action. | accepted |

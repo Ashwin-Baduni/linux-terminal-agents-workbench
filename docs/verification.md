@@ -1,6 +1,20 @@
 # Verification record
 
-## Latest offline run — 2026-12-13, "Official release v3.0.5"
+## Latest offline run — 2026-12-13, "Official release v3.0.6"
+
+Every suite ran in release mode on the release's code, the relay suite in 4 shards, under the test-safety environment, with no SAFETY problem and a clean final cleanup. This release changes the test runner and the manifests, so `--changed` would also have chosen every suite.
+- **Totals:** 75 suite scripts, 74 PASS and 1 SKIP. 1,745 passed, 0 failed, 0 errors, 13 failed as expected (the legacy four's known faults), 0 passed unexpectedly, 4 skipped.
+- **The one required skip:** `agent-budget`, because other jobs were running. It last passed 32 of 32 on 2026-12-11.
+- **New suites:** `protocol`, `relay-runtime`, `selection`, `qualification` and `tooling`, and the Workspace's version 4 test.
+- **Timings:** the relay suite took 877.9 s serially, and about 258 s in 4 shards.
+- **Conformance:** every scenario now has an engine. Version 4 runs the addressed-words scenarios for the pair, the four and the synthetic lead-worker-checker topology, and DEFERRED is empty.
+- **The views deck:** `docs/views/build.py --check` found 0 differences.
+
+**Independent review:** Codex (GPT-6.2-Astra) challenged the plan once, then reviewed the code four times. Every finding was fixed with a test that failed first, except four narrow items from the last look, recorded as open rows R98–R101 and fixed in v3.0.7 before the trials and the default switch. From this release on, the plan is reviewed once and only the suites a change reaches are run (decision: test-what-changed).
+
+**Installation:** the owner's machine is installed from this release after the push. Version 4 stays opt-in; legacy is the default.
+
+## Offline run — 2026-12-13, "Official release v3.0.5"
 
 Every suite ran in release mode on the release's own code, under the same test-safety environment, with no SAFETY problem and a clean final cleanup.
 - **Totals:** 45 suite scripts, 44 PASS and 1 SKIP. 1,135 passed, 0 failed, 0 errors, 13 failed as expected, 0 passed unexpectedly, 11 skipped.

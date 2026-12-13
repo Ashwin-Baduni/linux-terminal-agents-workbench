@@ -112,7 +112,7 @@ def fixtures(root, home):
     """Relay folders the commands read: a pair, four v2 and four v3, each with a log and a conversation."""
     made = {}
     for name, config in (('pair', roles_config('pair', PAIR)), ('four2', roles_config('four', FOUR, 2)),
-                         ('four3', roles_config('four', FOUR, 3)), ('four4', roles_config('four', FOUR, 4))):
+                         ('four3', roles_config('four', FOUR, 3)), ('four9', roles_config('four', FOUR, 9))):
         folder = root / 'pairs' / name
         (folder / 'events').mkdir(parents=True)
         config['folder'] = str(home / 'project')
@@ -151,7 +151,7 @@ def cli_runs(program, env, scrub, home, folders):
     out = []
     for args in (['models'], ['colours'], ['shutdown'], ['public-data'], ['is-public', str(home / 'project')],
                  ['status'], ['status', str(folders['pair'])], ['status', '--json', str(folders['pair'])],
-                 ['status', str(folders['four2'])], ['status', str(folders['four3'])], ['status', str(folders['four4'])],
+                 ['status', str(folders['four2'])], ['status', str(folders['four3'])], ['status', str(folders['four9'])],
                  ['view', str(folders['pair']), 'log'], ['view', str(folders['pair']), 'conversation'],
                  ['view', str(folders['four3']), 'log']):
         out.append(run(program, args, env, scrub))
@@ -159,7 +159,7 @@ def cli_runs(program, env, scrub, home, folders):
     out.append(run(program, ['control', str(folders['pair']), 'pause'], env, scrub))
     out += ['  control ' + json.dumps(json.loads(p.read_text()), sort_keys=True) + '\n' for p in sorted(control.glob('*.json'))]
     shutil.rmtree(control, ignore_errors=True)
-    for name in ('pair', 'four2', 'four3', 'four4'):
+    for name in ('pair', 'four2', 'four3', 'four9'):
         for role in (PAIR if name == 'pair' else FOUR):
             out.append(run(program, ['human-context', str(folders[name]), role], env, scrub, stdin='How is it going?'))
             hooked = dict(env, AGENT_PAIR_DIR=str(folders[name]), AGENT_PAIR_ROLE=role)
@@ -188,7 +188,7 @@ def setup_texts(pair, scrub):
                        ('opencode', 'OpenCode · GLM')):
         for role in PAIR:
             rows.append((f'role_brief · {role} · {own} with {other}', pair.role_brief(role, own, FOLDER, other)))
-    for protocol in (2, 3, 4, None):
+    for protocol in (2, 3, 9, None):   # 9: rules this program does not run (4 is version 4 since v3.0.6)
         config = roles_config('four', FOUR, protocol)
         try:
             policy = pair.policy_for(config)

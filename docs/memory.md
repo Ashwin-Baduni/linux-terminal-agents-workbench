@@ -18,6 +18,10 @@ Claude Code and Codex share one memory in `~/ai-memory`. The installer creates i
     v3/
       README.md
       four/<role>/            orchestrator, researcher, auditor, coder: four files each
+    v4/
+      README.md
+      pair/                   README.md, and orchestrator, coder: four files each
+      four/                   README.md, and orchestrator, researcher, auditor, coder: four files each
     legacy/
       pair/<role>/            orchestrator, coder: 1-brief.md
   repo-visibility.md          the list of public folders; it starts empty
@@ -32,7 +36,7 @@ In the repository, [`templates/memory/`](../templates/memory/README.md) mirrors 
 | `global/` | Every note not tied to one project: the person, their preferences, this machine, rules of their own. | Yours |
 | `projects/<name>/` | One project's notes, with the project's own `MEMORY.md` index. | Yours |
 | `rules/` | Each working rule in full: the rule, why it exists, and how to apply it. | The workbench, until you change a note |
-| `relay-controls/` | What each relay role may type and what it gets, rendered from the relay's own code. | The workbench: change the relay's code |
+| `relay-controls/` | What each relay role may type and what it gets, rendered from the relay's own code. | The workbench: change the relay's code. A `v4/` file you change stays yours |
 | `repo-visibility.md` | Which folders are public. Every folder it does not list is private, and OpenCode runs only in a listed one. | Yours: installed once, never updated |
 
 Global notes belong in `global/`. Project notes belong in `projects/<name>/`. Both agents use the same files. Claude's global instructions import the shared index; Codex's global instructions link to it or gain a reference when instructions already exist. An existing Codex override receives the reference too.
@@ -203,13 +207,16 @@ Runtime data stays out of the repository: the notes themselves, `~/ai-memory/.gi
 
 - `v3/README.md`: an index of what is in `v3/` and `legacy/`, with links that work from where it sits.
 - `v3/four/README.md` and `v3/four/<role>/` for the orchestrator, researcher, auditor and coder: the four-agent relay, version 3. Each role folder holds `1-who-you-are.md`, `2-your-words.md`, `3-examples.md` and `4-when-the-relay-writes-to-you.md`. These files and the README beside them are byte for byte what that relay writes for itself.
-- `legacy/pair/<role>/1-brief.md` for the orchestrator and the coder: the brief the two-agent relay types today, word for word, with sample values for the folder, the partner and the relay id. The pair has no reference folder of its own.
+- `legacy/pair/<role>/1-brief.md` for the orchestrator and the coder: the brief the two-agent relay types today, word for word, with sample values for the folder, the partner and the relay id. A pair under the legacy rules has no reference folder of its own.
+- `v4/README.md`, an index of both shapes, and `v4/<shape>/` for relay protocol version 4: `v4/pair/` with a README and a folder each for the orchestrator and the coder, `v4/four/` with a README and a folder each for the four roles. Every role folder holds the same four files as in `v3/four/`, rendered from version 4's own rules (`protocol/controls.py`).
 
-The agents component installs them and brings the memory along. An installed role file is replaced when it differs, with a backup, like any other installed file, and `--check` lists a hand edit as a change. Only the versioned folders are written. A `relay-controls/<role>/` folder or `README.md` left by an older relay stays as it is.
+The agents component installs them and brings the memory along. An installed v3 or legacy role file is replaced when it differs, with a backup, like any other installed file, and `--check` lists a hand edit as a change. The v4 files are kept instead, like the rule notes: a file still as the installer last wrote it follows the repository, and a file you changed stays yours, gets no further updates and is listed under `kept`. A rollback leaves it too. Only the versioned folders are written. A `relay-controls/<role>/` folder or `README.md` left by an older relay stays as it is.
 
 To change them, change the relay's code, then run `scripts/build-relay-controls.py`. With `--check` it only compares, and exits 1 when a checked-in file is missing, differs or is extra. `tests/agents/test_controls_projection.py` fails when the files drift from the code.
 
 **Which folder a relay names.** Since v3.0.2 a new relay of four saves `~/ai-memory/relay-controls/v3/four` (or the folder `AGENT_PAIR_CONTROLS` names) in its own config when it starts, and every brief, re-brief and compaction reminder names it, so a relay keeps the folder it began with. It writes only files that are missing there: a file that differs may be yours and stays. When a role's file is still missing, the relay strip says so, with the folder and why. A relay started before v3.0.2 keeps naming the copy it writes itself, `~/.local/share/agent-pair/relay-controls/`.
+
+A relay started under version 4, either shape, pins `<root>/v4/<shape>` in its config when it starts, with root `AGENT_PAIR_CONTROLS_ROOT` or `~/ai-memory/relay-controls`, and writes only the files missing there. It also writes its own read-only copy of the same files into its relay folder, `controls/`, before any member starts. An OpenCode member in a version 4 relay never sees the memory: its sandbox shows that copy at the same path its brief names ([opencode-sealed-session](decisions/opencode-sealed-session.md)).
 
 ## Memory from an earlier install
 

@@ -41,11 +41,13 @@ export const AgentPair = async () => {
   let failed = false
   let beat = 0
 
+  // A sign of life while text streams. Its answer is never read (send discards stdout), so it says it is a heartbeat:
+  // a version 4 relay's hook then hands it no urgent message, which would be marked read and reach nobody.
   const heartbeat = () => {
     const now = Date.now()
     if (now - beat > 4000) {
       beat = now
-      send({ hook_event_name: "PostToolUse", session_id: main })
+      send({ hook_event_name: "PostToolUse", session_id: main, heartbeat: true })
     }
   }
 

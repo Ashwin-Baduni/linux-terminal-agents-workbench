@@ -110,10 +110,10 @@ Researcher: holds nothing.
 Auditor: holds nothing.
 Coder: holds nothing.
 
-$ agent-pair status $SCRATCH/pairs/four4
+$ agent-pair status $SCRATCH/pairs/four9
 exit 1
 --- stderr
-agent-pair: This relay was started under rules this agent-pair does not run (four, protocol 4), perhaps by a newer version. Nothing was changed; update agent-pair to open it.
+agent-pair: This relay was started under rules this agent-pair does not run (four, protocol 9), perhaps by a newer version. Nothing was changed; update agent-pair to open it.
 
 $ agent-pair view $SCRATCH/pairs/pair log
 exit 0
@@ -322,7 +322,7 @@ exit 0
 {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "[orchestrator \u2192 coder] Stop the import."}}
 
   event {"file": "1.read", "hook_event_name": "UrgentRead", "role": "coder"}
-$ agent-pair human-context $SCRATCH/pairs/four4 orchestrator  <<< 'How is it going?'
+$ agent-pair human-context $SCRATCH/pairs/four9 orchestrator  <<< 'How is it going?'
 exit 0
 
 $ agent-pair hook  <<< '{"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "session_id": "s-1"}'
@@ -331,7 +331,7 @@ exit 0
 $ agent-pair hook  <<< '{"hook_event_name": "Stop", "last_assistant_message": "Done.\\nPAIR-DONE", "session_id": "s-1"}'
 exit 0
 
-$ agent-pair human-context $SCRATCH/pairs/four4 researcher  <<< 'How is it going?'
+$ agent-pair human-context $SCRATCH/pairs/four9 researcher  <<< 'How is it going?'
 exit 0
 
 $ agent-pair hook  <<< '{"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "session_id": "s-1"}'
@@ -340,7 +340,7 @@ exit 0
 $ agent-pair hook  <<< '{"hook_event_name": "Stop", "last_assistant_message": "Done.\\nPAIR-DONE", "session_id": "s-1"}'
 exit 0
 
-$ agent-pair human-context $SCRATCH/pairs/four4 auditor  <<< 'How is it going?'
+$ agent-pair human-context $SCRATCH/pairs/four9 auditor  <<< 'How is it going?'
 exit 0
 
 $ agent-pair hook  <<< '{"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "session_id": "s-1"}'
@@ -349,7 +349,7 @@ exit 0
 $ agent-pair hook  <<< '{"hook_event_name": "Stop", "last_assistant_message": "Done.\\nPAIR-DONE", "session_id": "s-1"}'
 exit 0
 
-$ agent-pair human-context $SCRATCH/pairs/four4 coder  <<< 'How is it going?'
+$ agent-pair human-context $SCRATCH/pairs/four9 coder  <<< 'How is it going?'
 exit 0
 
 $ agent-pair hook  <<< '{"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "session_id": "s-1"}'

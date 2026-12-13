@@ -12,10 +12,15 @@ Show what an engine did in one scenario (deliveries, outcomes, work, strip):
   python3 tests/relay/conformance/test_conformance.py --show NAME"""
 import ast
 import copy
+import importlib
+import json
 import re
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 for path in (HERE, HERE.parents[1]):
@@ -140,6 +145,7 @@ class ChangedBody(engines_module.Engine):
         obs = copy.deepcopy(observe(self.inner, scenario))
         for delivery in obs.deliveries:
             delivery.text = delivery.text.replace(self.word, 'ALPHA')
+            delivery.blocks = tuple((s, k, text.replace(self.word, 'ALPHA')) for s, k, text in delivery.blocks)
         return obs
 
 
@@ -170,6 +176,45 @@ class KeepsCancelledSelection(engines_module.LegacyRuntime):
             ap.FourRoute3.feed = real
 
 
+class BrokenV4(engines_module.V4Runtime):
+    """A real fault planted in version 4 (not a changed observation): every request goes to the first member of the
+    topology other than the one its header names (in a pair, back to its sender)."""
+
+    def __init__(self, shape):
+        super().__init__(shape)
+        self.name = f'v4-{shape}-misrouting'
+
+    def run(self, scenario):
+        engines_module.v4_protocol()
+        from wb_relay.protocol import mail
+        real = mail.queue
+
+        def misroute(st, to, sender, kind, *args, **kwargs):
+            if kind == 'request':
+                to = next(r for r in st.members if r != to)
+            return real(st, to, sender, kind, *args, **kwargs)
+        mail.queue = misroute
+        try:
+            return super().run(scenario)
+        finally:
+            mail.queue = real
+
+
+class RestoringV4(engines_module.V4Runtime):
+    """Version 4 reopened between every two events: after each, the relay is rebuilt with Relay.restore from its own
+    state_io.dump, passed through JSON text as a journal would keep it."""
+
+    def apply(self, event):
+        super().apply(event)
+        protocol, _, _ = engines_module.v4_protocol()
+        state_io = importlib.import_module('wb_relay.protocol.state_io')
+        kept = json.loads(json.dumps(state_io.dump(self.relay.state)))
+        self.relay = protocol.Relay.restore(kept, self.relay.folder)
+
+
+V4_SHAPES = ('pair', 'four', 'lead-worker-checker')
+
+
 def scenario(name):
     return next(s for s in data.SCENARIOS if s.name == name)
 
@@ -188,7 +233,16 @@ class Oracle(unittest.TestCase):
 
     def cheapest(self):
         return [('pair_one_request_one_edge', 'legacy-pair', 'orchestrator', 'coder'),
-                ('four_one_request_one_edge', 'legacy-four-v3', 'auditor', 'coder')]
+                ('four_one_request_one_edge', 'legacy-four-v3', 'auditor', 'coder'),
+                ('pair_addressed_one_request_one_edge', 'v4-pair', 'orchestrator', 'coder'),
+                ('four_one_request_one_edge', 'v4-four', 'auditor', 'coder'),
+                ('lwc_one_request_one_edge', 'v4-lead-worker-checker', 'checker', 'worker')]
+
+    def test_a_version_4_that_misroutes_requests_fails_the_cheapest_scenarios(self):
+        for name, shape in (('pair_addressed_one_request_one_edge', 'pair'), ('four_one_request_one_edge', 'four'),
+                            ('lwc_one_request_one_edge', 'lead-worker-checker')):
+            problems = fmt.run_checks(scenario(name).expected, BrokenV4(shape).run(scenario(name)))
+            self.assertTrue(problems, f'{name}: the oracle passed a version 4 that sends requests to the wrong agent')
 
     def test_the_cheapest_scenarios_pass_on_the_real_engines(self):
         for name, engine_name, _, _ in self.cheapest():
@@ -336,6 +390,15 @@ class Checks(unittest.TestCase):
         merged = fmt.Delivery(5, 'coder', 'Start run C. MARK-JC The disk is fine. MARK-U', 'auditor', 'work', 'silence', 9,
                               confirmed=True)
         self.assertTrue(exactly.check(self.observation(deliveries=[merged])))
+        # One typing that carries the two as separate messages, each under its own bracket, is two records; one block
+        # holding both is still a merge.
+        blocks = (('auditor', 'work', 'Start run C. MARK-JC'), ('auditor', 'fyi', 'The disk is fine. MARK-U'))
+        batch = fmt.Delivery(6, 'coder', 'Start run C. MARK-JC\nThe disk is fine. MARK-U', 'auditor', 'work', 'silence', 9,
+                             confirmed=True, blocks=blocks)
+        self.assertEqual(exactly.check(self.observation(deliveries=[batch])), [])
+        one_block = fmt.Delivery(7, 'coder', batch.text, 'auditor', 'work', 'silence', 9, confirmed=True,
+                                 blocks=(('auditor', 'work', batch.text),))
+        self.assertTrue(exactly.check(self.observation(deliveries=[one_block])))
 
     def test_count_refuses_a_lost_or_doubled_message(self):
         one = fmt.Delivery(1, 'coder', 'a MARK-U', 'auditor', 'work', 'ask', 0, confirmed=True)
@@ -359,6 +422,44 @@ class Checks(unittest.TestCase):
         self.assertEqual(fmt.Deliveries('orchestrator', 0, after='human').check(self.observation(deliveries=[notice])), [])
         self.assertEqual(fmt.Deliveries('orchestrator', 0, kind='work').check(self.observation(deliveries=[notice])), [])
         self.assertEqual(fmt.Deliveries('coder', 0).check(self.observation(deliveries=[notice])), [])
+        # One typing that carries several messages, each under its own bracket, is one delivery, counted when any of
+        # its messages is of that kind and sender, whatever message comes first.
+        blocks = (('relay', 'notice', 'Your PAIR-WAIT is over.'), ('auditor', 'work', 'Start run C. MARK-JC'))
+        batch = fmt.Delivery(5, 'coder', 'Your PAIR-WAIT is over.\nStart run C. MARK-JC', 'auditor', 'notice', 'human',
+                             60, confirmed=True, blocks=blocks)
+        self.assertTrue(fmt.Deliveries('coder', 0, kind='work').check(self.observation(deliveries=[batch])))
+        self.assertEqual(fmt.Deliveries('coder', 1, kind='work', sender='auditor').check(
+            self.observation(deliveries=[batch])), [])
+        self.assertEqual(fmt.Deliveries('coder', 0, kind='work', sender='relay').check(
+            self.observation(deliveries=[batch])), [])
+
+
+# --- version 4 kept and reopened ------------------------------------------------------------------------------------
+
+class RoundTrip(unittest.TestCase):
+    def runs(self, engine):
+        for case in data.SCENARIOS:
+            if engine.skip_reason(case) is None:
+                yield case, engine.run(case)
+
+    def test_every_version_4_end_state_dumps_loads_and_dumps_the_same(self):
+        state_io = importlib.import_module('wb_relay.protocol.state_io')
+        for shape in V4_SHAPES:
+            engine = engines_module.V4Runtime(shape)
+            for case, obs in self.runs(engine):
+                if obs.refused:
+                    continue
+                with self.subTest(case=case.name):
+                    dumped = state_io.dump(engine.relay.state)
+                    self.assertEqual(json.loads(json.dumps(dumped)), dumped)
+                    self.assertEqual(state_io.dump(state_io.load(dumped)), dumped)
+
+    def test_a_relay_reopened_after_every_event_does_what_the_live_one_does(self):
+        for shape in V4_SHAPES:
+            live, reopened = engines_module.V4Runtime(shape), RestoringV4(shape)
+            for case, obs in self.runs(live):
+                with self.subTest(case=case.name):
+                    self.assertEqual(reopened.run(case), obs)
 
 
 # --- the format itself ----------------------------------------------------------------------------------------------
@@ -407,6 +508,34 @@ class Format(unittest.TestCase):
                     value = getattr(item, field, None)
                     if value is not None and not (isinstance(item, fmt.Escalated) and value == 'human'):
                         self.assertIn(value, roles, f'{case.name}: {item}')
+
+    def test_the_real_runtime_engines_run_by_name(self):
+        """The released relay runs version 4 through its runtime, so its engines must be here by name: an optional
+        file that went missing would otherwise drop them silently (plan amendment item 13)."""
+        names = [e.name for e in engines_module.engines()]
+        for wanted in ('v4-runtime-pair', 'v4-runtime-four'):
+            self.assertIn(wanted, names)
+
+    def test_the_runtime_engines_join_when_their_file_exists(self):
+        """engines() adds the engines its RUNTIME_ENGINES file lists, when the file exists; a broken file fails the
+        suite rather than dropping its engines."""
+        builtin = ['legacy-pair', 'legacy-four-v3', 'v4-pair', 'v4-four', 'v4-lead-worker-checker']
+        folder = Path(tempfile.mkdtemp(prefix='runtime-engines-'))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        sys.path.insert(0, str(folder))
+        self.addCleanup(sys.path.remove, str(folder))
+        probe, broken = folder / 'engines_probe.py', folder / 'engines_broken.py'
+        probe.write_text('import conformance_engines as e\n\n\ndef engines():\n    found = e.V4Runtime("pair")\n'
+                         '    found.name = "probe-pair"\n    return [found]\n')
+        broken.write_text('raise ImportError("a planted error")\n')
+        for name in (probe.stem, broken.stem):
+            self.addCleanup(sys.modules.pop, name, None)
+        cases = ((folder / 'absent.py', builtin), (probe, builtin + ['probe-pair']))
+        for path, names in cases:
+            with mock.patch.object(engines_module, 'RUNTIME_ENGINES', path):
+                self.assertEqual([e.name for e in engines_module.engines()], names)
+        with mock.patch.object(engines_module, 'RUNTIME_ENGINES', broken), self.assertRaises(ImportError):
+            engines_module.engines()
 
     def test_expected_outcomes_are_written_by_hand_not_computed_from_relay_code(self):
         tree = ast.parse((HERE / 'conformance_scenarios.py').read_text())

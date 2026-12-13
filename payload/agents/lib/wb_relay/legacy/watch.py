@@ -48,11 +48,19 @@ class CodexWatch:
         self.files = {}  # Session files read so far: path → how far, and the turns found.
         self.unread = {}  # Turn id → when it was first seen without its message.
         self.said = {}  # Turn id → how many of its messages the relay has seen.
+        self.steered = {}  # Turn id → the texts the relay's own steer added to it, each to be seen once as an input.
 
     @staticmethod
-    def user_messages(turn):
-        return ['\n'.join(part.get('text', '') for part in item.get('content', []) if part.get('type') == 'text')
+    def inputs(turn):
+        """Each input of the turn, in order, as (its text, how many of its parts are not text): '' for an input with no
+        text (an image alone), so every input counts whatever it holds, and an image beside a text is never lost."""
+        return [('\n'.join(part.get('text', '') for part in item.get('content', []) if part.get('type') == 'text'),
+                 sum(1 for part in item.get('content', []) if part.get('type') != 'text'))
                 for item in turn.get('items', []) if item.get('type') == 'userMessage']
+
+    @classmethod
+    def user_messages(cls, turn):
+        return [text for text, _ in cls.inputs(turn)]
 
     def poll(self):
         if not self.relay.setup_sent[self.role] or time.monotonic() < self.next:
@@ -93,7 +101,8 @@ class CodexWatch:
                 continue  # Older than the pair: the human's own conversation.
             state, status, reply = self.seen.get(turn['id']), turn.get('status'), turn.get('reply')
             if state is None:
-                if status == 'inProgress' and not turn_text(turn, 'userMessage'):
+                given = self.user_messages(turn) if self.v4() else turn_text(turn, 'userMessage')
+                if status == 'inProgress' and not given:   # version 4: an input with no text (an image) is one too
                     # Its message is written just after it starts: tell the relay what it was given. The shared server
                     # too lists the turn before its message (scans of real pairs: three of the human's messages, one an
                     # overnight script of 8,768 characters, were logged as empty); after 15 seconds it goes without.
@@ -101,22 +110,33 @@ class CodexWatch:
                     if turn.get('file') or time.monotonic() - first < 15:
                         continue
                 self.unread.pop(turn['id'], None)
-                self.event('UserPromptSubmit', prompt=turn_text(turn, 'userMessage'))
+                if self.v4():
+                    # Each input on its own, in order, before the turn's end: the first starts the turn, every other was
+                    # added to it (a turn first seen complete holds them all), so a delivery is never read off a prompt
+                    # that also holds the human's words.
+                    given = self.inputs(turn)
+                    text, others = given[0] if given else ('', 0)
+                    # attachments: parts that are not text (an image), which the relay never types: no receipt then.
+                    self.event('UserPromptSubmit', turn['id'], prompt=text, **({'attachments': others} if others else {}))
+                    for index, (text, others) in enumerate(given[1:], 1):
+                        self.added(turn, text, index, others)
+                else:
+                    self.event('UserPromptSubmit', turn['id'], prompt=turn_text(turn, 'userMessage'))
                 self.said[turn['id']] = len(self.user_messages(turn))
                 state = 'started'
-            elif status == 'inProgress':
+            elif status == 'inProgress' or self.v4():
                 # The human added to a running turn (Codex takes it in at once): logged, as nothing else records it.
-                messages = self.user_messages(turn)
-                for text in messages[self.said.get(turn['id'], len(messages)):]:
-                    if text.strip() and not RELAYED.search(text[:400]):
-                        conversation(self.relay.dir, f'You → {self.role.title()} (added to its running turn)', text)
-                        self.relay.say(f'You added a message to the {self.role}\'s running turn.')
-                self.said[turn['id']] = len(messages)
+                # Version 4 also reads what a turn's last look adds, before its end below.
+                given = self.inputs(turn)
+                for index in range(self.said.get(turn['id'], len(given)), len(given)):
+                    text, others = given[index]
+                    self.added(turn, text, index, others)
+                self.said[turn['id']] = len(given)
             items = turn.get('items', [])
             for item in items:
                 if item.get('type') == 'contextCompaction' and item.get('id') not in self.compactions:
                     self.compactions.add(item.get('id'))
-                    self.event('SessionStart', source='compact')  # As Claude Code reports a compacted conversation.
+                    self.event('SessionStart', turn['id'], source='compact')  # As Claude Code reports a compacted conversation.
             if status == 'inProgress':
                 self.active = turn['id']
             elif self.active == turn['id']:
@@ -126,20 +146,21 @@ class CodexWatch:
                 heartbeat(self.relay.dir, self.role)  # New items: the turn is moving.
             if status != 'inProgress' and state != 'stopped':
                 if status == 'interrupted':
-                    self.event('Interrupt')
+                    self.event('Interrupt', turn['id'])
                 elif status == 'failed':
                     error = turn.get('error') or {}
                     info = error.get('codexErrorInfo')
                     name = info if isinstance(info, str) else next(iter(info), 'unknown') if isinstance(info, dict) else 'unknown'
-                    self.event('StopFailure', error=name, error_details=error.get('message') or '')
+                    self.event('StopFailure', turn['id'], error=name, error_details=error.get('message') or '')
                 else:
                     error = screen_error(self.relay.panes[self.role]) if reply == '' else ''
                     if error:  # Ended with no reply and an error on screen: a failed turn of a Codex on its own.
-                        self.event('StopFailure', error=error_name(error), error_details=error)
+                        self.event('StopFailure', turn['id'], error=error_name(error), error_details=error)
                     else:
-                        self.event('Stop', last_assistant_message=reply or turn_text(turn, 'agentMessage'))
+                        self.event('Stop', turn['id'], last_assistant_message=reply or turn_text(turn, 'agentMessage'))
                 state = 'stopped'
                 self.items.pop(turn['id'], None)
+                self.steered.pop(turn['id'], None)
             self.seen[turn['id']] = state
 
     def own_files(self):
@@ -229,13 +250,50 @@ class CodexWatch:
             del turns[old['id']]  # Only the newest turns matter.
         return turns
 
-    def event(self, name, **fields):
+    def v4(self):
+        """Whether the watched relay is a version 4 one (its runtime owns delivery and binds turns by their ids)."""
+        return getattr(self.relay, 'strategy', None) is not None
+
+    def added(self, turn, text, index, others=0):
+        """An input added to a turn after its first (index: its place among the turn's inputs; others: how many of its
+        parts are not text). The relay's own steer coming back is the relay's: text alone, as the steer sent it. Any
+        other is the human's: logged (nothing else records it), and a version 4 relay hears of every one, text or not (an
+        image alone too), as that turn's reply is no longer the relay's alone."""
+        if self.v4() and not others and self.echo(turn['id'], text):
+            return
+        if text.strip() and not RELAYED.search(text[:400]):
+            conversation(self.relay.dir, f'You → {self.role.title()} (added to its running turn)', text)
+            self.relay.say(f'You added a message to the {self.role}\'s running turn.')
+        if self.v4():
+            self.event('UserPromptAdded', turn['id'], prompt=text, input=index)
+
+    def echo(self, turn, text):
+        """Whether an input is a text the relay's own steer added to this turn (PAIR-NOW), used up once seen: by its
+        origin, not by how it reads, so the human's words are never taken for it unless they are that exact text."""
+        sent = self.steered.get(turn) or []
+        found = next((s for s in sent if ' '.join(s.split()) == ' '.join(text.split())), None)
+        if found is None:
+            return False
+        sent.remove(found)
+        return True
+
+    def event(self, name, turn=None, **fields):
+        """A hook-like event for the relay, carrying the Codex turn it belongs to (turn_id), so a turn's end settles
+        only the turn it ends; a version 4 relay also gets the conversation (session_id), which it binds turns to."""
+        if turn is not None:
+            fields['turn_id'] = turn
+            if self.v4() and self.thread:
+                fields['session_id'] = self.thread
         write_event(self.relay.dir, self.role, {'hook_event_name': name, **fields})
 
     def steer(self, text):
         """Add a message to the running turn (Codex reads it at its next step); False when there is none."""
         if not (self.api and self.thread and self.active):
             return False
+        # Kept before it is sent: Codex lists a steer it took as an input of that turn, and an answer lost in a timeout
+        # may follow one it took. A refusal takes it back.
+        sent = self.steered.setdefault(self.active, [])
+        sent.append(text)
         try:
             self.api.counter += 1
             identifier = self.api.counter
@@ -245,6 +303,8 @@ class CodexWatch:
             while time.monotonic() < deadline:
                 result = self.api.receive()
                 if result.get('id') == identifier:
+                    if 'error' in result:
+                        sent.remove(text)
                     return 'error' not in result
         except (OSError, ValueError, AttributeError):
             pass

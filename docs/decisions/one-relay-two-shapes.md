@@ -35,3 +35,11 @@ For a relay change, review the plan's "Pair and four" section, the tests for eac
 One temporary exception is added to the list above. A delivery whose receipt is uncertain is held for the human and never typed twice (relay failure R55), but only for four agents on version 3, whose journal can hold it. The pair keeps no journal, so after the human checks the pane and presses Resume it types a paused delivery once more. The exception ends with the one engine (relay protocol version 4), where both shapes share the journal and the same rule.
 
 The supported four on version 2 is in the same exception: its orchestrator's delivery that started no turn pauses the relay and is typed again on Resume (`four2_route.py` `undelivered`); it also ends with version 4.
+
+## Update, release v3.0.6
+
+A relay started under version 4 runs one engine for both shapes: the protocol in `wb_relay.protocol`, driven by one adapter, `Route4`, over the shared runtime ([relay-protocol-4](relay-protocol-4.md), [route4-over-shared-runtime](route4-over-shared-runtime.md)). Both shapes share one word table, one journal per relay and the same delivery rules. For version 4 relays the two temporary exceptions above end: a version 4 pair holds a delivery whose receipt is uncertain and never types it twice, as four agents do.
+
+The conformance suite now runs every scenario written in version 4's words once per shape, through the protocol and through the real runtime, and no scenario is deferred. The plan words (`PAIR-HANDOFF` and the auditor's `PAIR-RESULT`) remain the four's named exception, because the pair's topology has no planner.
+
+Version 4 is opt-in for new relays in v3.0.6 ([v4-selection](v4-selection.md)). Relays under the legacy rules keep their two policies, and the exceptions above, until no relay is left on them.

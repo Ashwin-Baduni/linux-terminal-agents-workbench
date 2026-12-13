@@ -181,7 +181,7 @@ class RelayRules(unittest.TestCase):
         self.w.note_foreign(self.pane, os.getpid())
 
     def test_a_folder_under_unknown_rules_stays_byte_identical(self):
-        for name, config in (('four-v9', {'shape': 'four', 'protocol': 9}), ('pair-v4', {'protocol': 4}),
+        for name, config in (('four-v9', {'shape': 'four', 'protocol': 9}), ('pair-v9', {'protocol': 9}),
                              ('six', {'shape': 'six'}), ('unreadable', '{"shape": "four", '), ('a-list', '[1, 2]')):
             with self.subTest(name):
                 folder = self.relay(name, config)

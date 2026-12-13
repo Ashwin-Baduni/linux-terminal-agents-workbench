@@ -973,8 +973,8 @@ Most messages end with a line from the relay, "[relay → coder] ...": it says w
 If you forget a rule, read $SCRATCH/state-root/relay-controls/coder/2-your-words.md (examples and what the relay's notes mean are in the same folder). `$HOME/.local/bin/agent-pair status` shows who holds what.
 Background work: plan a check-in rather than a timeout that kills it, make sure failures reach you, restart only clear stalls. Never shut down the computer or start another agent.
 
-### policy_for four protocol=4
-refused: This relay was started under rules this agent-pair does not run (four, protocol 4), perhaps by a newer version. Nothing was changed; update agent-pair to open it.
+### policy_for four protocol=9
+refused: This relay was started under rules this agent-pair does not run (four, protocol 9), perhaps by a newer version. Nothing was changed; update agent-pair to open it.
 
 ### policy_for four protocol=None
 FourRoute

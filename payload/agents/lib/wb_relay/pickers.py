@@ -20,6 +20,7 @@ from .legacy.settings import relay_members, relay_shape
 from .lifecycle import create, end, join
 from .models import EFFORTS, choices, parse_spec
 from .panes import move_relay, pair_of, send_control
+from .selection import is_v4
 from .system import HOME, Late, SEP, STATE, atomic_json, clean, read_json
 from .views import LABEL_COLOURS, PALETTE, plain_title, relay_label
 
@@ -200,10 +201,12 @@ def controls(pane_id, directory):
     word, colour = relay_label(status, relay_members(config))
     shutdown = (f"⏻ PC off at {clock(status['shutdown_due'])}" if status.get('shutdown_due') else
                 '⏻ PC off when done' if status.get('shutdown') else '')
-    # The Relay's own label, in its colours: the state word, the round (four agents: the phase), the shutdown in amber.
+    # The Relay's own label, in its colours: the state word, the round (four agents and version 4: the phase as the
+    # rules word it, for a pair has no rounds there), the shutdown in amber.
+    phase = (policy_for(config).phase_words(status) if is_v4(config) else FourRoute.phase_words(status) if four else
+             f"round {status.get('round', 0)}")
     text = (markup('Relay — ', LABEL_COLOURS['white']) + markup(word, LABEL_COLOURS[colour])
-            + markup(f" · {FourRoute.phase_words(status)}" if four else f" · round {status.get('round', 0)}",
-                     LABEL_COLOURS['grey'])
+            + markup(f' · {phase}', LABEL_COLOURS['grey'])
             + (markup(' · ', LABEL_COLOURS['grey']) + markup(shutdown, LABEL_COLOURS['amber']) if shutdown else ''))
     args = ['--list', '--title=Relay controls', '--width=600', f'--height={185 + 33 * len(rows)}', '--text=' + text,
             '--column=ID', '--column=Action', '--hide-column=1', '--print-column=1', '--hide-header', '--ok-label=Choose']
@@ -218,7 +221,9 @@ def controls(pane_id, directory):
         asked = status.get('question') or {}
         question = asked.get('text', '')
         shown = question if len(question) <= 1500 else question[:1500] + '…'
-        answer = dialog('--forms', '--title=The orchestrator asks', '--width=640',
+        # Under version 4 any member may ask (its status names it); a legacy pair's only asker is the orchestrator.
+        asker = (asked.get('by') if is_v4(config) else None) or 'orchestrator'
+        answer = dialog('--forms', f'--title=The {asker} asks', '--width=640',
                         '--text=' + markup(wrapped(shown), LABEL_COLOURS['white']),
                         '--add-multiline-entry=Your answer', '--ok-label=Send answer')
         if answer and answer.strip():

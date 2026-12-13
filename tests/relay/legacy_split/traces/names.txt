@@ -30,7 +30,7 @@ CODEX_HOOKS ('UserPromptSubmit', 'Stop', 'Interrupt', 'SessionStart', 'SessionEn
 CONFIG Path($HOME/.config/tmux/workspace.conf)
 CONTROL_LINE re.compile('PAIR[-_ ](DONE|ASK|NOW|STUCK|SEND|WAIT)(?![\\w-])(.*)', 34)
 COPIED_HEADER re.compile('\\A\\s*[*_`#>]*\\s*\\[(?:orchestrator|coder|relay|researcher|auditor)(?:\\s*·[^\\]\\n→]*)?\\s*(?:→|->)\\s*(?:orchestrator|coder|researcher|auditor)(?:[\\s·,:;-][^\\]\\n]*)?\\][*_`]*[ \\t]*\\n*', 34)
-CodexWatch class CodexWatch(object) 8baa3fb875abe736
+CodexWatch class CodexWatch(object) b77611c80c44a8ee
 DIM (108, 112, 134)
 DRESS re.compile('^(?:[#>*+•-]+\\s*|\\d+[.)]\\s+)+', 32)
 ECHOED re.compile("(?:your|the human\\'s|his) (?:question|worry|point|ask)\\b", 34)
@@ -180,8 +180,8 @@ ROLES ('orchestrator', 'coder')
 ROLE_COLOURS {'orchestrator': (203, 166, 247), 'researcher': (108, 243, 220), 'auditor': (245, 196, 81), 'coder': (255, 168, 145), 'you': (255, 145, 200)}
 ROLE_HEX {'orchestrator': '#cba6f7', 'researcher': '#6cf3dc', 'auditor': '#f5c451', 'coder': '#ffa891', 'you': '#ff91c8'}
 RULES 2
-Relay class Relay(object) e78d6e2230f757c1
-RelayView class RelayView(object) 4130ac23e4a80069
+Relay class Relay(object) 5adf45dfa58d0d91
+RelayView class RelayView(object) 139a972d5c97b16b
 SANDBOX_HELP {True: 'Your partner ({other}) is sandboxed too, so put the NEED: in a PAIR-NOTE: line for the human.', False: 'Your partner ({other}) has full access and will answer.'}
 SANDBOX_OTHER "\nThe {role} ({other}) runs inside a sandbox: it sees only {folder}, with no sudo, drives, keys or browser, and its only network is its model gateway. A report line starting `NEED:` asks for something only you can do. Do it yourself (download, install, run a command) and put the result in {folder}, then tell it where. A file kept outside the folder may be there on purpose, because it is private or too big: do not copy it in just because it was asked for. Do the step that needs it yourself, or give a small harmless excerpt, or ask the human with PAIR-ASK. Never copy in anything private (keys, tokens, browser data, the memory folder): the folder's content goes to a third-party model. Never widen its network (`~/.config/opencode-sandbox/allowed-hosts`) unless the human said so; fetch things yourself instead. Its blocked requests are logged in `~/.local/state/opencode-sandbox/proxy.log`."
 SANDBOX_SELF '\nYou run inside a sandbox. You can read and write only {folder} (the project folder). There is no sudo and no other folder, drive, browser or key, and the only network is HTTPS to opencode.ai (your model). A blocked network step says "blocked by opencode-sandbox". A path outside this folder, or a link in it that points outside, is hidden, not missing, even though the error says "No such file": run `sandbox-info PATH` to check, and `sandbox-info` alone to see the limits and the links that point outside. Do not look for workarounds. When you need something outside, such as a file from elsewhere, a download or package install, a root command or another web host, do everything else you can first, then end your report with a line starting `NEED:` that says exactly what, why, and where in this folder to put it. {help}'
@@ -256,9 +256,9 @@ codex_models def 7046dc38ddcd4cff
 codex_server def a13735cb7704f375
 colour def 2ff7e5136a907211
 control_line def 3dfa798a74097689
-controls def 965ef642916e6719
+controls def fd8e44020368b267
 conversation def 68908c9273eca0c4
-create def 8655706760933ae2
+create def a3d609f8ab4e2f7d
 describe def ffa9c6e8f401381a
 dialog def 2e60dd20f5f0dd2c
 duration def 88575e4312da00c8
@@ -286,19 +286,19 @@ four_take_word_lines def 8e2a53317cbb7854
 free_number def 09bec066f8d7b8ff
 header def 7ea6b8174cd3fc97
 heartbeat def a222c9cf5039c1e6
-hook def 9884a622026f0096
+hook def 825eefaff5f6242b
 hook_target def 4253194b419e101d
-human_context def fcaac80ea3573ae4
+human_context def d21dae6b5f8b6aa8
 human_prompt_place def a3be48dd2e8591ce
 job_line def 6b7619dc36ae2487
-join def 4fde91855dc40bd5
-join_four def e4beef9f74f1a58b
-join_four_locked def 0b7e570500e05680
-join_locked def d61dcbad05181096
+join def e3cb5c2c56f3c3ba
+join_four def ae7671c1a9e37cb5
+join_four_locked def a14db8bc6e3ec870
+join_locked def d7cfb3261c6126c8
 label_pair def def0ed631ea2f721
 last_line def 8fa49b27ce97f99a
 log_row def 08d037f897e44dbd
-main def 4cf20ad32876bbef
+main def f5a0bf082f433311
 marker def eeb8e778eedd3f68
 markup def 6206209aeaa3930b
 memory_available def 0f7954aa90206749
@@ -319,7 +319,7 @@ parse_spec def 73342cb5f62ec979
 partner_dialog def ef95d1e7f71a65a8
 place_relay def 0d156eb93f491ce0
 plain_title def f8a05d454f913f1b
-policy_for def 0a79d0903145366a
+policy_for def fcb529fb0d7575dc
 process_table def d340c9cd64c653bb
 public_data_folders def 12218a247af3fe25
 public_entries def b80a6662b1b5929f
@@ -327,7 +327,7 @@ public_root def 19620be5c84d75e4
 publicly_listed def 424a9cfb259c7612
 question_line def 3874231ebce3c80e
 read_json def 5d8c3443fbec986d
-relay_label def 75cbab5815d162e3
+relay_label def 7f06f75187418d63
 relay_members def c5d65afa5f176914
 relay_number def f44a3a0795f6186a
 relay_position def 1920522bb4b9b5c2
@@ -336,7 +336,7 @@ relay_split def 7234de50ed70b862
 relay_title def 95bfbd83c6a7ec90
 release def d0cc351f778a1ded
 retry_wait def 1d2728b7f7183634
-revive def b6ab2f13b95ac515
+revive def 31f100b73d01cff8
 role_brief def d91c35c089a8a157
 run def d82889f394a352ac
 run_agent def 3985b844e094421c
@@ -348,7 +348,7 @@ screen_print def e661191e2ff3953d
 send_control def fcd3ee83071d9c73
 set_shutdown def a680524c6cd76e01
 set_shutdown_due def 33c8f960c018858a
-setup_text def 64ac002ef2e48a80
+setup_text def 4e2047103071c8f2
 shell_idle def 3ebdff25eb8115fc
 shutdown_lock def f3a176323713238e
 shutdown_plan def a631e2a88ca7669c
@@ -362,7 +362,7 @@ split_notes def b4aeb40d59a05af6
 split_sends def 4f62ea46b473acc5
 start_dialog def 43793dcb6ca708da
 start_from_pane def 2fb8bd25a6b8ae1d
-status_text def 4edc2888ee849302
+status_text def 688492ab5e2ab688
 strip_lines def f7695a8f7bb86110
 take_urgent def 012bb8bc499392f6
 talk_row def c2d9ecf5ef8ea90a

@@ -4,6 +4,18 @@
   tests/run.py                  every suite
   tests/run.py --quick          every suite except the relay (which takes several minutes)
   tests/run.py memory repo      only the named suites
+  tests/run.py --changed        only the suites the files changed since origin/main need: those of the components
+                                that own them and of every component that uses those (tools/ci/changed.py, through
+                                manifests/architecture.toml); every suite for a [run-everything] path or a file no
+                                component owns; the installer and repo suites for a component with no suite of its
+                                own (terminal, gnome-look, clipboard). --changed=BASE counts from another commit,
+                                and --dry-run says which suites it would run, and why, without running them. Name
+                                no suites with it.
+  tests/run.py --quick --except views   leave named suites out (never in release mode); the CI workflow leaves out
+                                the views deck, whose check needs a working bubblewrap
+  tests/run.py --shards 4       split the relay suite (SHARDABLE) over 4 processes, each with a scratch home and
+                                tmux socket of its own; its counts are the sum, equal to a serial run's
+                                (tools/ci/shard.py)
   tests/run.py --keep           leave the scratch folder for inspection
   tests/run.py --require-all    release mode: a skipped check fails the run unless OPTIONAL_SKIPS declares it
   tests/run.py --report FILE    also write every suite's counts to FILE as JSON
@@ -21,6 +33,15 @@ and a PATH without the real home's folders (see tests/support.py). After each su
 it left running or a call one of its traps recorded fails it; the processes are listed, then
 stopped by pid. A safety problem found at the final cleanup fails the run too.
 
+The runner ends what it started, and only that. Each suite script runs in a session and process group of its own,
+and every suite's environment carries WORKBENCH_TEST_RUN=<a random id for this run>. When the suite ends, whatever is
+left in its group, and whatever carries the marker (a helper that left the group with setsid, or a daemon whose parent
+has gone), is listed, ended and counted as a failure of that suite. When the runner gets SIGTERM, SIGINT or SIGHUP, it
+does the same for the suite that is running, says which processes it ended, removes the scratch folder and exits with
+128 plus the signal's number. A second signal during that cleanup only shortens the waits. A process that only names
+the scratch folder in its command line or environment, such as a person's `tail -f` of a test log, is never signalled:
+it is listed once under "Left alone". The code that finds and ends processes is tools/ci/reaper.py.
+
 Results. Each suite's summary line gives the tests it found and executed (ran to an outcome; skips
 are not counted), then how many passed, failed, stopped on an error, failed as expected (a known
 fault the test marks with expectedFailure), passed unexpectedly (a marked fault that no longer
@@ -34,7 +55,8 @@ fails, errors or passes unexpectedly, or a safety problem is found; SKIP when it
 otherwise. Skips and expected failures leave an ordinary run green.
 
 Release mode (--require-all) also fails the run on every skip that OPTIONAL_SKIPS does not
-declare and on every suite that passed no check, so a release claims only what ran. Run it with
+declare and on every suite that passed no check, so a release claims only what ran. It runs every suite: the runner
+refuses it with --quick, --changed, --except, or a list of suites that leaves any out. Run it with
 WORKBENCH_ONLINE=1, or the online checks skip.
 """
 import argparse
@@ -44,27 +66,38 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import select
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 
 HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / 'tools/ci'))
+import changed  # noqa: E402
+import reaper  # noqa: E402
+import shard  # noqa: E402
 import support  # noqa: E402
 
 SUITES = {
     'repo': ['repo/test_repo.py', 'repo/test_publication.py', 'repo/test_test_safety.py', 'repo/test_run_results.py',
              'repo/test_architecture.py', 'repo/test_boundaries.py'],
     'standards': ['repo/test_standards.py'],
+    # The runner and the CI tools (tools/ci): ending what a run started, choosing suites from a change, sharding, the
+    # workflow.
+    'tooling': ['repo/test_run_cleanup.py', 'repo/test_changed.py', 'repo/test_shard.py', 'repo/test_ci_workflow.py'],
     'installer': ['installer/test_installer.py', 'installer/test_memory_rules_merge.py', 'installer/test_generations.py'],
     'memory': ['memory/test_ai_memory.py', 'memory/starter/test_starter_content.py',
                'memory/starter/test_starter_privacy.py'],
     'copy': ['workspace/test_copy_everything.py'],
     'workspace': ['workspace/check_workspace.py', 'workspace/test_reopen.py', 'workspace/test_agent_names.py',
-                  'workspace/test_open_path.py', 'workspace/test_foreign_agent.py', 'workspace/package_api/test_api.py'],
+                  'workspace/test_open_path.py', 'workspace/test_foreign_agent.py', 'workspace/package_api/test_api.py',
+                  'workspace/v4/test_v4_workspace.py'],
     'menu': ['workspace/test_menu.py', 'workspace/optional_task/test_optional_task.py'],
     'palette': ['workspace/test_palette.py', 'workspace/test_role_paint.py', 'workspace/test_listbox.py'],
     'menu-live': ['workspace/test_menu_live.py'],
@@ -74,6 +107,21 @@ SUITES = {
     # The relay's independent oracle (hand-written expected outcomes, both shapes) and its exact texts, in process.
     'conformance': ['relay/conformance/test_conformance.py', 'relay/legacy_golden/test_legacy_golden.py',
                     'relay/legacy_golden/test_texts_doc.py'],
+    # Choosing version 4 for a new relay (wb_relay.selection): the precedence, the configs, the session's own reference
+    # files, the views, and whole v4 sessions through the installed entry points.
+    'selection': ['relay/selection/test_selection.py', 'relay/selection/test_configs.py',
+                  'relay/selection/test_session_files.py', 'relay/selection/test_views.py',
+                  'relay/selection/test_v4_sessions.py'],
+    # Version 4's runtime (wb_relay.runtime): the journal, delivery and its uncertainty, crashes and reopens, turn
+    # attribution for Claude and Codex, urgent messages, hooks and Route4, for both shapes.
+    'relay-runtime': ['relay/runtime/test_journal.py', 'relay/runtime/test_delivery.py', 'relay/runtime/test_crash.py',
+                      'relay/runtime/test_turns.py', 'relay/runtime/test_route4.py', 'relay/runtime/test_urgent.py',
+                      'relay/runtime/test_codex.py', 'relay/runtime/test_hooks.py', 'relay/runtime/test_codex_fake.py',
+                      'relay/runtime/test_review.py'],
+    # The pure version 4 protocol (wb_relay.protocol): its rules, words, grammar, controls, topologies and saved state.
+    'protocol': ['relay/protocol/test_rules.py', 'relay/protocol/test_registry.py', 'relay/protocol/test_grammar.py',
+                 'relay/protocol/test_controls.py', 'relay/protocol/test_topology.py',
+                 'relay/protocol/test_state_io.py'],
     # agent-pair as a thin launcher over its wb_relay package: the same help, output, files, briefs and names as the
     # one file had (differential traces), its entry points, version 3 under a qualified name, and the legacy fixes.
     'legacy-split': ['relay/legacy_split/test_traces.py', 'relay/legacy_split/test_entry_points.py',
@@ -83,6 +131,10 @@ SUITES = {
     'budget': ['agents/test_agent_budget.py'],
     # The views deck (docs/views): build.py --check against the code, the inventory, the page's size and producers.
     'views': ['views/test_views.py'],
+    # The relay's qualification tools (tools/trials): the evidence checker, the harness, the pre-flight and the restore
+    # drill, all with stand-in agents on private sockets; no real model is called.
+    'qualification': ['qualification/test_check.py', 'qualification/test_harness.py', 'qualification/test_preflight.py',
+                      'qualification/test_restore_drill.py'],
     'relay': ['agents/test_offline.py'],
 }
 SLOW = {'relay'}
@@ -95,12 +147,8 @@ NEEDS_PYTE = {'workspace/test_menu_live.py'}
 # test data). Any other scenario that finds no engine skips with the same words, and release mode fails on it.
 DEFERRED_TO_THE_NEXT_ENGINE = ('a scenario written ahead for the next relay engine (a shape or words no engine runs '
                                'yet); it runs once an engine supports them')
-DEFERRED_SCENARIOS = ('lwc_one_request_one_edge', 'lwc_ladder_quotes_only_addressed_parts',
-                      'pair_addressed_one_request_one_edge',
-                      'pair_addressed_failed_delivery_is_not_settled_by_an_unrelated_turn',
-                      'pair_addressed_ladder_quotes_only_addressed_parts', 'pair_addressed_repair_goes_before_ordinary_mail',
-                      'pair_addressed_cancel_of_a_selected_start',
-                      'pair_addressed_ordinary_fyis_keep_body_audience_and_identity')
+# Empty since version 4: every scenario written ahead now has an engine (the v4 pair, four and lead-worker-checker).
+DEFERRED_SCENARIOS = ()
 OPTIONAL_SKIPS = {
     **{('relay/conformance/test_conformance.py', f'Scenarios.test_{name}__no_engine'): DEFERRED_TO_THE_NEXT_ENGINE
        for name in DEFERRED_SCENARIOS},
@@ -111,6 +159,8 @@ OPTIONAL_SKIPS = {
     ('workspace/test_menu_live.py', 'LiveMenu.test_pair_four_agents_shows_dimmed_while_being_merged'):
         'runs only while Pair four agents is switched off; '
         'LiveMenu.test_four_agent_steps_name_where_you_are_and_the_last_agent_becomes_the_coder runs otherwise',
+    ('repo/test_ci_workflow.py', 'Workflow.test_actionlint_finds_nothing'):
+        'actionlint is an extra check of the workflow; the other tests parse it and check its structure without it',
     ('agents/test_opencode.py', 'Wrapper.test_version_works_anywhere'):
         'needs OpenCode itself, which the staged home never holds; '
         'Wrapper.test_without_opencode_the_wrapper_says_how_to_install_it runs instead',
@@ -143,6 +193,7 @@ class Result:
     unexpected_successes: list = field(default_factory=list)   # test names: a marked fault that passed (fails the suite)
     skipped: list = field(default_factory=list)   # {'test', 'reason', 'optional'[, 'why']}
     safety: list = field(default_factory=list)
+    shards: int = 1            # the parallel processes the script ran in (--shards); its counts are the sum
 
     @property
     def verdict(self):
@@ -175,7 +226,7 @@ def outcomes(passed, failed, errors, expected_failures, unexpected_successes, sk
 # its counts whether or not it imports support; then the script runs as `python3 <script>` would (as __main__, with
 # its own sys.argv and sys.path, importing support and the installer itself). The counts file is taken out of the
 # environment its tests see. One line, so process listings and the traps' log show it on one line.
-BOOTSTRAP = '; '.join([
+BOOT = [
     'import os, runpy, sys',
     'script = sys.argv[1]',
     'sys.argv[:] = sys.argv[1:]',
@@ -187,7 +238,16 @@ BOOTSTRAP = '; '.join([
     'sys.path[:] = path',
     "[sys.modules.pop(name) for name in list(sys.modules) if name.split('.')[0] in ('support', 'installer')]",
     "runpy.run_path(script, run_name='__main__')",
-])
+]
+BOOTSTRAP = '; '.join(BOOT)
+# The same start, except that the script only lists its tests (tools/ci/shard.py), before the path is put back.
+LISTING = '; '.join(BOOT[:8] + [f'sys.path.insert(0, {str(HERE.parent / "tools/ci")!r})', 'import shard',
+                                'shard.list_instead_of_run()'] + BOOT[8:])
+# Scripts whose tests are independent of each other, so --shards may split them over processes. Each test makes its
+# own folders and tmux socket (tests/agents/test_offline.py: PairTest.setUp; the version 2 four-agent fakes the same, in
+# FourWithFakes.setUp, and the version 3 ones in Four3WithFakes.setUp); a script is added only once its tests give the
+# same results split as whole. agents/v3/test_four3_fake.py joined once its main ran only the names it is given.
+SHARDABLE = ('agents/test_offline.py', 'agents/test_four_fake.py', 'agents/v3/test_four3_fake.py')
 
 
 def command(script, env):
@@ -205,13 +265,55 @@ def command(script, env):
     return [sys.executable, *run]
 
 
-def run_suite(argv, cwd, env, linger=2.0):
-    """Run one suite script with its standard output passed through as it comes (standard error, where unittest
-    reports, stays the runner's own). Returns its exit status, the (word, text) of each line it printed that starts
-    with PASS, FAIL or SKIP, and its output pipe, still open. Something the suite left running may hold that pipe: once
-    the suite has ended, its output is read for linger seconds at most. The caller closes the pipe only after the
-    leftover check, because a leftover that wrote to a closed pipe would end (SIGPIPE) before the check could see it."""
-    process = subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE)
+class Interrupted(BaseException):
+    """SIGTERM, SIGINT or SIGHUP reached the runner. Not an Exception, so nothing in the runner can swallow it before
+    the cleanup in main() has ended what the run started."""
+
+    def __init__(self, signum):
+        super().__init__(signum)
+        self.signum = signum
+
+
+class Stop:
+    """Which signal ended the run, and whether another came while it was being cleaned up (the grace periods then
+    end at once)."""
+
+    def __init__(self):
+        self.signum = None
+        self.again = False
+        self.cleaning = False
+
+
+def listen(stop):
+    """Make SIGTERM, SIGINT and SIGHUP raise Interrupted in the main thread, once: a later signal only sets
+    stop.again. Returns the handlers it replaced; where signals cannot be set (not the main thread) nothing changes."""
+    def handle(signum, frame):
+        if stop.signum is not None:
+            stop.again = True
+            return
+        stop.signum = signum
+        if not stop.cleaning:
+            raise Interrupted(signum)
+
+    previous = {}
+    for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        try:
+            previous[number] = signal.signal(number, handle)
+        except ValueError:
+            break
+    return previous
+
+
+def run_suite(argv, cwd, env, linger=2.0, groups=None):
+    """Run one suite script, in a session and process group of its own (its pid is added to groups), with its
+    standard output passed through as it comes (standard error, where unittest reports, stays the runner's own).
+    Returns its exit status, the (word, text) of each line it printed that starts with PASS, FAIL or SKIP, and its
+    output pipe, still open. Something the suite left running may hold that pipe: once the suite has ended, its output
+    is read for linger seconds at most. The caller closes the pipe only after the leftover check, because a leftover
+    that wrote to a closed pipe would end (SIGPIPE) before the check could see it."""
+    process = subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, start_new_session=True)
+    if groups is not None:
+        groups.add(process.pid)
     decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
     pipe, marks, partial, ended = process.stdout.fileno(), [], '', None
 
@@ -240,6 +342,142 @@ def run_suite(argv, cwd, env, linger=2.0):
         raise
     take(decoder.decode(b'', final=True) + ('\n' if partial else ''))
     return process.wait(), marks, process.stdout
+
+
+class Owned(set):
+    """The process groups the run created (the set itself), and who the run is: the id of the marker it puts in every
+    suite's environment. The runner signals only what is in these groups or carries that marker. told: the processes it
+    has already said it leaves alone, so a long-lived one is not named after every suite."""
+
+    def __init__(self, run_id):
+        super().__init__()
+        self.run_id = run_id
+        self.told = set()
+
+
+def owned_by_the_run(groups):
+    """The processes the run started and may end: those in its process groups, and those carrying its marker."""
+    return reaper.unique(reaper.members(groups), reaper.marked(groups.run_id))
+
+
+def say_what_is_left_alone(groups, scratch, mine):
+    """Name the processes that mention the run's scratch folder but that the run did not start (a person following a
+    log, a shell that changed into the folder): they are never signalled, and each is named once."""
+    started = {proc.pid for proc in mine}
+    others = [proc for proc in reaper.naming(scratch)
+              if proc.pid not in started and (proc.pid, proc.started) not in groups.told]
+    if others:
+        print("Left alone: these name the run's scratch folder, but the run did not start them (it ends only what "
+              'it started):', flush=True)
+        for proc in others:
+            print('  ' + reaper.shown(proc), flush=True)
+            groups.told.add((proc.pid, proc.started))
+
+
+def sweep(groups, scratch):
+    """After a suite: what it left running that the environment-marker check (support.check_after) did not find, such
+    as a helper that dropped the environment variables that name the stage: the suite's process group, and anything
+    carrying the run's marker. They are listed and ended; returns one safety problem for each. What only names the
+    scratch folder is said, apart, and left alone."""
+    found = owned_by_the_run(groups)
+    if found:
+        print('Left running by this suite, without the run\'s environment marker (ending them):', flush=True)
+        for proc in found:
+            print('  ' + reaper.shown(proc), flush=True)
+    ended = reaper.end(found, groups) if found else []
+    killed = [str(e.proc.pid) for e in ended if e.how == 'KILL']
+    if killed:
+        print('  needed KILL: ' + ' '.join(killed), flush=True)
+    say_what_is_left_alone(groups, scratch, found)
+    return [f'left running: {reaper.shown(e.proc)}' for e in ended]
+
+
+def end_run(groups, scratch, stop):
+    """The run was stopped: end every process it started (its suites' process groups, then whatever carries the run's
+    marker, a few times over because ending one can start another) and say which. What only names the scratch folder is
+    said, apart, and left alone. Returns the signal's name."""
+    name = signal.Signals(stop.signum).name
+    print(f'\nInterrupted by {name}: ending what the run started.', flush=True)
+    ended = []
+    for _ in range(3):
+        found = owned_by_the_run(groups)
+        if not found:
+            break
+        ended += reaper.end(found, groups, hurry=lambda: stop.again)
+    print(f'Ended {len(ended)} process(es):' if ended else 'Nothing of the run was still running.', flush=True)
+    for e in ended:
+        print(f'  {reaper.shown(e.proc)}' + (' (needed KILL)' if e.how == 'KILL' else ''), flush=True)
+    say_what_is_left_alone(groups, scratch, [e.proc for e in ended])
+    return name
+
+
+def list_tests(script, env, cwd):
+    """The ids of the tests a unittest script defines, found by running it with unittest.main() replaced by a listing
+    (tools/ci/shard.py). Empty when the script lists none (it is not a unittest script, or it failed to load)."""
+    done = subprocess.run([sys.executable, '-c', LISTING, str(HERE / script)], cwd=cwd, env=env, capture_output=True,
+                          text=True, start_new_session=True)
+    return shard.tests_in(done.stdout)
+
+
+def run_shards(result, script, shards, scratch, env, record, groups, optional, linger=2.0):
+    """Run one unittest script as parallel processes, each with a staged home, tmux folder and socket of its own and
+    its share of the tests, and fill in result as if the script had run once: the shards' counts are added up, the
+    first non-zero exit is the script's, and a shard that lost or never ran a test shows as a safety problem (the total
+    found must equal the script's tests). Output lines carry their shard, "[2/4] ...". Returns False, having run
+    nothing, when the script lists fewer than two tests."""
+    tests = list_tests(script, env, scratch)
+    parts = shard.split(tests, shards)
+    if len(parts) < 2:
+        return False
+    started = time.monotonic()
+    running = {}
+    for number, part in enumerate(parts, 1):
+        home = scratch / f'shard-{record.stem}-{number}' / 'home'
+        support.check_home(home)
+        support.stage_everything(home)
+        shard_env = dict(support.environment(home), **{reaper.MARKER: groups.run_id})
+        shard_env['WORKSPACE_TMUX_SOCKET'] = support.check_socket(f'{env["WORKSPACE_TMUX_SOCKET"]}-{number}')
+        counts = record.with_name(f'{record.stem}-{number}.jsonl')
+        process = subprocess.Popen(command(script, shard_env) + part, cwd=scratch,
+                                   env=dict(shard_env, **{support.RESULTS: str(counts)}), stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, start_new_session=True)
+        groups.add(process.pid)
+        running[number] = (process, home, counts)
+    try:
+        shard.pump({number: process for number, (process, _, _) in running.items()},
+                   lambda number, line: print(f'[{number}/{len(parts)}] {line}', flush=True), linger)
+        result.exit = next((code for code in (process.wait() for process, _, _ in running.values()) if code), 0)
+        result.seconds = time.monotonic() - started
+        record.write_text(''.join(counts.read_text() for _, _, counts in running.values() if counts.exists()))
+        count(result, record, [], optional)
+        result.shards = len(parts)
+        result.safety = [f'shard {number}/{len(parts)}: {problem}' for number, (_, home, _) in running.items()
+                         for problem in support.check_after(home)] + sweep(groups, scratch)
+        if result.found != len(tests):
+            result.safety.append(f'the {len(parts)} shards found {result.found} of the script\'s {len(tests)} tests '
+                                 '(a shard stopped early, or ran a test twice)')
+    finally:
+        for process, _, _ in running.values():
+            process.stdout.close()
+        groups.clear()
+    return True
+
+
+def run_script(result, script, argv, env, scratch, home, record, groups, optional, shards):
+    """Run one suite script, split into `shards` processes where it may be, and fill in result (exit status, seconds,
+    counts, safety problems)."""
+    started = time.monotonic()
+    split = shards > 1 and script in SHARDABLE
+    if split and run_shards(result, script, shards, scratch, env, record, groups, optional):
+        return
+    result.exit, marks, output = run_suite(argv, scratch, dict(env, **{support.RESULTS: str(record)}), groups=groups)
+    try:
+        result.seconds = time.monotonic() - started
+        count(result, record, marks, optional)
+        result.safety = support.check_after(home) + sweep(groups, scratch)
+    finally:
+        output.close()
+        groups.clear()
 
 
 def count(result, record, marks, optional):
@@ -283,12 +521,14 @@ def totals(results):
             'skipped': sum(len(r.skipped) for r in results)}
 
 
-def summary(results, late, require_all, optional):
-    """Print the summary; returns (green, the required skips)."""
+def summary(results, late, require_all, optional, interrupted=None):
+    """Print the summary; returns (green, the required skips). interrupted: the name of the signal that stopped
+    the run."""
     print('\nSummary (found: the tests a suite has; executed: those that ran to an outcome, skips not counted)')
     width = max((len(r.script) for r in results), default=0)
     for r in results:
-        notes = [f'{r.seconds:.1f} s'] + ([f'exit {r.exit}'] if r.exit else [])
+        notes = [f'{r.seconds:.1f} s'] + ([f'{r.shards} shards'] if r.shards > 1 else [])
+        notes += [f'exit {r.exit}'] if r.exit else []
         notes += [f'{len(r.safety)} safety problem(s), listed above'] if r.safety else []
         print(f'  {r.verdict}  {r.suite:<10} {r.script:<{width}}  {r.counts()}  ({"; ".join(notes)})')
     for title, name in (('Passed unexpectedly (a known fault the test marks no longer fails: this fails the suite)',
@@ -309,7 +549,8 @@ def summary(results, late, require_all, optional):
     print(f'\n{len(results)} suite scripts: {verdicts.count("PASS")} PASS, {verdicts.count("SKIP")} SKIP, '
           f'{verdicts.count("FAIL")} FAIL; tests: {outcomes(*totals(results).values())}')
     required = [(r, skip) for r in results for skip in r.required_skips()]
-    reasons = [f'{verdicts.count("FAIL")} suite script(s) failed'] if 'FAIL' in verdicts else []
+    reasons = [f'interrupted by {interrupted}'] if interrupted else []
+    reasons += [f'{verdicts.count("FAIL")} suite script(s) failed'] if 'FAIL' in verdicts else []
     reasons += [f'{len(late)} safety problem(s) at the final cleanup'] if late else []
     reasons += [f'release mode (--require-all): {len(required)} required skip(s)'] if require_all and required else []
     if reasons:
@@ -321,12 +562,43 @@ def summary(results, late, require_all, optional):
     return not reasons, required
 
 
+def choose_changed(base, quick):
+    """--changed: the Selection for the files changed since base (tools/ci/changed.py), printed with its reasons. Where
+    git cannot list the changes (a base that is no commit here, a typo) nothing runs and the exit status is 2: guessing
+    "everything" would cost a quarter of an hour on a typo. --quick drops the slow suites from the selection."""
+    try:
+        ancestor, files = changed.changed_files(REPO, base)
+    except changed.ChangedError as error:
+        print(f'Cannot list the changes since {base}: {error}\nName a commit that exists here: --changed=BASE.',
+              file=sys.stderr)
+        sys.exit(2)
+    selection = changed.select(files, changed.architecture.load(REPO), SUITES)
+    where = f'{base} (merge base {ancestor[:7]})'
+    slow = [name for name in selection.suites if quick and name in SLOW]
+    selection.suites = [name for name in selection.suites if name not in slow]
+    print('\n'.join(changed.report(selection, where)))
+    if slow:
+        print(f'--quick leaves out the slow suite(s): {", ".join(slow)}')
+    return selection
+
+
 def main():
     if sys.version_info < (3, 11):
         sys.exit('The tests need Python 3.11 or newer.')
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('suites', nargs='*', metavar='SUITE', help='any of: ' + ', '.join(SUITES))
     parser.add_argument('--quick', action='store_true', help='skip the slow relay suite')
+    parser.add_argument('--changed', nargs='?', const=changed.DEFAULT_BASE, metavar='BASE',
+                        help=f'run only the suites the files changed since BASE ({changed.DEFAULT_BASE}) need, and '
+                             'say why; write --changed=BASE to name one')
+    parser.add_argument('--dry-run', action='store_true',
+                        help='with --changed: say which suites it chooses, run nothing')
+    parser.add_argument('--shards', type=int, default=1, metavar='N',
+                        help='run each script that may be split (the relay suite) as N parallel processes, each in a '
+                             'scratch home and tmux socket of its own; the counts are the sum')
+    parser.add_argument('--except', dest='left_out', nargs='+', default=[], metavar='NAME',
+                        help='leave these suites, or these scripts of a suite (as SUITES lists them), out of the '
+                             'run; not in release mode; put it last')
     parser.add_argument('--keep', action='store_true', help='keep the scratch folder')
     parser.add_argument('--require-all', action='store_true',
                         help='release mode: any skip not declared in OPTIONAL_SKIPS fails the run')
@@ -335,7 +607,36 @@ def main():
     unknown = [name for name in args.suites if name not in SUITES]
     if unknown:
         parser.error('unknown suite(s): ' + ', '.join(unknown))
-    chosen = args.suites or [name for name in SUITES if not (args.quick and name in SLOW)]
+    scripts = {script for listed in SUITES.values() for script in listed}
+    unknown = [name for name in args.left_out if name not in SUITES and name not in scripts]
+    if unknown:
+        parser.error('--except names no suite or script: ' + ', '.join(unknown))
+    if args.left_out and args.require_all:
+        parser.error('release mode (--require-all) runs every suite: it cannot leave any out')
+    if args.changed and args.require_all:
+        parser.error('release mode (--require-all) runs every suite: --changed picks some, and on a clean tree none')
+    if args.shards < 1:
+        parser.error('--shards takes a number of one or more')
+    if args.changed and args.suites:
+        parser.error('--changed chooses the suites itself; do not name any')
+    if args.dry_run and not args.changed:
+        parser.error('--dry-run goes with --changed')
+    selection = choose_changed(args.changed, args.quick) if args.changed else None
+    if selection:
+        chosen = selection.suites
+    else:
+        chosen = args.suites or [name for name in SUITES if not (args.quick and name in SLOW)]
+    left_out = [name for name in chosen if name in args.left_out]
+    chosen = [name for name in chosen if name not in left_out]
+    left_out += [script for name in chosen for script in SUITES[name] if script in args.left_out]
+    if left_out:
+        print(f'--except leaves out: {", ".join(left_out)}', flush=True)
+    missing = [name for name in SUITES if name not in chosen]
+    if args.require_all and missing:   # --quick, or suites named: a report that says "every suite" must be one
+        parser.error('release mode (--require-all) runs every suite, but this run would leave out: '
+                     + ', '.join(missing))
+    if args.dry_run:
+        return 0
     optional = dict(OPTIONAL_SKIPS)
     try:   # in the system's temporary folder, never the caller's TMPDIR, which may name a home folder
         scratch = Path(tempfile.mkdtemp(prefix='workbench-tests-', dir=support.scratch_root()))
@@ -344,60 +645,74 @@ def main():
     home = scratch / 'home'
     results, late = [], []
     env = None
+    groups, stop = Owned(secrets.token_hex(8)), Stop()
+    handlers = listen(stop)
     try:
         try:
-            support.check_home(home)
-        except support.LiveHome as error:
-            sys.exit(f'Refusing to run: {error}')
-        written = support.stage_everything(home)
-        print(f'Staged {len(written)} files into {home}', flush=True)
-        env = support.environment(home)
-        print(f'Test safety: tmux socket {env["WORKSPACE_TMUX_SOCKET"]} in {env["TMUX_TMPDIR"]}; '
-              f'traps in {Path(env["AGENT_PAIR_POWEROFF"]).parent}; no screen', flush=True)
-        records = scratch / 'results'
-        records.mkdir()
-        for name in chosen:
-            for script in SUITES[name]:
-                print(f'\n=== {name}: {script}', flush=True)
-                result = Result(name, script)
-                results.append(result)
-                started = time.monotonic()
-                argv = command(script, env)
-                if argv is None:
-                    print('SKIP: needs uv or the pyte module', flush=True)
-                    result.counted_by = 'runner'
-                    result.skipped = [{'test': WHOLE_SUITE, 'reason': 'needs uv or the pyte module',
-                                       'optional': (script, WHOLE_SUITE) in optional}]
-                    if (script, WHOLE_SUITE) in optional:
-                        result.skipped[0]['why'] = optional[(script, WHOLE_SUITE)]
-                    continue
-                record = records / f'{len(results)}.jsonl'
-                result.exit, marks, output = run_suite(argv, scratch, dict(env, **{support.RESULTS: str(record)}))
-                try:
-                    result.seconds = time.monotonic() - started
-                    count(result, record, marks, optional)
-                    result.safety = support.check_after(home)
-                finally:
-                    output.close()
-                for problem in result.safety:
-                    print('SAFETY: ' + problem, flush=True)
+            try:
+                support.check_home(home)
+            except support.LiveHome as error:
+                sys.exit(f'Refusing to run: {error}')
+            written = support.stage_everything(home)
+            print(f'Staged {len(written)} files into {home}', flush=True)
+            env = dict(support.environment(home), **{reaper.MARKER: groups.run_id})   # who started a suite's processes
+            print(f'Test safety: tmux socket {env["WORKSPACE_TMUX_SOCKET"]} in {env["TMUX_TMPDIR"]}; '
+                  f'traps in {Path(env["AGENT_PAIR_POWEROFF"]).parent}; no screen', flush=True)
+            records = scratch / 'results'
+            records.mkdir()
+            for name in chosen:
+                for script in SUITES[name]:
+                    if script in left_out:
+                        continue
+                    print(f'\n=== {name}: {script}', flush=True)
+                    result = Result(name, script)
+                    results.append(result)
+                    argv = command(script, env)
+                    if argv is None:
+                        print('SKIP: needs uv or the pyte module', flush=True)
+                        result.counted_by = 'runner'
+                        result.skipped = [{'test': WHOLE_SUITE, 'reason': 'needs uv or the pyte module',
+                                           'optional': (script, WHOLE_SUITE) in optional}]
+                        if (script, WHOLE_SUITE) in optional:
+                            result.skipped[0]['why'] = optional[(script, WHOLE_SUITE)]
+                        continue
+                    run_script(result, script, argv, env, scratch, home, records / f'{len(results)}.jsonl', groups,
+                               optional, args.shards)
+                    for problem in result.safety:
+                        print('SAFETY: ' + problem, flush=True)
+        except Interrupted:
+            pass   # stop.signum says which: the cleanup below ends what the run started
+        finally:
+            stop.cleaning = True   # a further signal now only shortens the grace periods
+            if stop.signum is not None:
+                end_run(groups, scratch, stop)
+                if results and results[-1].exit is None and results[-1].counted_by == '':
+                    results[-1].exit = 128 + stop.signum   # the suite that was running when the signal came
+            if env is not None:   # a run that ended some other way: what it left running is stopped too
+                late = support.check_after(home, wait=0)
+                for problem in late:
+                    print(f'SAFETY: {problem} (found at the final cleanup)', flush=True)
+            if args.keep:
+                print(f'\nScratch folder kept: {scratch}')
+            else:
+                shutil.rmtree(scratch, ignore_errors=True)
+        interrupted = signal.Signals(stop.signum).name if stop.signum is not None else None
+        green, required = summary(results, late, args.require_all, optional, interrupted)
+        code = 128 + stop.signum if interrupted else 0 if green else 1
+        if args.report:
+            suites = [dict(asdict(r), verdict=r.verdict, seconds=round(r.seconds, 1)) for r in results]
+            args.report.write_text(json.dumps({
+                'require_all': args.require_all, 'green': green, 'exit': code, 'interrupted': interrupted,
+                'left_out': left_out,
+                'changed': None if selection is None else {
+                    'files': selection.changed, 'suites': selection.suites, 'everything': selection.everything,
+                    'notes': selection.notes},
+                'totals': totals(results), 'suites': suites, 'final_cleanup': late,
+                'required_skips': [{'script': r.script, **skip} for r, skip in required]}, indent=2) + '\n')
+        return code
     finally:
-        if env is not None:   # an interrupted run: what it left running is stopped too
-            late = support.check_after(home, wait=0)
-            for problem in late:
-                print(f'SAFETY: {problem} (found at the final cleanup)', flush=True)
-        if args.keep:
-            print(f'\nScratch folder kept: {scratch}')
-        else:
-            shutil.rmtree(scratch, ignore_errors=True)
-    green, required = summary(results, late, args.require_all, optional)
-    if args.report:
-        suites = [dict(asdict(r), verdict=r.verdict, seconds=round(r.seconds, 1)) for r in results]
-        args.report.write_text(json.dumps({
-            'require_all': args.require_all, 'green': green, 'exit': 0 if green else 1, 'totals': totals(results),
-            'suites': suites, 'final_cleanup': late,
-            'required_skips': [{'script': r.script, **skip} for r, skip in required]}, indent=2) + '\n')
-    return 0 if green else 1
+        for number, handler in handlers.items():
+            signal.signal(number, handler)
 
 
 if __name__ == '__main__':

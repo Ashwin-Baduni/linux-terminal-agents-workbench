@@ -1,0 +1,80 @@
+# Continuous integration for the public repository. It holds no secret and asks for none: the token it gets can only
+# read the repository, and nothing here publishes, installs onto a machine or reaches anything private.
+#
+# It runs in an Ubuntu 26.04 container, the release the project supports, so the tools the suites use (tmux, GTK,
+# Python) are the versions the project is written for. The checks and suites run as an unprivileged user: some tests
+# make a file unreadable and expect to be refused, which root is never. The steps are the repository's own commands;
+# each can be run by hand:
+#   tools/ci/checks.py                      architecture map, manifests, boundaries between components
+#   scripts/check-colours.py, scripts/check-clock.py
+#   tools/ci/public_check.py --history      scripts/check-public.py with the generic patterns only (no private patterns
+#                                           file), except the runner's own account name and one old merge commit it
+#                                           lists by id
+#   tests/run.py --quick --except ...       every suite except the slow relay suite, the views deck and one Yazi check
+# What this does not run: the relay suite (tests/run.py --shards 4 relay, a few minutes, run by the release process),
+# the views deck (its check photographs tmux screens inside a bubblewrap sandbox), the bubblewrap sandbox tests (a
+# container refuses the user namespaces they need, and a test that finds bwrap but is refused fails instead of
+# skipping, so the program is moved aside: the package comes with GTK), and anything that needs a signed-in agent or a
+# real desktop. Yazi, which the Directory pane runs, is a snap and not in apt, so the one check that reads its screen
+# (workspace/check_workspace.py) is left out too. The account's shell is bash because tmux starts panes through it, and
+# bash runs the pane's program directly where dash keeps a parent around. Checked by tests/repo/test_ci_workflow.py
+# (tools it installs, files it names).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Repository checks and quick suites
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 60
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Install what the checks and suites use, and the user they run as
+        run: |
+          apt-get update
+          apt-get install --no-install-recommends --yes \
+            ca-certificates git python3 python3-pyte python3-yaml python3-gi \
+            gir1.2-gtk-4.0 gir1.2-adw-1 libgl1-mesa-dri glow less ripgrep fd-find fzf bat zenity \
+            tmux xvfb xdotool desktop-file-utils libglib2.0-bin systemd
+          useradd --create-home --shell /bin/bash --uid 1001 ci
+          dpkg-divert --local --rename --add /usr/bin/bwrap
+          echo "CI_HOME=$(getent passwd ci | cut -d: -f6)" >> "$GITHUB_ENV"
+
+      - name: Check out the full history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0, the commit the tag v4 points at
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Hand the checkout to that user
+        run: chown -R ci "$GITHUB_WORKSPACE"
+
+      - name: Component map, manifests and boundaries
+        run: runuser -u ci -- env HOME="$CI_HOME" python3 tools/ci/checks.py
+
+      - name: Colours
+        run: runuser -u ci -- env HOME="$CI_HOME" python3 scripts/check-colours.py
+
+      - name: Clock
+        run: runuser -u ci -- env HOME="$CI_HOME" python3 scripts/check-clock.py
+
+      - name: Publication check, every commit, generic patterns only
+        run: runuser -u ci -- env HOME="$CI_HOME" python3 tools/ci/public_check.py --history
+
+      - name: Quick suites
+        run: >-
+          runuser -u ci -- env HOME="$CI_HOME" python3 tests/run.py --quick --report quick-report.json
+          --except views workspace/check_workspace.py

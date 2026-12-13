@@ -116,7 +116,7 @@ paths = ["payload/workspace/workspace.py", "payload/workspace/lib/**", "payload/
 tests = ["tests/workspace/check_workspace.py", "tests/workspace/test_reopen.py", "tests/workspace/test_agent_names.py",
          "tests/workspace/test_open_path.py", "tests/workspace/test_foreign_agent.py",
          "tests/workspace/test_copy_everything.py", "tests/workspace/workspace_loader.py",
-         "tests/workspace/package_api/**"]
+         "tests/workspace/package_api/**", "tests/workspace/v4/**"]
 public = ["commands work, workspace-control, open-path, agent-terminal",
           "tmux pane options @name, @workspace_*",
           "the module wb_workspace.api in ~/.local/share/workbench/lib: the 7 names the relay uses (it imports them from the generation its launcher chose)"]
@@ -175,8 +175,9 @@ uses = {}
 install = ""
 paths = ["scripts/**", "manifests/*-allowlist.toml", "docs/**", "*.md", "LICENSE", ".gitignore", ".github/**",
          "pyproject.toml", "tools/**"]
-tests = ["tests/repo/**", "tests/views/**"]
-public = ["the publication scan", "import-live", "the CI, lint and boundary tools", "the views deck (docs/views)"]
+tests = ["tests/repo/**", "tests/views/**", "tests/qualification/**"]
+public = ["the publication scan", "import-live", "the CI, lint and boundary tools", "the views deck (docs/views)",
+          "the relay's qualification tools (tools/trials: the live-trial harness, its checker, the pre-flight, the restore drill)"]
 uses = {}
 
 [component.harness]
@@ -184,7 +185,7 @@ install = ""
 paths = ["tests/run.py", "tests/support.py", "tests/support/**", "manifests/architecture.toml"]  # + tests/suites.toml (S4)
 tests = []
 public = ["the test runner (a change here runs every test)"]
-uses = {}
+uses = { repo = "import" }   # the runner imports tools/ci/{changed,reaper,shard}.py
 
 # --- known wrong edges (plan section 1.3) --------------------------------------------------------------------
 
@@ -242,4 +243,4 @@ until = "kept while old relay folders can exist"
 [run-everything]
 paths = ["tests/run.py", "tests/support.py", "tests/support/**", "tests/suites.toml", "manifests/architecture.toml",
          "installer/stage.py", "installer/manifest.py", "manifests/files.toml", "manifests/components.toml",
-         "pyproject.toml", "tools/ci/architecture.py"]
+         "pyproject.toml", "tools/ci/architecture.py", "tools/ci/changed.py", "tools/ci/reaper.py", "tools/ci/shard.py"]

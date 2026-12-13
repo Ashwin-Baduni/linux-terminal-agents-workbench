@@ -1,0 +1,208 @@
+"""The relay protocol, version 4: the data every part of it shares.
+
+The protocol is pure. Events come in as method calls with the time as an argument; effects go out as data (mail
+queued for a receiver, outcomes for the strip and the human). Nothing here reads a clock, a file, a pane or a
+database: the runtime binds these effects to agents and keeps the state where it likes."""
+from dataclasses import dataclass, field
+
+PROTOCOL = 4
+KNOWN_PROTOCOLS = (4,)
+MINUTE = 60.0
+
+# Message kinds. A reply-expecting kind binds the turn its delivery starts to its work item.
+EXPECTS_REPLY = ('task', 'plan', 'request')
+WORK_KINDS = ('task', 'plan', 'request', 'reply', 'result', 'fyi')
+# Priority at dispatch: repairs first, then the relay's own notices about work in hand, then ordinary mail.
+PRIORITY = {'repair': 0, 'reconcile': 1, 'retry': 1, 'cancel': 1}
+UNREAD = ('queued', 'typed', 'uncertain', 'held')  # message states that never reached the receiver
+
+
+def unread(st, message):
+    """Whether mail from an agent or the human has not reached its receiver (queued; typed with no turn started;
+    uncertain; held by the loop check). The relay's own notes are not counted."""
+    return (message.sender in st.members or message.sender == 'human') and message.state in UNREAD
+
+
+def stranded(st):
+    """The unread mail DONE asks about and the end-of-relay notes name, oldest first. Held mail counts too (an
+    unnumbered FYI the loop check holds has no item), except held mail about an item still open: that item names it."""
+    open_items = {i.number for i in st.items.values() if i.state == 'open'}
+    return [m for m in sorted(st.messages.values(), key=lambda m: m.id)
+            if unread(st, m) and not (m.state == 'held' and m.about in open_items)]
+
+
+class ProtocolError(ValueError):
+    """The relay cannot be opened or used as asked: an unknown protocol, a broken topology, an unknown member."""
+
+
+@dataclass
+class Fault:
+    code: str           # stable: 'header-inside-part', 'no-link', ... (registry.FAULTS)
+    line: int           # 1-based line of the reply, 0 when the fault is the reply's as a whole
+    detail: str         # the exact words for the author
+
+
+@dataclass
+class Part:
+    word: str           # 'REQUEST', 'NOTE', ...
+    to: str = None      # the receiver's role, resolved from a role name or a pane name
+    number: int = None  # the work item it names (#41)
+    span: str = None    # time words: a request's shortest runtime, a wait's length
+    drafts: tuple = ()  # PAIR-DRAFT: the draft ids it names
+    drop: bool = False  # PAIR-DRAFT ... drop
+    body: str = ''
+    line: int = 0
+    inferred: bool = False  # the receiver was left out and the author has exactly one partner
+
+
+@dataclass
+class Reading:
+    preamble: str = ''  # text above the first header: it reaches nobody, except a worker's report (the leaf rule)
+    parts: list = field(default_factory=list)
+    faults: list = field(default_factory=list)
+
+
+@dataclass
+class Item:
+    """A work item: the task, a plan or a request, numbered #1, #2, ..."""
+    number: int
+    kind: str           # 'task', 'plan', 'request'
+    issuer: str         # a role, or 'human' for the task
+    holder: str
+    body: str
+    parent: int = None
+    state: str = 'open'  # open, answered, accepted, withdrawn, superseded
+    opened: float = 0.0
+    closed: float = None
+    estimate: float = None   # seconds the issuer expects it to take at least
+    delivered: float = None  # when its request first reached the holder (a turn started with it)
+    progress: float = None   # when a report on it last reached its issuer
+    accepted_by: str = None
+    evidence: str = None
+    held_result: int = None  # a closing message the loop check holds: the item stays open until it is released
+
+
+@dataclass
+class Message:
+    """One addressed piece of mail for one receiver."""
+    id: int
+    to: str
+    sender: str         # a role, 'relay' or 'human'
+    kind: str           # task, plan, request, reply, result, fyi, cancel, answer, repair, reconcile, retry, check-in,
+                        # wake, escalation, notice, brief
+    body: str
+    about: int = None   # the work item it concerns
+    what: str = ''      # the bracket's tail: 'request #5 · a reply is expected'
+    state: str = 'queued'  # queued, typed, received, answered, uncertain, interrupted, held, dropped
+    created: float = 0.0
+    urgent: bool = False
+    draft: str = None   # a repair note: the draft it is about
+    not_before: float = None  # a remark that rides on the next delivery; alone only from this time on
+
+
+@dataclass
+class Delivery:
+    """One text typed into one pane: one or more messages, in order, each under its own bracket."""
+    id: int
+    to: str
+    messages: tuple
+    text: str
+    at: float
+    state: str = 'attempted'  # attempted, started, answered, uncertain, interrupted; received (read mid-turn)
+    prefaces: tuple = ()      # relay remarks it carried (consumed once a turn starts with it)
+    reminder: bool = False    # it carried the reminder owed after a compaction
+    holds: tuple = None       # the items that reminder named as held
+    why: str = ''             # why its turn ended unanswered, when that was not an error ('the human wrote to you')
+    within: int = None        # urgent mail typed into a running turn: the delivery that turn started with
+
+
+@dataclass
+class Draft:
+    """A reply the relay held: nothing of it was delivered. It stays unresolved until resent or dropped."""
+    id: str             # 'D1'
+    role: str
+    text: str
+    codes: tuple
+    at: float
+    state: str = 'open'  # open, resent, dropped
+    loose: bool = False  # a hub's text with no header at all (it can be sent as it is under a header)
+
+
+@dataclass
+class Question:
+    id: int
+    role: str
+    text: str
+    blocking: bool
+    asked: float
+    state: str = 'open'  # open, answered, expired
+    answer: str = None
+    answered: float = None
+
+
+@dataclass
+class Timer:
+    role: str
+    item: int           # 0: the agent's own job
+    due: float
+    reason: str = ''
+    kind: str = 'wait'  # wait (its PAIR-WAIT), retry (its turn stopped on an API error)
+    renewals: int = 0
+
+
+@dataclass
+class Incident:
+    """An open item nobody is moving: the ladder's place for it."""
+    item: int
+    holder: str
+    since: float
+    acted: float
+    stage: int = 0
+    attempts: int = 0   # relay check-ins typed to the holder
+    received: int = 0   # of those, how many started a turn
+
+
+@dataclass
+class Effect:
+    """What a call did, for the strip, the notes and the tests: 'sent', 'held', 'private', 'quiet', 'note',
+    'question', 'stuck', 'waiting', 'accepted', 'cancelled', 'done', 'ready', 'not ready', 'ignored', 'alert',
+    'refused', 'uncertain', 'interrupted', 'withdrawn', 'urgent read', 'cleared', 'compacted', 'stopped',
+    'brief-paused', 'brief resumed', ..."""
+    what: str
+    role: str = None
+    detail: str = ''
+    item: int = None
+    tone: str = ''      # '' or 'problem' (shown to the human as needing attention)
+
+
+@dataclass
+class State:
+    topology: str
+    members: dict                      # role -> pane name ('Agent 3')
+    life: str = 'setup'                # setup, running, paused, stopped
+    task: str = ''
+    end_reason: str = None
+    briefs: dict = field(default_factory=dict)      # role -> its brief, sent again after a compaction between turns
+    ready: set = field(default_factory=set)
+    counters: dict = field(default_factory=lambda: {'item': 0, 'message': 0, 'delivery': 0, 'draft': 0, 'question': 0})
+    items: dict = field(default_factory=dict)
+    messages: dict = field(default_factory=dict)
+    deliveries: dict = field(default_factory=dict)
+    drafts: dict = field(default_factory=dict)
+    questions: dict = field(default_factory=dict)
+    notes: list = field(default_factory=list)       # (time, role, kind, text) for the human
+    timers: dict = field(default_factory=dict)      # (role, item) -> Timer
+    incidents: dict = field(default_factory=dict)   # item -> Incident
+    prefaces: dict = field(default_factory=dict)    # role -> [remark]: ride on its next delivery
+    remind: set = field(default_factory=set)        # roles owed a reminder after a compaction
+    talk: dict = field(default_factory=dict)        # (sender, receiver) -> recent bodies, for the loop check
+    loops: set = field(default_factory=set)         # links whose loop the top has heard of
+    repairs: dict = field(default_factory=dict)     # role -> (fault code, notes in a row)
+    told: set = field(default_factory=set)          # one-off notices already given: (kind, item, role)
+    pause: dict = None
+    brief_tries: dict = field(default_factory=dict)  # role -> briefs queued again since its last brief started a turn
+    brief_paused: set = field(default_factory=set)   # roles typed nothing until they answer READY or the human acts
+
+    def next(self, counter):
+        self.counters[counter] += 1
+        return self.counters[counter]

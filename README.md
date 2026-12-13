@@ -36,7 +36,7 @@ Close a workspace and it is saved. Open it again and everything is where you lef
 
 **Workspace.** Panes, a file browser and a right-click menu, all driven by the mouse.
 
-**Agent relays.** Two or four visible agents that hand work to each other, each in its own pane.
+**Agent relays.** Two or four visible agents that hand work to each other, each in its own pane. New relays can opt into version 4, one engine and one set of words for both: `--protocol 4` for one relay, or `agent-pair protocol 4` for every new one on the PC. Legacy stays the default for now.
 
 **OpenCode, if you want it.** A third kind of agent for pairs. It stays in a sandbox and works only in folders you mark as public.
 
@@ -91,6 +91,7 @@ The memory starts with no notes of its own: only the shared working rules and ea
 ```bash
 tests/run.py --quick     # install into a scratch home and test it
 tests/run.py             # the same, plus the slower relay suite
+tests/run.py --changed   # only the suites your change needs
 ```
 
 The project's own code is MIT licensed. Bundled upstream material keeps its own licence, listed in `THIRD_PARTY_NOTICES.md`.

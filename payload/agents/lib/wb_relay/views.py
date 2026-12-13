@@ -122,8 +122,8 @@ def relay_label(status, members=ROLES):
     """The Relay pane's state word, as its border shows it, and its colour. members: the relay's roles, each of which
     must be ready before it says Ready."""
     mode, reason, round_ = status.get('mode', 'running'), status.get('reason', ''), status.get('round', 0)
-    if status.get('shape') == 'four':
-        round_ = status.get('phase') not in (None, 'setup', 'done')  # Four agents have phases, not rounds.
+    if status.get('shape') == 'four' or status.get('protocol') == 4:
+        round_ = status.get('phase') not in (None, 'setup', 'done')  # Four agents and version 4 have phases, not rounds.
     if mode == 'running' and status.get('question'):
         text = 'Clarification requested'
     elif mode == 'running' and round_:

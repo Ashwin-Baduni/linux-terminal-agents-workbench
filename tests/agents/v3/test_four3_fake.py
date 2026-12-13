@@ -180,4 +180,5 @@ for name in dir(base.FourWithFakes):
 
 
 if __name__ == '__main__':
-    unittest.main(argv=[sys.argv[0], 'Four3WithFakes'] + sys.argv[1:])
+    # Test names given (a shard of the runner): only those; none: the whole class.
+    unittest.main(argv=[sys.argv[0]] + (sys.argv[1:] or ['Four3WithFakes']))

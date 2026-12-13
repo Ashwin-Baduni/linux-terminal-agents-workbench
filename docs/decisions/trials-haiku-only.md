@@ -1,0 +1,80 @@
+# The relay's qualification trials run Claude Haiku 5.5 at low effort in every role
+
+- Status: accepted
+- Date: 2026-12-13
+- Applies to: `tools/trials/` (`run.py` and its `claude_flags`, `scripts.py` with the models and ceilings, `preflight.py`, `sandbox.py` with `fingerprint`, `check.py`, `restore_drill.py`), `tests/qualification/`
+- Enforced by: `tests/run.py qualification` (`test_check.py`, `test_harness.py`, `test_preflight.py`, `test_restore_drill.py`, all with stand-in agents); `tools/trials/check.py`, which judges a run against the model and effort in its expected trace; review
+
+## Decision
+
+The owner set this rule: a live qualification trial of the relay runs Claude Haiku 5.5 at low effort in every role, on this launch line:
+
+```text
+env HOME=<real home> claude --model claude-haiku-5-5 --effort low --setting-sources project --settings <trial.json> --strict-mcp-config --permission-mode dontAsk --tools ""
+```
+
+- `--setting-sources project` keeps the owner's user and local settings out: their hooks, plugins and memory folder. The trial's own hooks come from `--settings`.
+- `--strict-mcp-config` keeps out MCP servers and connectors. `--permission-mode dontAsk` refuses any tool left. `--tools ""` comes last, because it takes a list.
+- The real home goes to the Claude process only, for its sign-in. The relay, the hooks, the Workspace code and the tmux server run on the run's own staged home and socket.
+
+The integration owner runs the trials before a default switch. `tests/run.py` never runs them.
+
+## Why
+
+The smallest model at the lowest effort shows forgotten words and mixed-up senders first, and costs least ([testing.md](../standards/testing.md#live-tests)). One launch line lets a free pre-flight prove, before any paid turn, that the run is isolated from the owner's setup. Claude signs in from the real home; a staged home holds no sign-in.
+
+## Options considered
+
+- **Chosen:** Haiku 5.5 at low effort in every role, one launch line, the real home for the Claude process only, and a free pre-flight first.
+- **Rejected:** mixed vendors or larger models in the trial, which the general live-test rule allows. The owner chose Haiku only for qualification. A second vendor would need its own launch line, isolation and pre-flight, and larger models hide faults the small ones show.
+- **Rejected:** Claude with its usual settings and tools. The owner's hooks, plugins and memory would act inside the run, and its tools could reach outside the run folder.
+
+## Consequences
+
+- **The pre-flight** (`tools/trials/preflight.py`) runs the exact launch line and hooks with stand-in agents, free. It checks that each pane has the trial's launch line, the owner's home for the agent and no screen, session bus, outer tmux or other agent; that every hook leads to the candidate staged in the run's home; and that the setup brief came back as an event of the same role. Project settings with hooks in the agents' folder or in its git repository fail it.
+- **The fingerprints:** 14 items of the owner's state, taken before and after the run by stat and hash only. They are six files (the installed `agent-pair`, `workspace-control` and `workspace.py`, the shutdown choice, `last.json`, Claude's `settings.json`), the library link `lib/current`, six folder listings (the library, the relay state folder, its pairs and chains, the Workspace state and saved workspaces) and the desktop tmux folder. A change fails the run. One can change because the owner or another agent acted during the trial: read the diff, never rerun blindly. Files under `~/ai-memory` changed during the run are listed for a person to read, never compared.
+- **The ceilings:** a run stops beyond its planned responses plus one farewell per pane plus 2 spare: 9 responses for the version 4 pair, 19 for the four. A pane 2 beyond its plan, 10 quiet minutes or a dead pane stop it too, always through `agent-pair end`. `--paid` is required with `--agent claude`.
+- **Not covered by the trial:** the Codex watcher path. Offline tests cover it: `tests/relay/runtime/test_codex.py`, `test_codex_fake.py` and `test_turns.py`.
+- Claude keeps a trial's conversation under the real home, as it keeps any session's. The evidence copies each transcript into the run folder.
+- **The restore drill** (`tools/trials/restore_drill.py`): old release, saved legacy sessions, upgrade, reopen, rollback, reopen; the version 4 steps sit behind `--with-v4`. With the release just before as the old version it tests no rollback, because a reinstall that changes nothing makes no backup. The drill notices this and says so.
+- The tools run `tests/agents/fake_agent.py` by path.
+
+## How to check
+
+`tests/run.py qualification`. Before a paid run, `tools/trials/preflight.py --shape four --relay v4` must pass. After it, read the run's `evidence/verdict.json` and `evidence/fingerprints/`.
+
+## Update, release v3.0.6, after the first review
+
+**Accepted explicitly.**
+- The trial's Claude process runs with the owner's real home, for its sign-in. So it loads the owner's global instructions and their shared-memory import. `--setting-sources project` keeps out settings, hooks and plugins, not those instructions, and switching off the model's tools does not prevent it either. They stay under the owner's own account and vendor, so this is no disclosure to anyone. The owner decided that the trials need no one but the agent; a separate sign-in would need the owner once.
+- A paid run starts only with successful probe evidence, tied to what it checked. Missing evidence fails.
+- The evidence stays in `.scratch/trials`. The OpenCode sandbox masks every project's `.scratch` folder, so an OpenCode session in the project cannot see it ([opencode-sealed-session](opencode-sealed-session.md)).
+
+**The paid-run gate.** `preflight.py --claude-sessionstart` runs the stand-in pre-flight, then the SessionStart probe, and writes a ticket. The ticket ties both to the candidate's commit and its uncommitted changes, the `claude` program's path and digest, the launch options and the digest of the staged home. `run.py --agent claude` requires `--ticket`. It refuses before any pane opens when the ticket is missing, unreadable or failed, when anything in it does not match, or while a relay of the owner's runs. The probe fails when Claude's debug log is missing, empty or unreadable, when the log never shows the trial's own hook, and when it shows the owner's hook.
+
+**The fingerprints**, replacing the 14 items listed above: Claude's `settings.json` and the installed `agent-pair`, `workspace-control` and `workspace.py`, the library link and listing, the desktop tmux folder, and the whole relay and Workspace state folders at every depth. For each file there they keep a digest of its path, its size, its time and, up to 1 MiB, a digest of its content (the shutdown choice and `last.json` included). Only digests are stored, never names or contents. The Workspace monitor's rewrite of an open workspace's `last_seen` every minute is ignored; every other change shows. The `~/ai-memory` files changed during a run are listed as path digests, for a person to read.
+
+**Transcripts** are copied into the evidence only when they provably belong to the trial's own session.
+
+**The checker.**
+- A numbered delivery must match the trace's kind and body, not only its link and number.
+- A delivery the trace expects with no attempt fails.
+- A settled attempt needs `settled_by` (the receiving turn) and `ended` (the event that ended that same turn), and the receiver's own hook events must show that prompt submitted and that turn ended, in that order.
+
+**The restore drill.** Its version 4 step kills the relay after an attempt is journalled and typed, but before its receipt is seen. On rollback the older `agent-pair` must refuse the relay in its own words, and the relay folder is compared at every depth. After the reinstall it presses Resume, delivers unrelated work, and checks that the original request stays one attempt, visibly uncertain in the journal view and on the strip, and typed exactly once. The drill calls the old CLI with no screen variables, because with one set it shows its error in a dialog (dialog failure P22).
+
+## Update, release v3.0.6, after the second review
+
+- **Fingerprints** read each entry with `lstat`. A FIFO, a socket or a device is recorded by its type only and never opened.
+- **A transcript** is copied only with positive evidence: at least one line carries the trial's session id, and none carries another. It is read once, and those same bytes are written to the evidence.
+- **The checker** requires each expected delivery to end settled. A last attempt that is `withdrawn` or `interrupted`, while the receiver's own record shows the delivery arrived, is a routing failure.
+- **The restore drill** reads the original delivery's id from the journal the crash left. After Resume, that delivery must be exactly one `uncertain` attempt in the journal as it is now.
+- **Where evidence goes.** The harness refuses to create a run folder inside the project but outside its `.scratch`, when that `.scratch` does not exist yet, or while an `opencode-sandbox` that started before the `.scratch` folder's ctime is running. The sandbox masks a `.scratch` only if it is there when the sandbox starts.
+- **The ticket** also binds the owner's home, the account (uid and name) and the project settings a Claude in the agents' folder would load. The project-hook check is repeated in the paid run's own folder.
+
+## Update, release v3.0.6, after the third review
+
+- **Evidence** goes only under the git project root's own `.scratch`, never a nested one, and nothing is written while any `opencode-sandbox` runs, whatever its age: a sandbox from an earlier release masked no `.scratch` at all.
+- **Project settings.** A linked `.claude/settings.json` or `settings.local.json` is refused outright at the pre-flight and the paid gate; the ticket holds the digest of the settings files' bytes, so any edit fails it.
+
+Checked by `test_evidence_waits_for_the_projects_scratch`, `test_evidence_is_refused_while_any_opencode_sandbox_runs` and `test_linked_project_settings_are_refused_and_any_edit_changes_the_identity` in `tests/qualification/test_harness.py`, and `test_linked_project_settings_where_the_paid_run_works_refuse_it` in `test_preflight.py`.

@@ -1,0 +1,187 @@
+"""Reading one reply: its preamble, its addressed parts and its faults. Only text; who may do what is the policy's.
+
+A part is a header on its own line (the word, then what it takes, then text under it, or `HEADER: short text`). A line
+holding only --- stands before every further part. A header is an explicit spelling: PAIR, a hyphen or underscore, a
+word. Upper-case PAIR with any word is read as a header (an unknown word gets an exact fault); lower or mixed case
+only with a registered word; a space never ("Pair map" is a heading in prose). Quoted (>), fenced and indented lines
+are never headers. The tolerance rules, as the audit changed them:
+  R1  a PAIR-WAIT on the last line of the reply starts its own part without --- (no other word, no other line);
+  R2  a PAIR-NOTE line inside someone's part is a fault like any header (it would change who reads that text);
+  R3  a lone bare PAIR-ASK, PAIR-STUCK or PAIR-DONE takes the text above it as its body;
+  R4  a receiver may be left out only by an author with exactly one partner;
+  R5  late reports keep their number (the requests module);
+  R6  nothing is forwarded or held for its length (the leaf rule ignores length; see requests).
+A pane name resolves only through the relay's own members: "Agent 2" is a receiver only when a member has that name."""
+import re
+
+from .registry import RETIRED, WORDS
+from .topology import ROLE_WORDS
+from .types import Fault, Part, Reading
+
+EXPLICIT = re.compile(r'(PAIR|pair|Pair)[-_]([A-Za-z]+)(?![\w-])(.*)$')
+DRESS = re.compile(r'^(?:[#*_\s]|[-•+]\s|\d+[.)]\s)*')
+RULE = re.compile(r'(?:-{3,}|\*{3,}|_{3,}|—{2,})')
+FENCE = re.compile(r'(?:```|~~~)')
+RECEIVER = re.compile(r'(?:to\s+)?(?:the\s+)?(agent\s*\d+|[A-Za-z]+)(?![\w-])', re.I)
+SPAN = re.compile(r'((?:\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b\s*)+)', re.I)
+ITEM = re.compile(r'(?:for\s+|on\s+|about\s+)?(?:request\s+|plan\s+)?#\s*(\d+)\b[.,]?', re.I)
+BARE_NUMBER = re.compile(r'#?\s*(\d+)\b[.,]?')
+ALONE = ('ASK', 'STUCK', 'DONE')
+
+
+def fold(name):
+    return ' '.join(str(name).lower().split())
+
+
+def header(line, number, topology, author, names):
+    """A Part, a Fault (a header that is wrong), or None (ordinary text)."""
+    bare = line.strip()
+    if not bare or bare.startswith('>') or bare.startswith('`') or line.startswith(('    ', '\t')):
+        return None
+    core = re.sub(r'^((?:PAIR|pair|Pair)[-_][A-Za-z]+)[*_`]+', r'\1 ', DRESS.sub('', bare))
+    found = EXPLICIT.match(core)
+    if not found:
+        return None
+    spelled, name = found[1], found[2].upper()
+    rest = re.sub(r'^:\s*[*_`]+\s*', ': ', found[3].strip().strip('*_`').strip())
+    if name not in WORDS:
+        if (spelled != 'PAIR' and name not in RETIRED) or (rest and not rest.startswith(':')):
+            return None  # "pair-programming", or a sentence about a word: prose
+        if name in RETIRED:
+            partners = topology.partners(author)
+            instead = RETIRED[name].format(partner=partners[0], lead=topology.lead(author) or partners[0])
+            return Fault('retired-word', number, f'line {number}: PAIR-{name} is retired; use {instead}')
+        return Fault('unknown-word', number, f'line {number}: PAIR-{name} is not a word of this relay')
+    part, takes = Part(name, line=number), WORDS[name].takes
+    if takes == 'receiver':
+        rest = receiver(part, rest, number, topology, author, names)
+        if isinstance(rest, Fault) or rest is None:
+            return rest
+    elif takes in ('number', 'number?'):
+        found = BARE_NUMBER.match(rest) if rest and not rest.startswith(':') else None
+        if found:
+            part.number, rest = int(found[1]), rest[found.end():].strip()
+    elif takes == 'wait':
+        found = ITEM.match(rest)
+        if found:
+            part.number, rest = int(found[1]), rest[found.end():].strip()
+        found = SPAN.match(rest)
+        if found:
+            part.span, rest = found[1].strip(), rest[found.end():].strip()
+        if rest and not rest.startswith(':'):
+            rest = ': ' + rest.lstrip('.,;-–— ')  # "PAIR-WAIT 20m the tests run": the rest is its reason
+    elif takes == 'drafts':
+        ids = re.findall(r'\bD(\d+)\b', rest)
+        if not ids:
+            return None
+        part.drafts, part.drop = tuple(f'D{i}' for i in ids), bool(re.search(r'\bdrop\b', rest, re.I))
+        rest = ''
+    if rest in ('.', '!', '…'):
+        rest = ''
+    if rest.startswith(':'):
+        part.body = rest[1:].strip()
+    elif rest:
+        return None  # words after it without a colon: a sentence about the word
+    return part
+
+
+def receiver(part, rest, number, topology, author, names):
+    """Fill part.to from the text after a word that takes a receiver; returns what is left, a Fault, or None (prose)."""
+    word = f'PAIR-{part.word}'
+    partners = topology.partners(author)
+    if not rest or rest.startswith(':'):
+        if len(partners) == 1:  # R4: one partner, one possible receiver
+            part.to, part.inferred = partners[0], True
+            return rest
+        return Fault('missing-receiver', number, f'line {number}: {word} needs its receiver on the same line, for example '
+                                                 f'{word} {partners[0]}')
+    found = RECEIVER.match(rest)
+    if not found:
+        return None
+    token, after = fold(found[1]), rest[found.end():].strip()
+    role = names.get(token) or (token if token in topology.order else None)
+    if role is None:
+        if after and not after.startswith(':') and token not in ROLE_WORDS and not token.startswith('agent'):
+            return None  # "PAIR-FYI is the word for that": prose
+        if token in ROLE_WORDS:
+            return Fault('no-such-role', number, f'line {number}: this relay has no {token}; its agents are the '
+                                                 + ', the '.join(topology.order))
+        return Fault('unknown-receiver', number, f'line {number}: no agent of this relay is called "{found[1]}"; name '
+                                                 'the receiver by its role or its pane name')
+    second = re.match(r'(?:,|&|\+|and\b)\s*(?:the\s+)?(agent\s*\d+|[A-Za-z]+)', after, re.I)
+    if second and (fold(second[1]) in names or fold(second[1]) in ROLE_WORDS):
+        return Fault('two-receivers', number, f'line {number}: one part goes to one receiver; write a part for each')
+    part.to = role
+    if part.word == 'REQUEST' and not after.startswith(':'):
+        span = SPAN.match(after)
+        if span:
+            part.span, after = span[1].strip(), after[span.end():].strip()
+    elif part.word in ('FYI', 'NOW') and not after.startswith(':'):
+        item = ITEM.match(after)
+        if item:
+            part.number, after = int(item[1]), after[item.end():].strip()
+    return after
+
+
+def read(text, topology, author, members):
+    """One reply as its preamble, parts and faults. members: {role: pane name}."""
+    names = {fold(name): role for role, name in members.items()}
+    lines = str(text).replace('\r\n', '\n').replace('\r', '\n').split('\n')
+    last, fenced = None, False
+    for index, line in enumerate(lines, 1):
+        if FENCE.match(line.strip()):
+            fenced = not fenced
+        elif line.strip() and not fenced:
+            last = index
+    reading, preamble, current, after_rule, fenced = Reading(), [], None, False, False
+    for index, line in enumerate(lines, 1):
+        bare, head = line.strip(), None
+        if FENCE.match(bare):
+            fenced = not fenced
+        elif not fenced and RULE.fullmatch(bare):
+            after_rule = True
+            continue
+        elif not fenced:
+            head = header(line, index, topology, author, names)
+        if head is not None:
+            ends = current is not None and WORDS.get(current.word) is not None and WORDS[current.word].body == 'none'
+            r1 = isinstance(head, Part) and head.word == 'WAIT' and index == last
+            if current is not None and not after_rule and not ends and not r1:
+                label = f'PAIR-{head.word}' if isinstance(head, Part) else 'a header'
+                reading.faults.append(Fault('header-inside-part', index, f'line {index}: {label} stands inside the part '
+                                            'above it with no --- line before it'))
+            if isinstance(head, Fault):
+                reading.faults.append(head)
+                head = Part('?', line=index)  # still a boundary: the text under it is not the part above's
+            else:
+                reading.parts.append(head)
+            current, after_rule = head, False
+            continue
+        if not bare and after_rule:
+            continue
+        if after_rule and current is not None:
+            current.body += ('\n' if current.body else '') + '---'
+        after_rule = False
+        if current is None:
+            preamble.append(line)
+        elif current.body or bare:
+            current.body += ('\n' if current.body else '') + line
+    reading.preamble = '\n'.join(preamble).strip()
+    for part in reading.parts:
+        part.body = part.body.strip('\n').rstrip()
+    only = reading.parts[0] if len(reading.parts) == 1 else None
+    if only and only.word in ALONE and not only.body and reading.preamble:  # R3
+        only.body, reading.preamble = reading.preamble, ''
+    return reading
+
+
+def words_in(text):
+    return len(re.findall(r'[^\W_]+', text or ''))
+
+
+def seconds(span):
+    """A time's length in seconds from '20m', '90 s', '2h', or hours and minutes written together; None without one."""
+    total = 0.0
+    for amount, unit in re.findall(r'(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b', span or '', re.I):
+        total += float(amount) * {'h': 3600, 'm': 60, 's': 1}[unit[0].lower()]
+    return total or None

@@ -38,6 +38,22 @@ support.home()
 REPO = support.REPO
 INSTALL = str(REPO / 'install.sh')
 UUID = 'clipboard-list@linux-terminal-agents-workbench'
+
+
+def bwrap_refused():
+    """Why a test that runs the OpenCode sandbox cannot run here, or '' when it can. Bubblewrap must be installed
+    and must be allowed the namespaces the sandbox asks for (--unshare-all, as payload/opencode/bin/opencode-sandbox
+    does): a container, or a kernel that restricts user namespaces, refuses them, and a test that finds the program but
+    is refused would fail instead of skipping. Tests of the sandbox skip with this reason."""
+    program = shutil.which('bwrap')
+    if not program:
+        return 'bubblewrap is not installed, so the sandbox cannot run'
+    probe = subprocess.run([program, '--unshare-all', '--die-with-parent', '--ro-bind', '/', '/', 'true'],
+                           capture_output=True, text=True, timeout=30)
+    if probe.returncode == 0:
+        return ''
+    said = (probe.stderr.strip().splitlines() or ['no message'])[0]
+    return f'bubblewrap is installed but is refused the namespaces the sandbox needs here ({said})'
 TRAPPED = ('sudo', 'apt-get', 'apt', 'snap', 'gsettings', 'systemctl', 'dconf', 'update-desktop-database',
            'batcat', 'curl', 'wget', 'gnome-extensions')
 LEGACY_BLOCK = '''# --- Terminal tools (an earlier version of this block) ---
@@ -410,7 +426,8 @@ class Preservation(Scratch):
         self.assertEqual([(p, memory_after[p][0]) for p in added if p.startswith('ai-memory/global')],
                          [('ai-memory/global', 'dir')])
         self.assertEqual([p for p in added if p.startswith('ai-memory/relay-controls/')
-                          and not p.startswith(('ai-memory/relay-controls/v3', 'ai-memory/relay-controls/legacy'))], [])
+                          and not p.startswith(('ai-memory/relay-controls/v3', 'ai-memory/relay-controls/legacy',
+                                                'ai-memory/relay-controls/v4'))], [])
         installed = snapshot(self.home)
         self.assertIn('nothing was changed', self.cli('--install').stdout)
         self.assertEqual(snapshot(self.home), installed)
@@ -635,8 +652,10 @@ class OpenCodeUpgrade(Scratch):
                                str(project), '--', str(self.home / '.local/bin/agent-pair'), 'hook'],
                               input='{}', env=env, capture_output=True, text=True, timeout=90)
 
-    @unittest.skipUnless(shutil.which('bwrap'), 'bubblewrap is not installed, so the sandbox cannot run')
     def test_a_default_upgrade_also_upgrades_an_installed_opencode(self):
+        reason = bwrap_refused()
+        if reason:
+            self.skipTest(reason)
         sandbox = self.earlier_opencode()
         out = self.cli('--install').stdout
         result = self.hook_in_the_sandbox()
@@ -1240,6 +1259,48 @@ class ClaudeHooks(unittest.TestCase):
     def test_merging_twice_changes_nothing(self):
         once = merges.claude_settings('{}', self.WANTED)
         self.assertEqual(merges.claude_settings(once, self.WANTED), once)
+
+
+class BubblewrapRefused(unittest.TestCase):
+    """The sandbox tests need bubblewrap to make the namespaces the sandbox asks for. A container refuses them, and a
+    test that finds bubblewrap but is refused fails instead of skipping: it must skip, and say why."""
+
+    def bwrap_path(self, script):
+        """A PATH whose only bwrap is this stand-in script (None: no bwrap at all)."""
+        folder = Path(tempfile.mkdtemp(prefix='bwrap-path-'))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        if script is not None:
+            (folder / 'bwrap').write_text('#!/bin/sh\n' + script)
+            (folder / 'bwrap').chmod(0o755)
+        return mock.patch.dict(os.environ, {'PATH': str(folder)})
+
+    def test_the_reason_says_which_it_is(self):
+        message = 'bwrap: No permissions to create a new namespace, likely because the kernel does not allow it'
+        with self.bwrap_path(f'echo "{message}" >&2\nexit 1\n'):
+            reason = bwrap_refused()
+        self.assertIn('installed but is refused', reason)
+        self.assertIn('No permissions to create a new namespace', reason)
+        with self.bwrap_path(None):
+            self.assertEqual(bwrap_refused(), 'bubblewrap is not installed, so the sandbox cannot run')
+        with self.bwrap_path('exit 0\n'):
+            self.assertEqual(bwrap_refused(), '')
+
+    def test_the_rule_asks_for_what_the_sandbox_asks_for(self):
+        # The probe runs bwrap with every namespace unshared, as the sandbox does, not a bare "true".
+        with self.bwrap_path('printf "%s\\n" "$@" > "$0.args"\nexit 0\n'):
+            bwrap_refused()
+            asked = Path(shutil.which('bwrap') + '.args').read_text().split()
+        self.assertIn('--unshare-all', asked)
+
+    def test_the_opencode_upgrade_test_skips_with_the_reason_when_bubblewrap_is_refused(self):
+        outcome = unittest.TestResult()
+        with self.bwrap_path('echo "bwrap: No permissions to create a new namespace" >&2\nexit 1\n'):
+            test = OpenCodeUpgrade('test_a_default_upgrade_also_upgrades_an_installed_opencode')
+            unittest.TestSuite([test]).run(outcome)
+        self.assertEqual((outcome.testsRun, outcome.failures, outcome.errors), (1, [], []))
+        (_, reason), = outcome.skipped
+        self.assertIn('installed but is refused', reason)
+        self.assertIn('No permissions to create a new namespace', reason)
 
 
 if __name__ == '__main__':

@@ -35,3 +35,13 @@ Small models forget the relay's rules in a long job. The role files let an agent
 ## Update, release v3.0.2
 
 The next release's work named above is done: a new relay of four names and writes `~/ai-memory/relay-controls/v3/four/` and keeps that path in its configuration, so a relay started earlier goes on naming the folder its brief named. A role file the owner changed is never rewritten, and a reference that could not be written shows on the relay strip. The decision itself is unchanged.
+
+## Update, release v3.0.6
+
+Version 4 of the relay gets folders of its own, rendered by the same script from `protocol/controls.py`: `v4/README.md`, and `v4/<shape>/` with a README per shape and the four files per role (`pair/` for the orchestrator and the coder, `four/` for all four roles).
+
+- **Seed or managed.** Unlike the v3 and legacy files, the v4 files are installed as `seed-or-managed`. A file still as the installer last wrote it follows the repository. A file the owner edited stays theirs and is listed under `kept`, and a rollback leaves it too.
+- **The pinned shape folder.** A version 4 relay pins `<root>/v4/<shape>` in its config when it starts, with root `AGENT_PAIR_CONTROLS_ROOT` or `~/ai-memory/relay-controls` ([v4-selection](v4-selection.md)). It writes only files missing there.
+- **OpenCode.** An OpenCode member never sees the memory. Its sealed sandbox shows the session's own read-only copy, `<relay>/controls/`, at that same path ([opencode-sealed-session](opencode-sealed-session.md)).
+
+Checked by `tests/agents/test_controls_projection.py` (classes `Version4`, `SessionCopy` and `InstalledReferences`). The decision itself is unchanged.

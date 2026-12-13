@@ -2,7 +2,7 @@ $ agent-pair --help
 exit 0
 --- stdout
 usage: agent-pair [-h]
-                  {start,join,pause,resume,skip,stop,end,cancel-shutdown,shutdown,control,status,move-relay,relay,run-agent,revive,action,new-pair-window,hook,human-context,models,colours,view,is-public,public-data} ...
+                  {start,join,pause,resume,skip,stop,end,cancel-shutdown,shutdown,protocol,control,status,move-relay,relay,run-agent,revive,action,new-pair-window,hook,human-context,models,colours,view,is-public,public-data} ...
 
 Pair two agents in one tmux window: an orchestrator directs and checks, a coder edits.
 
@@ -12,7 +12,7 @@ into the pair folder; the Relay pane pastes it into the other agent's terminal.
 Nothing is screen-scraped and the human can type into either agent at any time.
 
 positional arguments:
-  {start,join,pause,resume,skip,stop,end,cancel-shutdown,shutdown,control,status,move-relay,relay,run-agent,revive,action,new-pair-window,hook,human-context,models,colours,view,is-public,public-data}
+  {start,join,pause,resume,skip,stop,end,cancel-shutdown,shutdown,protocol,control,status,move-relay,relay,run-agent,revive,action,new-pair-window,hook,human-context,models,colours,view,is-public,public-data}
     start               Start a pair (no options: open the clickable form)
     join                Pair agents already running in tmux panes (prints the
                         relay folder); four agents: all four --ROLE-pane
@@ -26,6 +26,9 @@ positional arguments:
     shutdown            PC-wide: shut down once every pair and chain is done
                         (on), or keep the PC on (off; also cancels a running
                         countdown). No argument: print the setting
+    protocol            PC-wide: the rules new pairs and four-agent relays
+                        start under, 4 (relay protocol version 4) or legacy;
+                        saved relays keep theirs. No argument: print it
     control             Send a control to a pair (the right-click menu uses
                         this)
     status              The relay's state; inside an agent's pane, its own
@@ -58,6 +61,7 @@ exit 0
 usage: agent-pair start [-h] [--folder FOLDER] [--orchestrator ORCHESTRATOR]
                         [--coder CODER] [--task TASK] [--task-file TASK_FILE]
                         [--detached] [--shutdown-when-done]
+                        [--protocol {4,legacy}]
 
 options:
   -h, --help            show this help message and exit
@@ -71,6 +75,10 @@ options:
   --task-file TASK_FILE
   --detached            Print the pair folder instead of attaching
   --shutdown-when-done  Shut the PC down 15 minutes after PAIR-DONE
+  --protocol {4,legacy}
+                        The rules this new relay runs: 4 (relay protocol
+                        version 4) or legacy. Default: AGENT_PAIR_PROTOCOL,
+                        then the PC-wide `agent-pair protocol`, then legacy
 
 $ agent-pair join --help
 exit 0
@@ -80,6 +88,7 @@ usage: agent-pair join [-h] [--orchestrator-pane ORCHESTRATOR_PANE]
                        [--auditor-pane AUDITOR_PANE] [--coder-pane CODER_PANE]
                        [--orchestrator ORCHESTRATOR] [--coder CODER]
                        [--task TASK] [--shutdown-when-done]
+                       [--protocol {4,legacy}]
 
 options:
   -h, --help            show this help message and exit
@@ -95,6 +104,10 @@ options:
   --coder CODER         Start a new coder instead (agent:model[:effort])
   --task TASK
   --shutdown-when-done  Shut the PC down 15 minutes after PAIR-DONE
+  --protocol {4,legacy}
+                        The rules this new relay runs: 4 (relay protocol
+                        version 4) or legacy. Default: AGENT_PAIR_PROTOCOL,
+                        then the PC-wide `agent-pair protocol`, then legacy
 
 $ agent-pair pause --help
 exit 0
@@ -173,6 +186,17 @@ positional arguments:
 options:
   -h, --help  show this help message and exit
 
+$ agent-pair protocol --help
+exit 0
+--- stdout
+usage: agent-pair protocol [-h] [{4,legacy}]
+
+positional arguments:
+  {4,legacy}
+
+options:
+  -h, --help  show this help message and exit
+
 $ agent-pair control --help
 exit 0
 --- stdout
@@ -187,12 +211,13 @@ options:
   -h, --help            show this help message and exit
   --text-file TEXT_FILE
                         The answer, for answer
-  --question N          For answer (four agents, version 3): the number of the
-                        question you were shown (status --json: question.id).
-                        The answer then goes only to that question's asker, or
-                        to nobody when there is no question N. Without it, the
-                        first open question's asker gets it. Refused for a
-                        relay whose questions have no numbers
+  --question N          For answer (four agents on version 3, either shape on
+                        version 4): the number of the question you were shown
+                        (status --json: question.id). The answer then goes
+                        only to that question's asker, or to nobody when there
+                        is no question N. Without it, the first open
+                        question's asker gets it. Refused for a relay whose
+                        questions have no numbers
 
 $ agent-pair status --help
 exit 0

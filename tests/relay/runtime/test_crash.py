@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""The version 4 journal's crash boundaries and reopening, for both shapes (amendment item 5).
+
+A crash before a delivery's intent is saved leaves the mail waiting, and it is typed once after the reopen. A crash
+after the intent (just before or just after the paste) leaves it uncertain: never typed again, its lead told, later
+mail still moving. A reopen after the Workspace closed ends every open turn, holds everything until Resume, and a turn
+end from before the reopen settles nothing. Each is checked on the next event, not only by reading the state back.
+
+Run: python3 tests/relay/runtime/test_crash.py (a staged home is made for it), in seconds."""
+import json
+import unittest
+
+import runtime_harness as h
+
+h.stage_or_rerun()
+
+SHAPES = ('pair', 'four')
+WORKER = {'pair': 'coder', 'four': 'researcher'}
+
+
+class Died(BaseException):
+    """The relay process dying in the middle of a step: nothing in it catches this."""
+
+
+class Crashes(unittest.TestCase):
+    def setUp(self):
+        self.pair = h.load()
+
+    def team(self, shape, **kwargs):
+        team = h.Team(self, shape, pair=self.pair, **kwargs)
+        team.pair.codex_server = self.refuse
+        return team
+
+    @staticmethod
+    def refuse():
+        raise ConnectionRefusedError(111, 'no Codex server in a test')
+
+    def running(self, shape):
+        team = self.team(shape)
+        team.ready()
+        team.step()
+        team.take('orchestrator')
+        return team
+
+    def reopen(self, team, revived=False):
+        team.close()
+        team.open(revived=revived)
+        team.pair.codex_server = self.refuse
+
+    def request(self, team, worker, marker):
+        team.hook('orchestrator', 'Stop', last_assistant_message=f'PAIR-REQUEST {worker}\nCount the rows. {marker}')
+
+    def test_one_event_applied_twice_is_applied_once(self):
+        """The same event file read again after a crash between applying it and filing it as done."""
+        for shape in SHAPES:
+            with self.subTest(shape):
+                team = self.running(shape)
+                worker = WORKER[shape]
+                self.request(team, worker, 'MARK-ONCE')
+                path = sorted((team.directory / 'events').glob('*.json'))[-1]
+                saved = path.read_text()
+                team.step()
+                path.write_text(saved)   # the file is back, as if the archive never happened
+                team.step(2)
+                self.assertEqual(len([i for i in team.state.items.values() if 'MARK-ONCE' in i.body]), 1)
+                self.assertEqual(sum('MARK-ONCE' in t for t in team.typed(worker)), 1)
+
+    def test_a_crash_before_the_intent_leaves_the_mail_waiting(self):
+        for shape in SHAPES:
+            with self.subTest(shape):
+                team = self.running(shape)
+                worker = WORKER[shape]
+                team.busy.add(worker)
+                self.request(team, worker, 'MARK-EARLY')
+                team.step()
+                team.busy.clear()
+                chosen = team.route.v4.next_delivery
+
+                def dies(*args, **kwargs):
+                    chosen(*args, **kwargs)
+                    raise Died()
+                team.route.v4.next_delivery = dies
+                with self.assertRaises(Died):
+                    team.step()
+                self.reopen(team)
+                self.assertEqual([a for a in team.attempts(worker) if a['state'] == 'intent'], [])
+                team.step()
+                self.assertEqual(sum('MARK-EARLY' in t for t in team.typed(worker)), 1)
+                team.take(worker)   # the next event: the delivery is received and its reply moves
+                number = team.item('MARK-EARLY').number
+                team.reply(worker, f'PAIR-REPLY #{number}\nForty. MARK-EARLY-ANS')
+                team.step()
+                self.assertIn('MARK-EARLY-ANS', team.last('orchestrator'))
+
+    def test_a_crash_just_before_or_just_after_the_paste_leaves_the_delivery_uncertain(self):
+        for shape in SHAPES:
+            for pasted in (False, True):
+                with self.subTest(shape=shape, pasted=pasted):
+                    team = self.running(shape)
+                    worker = WORKER[shape]
+                    send = team.relay.send
+
+                    def dies(role, text, send=send, pasted=pasted):
+                        if pasted:
+                            send(role, text)
+                        raise Died()
+                    team.relay.send = dies
+                    self.request(team, worker, 'MARK-MID')
+                    with self.assertRaises(Died):
+                        team.step()
+                    self.reopen(team)
+                    team.step()
+                    attempt = team.attempts(worker)[-1]
+                    self.assertEqual(attempt['state'], 'uncertain')
+                    self.assertEqual(sum('MARK-MID' in t for t in team.typed(worker)), 1 if pasted else 0)
+                    team.later(60, steps=3)
+                    self.assertEqual(sum('MARK-MID' in t for t in team.typed(worker)), 1 if pasted else 0)   # never retyped
+                    told = [t for t in team.typed('orchestrator') if 'may not have arrived' in t]
+                    self.assertEqual(len(told), 1)
+                    # The next event: later mail still moves, and the uncertain one is settled by nothing.
+                    team.take('orchestrator')
+                    team.reply('orchestrator', f'PAIR-REQUEST {worker}\nAgain, fresh. MARK-NEXT')
+                    team.step()
+                    self.assertIn('MARK-NEXT', team.last(worker))
+                    team.take(worker)
+                    team.reply(worker, f'PAIR-REPLY #{team.item("MARK-NEXT").number}\nDone.')
+                    self.assertEqual((team.item('MARK-MID').state, team.item('MARK-NEXT').state), ('open', 'answered'))
+
+    def test_a_reopen_holds_everything_and_a_stale_turn_end_settles_nothing(self):
+        for shape in SHAPES:
+            with self.subTest(shape):
+                team = self.running(shape)
+                worker = WORKER[shape]
+                self.request(team, worker, 'MARK-OPEN')
+                team.step(2)
+                team.take(worker)   # the worker's relay turn runs when the window closes
+                team.step()
+                self.reopen(team, revived=True)
+                team.new()
+                team.step()
+                self.assertEqual(team.route.rec['turns'], {})
+                self.assertEqual(team.state.life, 'paused')
+                # The old agent's turn end, stamped before the reopen, arrives late.
+                team.pair.write_event(team.directory, worker, {
+                    'hook_event_name': 'Stop', 'session_id': team.session(worker),
+                    'last_assistant_message': f'PAIR-REPLY #{team.item("MARK-OPEN").number}\nForty. MARK-STALE'})
+                path = sorted((team.directory / 'events').glob('*.json'))[-1]
+                data = json.loads(path.read_text())
+                data['time'] = team.route.rec['restored'] - 5
+                path.write_text(json.dumps(data))
+                team.later(60, steps=3)
+                self.assertEqual(team.item('MARK-OPEN').state, 'open')
+                self.assertFalse(any('MARK-STALE' in t for t in team.typed('orchestrator')))
+                self.assertEqual(team.new(), [])   # nothing typed while held
+                team.relay.apply_control('resume', {})
+                team.step()
+                self.assertEqual(team.status()['mode'], 'running')
+                self.assertEqual(team.state.life, 'running')
+
+    def test_the_state_reads_back_the_same_and_acts_the_same(self):
+        for shape in SHAPES:
+            with self.subTest(shape):
+                team = self.running(shape)
+                worker = WORKER[shape]
+                self.request(team, worker, 'MARK-RT')
+                team.step(2)
+                before = team.route.encoded()
+                self.reopen(team)
+                self.assertEqual(team.route.encoded(), before)
+                team.take(worker)
+                team.reply(worker, f'PAIR-REPLY #{team.item("MARK-RT").number}\nForty. MARK-RT-ANS')
+                team.step()
+                self.assertIn('MARK-RT-ANS', team.last('orchestrator'))
+
+    def test_a_second_relay_process_cannot_open_the_journal(self):
+        team = self.running('pair')
+        from wb_relay.runtime.journal import Busy, Journal
+        with self.assertRaises(Busy):
+            Journal(team.directory, 'x')
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

@@ -38,6 +38,12 @@ from __future__ import annotations
 #   NUMBERED_QUESTIONS: whether its questions to the human have numbers an answer can name (version 3 only).
 #   Without a relay (CLI, menu): partner(role), member_state(role, status), status_notes(status), control_rows(status),
 #   launch_brief(config, role) (the system prompt of a member the relay starts or restarts; None: the pair brief).
+#   A delivery strategy (OWNS_DELIVERY true: protocol 4, wb_relay.runtime.adapter.Route4) is chosen once when the relay
+#   starts and owns its delivery outright. The runtime gives it each hook event first, handle(event) -> taken (False
+#   leaves an agent that exited or quit, and the start of one it restarted, to the runtime), each loop step,
+#   step(events, done), which runs only the strategy's timers and calls the shared parts itself, and each crash restart,
+#   restarted(role, was_working). The legacy prompt matching, retries, requeues, check-ins and quiet nudge never run for
+#   it. Every other policy keeps OWNS_DELIVERY false and is driven exactly as before.
 #
 # The pair's policy keeps every rule the pair had (ball, rounds, held and urgent messages, PAIR-SEND/NOW/WAIT/ASK/STUCK,
 # a leading WAIT rejected, a final quoted '> PAIR-DONE' accepted). The four-agent policy (FourRoute, below) is the
@@ -49,6 +55,7 @@ class RelayView:
     """What a policy sees of the runtime: its state read through on every use (the runtime or a test may replace a
     whole table), and the runtime's own actions."""
     NUMBERED_QUESTIONS = False  # A pair's and a version 2 four's only asker is the orchestrator, with no numbers.
+    OWNS_DELIVERY = False  # A legacy policy: the runtime's own delivery, retries and timers serve it.
 
     def __init__(self, relay):
         self.relay = relay

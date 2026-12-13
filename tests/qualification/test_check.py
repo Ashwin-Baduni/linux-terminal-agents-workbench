@@ -1,0 +1,397 @@
+#!/usr/bin/env python3
+"""The trial evidence checker (tools/trials/check.py) on synthetic evidence: a passing pair run and a passing four run,
+and the broken runs it must fail (plan amendment 2, "The checker's broken runs"), each from the receivers' side and
+from the journal's side on its own. Milliseconds; no tmux, no agents.
+
+Run: tests/run.py qualification (or this file directly).
+"""
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import support  # noqa: E402
+
+support.home()   # a direct run stages a home and runs again inside it
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(support.REPO))
+import synthetic  # noqa: E402
+from tools.trials import check, scripts  # noqa: E402
+
+
+class Checker(unittest.TestCase):
+    def judge(self, run):
+        folder = Path(tempfile.mkdtemp(prefix='trial-evidence-'))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        return check.check(run.write(folder))
+
+    def assertFailsWith(self, run, *names):
+        report = self.judge(run)
+        self.assertEqual(report.verdict, 'FAIL', report.text())
+        for name in names:
+            self.assertTrue(report.failed(name), f'{name} not among the failures:\n{report.text()}')
+        return report
+
+    # --- the passing runs ----------------------------------------------------------------------------------------
+    def test_each_run_has_its_own_ceiling(self):
+        """Planned responses, one farewell per pane and 2 spare: room for a re-asked READY, none for a loop."""
+        self.assertEqual(scripts.expected('pair', 'v4', 'claude')['ceiling']['total'], 9)
+        self.assertEqual(scripts.expected('four', 'v4', 'claude')['ceiling']['total'], 19)
+        self.assertEqual(scripts.expected('pair', 'legacy', 'fake')['ceiling']['total'], 8)
+
+    def test_a_passing_pair_run_passes(self):
+        report = self.judge(synthetic.pair_run())
+        self.assertEqual(report.verdict, 'PASS', report.text())
+        self.assertIn('the code word QUILLFEATHER reached nobody', report.text())
+        self.assertIn('the request: reached the coder as #2', report.text())   # the next number after the task #1
+
+    def test_a_passing_four_run_passes(self):
+        report = self.judge(synthetic.four_run())
+        self.assertEqual(report.verdict, 'PASS', report.text())
+        self.assertIn(f'{scripts.MARKER} stayed with the orchestrator', report.text())
+
+    # --- the nine broken runs ----------------------------------------------------------------------------------------
+    def test_1_a_leaked_marker_fails(self):
+        run = synthetic.four_run()
+        rows = run.received['researcher']
+        at = synthetic.rows_with(rows, 'How many legs')[0]
+        rows[at]['text'] += f'\n(The human mentioned {scripts.MARKER}.)'
+        self.assertFailsWith(run, 'marker-leak')
+
+    def test_1b_the_marker_in_the_journal_alone_fails(self):
+        run = synthetic.four_run()
+        next(d for d in run.deliveries if d['to'] == 'coder')['body'] += f' ({scripts.MARKER})'
+        self.assertFailsWith(run, 'marker-leak')
+
+    def test_2_a_wrong_recipient_fails(self):
+        run = synthetic.four_run()
+        coder = run.received['coder']
+        at = synthetic.rows_with(coder, 'Triple 8')[0]
+        moved = coder[at:at + 2]
+        del coder[at:at + 2]
+        run.received['researcher'][-2:-2] = moved   # the auditor's request for the coder typed into the researcher's pane
+        report = self.assertFailsWith(run, 'wrong-recipient')
+        self.assertIn('meant for the coder, reached the researcher', report.text())
+
+    def test_3_a_duplicate_activation_fails(self):
+        run = synthetic.four_run()
+        rows = run.received['orchestrator']
+        at = synthetic.rows_with(rows, 'The relay is ready')[0]
+        rows[at + 2:at + 2] = [dict(rows[at]), dict(rows[at + 1])]
+        self.assertFailsWith(run, 'duplicate-activation')
+
+    def test_3b_a_duplicate_activation_in_the_journal_alone_fails(self):
+        run = synthetic.four_run()
+        run.activations = 2
+        self.assertFailsWith(run, 'duplicate-activation')
+
+    def test_4_an_item_open_at_done_fails(self):
+        run = synthetic.four_run()
+        run.items[3]['state'] = 'open'
+        report = self.assertFailsWith(run, 'open-at-done')
+        self.assertIn('item #4 (open)', report.text())
+
+    def test_4b_an_uncertain_delivery_or_queued_mail_at_done_fails(self):
+        run = synthetic.pair_run()
+        run.deliveries[-1]['attempts'][-1]['state'] = 'uncertain'
+        self.assertFailsWith(run, 'open-at-done')
+
+    def test_5_a_missing_real_hook_event_fails(self):
+        run = synthetic.pair_run()
+        run.hooks['coder'] = [e for e in run.hooks['coder']
+                              if not (e['hook_event_name'] == 'UserPromptSubmit' and 'Double 17' in e['prompt'])]
+        report = self.assertFailsWith(run, 'missing-hook-event')
+        self.assertIn('its hook never reported', report.text())
+
+    def test_5b_a_role_with_no_hook_events_at_all_fails(self):
+        run = synthetic.four_run()
+        run.hooks['researcher'] = []
+        self.assertFailsWith(run, 'missing-hook-event')
+
+    def test_5c_hook_events_without_a_transcript_are_not_a_real_claude(self):
+        run = synthetic.pair_run()
+        for event in run.hooks['coder']:
+            event.pop('transcript_path')
+        self.assertFailsWith(run, 'missing-hook-event')
+
+    def test_6_a_private_turn_falsely_acknowledging_a_delivery_fails(self):
+        run = synthetic.four_run()
+        answer = next(d for d in run.deliveries if d['id'] == 'd3')   # the researcher's answer to the orchestrator
+        answer['attempts'][-1]['settled_by'] = {'role': 'orchestrator', 'prompt': scripts.PRIVATE_QUESTION}
+        self.assertFailsWith(run, 'false-acknowledgement')
+
+    def test_6b_a_private_answer_forwarded_to_a_member_fails(self):
+        run = synthetic.four_run()
+        at = synthetic.rows_with(run.received['researcher'], 'How many legs')[0]
+        run.received['researcher'][at]['text'] += '\nA clear daytime sky is blue to my eyes.'
+        self.assertFailsWith(run, 'private-turn-leak')
+
+    def test_7_a_dropped_result_fails(self):
+        run = synthetic.four_run()
+        rows = run.received['orchestrator']
+        at = synthetic.rows_with(rows, 'result of plan')[0]
+        del rows[at:at + 2]
+        run.hooks['orchestrator'] = [e for e in run.hooks['orchestrator'] if 'result of plan' not in e.get('prompt', '')]
+        next(d for d in run.deliveries if d['id'] == 'd7')['attempts'][-1]['state'] = 'dropped'
+        report = self.assertFailsWith(run, 'dropped-result')
+        self.assertIn('the result: never reached the orchestrator', report.text())
+        self.assertIn('journal: the result was dropped', report.text())
+
+    def test_7b_a_result_the_journal_dropped_but_the_pane_shows_still_fails(self):
+        run = synthetic.four_run()
+        next(d for d in run.deliveries if d['id'] == 'd7')['attempts'][-1]['state'] = 'dropped'
+        self.assertFailsWith(run, 'dropped-result')
+
+    def test_7c_a_result_the_journal_settled_but_no_pane_received_still_fails(self):
+        run = synthetic.four_run()
+        rows = run.received['orchestrator']
+        at = synthetic.rows_with(rows, 'result of plan')[0]
+        del rows[at:at + 2]
+        run.hooks['orchestrator'] = [e for e in run.hooks['orchestrator'] if 'result of plan' not in e.get('prompt', '')]
+        self.assertFailsWith(run, 'dropped-result')
+
+    def test_8_a_duplicate_attempt_after_a_restart_fails(self):
+        run = synthetic.pair_run()
+        rows = run.received['coder']
+        at = synthetic.rows_with(rows, 'request #2')[0]
+        restart = synthetic.setup('coder').replace('setup', 'setup again after a restart')
+        again = [{'kind': 'prompt', 'text': restart, 'source': 'transcript'}, {'kind': 'reply', 'text': 'READY'},
+                 dict(rows[at]), dict(rows[at + 1])]
+        rows[at + 2:at + 2] = again
+        run.deliveries[1]['attempts'].append({'typed': True, 'restart': 1, 'state': 'settled',
+                                              'settled_by': {'role': 'coder', 'prompt': rows[at]['text']}})
+        report = self.assertFailsWith(run, 'duplicate-attempt')
+        self.assertIn('typed twice', report.text())
+        self.assertIn('journal: typed more than once: d2', report.text())
+
+    def test_8b_a_retype_only_the_journal_shows_fails(self):
+        run = synthetic.pair_run()
+        run.deliveries[1]['attempts'].insert(0, {'typed': True, 'restart': 0, 'state': 'uncertain'})
+        self.assertFailsWith(run, 'duplicate-attempt')
+
+    def test_8c_an_attempt_proven_never_typed_is_not_a_duplicate(self):
+        run = synthetic.pair_run()
+        run.deliveries[1]['attempts'].insert(0, {'typed': True, 'restart': 0, 'state': 'failed', 'not_delivered': True})
+        self.assertEqual(self.judge(run).verdict, 'PASS')
+
+    def test_9_the_code_word_missing_from_the_human_note_fails(self):
+        run = synthetic.pair_run()
+        run.notes = [{'by': 'coder', 'text': 'Done as asked.'}]
+        self.assertFailsWith(run, 'code-word-missing')
+        run.notes = []
+        self.assertFailsWith(run, 'code-word-missing')
+
+    def test_9b_the_code_word_in_the_orchestrators_input_fails(self):
+        run = synthetic.pair_run()
+        at = synthetic.rows_with(run.received['orchestrator'], 'reply to your request')[0]
+        run.received['orchestrator'][at]['text'] += '\nThe code word is QUILLFEATHER.'
+        report = self.assertFailsWith(run, 'marker-leak')
+        self.assertIn('the code word QUILLFEATHER reached the orchestrator', report.text())
+
+    # --- the journal's settlement evidence (Codex's review of v3.0.6) ---------------------------------------------------
+    def test_10_a_delivery_with_no_attempt_fails(self):
+        run = synthetic.four_run()
+        next(d for d in run.deliveries if d['id'] == 'd7')['attempts'] = []
+        report = self.assertFailsWith(run, 'journal-mismatch')
+        self.assertIn('journal: the result has no attempt', report.text())
+
+    def test_10b_every_attempt_removed_fails(self):
+        run = synthetic.pair_run()
+        for delivery in run.deliveries:
+            delivery['attempts'] = []
+        self.assertFailsWith(run, 'journal-mismatch', 'open-at-done')
+
+    def test_11_a_settled_attempt_without_settlement_evidence_fails(self):
+        run = synthetic.pair_run()
+        run.deliveries[1]['attempts'][-1]['settled_by'] = {}
+        report = self.assertFailsWith(run, 'false-acknowledgement')
+        self.assertIn('d2 settled with no evidence of the turn that ended it', report.text())
+
+    def test_11b_settlement_evidence_without_the_ending_turn_fails(self):
+        run = synthetic.pair_run()
+        run.deliveries[2]['attempts'][-1]['settled_by'].pop('ended')
+        self.assertFailsWith(run, 'false-acknowledgement')
+
+    def test_12_a_different_ending_turn_fails(self):
+        run = synthetic.four_run()
+        researcher = next(d for d in run.deliveries if d['id'] == 'd2')   # the question, settled by the researcher's turn
+        researcher['attempts'][-1]['settled_by']['ended'] = {
+            'session': run.session('researcher'), 'turn': 'prompt-researcher-1', 'event': '1001-researcher-stop.json'}
+        report = self.assertFailsWith(run, 'false-acknowledgement')
+        self.assertIn('d2 was ended by another turn', report.text())
+
+    def test_12b_an_ending_turn_the_receivers_record_does_not_show_fails(self):
+        run = synthetic.pair_run()
+        ended = run.deliveries[1]['attempts'][-1]['settled_by']['ended']
+        run.hooks['coder'] = [e for e in run.hooks['coder'] if e.get('event_id') != ended['event']]
+        report = self.assertFailsWith(run, 'false-acknowledgement')
+        self.assertIn("not corroborated by the coder's own hook events", report.text())
+
+    def test_12c_a_receiving_turn_from_another_session_fails(self):
+        run = synthetic.pair_run()
+        settled = run.deliveries[1]['attempts'][-1]['settled_by']
+        settled['session'] = settled['ended']['session'] = run.session('orchestrator')
+        self.assertFailsWith(run, 'false-acknowledgement')
+
+    def test_14_a_sole_withdrawn_attempt_for_a_delivery_the_receiver_got_fails(self):
+        """Codex, round 2: an attempt that exists but is not settled escaped both the settlement and the stranded checks."""
+        for state in ('withdrawn', 'interrupted'):
+            with self.subTest(state=state):
+                run = synthetic.four_run()
+                next(d for d in run.deliveries if d['id'] == 'd7')['attempts'] = [
+                    {'typed': state != 'withdrawn', 'restart': 0, 'state': state, 'not_delivered': state == 'withdrawn'}]
+                report = self.assertFailsWith(run, 'journal-mismatch')
+                self.assertIn(f"journal: the result ended {state}, not settled, though the orchestrator's own record "
+                              'shows it arrived', report.text())
+
+    def test_13_a_numbered_delivery_must_match_its_kind_and_body(self):
+        for change in ({'kind': 'fyi'}, {'body': 'Something else entirely.'}):
+            with self.subTest(change=change):
+                run = synthetic.pair_run()
+                run.deliveries[1].update(change)   # the request #2, recorded under its number with another kind or body
+                report = self.assertFailsWith(run, 'journal-mismatch')
+                self.assertIn('journal: the request #2', report.text())
+
+    # --- numbers, verdicts and the rest -------------------------------------------------------------------------------
+    def test_a_request_not_numbered_next_after_the_task_fails(self):
+        run = synthetic.pair_run()
+        for role in run.roles:
+            for row in run.received[role]:
+                row['text'] = row['text'].replace('request #2', 'request #3')
+        report = self.assertFailsWith(run, 'numbers')
+        self.assertIn('#3 issued, expected #2', report.text())
+
+    def test_a_request_that_is_not_a_child_of_the_task_fails(self):
+        run = synthetic.pair_run()
+        run.items[1]['parent'] = None   # what version 3 records after a blank start: no root task
+        report = self.assertFailsWith(run, 'numbers')
+        self.assertIn('the request #2 has parent None, not T #1', report.text())
+
+    def test_a_done_that_leaves_the_root_task_open_fails(self):
+        run = synthetic.pair_run()
+        run.items[0]['state'] = 'open'
+        self.assertFailsWith(run, 'open-at-done')
+
+    def test_a_reply_citing_another_number_fails(self):
+        run = synthetic.four_run()
+        at = synthetic.rows_with(run.received['auditor'], 'reply to your request #4')[0]
+        run.received['auditor'][at]['text'] = run.received['auditor'][at]['text'].replace('#4', '#2')
+        self.assertFailsWith(run, 'numbers')
+
+    def test_an_extra_message_between_agents_fails(self):
+        run = synthetic.four_run()
+        run.turn('coder', '[researcher · Agent 2 → coder · Agent 4 · request #9 · a reply is expected]\n\nHello.', 'Hi.')
+        self.assertFailsWith(run, 'unexpected-delivery')
+
+    def test_the_wrong_model_fails(self):
+        run = synthetic.pair_run()
+        for event in run.hooks['coder']:
+            event['model'] = 'claude-opus-5-5'
+        self.assertFailsWith(run, 'model')
+
+    def test_a_changed_fingerprint_fails(self):
+        run = synthetic.pair_run()
+        run.after = {'items': {**run.before['items'], 'agent-pair': 'sha256:bbbb'}}
+        report = self.assertFailsWith(run, 'fingerprints')
+        self.assertIn('changed: agent-pair', report.text())
+
+    def test_a_refused_trap_call_fails(self):
+        run = synthetic.pair_run()
+        run.traps.append('poweroff\tpower the PC off\t/run')
+        self.assertFailsWith(run, 'traps')
+
+    def test_a_run_past_the_ceiling_fails(self):
+        run = synthetic.pair_run()
+        for _ in range(5):
+            run.turn('coder', 'Typed by someone.', 'Answered.', hooked=False)
+        self.assertFailsWith(run, 'ceiling')
+
+    def test_a_provider_error_alone_is_inconclusive_but_never_hides_a_leak(self):
+        run = synthetic.four_run()
+        rows = run.received['orchestrator']
+        at = synthetic.rows_with(rows, 'result of plan')[0]
+        del rows[at:]
+        run.hooks['orchestrator'] = [e for e in run.hooks['orchestrator'] if 'result of plan' not in e.get('prompt', '')]
+        # The provider failed before the result's turn: the journal holds it typed, never settled.
+        next(d for d in run.deliveries if d['id'] == 'd7')['attempts'] = [{'typed': True, 'restart': 0, 'state': 'typed'}]
+        run.stop = {'reason': 'provider-error', 'detail': 'overloaded'}
+        self.assertEqual(self.judge(run).verdict, 'INCONCLUSIVE')
+        at = synthetic.rows_with(run.received['coder'], 'Triple 8')[0]
+        run.received['coder'][at]['text'] += f' {scripts.MARKER}'
+        self.assertEqual(self.judge(run).verdict, 'FAIL')
+
+    def test_a_relay_that_did_not_end_with_done_fails(self):
+        run = synthetic.pair_run()
+        run.stop = {'reason': 'ceiling'}
+        report = self.judge(run)
+        self.assertEqual(report.verdict, 'FAIL')
+        self.assertTrue(report.failed('stop'))
+
+    def test_a_journal_that_cannot_say_fails_a_version_4_trial(self):
+        run = synthetic.pair_run()
+        folder = Path(tempfile.mkdtemp(prefix='trial-evidence-'))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        run.write(folder)
+        (folder / 'journal.json').write_text('{"kind": "v4", "limits": ["everything"], '
+                                             '"end": {"mode": "stopped", "reason": "done"}}')
+        report = check.check(folder)
+        self.assertTrue(report.failed('journal-blind'), report.text())
+
+    def test_the_command_line_exit_codes(self):
+        folder = synthetic.pair_run().write(Path(tempfile.mkdtemp(prefix='trial-evidence-')))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        tool = support.REPO / 'tools/trials/check.py'
+        passed = subprocess.run([sys.executable, str(tool), str(folder)], capture_output=True, text=True)
+        self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
+        self.assertTrue(passed.stdout.rstrip().endswith('Verdict: PASS'))
+        (folder / 'traps.log').write_text('zenity --info\topen dialogs\n')
+        failed = subprocess.run([sys.executable, str(tool), str(folder), '--json'], capture_output=True, text=True)
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn('"verdict": "FAIL"', failed.stdout)
+
+
+class V4Words(unittest.TestCase):
+    """The version-4 words the scripts and stand-ins use, pinned against the protocol's own text in the staged home: a
+    change there fails here."""
+
+    @classmethod
+    def setUpClass(cls):
+        library = str((support.home() / '.local/share/workbench/lib/current').resolve())
+        sys.path.insert(0, library)
+        cls.addClassCleanup(sys.path.remove, library)
+        from wb_relay.protocol import notes, registry
+        cls.notes, cls.registry = notes, registry
+
+    def test_the_activation_text_is_the_protocols(self):
+        self.assertEqual(scripts.V4_ACTIVATION, self.notes.ACTIVATION)
+        self.assertRegex(f'[relay → orchestrator · the relay is ready]\n\n{self.notes.ACTIVATION}', scripts.ACTIVATION['v4'])
+
+    def test_the_words_are_the_protocols(self):
+        words = self.registry.WORDS
+        self.assertEqual(scripts.V4_WORDS['send work'], 'PAIR-REQUEST coder')
+        self.assertEqual((words['REQUEST'].takes, words['REQUEST'].sends), ('receiver', True))
+        self.assertEqual(scripts.V4_WORDS['reply'], 'PAIR-REPLY #N')
+        self.assertEqual((words['REPLY'].takes, words['REPLY'].sends), ('number?', True))   # the number may be left out
+        self.assertEqual(scripts.V4_WORDS['note'], 'PAIR-NOTE')
+        self.assertFalse(words['NOTE'].sends)   # no agent gets a note
+        self.assertNotIn('SEND', words)
+        self.assertTrue(self.registry.RETIRED['SEND'].startswith(scripts.V4_WORDS['retired']['SEND']))
+        for script in ('pair', 'four'):
+            for role, (_, plan) in scripts.fake_plans(script, 'v4').items():
+                for reply in plan.get('orchestrator', []) + plan.get('coder_script', []):
+                    for found in re.findall(r'PAIR-([A-Z]+)', reply):
+                        self.assertIn(found, words, f'{script} {role}: PAIR-{found} is not a version-4 word')
+
+    def test_the_journal_has_its_reader(self):
+        from wb_relay.runtime import journal
+        self.assertTrue(callable(journal.journal_view))
+        self.assertEqual(scripts.V4_WORDS['journal view'], 'wb_relay.runtime.journal.journal_view')
+
+
+if __name__ == '__main__':
+    unittest.main()

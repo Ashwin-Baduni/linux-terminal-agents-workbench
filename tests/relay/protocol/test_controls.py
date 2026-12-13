@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""The texts of version 4 for every role of every topology: briefs (short cores, the same for every model), the
+relay line under a delivery, the reminder after a compaction, the hidden line on the human's words, and the reference
+files. Run: tests/run.py protocol, or this file directly."""
+import re
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import protocol_harness as h  # noqa: E402
+
+h.stage_or_rerun()
+BRIEF_WORDS = 320  # today's four-agent briefs are 620 to 775 words; a short core is the design
+
+
+SANDBOXED_WORDS = 480  # the core and the sandbox note together
+
+
+def brief(shape, role, **options):
+    """The brief, given the shape's reference folder (<root>/v4/<shape>), as the relay pins it at start."""
+    topo = h.topology.get(shape)
+    members = h.topology.members(topo)
+    return topo, h.controls.brief(topo, role, members, '/home/you/project', '/home/you/.local/bin/agent-pair status',
+                                  f'{h.FOLDER}/v4/{shape}', {r: 'Claude' for r in topo.order}, **options)
+
+
+def every_role():
+    for shape in h.SHAPES:
+        for role in h.topology.get(shape).order:
+            yield shape, role
+
+
+class Briefs(unittest.TestCase):
+    def test_each_brief_is_a_short_core_naming_its_own_pane(self):
+        for shape, role in every_role():
+            topo, text = brief(shape, role)
+            name = h.topology.members(topo)[role]
+            with self.subTest(shape=shape, role=role):
+                self.assertLessEqual(len(text.split()), BRIEF_WORDS)
+                self.assertIn(f'{name} (Claude): {role} ← you', text)
+                self.assertIn(f'{h.FOLDER}/v4/{shape}/{role}/2-your-words.md', text)
+                self.assertEqual(text.count('/v4/'), 1, 'the shape folder is named once, never a folder below it twice')
+                self.assertIn('PAIR-NOTHING', text)
+                self.assertIn('your answer stays with them', text)
+                self.assertTrue(text.endswith('Reply READY.'))
+
+    def test_a_brief_names_only_words_its_role_has(self):
+        for shape, role in every_role():
+            topo, text = brief(shape, role)
+            usable = {w.name for w in h.registry.usable(topo, role)}
+            named = set(re.findall(r'PAIR-([A-Z]+)', text))
+            self.assertLessEqual(named, usable, (shape, role))
+
+    def test_the_handshake_is_short_names_the_role_and_asks_for_ready(self):
+        """The text typed to a member whose full brief is its system prompt."""
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            text = h.controls.handshake(topo, role)
+            with self.subTest(shape=shape, role=role):
+                self.assertLessEqual(len(text.split()), 40)
+                self.assertIn(f'the {role.upper()}', text)
+                self.assertIn(topo.count_word, text)
+                self.assertTrue(text.endswith('Reply READY.'))
+                usable = {w.name for w in h.registry.usable(topo, role)}
+                self.assertLessEqual(set(re.findall(r'PAIR-([A-Z]+)', text)), usable)
+
+    def test_the_worked_example_in_a_brief_reads_without_fault(self):
+        for shape, role in every_role():
+            topo, text = brief(shape, role)
+            blocks = re.findall(r'((?:\n  PAIR-[^\n]*)(?:\n  [^\n]*)*)', text)
+            self.assertTrue(blocks, (shape, role))
+            for block in blocks:  # the receiver it names is a partner of this role, and PAIR-REPLY names none
+                reply = '\n'.join(line[2:] for line in block.strip('\n').splitlines())
+                reading = h.grammar.read(reply, topo, role, h.topology.members(topo))
+                self.assertEqual((reading.faults, len(reading.parts)), ([], 1), (shape, role, reply))
+
+
+class Sandboxed(unittest.TestCase):
+    """A member that runs sandboxed (an OpenCode agent) asks for what lies outside its folder with a NEED: line; the
+    members linked to it learn to answer one. The notes follow the legacy pair's (pair_text.SANDBOX_SELF, _OTHER)."""
+
+    def test_by_default_no_brief_mentions_a_sandbox_and_none_changes(self):
+        for shape, role in every_role():
+            _, text = brief(shape, role)
+            self.assertEqual(brief(shape, role, sandboxed=frozenset())[1], text, (shape, role))
+            self.assertNotIn('sandbox', text.lower(), (shape, role))
+
+    def test_a_sandboxed_member_learns_its_limits_and_whom_it_asks(self):
+        for shape, role in every_role():
+            topo, text = brief(shape, role, sandboxed=frozenset({role}))
+            helper = topo.partners(role)[0]
+            pane = h.topology.members(topo)[helper]
+            with self.subTest(shape=shape, role=role):
+                self.assertIn('You run inside a sandbox. You can read and write only /home/you/project', text)
+                self.assertIn(f'end your message to the {helper} with a line starting `NEED:`', text)
+                self.assertIn(f'The {helper} ({pane}) has full access and will answer.', text)
+                self.assertTrue(text.endswith('Reply READY.'))
+                self.assertLessEqual(len(text.split()), SANDBOXED_WORDS)
+
+    def test_the_members_linked_to_a_sandboxed_one_learn_to_answer_its_need_lines(self):
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            pane = h.topology.members(topo)[role]
+            for other in topo.order:
+                if other == role:
+                    continue
+                _, text = brief(shape, other, sandboxed=frozenset({role}))
+                with self.subTest(shape=shape, sandboxed=role, reader=other):
+                    if topo.linked(other, role):
+                        self.assertIn(f'The {role} ({pane}) runs inside a sandbox', text)
+                        self.assertIn('A line starting `NEED:`', text)
+                        self.assertIn('say why', text)
+                        self.assertLessEqual(len(text.split()), SANDBOXED_WORDS)
+                    else:
+                        self.assertNotIn('sandbox', text.lower())
+
+    def test_with_every_partner_sandboxed_the_need_line_goes_to_the_human(self):
+        for shape in h.SHAPES:
+            topo = h.topology.get(shape)
+            everyone = frozenset(topo.order)
+            for role in topo.order:
+                _, text = brief(shape, role, sandboxed=everyone)
+                self.assertIn('PAIR-NOTE', text, (shape, role))
+                self.assertIn('the human answers', text, (shape, role))
+                self.assertNotIn('runs inside a sandbox', text, (shape, role))  # nobody here can help another
+
+    def test_two_sandboxed_partners_are_named_in_one_note(self):
+        _, text = brief('four', 'orchestrator', sandboxed=frozenset({'researcher', 'auditor'}))
+        self.assertIn('The researcher (Agent 2) and the auditor (Agent 3) run inside a sandbox', text)
+        self.assertEqual(text.count('inside a sandbox'), 1)
+
+    def test_a_sandboxed_brief_names_only_words_its_role_has(self):
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            usable = {w.name for w in h.registry.usable(topo, role)}
+            for sandboxed in (frozenset({role}), frozenset(topo.partners(role)), frozenset(topo.order)):
+                _, text = brief(shape, role, sandboxed=sandboxed)
+                self.assertLessEqual(set(re.findall(r'PAIR-([A-Z]+)', text)), usable, (shape, role, sandboxed))
+
+
+class Lines(unittest.TestCase):
+    def test_the_relay_line_says_what_closes_the_item_short_for_big_models(self):
+        for shape in h.SHAPES:
+            topo = h.topology.get(shape)
+            lead, leaf = topo.lead(topo.leaves[-1]), topo.leaves[-1]
+            for big in (True, False):
+                team = h.Team(shape)
+                team.say(lead, f'PAIR-REQUEST {leaf}\nRun the export. MARK-R')
+                text = team.got(leaf, big=big)
+                number = team.item('MARK-R').number
+                line = text.split(f'[relay → {leaf}] ')[-1]
+                self.assertTrue(line.startswith(f'Finished #{number}? Put PAIR-REPLY #{number} on its own line'), line)
+                self.assertEqual('Progress for' in line, not big, (shape, big))
+
+    def test_the_reminder_after_a_compaction_names_what_is_held_when_it_is_typed(self):
+        for shape in h.SHAPES:
+            topo = h.topology.get(shape)
+            leaf = topo.leaves[-1]
+            lead = topo.lead(leaf)
+            team = h.Team(shape)
+            team.say(lead, f'PAIR-REQUEST {leaf}\nJob A. MARK-A')
+            team.got(leaf)
+            team.relay.compacted(leaf, team.now, mid_turn=True)
+            team.say(leaf, 'Job A done.')
+            team.say(lead, f'PAIR-REQUEST {leaf}\nJob B. MARK-B')
+            text = team.got(leaf)
+            self.assertIn(f"You hold: #{team.item('MARK-B').number}.", text, shape)
+            self.assertIn(f'{h.FOLDER}/v4/{shape}/{leaf}', text)
+
+    def test_the_hidden_line_says_how_something_is_passed_on(self):
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            line = h.notes.human_line(topo, role)
+            self.assertIn('Your answer stays with them', line)
+            self.assertIn(f'PAIR-FYI {topo.partners(role)[0]}', line, (shape, role))
+
+
+class Files(unittest.TestCase):
+    def test_every_role_of_every_topology_has_its_four_files(self):
+        for shape in h.SHAPES:
+            topo = h.topology.get(shape)
+            files = h.controls.files(topo)
+            self.assertEqual(set(files), {'README.md'} | {f'{r}/{n}' for r in topo.order for n in h.controls.FILES})
+
+    def test_the_legal_examples_in_the_files_read_without_fault_and_the_illegal_ones_are_marked(self):
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            text = h.controls.files(topo)[f'{role}/2-your-words.md']
+            for wrong, example in re.findall(r'(Not like this[^\n]*\n)?```\n(.*?)\n```', text, re.S):
+                if wrong or 'PAIR-PAUSE' in example:
+                    continue
+                reading = h.grammar.read(example, topo, role, h.topology.members(topo))
+                self.assertEqual(reading.faults, [], (shape, role, example))
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

@@ -49,7 +49,7 @@ class Repository(unittest.TestCase):
         self.assertEqual(sorted(listed), files)
         generated = sorted(path for path, entry in listed.items() if entry['origin'] == 'generated')
         self.assertEqual(generated, sorted(RENDERED))
-        self.assertEqual(len(generated), 20)
+        self.assertEqual(len(generated), 47)  # v3 four 17, legacy pair 3, v4: README, pair 9, four 17
 
     def test_flagged_words_are_shown_for_review_only(self):
         for path in checks.walk(REPO)[0]:

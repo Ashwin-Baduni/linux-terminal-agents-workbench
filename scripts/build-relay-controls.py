@@ -14,14 +14,23 @@ What it renders (installed under ~/ai-memory/relay-controls/):
   v3/README.md                        a short index of version 3, with paths relative to it
   legacy/pair/<role>/1-brief.md       the two-agent relay's brief: setup_text() of payload/agents/bin/agent-pair with
                                        sample values, labelled legacy
+  v4/README.md                        a short index of version 4, with paths relative to it
+  v4/<shape>/README.md, v4/<shape>/<role>/*.md
+                                      the relay protocol, version 4, for both shapes (pair, four): controls.files(topology)
+                                      of wb_relay.protocol, byte for byte the files a session shows its members
 
-Both programs are loaded from this checkout, never from an installed copy. Nothing is written outside the output
+Everything is loaded from this checkout, never from an installed copy. Nothing is written outside the output
 folder: the relay's own writer (controls.write) is never called, and no bytecode cache is left beside the sources.
 A file the render no longer produces is reported, never deleted.
+
+render_session(shape, dest) is the same version 4 render for one session: the public files of one shape, written
+read-only into a folder of that session, before any member starts (the OpenCode sandbox shows that folder, read-only,
+at the path the member's brief names; see payload/opencode/bin/opencode-sandbox).
 """
 import argparse
 import ast
 import contextlib
+import importlib
 import importlib.machinery
 import importlib.util
 import os
@@ -34,6 +43,8 @@ CONTROLS = REPO / 'payload/agents/v3/controls.py'
 PAIR = REPO / 'payload/agents/bin/agent-pair'
 LIB = REPO / 'payload/agents/lib'
 PALETTE = REPO / 'payload/workspace/palette.py'
+# The shapes version 4 serves. The protocol also knows a synthetic topology for its own tests; it has no reference files.
+V4_SHAPES = ('pair', 'four')
 
 # Sample values for what differs from relay to relay. Portable forms only: the rendered files are public, so they
 # never carry the home folder of the machine that built them.
@@ -45,6 +56,8 @@ SAMPLE_TASK = '<the task>'
 PAIR_STAMP = ("Two-agent relay (pair), legacy brief · rendered from agent-pair's setup_text() by "
               'scripts/build-relay-controls.py · do not edit by hand')
 INDEX_STAMP = 'Relay, version 3 · index rendered from v3/controls.py by scripts/build-relay-controls.py · do not edit by hand'
+V4_INDEX_STAMP = ('Relay, version 4 · index rendered from protocol/controls.py by scripts/build-relay-controls.py · '
+                  'do not edit by hand')
 
 
 def v3_index(controls):
@@ -56,6 +69,22 @@ def v3_index(controls):
         'what each file holds. Each role has a folder of its own, and an agent opens only its own:', '',
         '| Role | Folder |', '|---|---|', *rows, '',
         'The two-agent relay has no reference folder of its own: its brief, word for word, is in `../legacy/pair/`.',
+    ]) + '\n'
+
+
+def v4_index(protocol, topology):
+    """v4/README.md: where the version 4 files are, every path relative to this file."""
+    rows = [f'| The {topology.get(shape).count_word}-agent relay | `{shape}/` | {", ".join(topology.get(shape).order)} |'
+            for shape in V4_SHAPES]
+    names = [f'`{name}`' for name in protocol.FILES]
+    return '\n'.join([
+        '# Relay controls, version 4', '', V4_INDEX_STAMP, '',
+        'Both relay shapes keep their reference files for version 4 in a folder of their own. Each shape\'s README says '
+        'what its folder holds. Each role has a folder of its own, and an agent opens only its own:', '',
+        '| Shape | Folder | Roles |', '|---|---|---|', *rows, '',
+        f'Every role folder holds the same four files: {", ".join(names[:-1])} and {names[-1]}.', '',
+        'Relays of an earlier version keep their own folders: `../v3/` for the four agents and `../legacy/pair/` for the '
+        'two-agent relay\'s brief.',
     ]) + '\n'
 
 
@@ -137,6 +166,27 @@ def load_pair(path=PAIR):
     return Relay([program, *package])
 
 
+def load_protocol(lib=LIB):
+    """(controls, topology): the protocol's own modules, from lib (this checkout unless a test points elsewhere), without
+    writing a bytecode cache beside them. The protocol is pure: importing it reads nothing outside lib."""
+    lib = Path(lib).resolve()
+    for name in [name for name in sys.modules if name.split('.')[0] == 'wb_relay']:
+        del sys.modules[name]
+    before = sys.dont_write_bytecode
+    sys.path.insert(0, str(lib))
+    sys.dont_write_bytecode = True
+    try:
+        controls = importlib.import_module('wb_relay.protocol.controls')
+        topology = importlib.import_module('wb_relay.protocol.topology')
+    finally:
+        sys.path.remove(str(lib))
+        sys.dont_write_bytecode = before
+    for module in (controls, topology):
+        if not Path(module.__file__).resolve().is_relative_to(lib):
+            raise SystemExit(f'the protocol was not loaded from {lib}')
+    return controls, topology
+
+
 def sample_config(pair):
     roles = {role: {'agent': agent, 'label': label, 'token': f'{SAMPLE_TOKEN}:{role}'}
              for role, (agent, label) in SAMPLE_LABELS.items()}
@@ -187,7 +237,7 @@ def pair_brief(pair, role):
     return '\n'.join(lines).rstrip('\n') + '\n'
 
 
-def render(controls_path=CONTROLS, pair_path=PAIR):
+def render(controls_path=CONTROLS, pair_path=PAIR, lib=LIB):
     """{path relative to the output folder: text} of every reference file."""
     controls = load_controls(controls_path)
     out = {}
@@ -197,7 +247,42 @@ def render(controls_path=CONTROLS, pair_path=PAIR):
     pair = load_pair(pair_path)
     for role in pair.ROLES:
         out[f'legacy/pair/{role}/1-brief.md'] = pair_brief(pair, role)
+    protocol, topology = load_protocol(lib)     # after the pair's work: it takes the relay package's modules out
+    for shape in V4_SHAPES:
+        for name, text in protocol.files(topology.get(shape)).items():
+            out[f'v4/{shape}/{name}'] = text
+    out['v4/README.md'] = v4_index(protocol, topology)
     return dict(sorted(out.items()))
+
+
+def render_session(shape, dest, lib=LIB):
+    """Write the public reference files of one version 4 session into dest and return the path of every file there,
+    sorted. dest becomes the shape's folder: README.md, then <role>/<file>, the same files as v4/<shape>/ above, every
+    file mode 0444 (read-only), written before any member starts so that it is there when a sandbox is built.
+
+    A file already there with the same text and mode is not touched; one that differs is replaced (the copy belongs
+    to its session, so an older session's text never stays). Nothing is followed through a symbolic link, and nothing
+    is written for a shape this version does not serve. Runs this checkout's protocol unless lib says otherwise."""
+    if shape not in V4_SHAPES:
+        raise ValueError(f'no reference files for the shape {shape!r}; version 4 serves ' + ', '.join(V4_SHAPES))
+    protocol, topology = load_protocol(lib)
+    return session_files(lib).write_session_files(protocol.files(topology.get(shape)), dest)
+
+
+def session_files(lib=LIB):
+    """wb_relay.session_files from lib, loaded by its path without a bytecode cache. The relay writes a session's files
+    with the same module before any member starts, so the writing code exists once (it imports nothing of the
+    package: only os, stat, tempfile and pathlib)."""
+    path = Path(lib) / 'wb_relay' / 'session_files.py'
+    spec = importlib.util.spec_from_file_location('wb_relay_session_files', path)
+    module = importlib.util.module_from_spec(spec)
+    before = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = before
+    return module
 
 
 def existing(folder):

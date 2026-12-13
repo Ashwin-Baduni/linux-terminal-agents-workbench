@@ -82,18 +82,32 @@ def forward_to_pair(target, event):
                   check=False).stdout.rstrip('\n').split(SEP)
     if len(values) != 2 or values[1] not in PAIR_ROLES or not Path(values[0], 'events').is_dir():
         return
-    if relay_rules(values[0]) not in KNOWN_RELAYS:
+    rules = relay_rules(values[0])
+    if rules not in KNOWN_RELAYS:
         return  # Checked before anything is written: no heartbeat, claim, event or human-context for unknown rules.
     if name == 'PreToolUse':
         Path(values[0], 'heartbeat-' + values[1]).touch()
         # A message the orchestrator marked PAIR-NOW reaches Claude next to this tool call; never a helper's.
-        urgent = None if event.get('agent_id') else take_urgent(values[0], values[1])
+        if event.get('agent_id'):
+            return
+        if rules[1] == 4:
+            # Version 4: only a tool call of the turn the offer is bound to claims it; handed over first, marked read
+            # after, so a hook stopped between leaves the message uncertain (claimed, no read mark) rather than counted
+            # as read without reaching Claude.
+            taken = claim_urgent(values[0], values[1], event)
+            if taken:
+                print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse',
+                                                         'additionalContext': taken.read_text()}}), flush=True)
+                mark_read(values[0], values[1], taken.name)
+            return
+        urgent = take_urgent(values[0], values[1])
         if urgent:
             print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'additionalContext': urgent}}))
         return
     # Its background work and own check-ins tell the relay that it will wake by itself, and which plain-text
-    # prompts are its scheduled check-ins rather than the human typing.
-    fields = ('hook_event_name', 'session_id', 'prompt', 'last_assistant_message', 'model', 'transcript_path',
+    # prompts are its scheduled check-ins rather than the human typing. The session, prompt and turn ids say which
+    # turn an event belongs to: a version 4 relay settles a delivery only on the turn its prompt carried.
+    fields = ('hook_event_name', 'session_id', 'turn_id', 'prompt', 'last_assistant_message', 'model', 'transcript_path',
               'source', 'reason', 'error', 'error_details', 'background_tasks', 'session_crons', 'prompt_id', 'effort')
     data = {key: event[key] for key in fields if event.get(key) is not None}
     data.update(role=values[1], time=time.time())
@@ -117,20 +131,60 @@ def forward_to_pair(target, event):
 def take_urgent(directory, role):
     """The pair's oldest unread urgent message for this agent, claimed so the relay never sends it as well
     (agent-pair claims one the same way)."""
+    taken = claim_urgent(directory, role)
+    if taken is None:
+        return None
+    mark_read(directory, role, taken.name)
+    return taken.read_text()
+
+
+def claim_urgent(directory, role, event=None):
+    """The pair's oldest unread urgent message for this agent (its claimed file), claimed by an atomic rename: the
+    relay takes an unread one back the same way, so exactly one of them wins. None when there is none. event: a version
+    4 tool call, which claims only an offer bound to its own turn (urgent_bound)."""
     folder = Path(directory, 'urgent', role)
     for path in sorted(folder.glob('*.md')) if folder.is_dir() else []:
+        if event is not None and not urgent_bound(path, event):
+            continue
         taken = path.with_suffix('.read')
         try:
             path.rename(taken)
         except OSError:
             continue
-        events = Path(directory, 'events')
-        with tempfile.NamedTemporaryFile(mode='w', dir=events, prefix='.', delete=False) as file:
-            json.dump({'hook_event_name': 'UrgentRead', 'file': taken.name, 'role': role, 'time': time.time()}, file)
-            temp = Path(file.name)
-        temp.replace(events / f'{time.time_ns()}-{role}.json')
-        return taken.read_text()
+        return taken
     return None
+
+
+def urgent_bound(path, event):
+    """Whether a tool call belongs to the turn a version 4 urgent offer is bound to (its <id>.json beside it): the same
+    session, at least one id the offer names (turn id, prompt id) carried and matched by the call, and no id both carry
+    that differs. A heartbeat, an offer naming neither or one without its binding is claimed by nobody. The relay's own
+    hook reads the same file the same way (wb_relay.legacy.hooks)."""
+    if event.get('heartbeat'):
+        return False
+    try:
+        bound = json.loads(path.with_suffix('.json').read_text())
+    except (OSError, ValueError):
+        return False
+    if not isinstance(bound, dict) or str(bound.get('session') or '') != str(event.get('session_id') or ''):
+        return False
+    matched = False
+    for key in ('turn_id', 'prompt_id'):
+        mine, theirs = str(bound.get(key) or ''), str(event.get(key) or '')
+        if mine and theirs:
+            if mine != theirs:
+                return False   # one contradiction is enough, whatever else matches
+            matched = True
+    return matched
+
+
+def mark_read(directory, role, name):
+    """The event that tells the relay a claimed urgent message was handed to the agent."""
+    events = Path(directory, 'events')
+    with tempfile.NamedTemporaryFile(mode='w', dir=events, prefix='.', delete=False) as file:
+        json.dump({'hook_event_name': 'UrgentRead', 'file': name, 'role': role, 'time': time.time()}, file)
+        temp = Path(file.name)
+    temp.replace(events / f'{time.time_ns()}-{role}.json')
 
 
 def shell_start(target):

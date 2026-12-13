@@ -18,7 +18,7 @@ The setup is read by colour: who is speaking, when, and whether something needs 
 - **Chosen: one Python module with painters, declared copies, and checks.** Python code imports the module. tmux, GTK CSS and the terminal themes hold copies that a test compares with it, and a static check fails on any colour written anywhere else. New surfaces inherit the colours by calling a painter, so the colouring is not redone by hand each time.
 - **Rejected: fix each surface by hand when the colour is noticed missing.** This is what happened before; every new view repeated the omission.
 - **Rejected: a shared stylesheet only (CSS variables).** It cannot reach tmux formats, terminal escapes or the relay strip, which are most of the surfaces.
-- **Rejected: a constant table copied into each program, with a test per copy.** Copies are the drift this decision removes. Where Python can import the module, a copy is debt (see `no-palette-fallback-copies`, to be written).
+- **Rejected: a constant table copied into each program, with a test per copy.** Copies are the drift this decision removes. Where Python can import the module, a copy is debt (see [no-palette-fallback-copies](no-palette-fallback-copies.md)).
 
 ## Consequences
 

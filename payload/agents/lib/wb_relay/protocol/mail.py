@@ -1,0 +1,224 @@
+"""Mail: queueing a message, opening and closing work items, and choosing what is typed to an agent next.
+
+Dispatch decides at typing time, from the state as it is then (round 1, finding 4): a request withdrawn or closed
+before it was typed is dropped, never typed. A held reply's repair note goes first, then the relay's notes about work
+in hand (a reconcile, a retry, a withdrawal), then ordinary mail by age. Mail that waits for a busy agent goes as one
+bounded, ordered batch, each message under its own bracket, with at most one message that expects a reply, so no
+message replaces or hides another (round 1, Fix 3). The reminder owed after a compaction and the relay's remarks are
+rendered at dispatch from the state then, and are consumed only once a turn starts with the delivery (finding 8).
+
+A delivery is attempted when typed, started when a turn begins with it, answered when that turn ends. A turn
+settles only the delivery that started it."""
+from . import notes, requests
+from .types import EXPECTS_REPLY, PRIORITY, Delivery, Item, Message
+
+BATCH, BATCH_CHARS = 6, 12000
+ABOUT_WORK = ('check-in', 'wake', 'escalation', 'retry', 'reconcile')
+
+
+def queue(st, to, sender, kind, body, now, about=None, how=None, urgent=False, draft=None, state='queued', what=None,
+          not_before=None):
+    message = Message(st.next('message'), to, sender, kind, body, about,
+                      notes.what(kind, about, how, urgent) if what is None else what, state, now, urgent, draft, not_before)
+    st.messages[message.id] = message
+    return message
+
+
+def open_item(st, kind, issuer, holder, body, now, parent=None, estimate=None):
+    number = st.next('item')
+    st.items[number] = Item(number, kind, issuer, holder, body, parent, opened=now, estimate=estimate)
+    return st.items[number]
+
+
+def close_item(st, number, state, now):
+    """An item is answered, accepted, withdrawn or superseded: nothing about it is pending any more."""
+    item = st.items[number]
+    if item.state != 'open':
+        return
+    item.state, item.closed = state, now
+    st.incidents.pop(number, None)
+    for key in [key for key, timer in st.timers.items() if timer.item == number]:
+        del st.timers[key]
+    for message in st.messages.values():
+        if message.about == number and message.state == 'queued' and message.kind in ABOUT_WORK:
+            message.state = 'dropped'
+
+
+def stop(st, reason, now, text='', role=None):
+    """The relay ends: what it leaves undone goes into the human's notes first, then queued mail is dropped."""
+    left = notes.left_open(st)
+    if left:
+        st.notes.append((now, 'relay', 'left open', left))
+    st.life, st.end_reason = 'stopped', reason
+    for message in st.messages.values():
+        if message.state == 'queued':
+            message.state = 'dropped'
+    st.timers.clear()
+    st.incidents.clear()
+    if text:
+        st.notes.append((now, role or 'relay', 'summary', text))
+
+
+def in_flight(st, role):
+    return [d for d in st.deliveries.values() if d.to == role and d.state in ('attempted', 'started')]
+
+
+def select(st, role, now):
+    """The next batch for this agent, revalidated now. A remark not due yet rides along with other mail; alone, it
+    waits for its time."""
+    waiting = []
+    for message in sorted((m for m in st.messages.values() if m.to == role and m.state == 'queued'), key=lambda m: m.id):
+        item = st.items.get(message.about) if message.about else None
+        if message.kind in ('request', 'plan') and item and item.state != 'open':
+            message.state = 'dropped'  # withdrawn or closed before it was typed
+            continue
+        waiting.append(message)
+    if st.life == 'paused':
+        waiting = [m for m in waiting if m.kind in ('checkpoint', 'brief')]
+    if all(m.not_before is not None and m.not_before > now for m in waiting):
+        return []
+    waiting.sort(key=lambda m: (0 if m.kind == 'brief' else PRIORITY.get(m.kind, 1 if m.urgent else 2), m.id))
+    batch, expects, size = [], False, 0
+    for message in waiting:
+        if message.kind == 'brief' or (batch and batch[0].kind == 'brief'):
+            return batch or [message]
+        if message.kind in EXPECTS_REPLY:
+            if expects:
+                break
+            expects = True
+        if batch and (len(batch) >= BATCH or size + len(message.body) > BATCH_CHARS):
+            break
+        batch.append(message)
+        size += len(message.body)
+    return batch
+
+
+def dispatch(st, topo, role, now, big, folder):
+    """The Delivery to type to this agent now, or None (one at a time; nothing after the end; nothing while its
+    typing is paused because its brief started no turn after the one repeat)."""
+    if st.life == 'stopped' or in_flight(st, role) or role in st.brief_paused:
+        return None
+    batch = select(st, role, now)
+    if not batch:
+        return None
+    text = '\n\n'.join(notes.bracket(st, m) + '\n\n' + m.body for m in batch)
+    prefaces, holds = tuple(st.prefaces.get(role, ())), None
+    if batch[0].kind == 'brief':
+        prefaces = ()
+        if st.life != 'setup':
+            holds = tuple(i.number for i in requests.held(st, role))
+            text += f'\n\n(You hold: {", ".join(f"#{n}" for n in holds) or "nothing"}.)'
+    else:
+        if prefaces:
+            text += '\n\n' + '\n'.join(f'(Relay: {p})' for p in prefaces)
+        if role in st.remind:
+            holds = tuple(i.number for i in requests.held(st, role))
+            text += f'\n\n[relay → {role}] ' + notes.reminder(topo, role, holds, folder, small=not big)
+    left = sum(1 for m in st.messages.values() if m.to == role and m.state == 'queued' and m not in batch)
+    if left and batch[0].kind != 'brief':
+        text += f'\n\n({left} more wait for you; they come after this.)'
+    line = notes.footer(st, topo, role, batch, big, lambda r: requests.held(st, r)) if batch[0].kind != 'brief' else ''
+    if line:
+        text += f'\n\n[relay → {role}] {line}'
+    for message in batch:
+        message.state = 'typed'
+        incident = st.incidents.get(message.about) if message.kind == 'check-in' else None
+        if incident:
+            incident.attempts += 1  # the ladder counts check-ins typed, never ones only queued
+    delivery = Delivery(st.next('delivery'), role, tuple(m.id for m in batch), text, now, prefaces=prefaces,
+                        reminder=holds is not None and batch[0].kind != 'brief', holds=holds)
+    st.deliveries[delivery.id] = delivery
+    return delivery
+
+
+def urgent(st, role, now):
+    """Urgent mail (PAIR-NOW) to type into this agent's running turn, as a Delivery, or None. Only into a turn that is
+    positively the relay's, with a single claimed attempt: exactly one delivery in flight to the agent, and a turn
+    started with it. Otherwise the urgent mail waits, first in line for the next delivery (PRIORITY)."""
+    flight = in_flight(st, role)
+    if st.life != 'running' or len(flight) != 1 or flight[0].state != 'started':
+        return None
+    batch = [m for m in sorted(st.messages.values(), key=lambda m: m.id)
+             if m.to == role and m.state == 'queued' and m.urgent][:BATCH]
+    if not batch:
+        return None
+    text = '\n\n'.join(notes.bracket(st, m) + '\n\n' + m.body for m in batch) + f'\n\n[relay → {role}] {notes.URGENT}'
+    for message in batch:
+        message.state = 'typed'
+    delivery = Delivery(st.next('delivery'), role, tuple(m.id for m in batch), text, now, within=flight[0].id)
+    st.deliveries[delivery.id] = delivery
+    return delivery
+
+
+def taken(st, delivery):
+    """Urgent mail typed into a running turn was read there; False when it is not such a delivery or not waiting."""
+    if delivery.within is None or delivery.state != 'attempted':
+        return False
+    delivery.state = 'received'
+    for message in messages(st, delivery):
+        message.state = 'received'
+    return True
+
+
+def unread_within(st, host):
+    """Urgent mail typed into the turn that host started and never reported read."""
+    return [d for d in st.deliveries.values() if d.within == host.id and d.state == 'attempted']
+
+
+def untype(st, delivery):
+    """A typed delivery the transport proves never reached the agent: it is forgotten, its messages wait again with
+    their place in line (they keep their ids), and a check-in in it no longer counts as typed."""
+    del st.deliveries[delivery.id]
+    for message in messages(st, delivery):
+        if message.state == 'typed':
+            message.state = 'queued'
+        incident = st.incidents.get(message.about) if message.kind == 'check-in' else None
+        if incident and incident.attempts:
+            incident.attempts -= 1
+
+
+def started(st, delivery, now):
+    """A turn began with this delivery: it reached the agent. A brief in it ends that handshake's repeats."""
+    delivery.state = 'started'
+    if any(m.kind == 'brief' for m in messages(st, delivery)):
+        st.brief_tries.pop(delivery.to, None)
+        st.brief_paused.discard(delivery.to)
+    for message in messages(st, delivery):
+        message.state = 'received'
+        item = st.items.get(message.about) if message.about else None
+        if item and message.kind in EXPECTS_REPLY and item.delivered is None:
+            item.delivered = item.progress = now  # the alarm's clock starts when the work reaches its holder
+        incident = st.incidents.get(message.about) if message.kind == 'check-in' else None
+        if incident:
+            incident.received += 1
+    if delivery.prefaces:
+        st.prefaces[delivery.to] = [p for p in st.prefaces.get(delivery.to, []) if p not in delivery.prefaces]
+    if delivery.reminder:
+        st.remind.discard(delivery.to)
+
+
+def answered(st, delivery):
+    delivery.state = 'answered'
+    for message in messages(st, delivery):
+        message.state = 'answered'
+
+
+def messages(st, delivery):
+    return [st.messages[i] for i in delivery.messages]
+
+
+def bound(st, delivery):
+    """The item a turn that this delivery started is about: its message that expects a reply, else the item a relay
+    note about work names."""
+    found = messages(st, delivery) if delivery else []
+    for kinds in (EXPECTS_REPLY, ABOUT_WORK + ('cancel',)):
+        for message in found:
+            if message.kind in kinds and message.about in st.items:
+                return st.items[message.about]
+    return None
+
+
+def repair_draft(st, delivery):
+    """The one draft whose repair note this delivery carried, or None."""
+    drafts = [m.draft for m in messages(st, delivery) if m.kind == 'repair'] if delivery else []
+    return drafts[0] if len(drafts) == 1 else None

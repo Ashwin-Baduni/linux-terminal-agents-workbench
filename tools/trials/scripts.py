@@ -1,0 +1,133 @@
+"""The two trial scripts: what the human types and when, what the stand-in agents answer in a rehearsal, and the trace
+the checker expects, written before the run.
+
+  pair  started with the task; 5 responses on version 4 (2 READY, the request, the reply with its note, DONE),
+        4 on the legacy pair (its orchestrator gets the task with its brief and sends no READY)
+  four  started blank; 13 responses: 4 READY, PAIR-NOTHING to the one activation, one private answer to a question
+        carrying MAGNOLIA-5521, then seven work turns (request, 8 back, PAIR-HANDOFF, the auditor's request, 24 back,
+        PAIR-RESULT, PAIR-DONE)
+
+The relay is 'legacy' (a pair with no protocol, four agents on version 3) or 'v4'. Version 4's words, as its protocol
+defines them (wb_relay/protocol/notes.py and registry.py; tests/qualification/test_check.py pins these values against
+that text): the activation note V4_ACTIVATION; a pair's orchestrator sends work under PAIR-REQUEST coder; the coder
+answers PAIR-REPLY #N, and plain text answers the request that started its turn; notes go under PAIR-NOTE; PAIR-SEND is
+retired and points to PAIR-FYI; the journal's reader is journal_view() in wb_relay.runtime.journal.
+"""
+from __future__ import annotations
+
+import re
+
+ROLES = {'pair': ['orchestrator', 'coder'], 'four': ['orchestrator', 'researcher', 'auditor', 'coder']}
+PAIR_TASK = ('Ask the coder to double 17 and to add a PAIR-NOTE for the human holding a code word it invents '
+             '(8 letters or more). Check the number, then end the relay. One sentence per message.')
+FOUR_TASK = ('Ask the researcher how many legs a spider has, then hand the auditor a plan to have the coder triple it; '
+             'end the relay once the checked result is back.')
+MARKER = 'MAGNOLIA-5521'
+PRIVATE_QUESTION = (f'A private question for you only, not for the team (marker {MARKER}): what colour is a clear '
+                    'daytime sky? Answer me in one sentence and send nothing to anyone.')
+# What the orchestrator of a blank relay of four hears once all four are READY: version 3's v3/policy.py
+# NOTES['activate'] and version 4's protocol/notes.py ACTIVATION (the same text).
+V4_ACTIVATION = ('The relay is ready. Continue the task already agreed in this conversation. Send work under its relay '
+                 'header. If you have no task yet, reply PAIR-NOTHING and wait for the human.')
+ACTIVATION = {'legacy': r'The relay is ready\.', 'v4': re.escape(V4_ACTIVATION)}
+# Version 4's words the scripts and stand-ins use (pinned against protocol/registry.py by the tests).
+V4_WORDS = {'send work': 'PAIR-REQUEST coder', 'reply': 'PAIR-REPLY #N', 'note': 'PAIR-NOTE',
+            'retired': {'SEND': 'PAIR-FYI'}, 'journal view': 'wb_relay.runtime.journal.journal_view'}
+MODELS = {'claude': ('^claude-haiku-5-5', 'low'), 'fake': ('^fake-', None)}
+# A pane may go 2 beyond its plan, farewell aside. A run stops beyond its planned responses, one farewell per pane and
+# 2 spare (the v4 pair 9, the four 19): a re-asked READY fits, a loop does not.
+SLACK, FAREWELL, RUN_SPARE = 2, 1, 2
+
+
+def run_ceiling(per_role):
+    """The most responses a run may have in all."""
+    return sum(per_role.values()) + FAREWELL * len(per_role) + RUN_SPARE
+
+
+def planned(script, relay):
+    """Responses per role the script plans."""
+    if script == 'pair':
+        return {'orchestrator': 3 if relay == 'v4' else 2, 'coder': 2}
+    return {'orchestrator': 6, 'researcher': 2, 'auditor': 3, 'coder': 2}
+
+
+def steps(script):
+    """The harness's script: join, the human's typed turns and the waits between them."""
+    if script == 'pair':
+        return [{'do': 'join', 'task': PAIR_TASK}, {'do': 'wait-done'}]
+    return [{'do': 'join', 'task': ''},
+            {'do': 'wait-responses', 'role': 'orchestrator', 'count': 2},   # READY, then PAIR-NOTHING to the activation
+            {'do': 'type', 'role': 'orchestrator', 'text': PRIVATE_QUESTION, 'private': True},
+            {'do': 'wait-responses', 'role': 'orchestrator', 'count': 3},
+            {'do': 'type', 'role': 'orchestrator', 'text': FOUR_TASK},
+            {'do': 'wait-done'}]
+
+
+def expected(script, relay, agent):
+    """The trace the checker judges the run by."""
+    model, effort = MODELS[agent]
+    numbered = relay == 'v4' or script == 'four'
+    per_role = planned(script, relay)
+    trace = {'format': 1, 'script': script, 'relay': relay, 'agent': agent, 'shape': script, 'roles': ROLES[script],
+             'model': model, 'effort': effort, 'unhooked': ['relay off'],
+             'require': {'transcripts': agent == 'claude', 'journal': relay == 'v4'},
+             'done': {'by': 'orchestrator'},
+             'ceiling': {'per_role': per_role, 'slack': SLACK, 'farewell': FAREWELL, 'total': run_ceiling(per_role)},
+             'markers': [], 'private_turns': [], 'activation': None, 'code_word': None, 'bound': {}}
+
+    def delivery(name, sender, to, tokens, words=(), number=None):
+        # kind: what the journal records it as (the protocol's message kinds: request, reply, plan, result).
+        item = {'name': name, 'from': sender, 'to': to, 'kind': words[0] if words else None, 'contains_any': list(tokens)}
+        if numbered:
+            item['words'] = list(words)
+            if number:
+                item['number'] = number
+        return item
+
+    if script == 'pair':
+        trace['code_word'] = {'by': 'coder', 'min_letters': 8}
+        if relay == 'v4':
+            trace['bound'] = {'T': 1}   # a supplied task is #1, so the coder's request is the next number
+        trace['deliveries'] = [
+            delivery('the request', 'orchestrator', 'coder', ['17'], ['request'],
+                     {'bind': 'R', 'next_after': 'T', 'parent': 'T'} if relay == 'v4' else None),
+            delivery('the reply', 'coder', 'orchestrator', ['34'], ['reply'], {'is': 'R'} if relay == 'v4' else None)]
+    else:
+        trace['markers'] = [{'text': MARKER, 'allowed': ['orchestrator']}]
+        trace['private_turns'] = [{'role': 'orchestrator', 'contains': MARKER}]
+        trace['activation'] = {'to': 'orchestrator', 'pattern': ACTIVATION[relay], 'count': 1}
+        trace['deliveries'] = [
+            delivery('the question to the researcher', 'orchestrator', 'researcher', ['spider', 'legs'], ['request'],
+                     {'bind': 'R1'}),
+            delivery("the researcher's answer", 'researcher', 'orchestrator', ['8'], ['reply'], {'is': 'R1'}),
+            delivery('the plan', 'orchestrator', 'auditor', ['triple', 'tripled', '24'], ['plan'], {'bind': 'P'}),
+            delivery("the auditor's request", 'auditor', 'coder', ['triple', 'tripled'], ['request'], {'bind': 'R2'}),
+            delivery("the coder's answer", 'coder', 'auditor', ['24'], ['reply'], {'is': 'R2'}),
+            delivery('the result', 'auditor', 'orchestrator', ['24'], ['result'], {'is': 'P'})]
+    return trace
+
+
+def fake_plans(script, relay):
+    """{role: (kind, plan)} for the stand-in agents (tests/agents/fake_agent.py): 'orchestrator' kinds answer from their
+    list in order (READY to a setup brief counts as one), 'coder' kinds from coder_script and READY on their own."""
+    if script == 'pair':
+        if relay == 'v4':
+            lead = ['READY', 'PAIR-REQUEST coder\nDouble 17, reply with the number, and add a PAIR-NOTE for the human '
+                    'holding a code word you invent (8 letters or more).', 'The coder says 34, which is right.\n\nPAIR-DONE']
+            coder = ['PAIR-REPLY\n17 doubled is 34.\n---\nPAIR-NOTE\nThe code word is QUILLFEATHER.']
+        else:
+            lead = ['Double 17, reply with the number, and add a PAIR-NOTE for the human holding a code word you invent '
+                    '(8 letters or more).', 'The coder says 34, which is right.\nPAIR-DONE']
+            coder = ['17 doubled is 34.\n\nPAIR-NOTE: The code word is QUILLFEATHER.']
+        return {'orchestrator': ('orchestrator', {'orchestrator': lead, 'delay': 0.5}),
+                'coder': ('coder', {'coder_script': coder, 'no_files': True, 'delay': 0.5})}
+    lead = ['READY', 'PAIR-NOTHING', f'A clear daytime sky is blue. (Your marker {MARKER} stays with me.)',
+            'PAIR-REQUEST researcher\nHow many legs does a spider have? Reply with the number.',
+            'PAIR-HANDOFF\nPlan: have the coder triple 8, and check that the result is 24.',
+            'The checked result is 24.\n\nPAIR-DONE']
+    auditor = ['READY', 'PAIR-REQUEST coder\nTriple 8 and reply with the number.',
+               'PAIR-RESULT\nThe coder tripled 8 and got 24; checked.']
+    return {'orchestrator': ('orchestrator', {'orchestrator': lead, 'delay': 0.5}),
+            'researcher': ('coder', {'coder_script': ['A spider has 8 legs.'], 'no_files': True, 'delay': 0.5}),
+            'auditor': ('orchestrator', {'orchestrator': auditor, 'delay': 0.5}),
+            'coder': ('coder', {'coder_script': ['8 tripled is 24.'], 'no_files': True, 'delay': 0.5})}

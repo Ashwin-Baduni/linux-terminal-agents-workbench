@@ -74,7 +74,7 @@ def hook():
     try:
         if config is None:
             raise ValueError('the config cannot be read')
-        policy_for(config)
+        policy = policy_for(config)
     except ValueError:
         # Rules this program does not run (a relay saved by a newer agent-pair), or a config that exists but cannot be
         # read (no permission, damaged): checked before anything is written, so its folder stays exactly as it was: no
@@ -94,6 +94,9 @@ def hook():
         heartbeat(directory, role)
         # A message the orchestrator marked PAIR-NOW reaches the agent next to its tool result; never a
         # background helper's, whose context it would land in.
+        if getattr(policy, 'OWNS_DELIVERY', False):
+            hand_urgent(directory, role, name, data)
+            return
         urgent = None if data.get('agent_id') else take_urgent(directory, role)
         if urgent:
             print(json.dumps({'hookSpecificOutput': {'hookEventName': name, 'additionalContext': urgent}}))
@@ -130,9 +133,10 @@ def human_context(directory, role, prompt):
         policy = policy_for(config)
     except ValueError:
         return None  # Rules this program does not run: no line rather than a wrong one.
-    if shape == 'four':
+    if shape == 'four' or getattr(policy, 'OWNS_DELIVERY', False):
         # Private, unless it asks for a pause (PAIR-PAUSE); in the words of the relay's own version (version 3 says
-        # how an addressed part still leaves; the version 2 line was used for both, audit finding 10).
+        # how an addressed part still leaves; the version 2 line was used for both, audit finding 10). Version 4 has
+        # one line for both shapes.
         return policy.human_line(role, text, status)
     if shape != 'pair' or role not in ROLES:
         return None  # Both shapes have a coder; these words are the pair's (Codex's review).
@@ -157,3 +161,43 @@ def take_urgent(directory, role):
         write_event(directory, role, {'hook_event_name': 'UrgentRead', 'file': taken.name})
         return taken.read_text()
     return None
+
+
+def hand_urgent(directory, role, name, data):
+    """Version 4: the urgent message the relay offered to this agent's running turn, claimed atomically, handed over,
+    and only then marked read. A hook stopped between the two leaves a claimed message with no read mark, which the
+    relay reports as uncertain; marking it first could count a message as read that never reached the agent. Only a tool
+    hook of the turn the offer is bound to may claim it (urgent_bound), and never a heartbeat, which hands nothing over."""
+    if data.get('agent_id') or data.get('heartbeat'):
+        return  # A helper's tool call (its context, not the agent's), or a heartbeat whose answer nobody reads.
+    folder = Path(directory) / 'urgent' / role
+    for path in sorted(folder.glob('*.md')) if folder.is_dir() else []:
+        if not urgent_bound(path, data):
+            continue
+        taken = path.with_suffix('.read')
+        try:
+            path.rename(taken)
+            text = taken.read_text()
+        except OSError:
+            continue
+        print(json.dumps({'hookSpecificOutput': {'hookEventName': name, 'additionalContext': text}}), flush=True)
+        write_event(directory, role, {'hook_event_name': 'UrgentRead', 'file': taken.name})
+        return
+
+
+def urgent_bound(path, data):
+    """Whether a tool hook's event belongs to the turn a version 4 urgent offer is bound to (its <id>.json beside it):
+    the same session, at least one id the offer names (turn id, prompt id) carried and matched by the event, and no id
+    both carry that differs. An offer naming neither, or with no binding, is claimed by nobody: the relay then gives
+    the message in the next delivery. The Workspace's hook has the same rule (wb_workspace.hooks)."""
+    bound = read_json(path.with_suffix('.json'), None)
+    if not isinstance(bound, dict) or str(bound.get('session') or '') != str(data.get('session_id') or ''):
+        return False
+    matched = False
+    for key in ('turn_id', 'prompt_id'):
+        mine, theirs = str(bound.get(key) or ''), str(data.get(key) or '')
+        if mine and theirs:
+            if mine != theirs:
+                return False   # one contradiction is enough, whatever else matches
+            matched = True
+    return matched

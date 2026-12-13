@@ -112,6 +112,15 @@ class Delivery:
     settled_by: str = None   # label of the event whose turn was taken as its answer
     holds_named: tuple = None  # work numbers a reminder in it says the receiver holds; None: no such reminder
     engine_id: object = None
+    # Several messages typed as one delivery, each under its own bracket: ((sender, kind, its text), ...). Empty: the
+    # delivery is one message (sender, kind, text). A check filtered by kind or sender reads only the matching ones.
+    blocks: tuple = ()
+
+    def units(self):
+        return self.blocks or ((self.sender, self.kind, self.text),)
+
+    def matching(self, kind=None, sender=None):
+        return [text for s, k, text in self.units() if (kind is None or k == kind) and (sender is None or s == sender)]
 
 
 @dataclass
@@ -161,20 +170,18 @@ class Observation:
 # check(obs) returns a list of problems; an empty list is a pass.
 
 def _match(delivery, to=None, has=(), lacks=(), line=None, kind=None, sender=None, obs=None):
-    text = delivery.text
+    """Whether the delivery to `to` matches; with a kind or sender, one of its messages of that kind and sender must
+    hold the markers and the line by itself."""
     if to and delivery.to != to:
         return False
-    if kind and delivery.kind != kind:
-        return False
-    if sender and delivery.sender != sender:
-        return False
-    if any(obs.resolve(marker) not in text for marker in has):
-        return False
-    if any(obs.resolve(marker) in text for marker in lacks):
-        return False
-    if line is not None and obs.resolve(line) not in [row.strip() for row in text.splitlines()]:
-        return False
-    return True
+    texts = delivery.matching(kind, sender) if (kind or sender) else [delivery.text]
+    for text in texts:
+        if any(obs.resolve(marker) not in text for marker in has) or any(obs.resolve(m) in text for m in lacks):
+            continue
+        if line is not None and obs.resolve(line) not in [row.strip() for row in text.splitlines()]:
+            continue
+        return True
+    return False
 
 
 def _window(obs, delivery, after=None, by=None):
@@ -226,11 +233,12 @@ class NeverGot:
     def check(self, obs):
         problems = []
         for delivery in obs.deliveries:
-            if (self.to and delivery.to != self.to) or (self.kind and delivery.kind != self.kind):
+            if self.to and delivery.to != self.to:
                 continue
             if self.after is not None and obs.index(delivery.label) <= obs.index(self.after):
                 continue
-            leaked = [m for m in self.markers if obs.resolve(m) in delivery.text]
+            text = '\n'.join(delivery.matching(self.kind)) if self.kind else delivery.text
+            leaked = [m for m in self.markers if obs.resolve(m) in text]
             if leaked:
                 problems.append(f'{leaked} reached the {delivery.to} in delivery {delivery.seq} ({delivery.kind} from '
                                 f'the {delivery.sender}, during {delivery.label})')
@@ -251,7 +259,7 @@ class FirstOf:
     def check(self, obs):
         def seq(marker, kind):
             found = [d.seq for d in obs.deliveries if d.confirmed and d.to == self.to
-                     and (marker is None or obs.resolve(marker) in d.text) and (kind is None or d.kind == kind)
+                     and (marker is None or obs.resolve(marker) in d.text) and (kind is None or d.matching(kind))
                      and (self.after is None or obs.index(d.label) > obs.index(self.after))]
             return found[0] if found else None
         a, b = seq(self.first, self.first_kind), seq(self.then, self.then_kind)
@@ -269,8 +277,7 @@ class NoDelivery:
     after: str = None
 
     def check(self, obs):
-        found = [d for d in obs.deliveries if d.to == self.to and (self.kind is None or d.kind == self.kind)
-                 and (self.sender is None or d.sender == self.sender)
+        found = [d for d in obs.deliveries if d.to == self.to and d.matching(self.kind, self.sender)
                  and (self.after is None or obs.index(d.label) > obs.index(self.after))]
         return [f'{self}: {_show(type(obs)(obs.engine, deliveries=found, labels=obs.labels), self.to)}'] if found else []
 
@@ -283,10 +290,15 @@ class Settled:
     by: str = None
 
     def check(self, obs):
-        found = [d for d in obs.deliveries if obs.resolve(self.marker) in d.text and d.sender != 'relay']
+        found = _carrying(obs, self.marker)
         if not found:
             return [f'{self}: no delivery holds {self.marker}']
         return [] if found[0].settled_by == self.by else [f'{self}: settled by {found[0].settled_by!r}']
+
+
+def _carrying(obs, marker):
+    """Deliveries in which a message from an agent or the human (not the relay's own note) holds the marker."""
+    return [d for d in obs.deliveries if any(obs.resolve(marker) in text for s, _, text in d.units() if s != 'relay')]
 
 
 @dataclass(frozen=True)
@@ -296,7 +308,7 @@ class NotSettledBy:
     labels: tuple
 
     def check(self, obs):
-        found = [d for d in obs.deliveries if obs.resolve(self.marker) in d.text and d.sender != 'relay']
+        found = _carrying(obs, self.marker)
         if not found:
             return [f'{self}: no delivery holds {self.marker}']
         return [f'{self}: it was settled by {found[0].settled_by!r}'] if found[0].settled_by in self.labels else []
@@ -420,8 +432,8 @@ class Escalated:
             found += [f"strip {s['text']!r}" for s in obs.strip if s['tone'] == 'problem' and inside(s['label'], s['at'])
                       and names_it(s['text'] + ' ' + s['detail'])]
         else:  # an agent is told only by an escalation that reached it (a turn started with it)
-            found = [f'escalation to the {d.to}' for d in obs.deliveries if d.to == self.to and d.kind == 'escalation'
-                     and d.confirmed and inside(d.label, d.at) and names_it(d.text)]
+            found = [f'escalation to the {d.to}' for d in obs.deliveries if d.to == self.to and d.confirmed
+                     and inside(d.label, d.at) and any(names_it(text) for text in d.matching('escalation'))]
         if self.happened:
             return [] if found else [f'{self}: nothing reached the {self.to} naming the {self.holder} and #{number}']
         return [f'{self}: {found}'] if found else []
@@ -497,7 +509,8 @@ class Count:
 class Deliveries:
     """Exactly `times` texts were typed to `to` (whether or not a turn started) after event `after` and no later than
     event `by`; of that kind and from that sender when given. For what the relay itself says, whose words are not the
-    contract: a notice it must send once, and nothing more for repeats of what caused it."""
+    contract: a notice it must send once, and nothing more for repeats of what caused it. A typing that carries several
+    messages counts once, when any of them is of that kind and sender."""
     to: str
     times: int
     kind: str = None
@@ -506,8 +519,8 @@ class Deliveries:
     by: str = None
 
     def check(self, obs):
-        found = [d for d in obs.deliveries if d.to == self.to and (self.kind is None or d.kind == self.kind)
-                 and (self.sender is None or d.sender == self.sender) and _window(obs, d, self.after, self.by)]
+        found = [d for d in obs.deliveries if d.to == self.to and d.matching(self.kind, self.sender)
+                 and _window(obs, d, self.after, self.by)]
         if len(found) == self.times:
             return []
         return [f'{self}: {len(found)}: {_show(type(obs)(obs.engine, deliveries=found, labels=obs.labels), self.to)}']
@@ -543,23 +556,24 @@ class Selected:
 class Exactly:
     """After event `after`, the deliveries that reached `to` were exactly these messages: one delivery record per marker,
     each holding its own marker and no other. A delivery holding none of them, or two of them merged into one message,
-    fails."""
+    fails. A delivery that types several messages, each under its own bracket, counts each message as its own record."""
     to: str
     markers: tuple
     after: str
 
     def check(self, obs):
-        found = [d for d in obs.deliveries if d.to == self.to and d.confirmed and obs.index(d.label) > obs.index(self.after)]
+        found = [(d.seq, text) for d in obs.deliveries
+                 if d.to == self.to and d.confirmed and obs.index(d.label) > obs.index(self.after) for _, _, text in d.units()]
         problems = []
-        for d in found:
-            held = [m for m in self.markers if obs.resolve(m) in d.text]
+        for seq, text in found:
+            held = [m for m in self.markers if obs.resolve(m) in text]
             if len(held) != 1:
                 what = 'none of them' if not held else f'{len(held)} of them merged ({", ".join(held)})'
-                problems.append(f'{self}: delivery {d.seq} carries {what}: {" ".join(d.text.split())[:90]!r}')
+                problems.append(f'{self}: a message in delivery {seq} carries {what}: {" ".join(text.split())[:90]!r}')
         for marker in self.markers:
-            count = sum(1 for d in found if obs.resolve(marker) in d.text)
+            count = sum(1 for _, text in found if obs.resolve(marker) in text)
             if count != 1:
-                problems.append(f'{self}: {marker} came in {count} deliveries')
+                problems.append(f'{self}: {marker} came in {count} messages')
         return problems
 
 

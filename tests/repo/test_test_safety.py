@@ -232,11 +232,37 @@ class Traps(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(self.calls(), ['zenity --info --text x'])
 
-    @unittest.skipUnless(shutil.which('systemctl'), 'systemctl is not installed')
-    def test_a_read_only_systemctl_runs(self):
-        result = self.run_in('systemctl', '--version')
-        self.assertEqual(result.returncode, 0, result.stderr)
+    def tools_with(self, name, systemctl):
+        """A folder of the programs a trap needs (tr) and, if systemctl, a stand-in systemctl that says what it was
+        asked. The suites' environment is then made from a PATH of only this folder, so the traps find "the real
+        systemctl" there or nowhere, whatever this machine has."""
+        folder = self.root / name
+        folder.mkdir()
+        (folder / 'tr').symlink_to(shutil.which('tr'))
+        if systemctl:
+            (folder / 'systemctl').write_text('#!/bin/sh\necho "stand-in systemctl $*"\n')
+            (folder / 'systemctl').chmod(0o755)
+        with mock.patch.dict(os.environ, {'PATH': str(folder)}):
+            self.env = support.environment(self.root / 'home')
+
+    def test_a_read_only_systemctl_runs_the_real_one(self):
+        self.tools_with('with-systemctl', systemctl=True)
+        for argv in (['--version'], ['is-system-running'], ['--user', 'is-system-running'],
+                     ['show', '-p', 'MainPID', 'x']):
+            result = self.run_in('systemctl', *argv)
+            self.assertEqual((result.returncode, result.stdout), (0, f'stand-in systemctl {" ".join(argv)}\n'), argv)
         self.assertEqual(self.calls(), [])
+        # Anything that changes a service is still refused and recorded.
+        self.assertEqual(self.run_in('systemctl', '--user', 'start', 'x.service').returncode, 1)
+        self.assertEqual(self.calls(), ['systemctl --user start x.service'])
+
+    def test_without_a_real_systemctl_every_call_is_refused_and_recorded(self):
+        # A machine with none (a container): the read-only calls cannot run anything, so they are refused like the rest.
+        self.tools_with('without-systemctl', systemctl=False)
+        result = self.run_in('systemctl', '--version')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('workbench tests: systemctl refused', result.stderr)
+        self.assertEqual(self.calls(), ['systemctl --version'])
 
     def test_a_tests_own_stand_in_wins(self):
         own = self.root / 'bin'

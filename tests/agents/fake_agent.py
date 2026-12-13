@@ -179,7 +179,9 @@ def turn(prompt):
         else:
             show('■ ' + CODEX_ERRORS.get(error, 'stream disconnected before completion: error sending request'))
         return
-    if 'READY' in prompt and re.match(r'\[relay → \w+ · setup', prompt.lstrip()):
+    # The relay's setup text: "[relay → coder · setup" (legacy) or "[relay → coder · Agent 2 · setup]" (version 4,
+    # whose brackets name the pane too).
+    if 'READY' in prompt and re.match(r'\[relay → \w+(?: · [^\]·\n]+)? · setup', prompt.lstrip()):
         answer = 'READY'
     elif ROLE == 'orchestrator':
         script = PLAN.get('orchestrator', ['Step 1: create a.txt', 'Step 2: create b.txt', 'All verified.\nPAIR-DONE'])

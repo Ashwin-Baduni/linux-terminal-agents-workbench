@@ -1,0 +1,100 @@
+"""The relay's state as plain data and back, for the runtime to keep (its journal snapshots).
+
+dump(state) returns only what JSON holds: dicts with string keys, lists, strings, numbers, booleans and None. Sets
+become sorted lists, tuples lists, and dicts keyed by numbers or by tuples become lists of [key, value] pairs (records
+keyed by their own id become plain lists). load(data) returns a State equal to the one dumped, so dump(load(d)) == d.
+
+The data carries its format and the protocol it follows. load refuses a format it does not know, a protocol this
+program does not run and a record it cannot read, with ProtocolError, before it builds anything: an older program
+never runs a newer relay's state under other rules. Pure: nothing here reads or writes a file."""
+from dataclasses import asdict, fields
+
+from .types import (KNOWN_PROTOCOLS, PROTOCOL, Delivery, Draft, Incident, Item, Message, ProtocolError, Question, State,
+                    Timer)
+
+FORMAT = 1
+# State fields that hold records keyed by one of their own fields: (field, record class, that field).
+RECORDS = (('items', Item, 'number'), ('messages', Message, 'id'), ('deliveries', Delivery, 'id'),
+           ('drafts', Draft, 'id'), ('questions', Question, 'id'), ('incidents', Incident, 'item'))
+# Record fields that are tuples (a list in the data).
+TUPLES = {Delivery: ('messages', 'prefaces', 'holds'), Draft: ('codes',)}
+SETS = ('ready', 'remind', 'brief_paused')
+PAIRED = ('timers', 'talk')   # dicts keyed by a tuple: (role, item or 'retry'), (sender, receiver)
+
+
+def _plain(value):
+    """value with every tuple a list, recursively; dicts copied."""
+    if isinstance(value, (tuple, list)):
+        return [_plain(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    return value
+
+
+def _order(value):
+    """A sort key for keys of mixed types (a role and a number, or a word and a number)."""
+    return [(type(v).__name__, str(v)) for v in (value if isinstance(value, (tuple, list, frozenset)) else [value])]
+
+
+def dump(state):
+    """The state as JSON-ready data (see the module notes)."""
+    data = {'format': FORMAT, 'protocol': PROTOCOL}
+    records = {name for name, _, _ in RECORDS}
+    for field in fields(State):
+        value = getattr(state, field.name)
+        if field.name in records:
+            data[field.name] = [_plain(asdict(r)) for _, r in sorted(value.items(), key=lambda kv: _order(kv[0]))]
+        elif field.name in SETS:
+            data[field.name] = sorted(value)
+        elif field.name in PAIRED:
+            data[field.name] = [[list(k), _plain(asdict(v) if field.name == 'timers' else v)]
+                                for k, v in sorted(value.items(), key=lambda kv: _order(kv[0]))]
+        elif field.name == 'told':
+            data[field.name] = [list(t) for t in sorted(value, key=_order)]
+        elif field.name == 'loops':
+            data[field.name] = sorted((sorted(link) for link in value), key=_order)
+        else:
+            data[field.name] = _plain(value)
+    return data
+
+
+def _record(cls, row):
+    """One record from its data, its tuples restored; ProtocolError for a field the class does not have."""
+    names = {f.name for f in fields(cls)}
+    if not isinstance(row, dict) or set(row) - names:
+        raise ProtocolError(f'relay state: a {cls.__name__.lower()} this program cannot read: {sorted(set(row) - names)}')
+    row = dict(row)
+    for name in TUPLES.get(cls, ()):
+        if row.get(name) is not None:
+            row[name] = tuple(row[name])
+    return cls(**row)
+
+
+def load(data):
+    """The State dumped as data. ProtocolError for an unknown format or protocol, or a record it cannot read."""
+    if not isinstance(data, dict) or data.get('format') != FORMAT:
+        raise ProtocolError(f'relay state format {data.get("format") if isinstance(data, dict) else None!r} is not '
+                            f'known to this program (it reads format {FORMAT}); update the program')
+    if data.get('protocol') not in KNOWN_PROTOCOLS:
+        raise ProtocolError(f'relay protocol {data.get("protocol")!r} is not known to this program (it knows '
+                            f'{KNOWN_PROTOCOLS}); unpair the relay or update the program')
+    state = State(data['topology'], dict(data['members']))
+    for name, cls, key in RECORDS:
+        rows = [_record(cls, row) for row in data.get(name, ())]
+        setattr(state, name, {getattr(r, key): r for r in rows})
+    for name in SETS:
+        setattr(state, name, set(data.get(name, ())))
+    state.timers = {tuple(k): _record(Timer, v) for k, v in data.get('timers', ())}
+    state.talk = {tuple(k): list(v) for k, v in data.get('talk', ())}
+    state.told = {tuple(t) for t in data.get('told', ())}
+    state.loops = {frozenset(link) for link in data.get('loops', ())}
+    state.notes = [tuple(n) for n in data.get('notes', ())]
+    state.repairs = {role: tuple(v) for role, v in data.get('repairs', {}).items()}
+    state.prefaces = {role: list(v) for role, v in data.get('prefaces', {}).items()}
+    for name in ('life', 'task', 'end_reason', 'pause'):
+        if name in data:
+            setattr(state, name, _plain(data[name]))
+    for name in ('briefs', 'counters', 'brief_tries'):  # data from before brief_tries existed keeps the default
+        if name in data:
+            setattr(state, name, dict(data[name]))
+    return state

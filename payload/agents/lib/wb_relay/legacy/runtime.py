@@ -59,6 +59,10 @@ class Relay:
         self.members = relay_members(self.config)  # Top of the hierarchy first; the lead is always the orchestrator.
         self.lead = LEAD
         self.policy = policy_for(self.config)(self)
+        # A policy that owns its delivery (protocol 4) is this relay's delivery strategy, chosen once from the saved
+        # protocol: it alone decides setup, attempts, receipt, restarts, urgent handover and timeouts, and the entry
+        # points below hand it every event and step before any legacy matching, retry or requeue runs.
+        self.strategy = self.policy if getattr(self.policy, 'OWNS_DELIVERY', False) else None
         self.panes = self.config['panes']
         roles = self.config['roles']
         saved = read_json(self.dir / 'status.json', {})
@@ -90,7 +94,7 @@ class Relay:
         self.attached = {role: roles[role].get('attached', False) for role in self.members}
         # Launched agents get their brief at start; joined ones get it as their first relayed message.
         self.setup_sent = {role: not self.attached[role] or bool(saved) for role in self.members}
-        if not saved:
+        if not saved and self.strategy is None:
             for role in self.members:
                 if self.attached[role]:
                     self.queue[role].append({'kind': 'setup', 'text': self.config['setup'][role]})
@@ -401,11 +405,14 @@ class Relay:
         recent.append(now)
         self.status['restarts'][role] = recent
         was_working = self.side[role] in ('working', 'gone')
-        item = self.pending.pop(role, None)
-        if item:
-            self.queue[role].insert(0, {**item['item'], 'composed': item['text']})  # Never started: sent again unchanged.
-        elif was_working or self.policy.owes(role, 'restart'):
-            self.queue[role].insert(0, {'kind': 'nudge', 'text': self.policy.relay_note('restarted', role)})
+        if self.strategy is not None:
+            self.strategy.restarted(role, was_working)  # What the restart means for work in flight is the strategy's.
+        else:
+            item = self.pending.pop(role, None)
+            if item:
+                self.queue[role].insert(0, {**item['item'], 'composed': item['text']})  # Never started: sent again unchanged.
+            elif was_working or self.policy.owes(role, 'restart'):
+                self.queue[role].insert(0, {'kind': 'nudge', 'text': self.policy.relay_note('restarted', role)})
         for table in (self.interrupting, self.frozen, self.idle_since, self.after_you, self.status['failures']):
             table.pop(role, None)
         self.leaving.pop(role, None)
@@ -444,6 +451,8 @@ class Relay:
         self.last_event[role] = time.monotonic()
         self.idle_since.pop(role, None)
         self.frozen.pop(role, None)
+        if self.strategy is not None and self.strategy.handle(event):
+            return  # The strategy updates the conversation a restart carries on, from the events it accepts only.
         if event.get('session_id'):
             self.status['sessions'][role] = event['session_id']  # The conversation a restart carries on.
         if name == 'Exited':
@@ -957,6 +966,8 @@ class Relay:
             path.replace(done / path.name)
 
     def step(self, events, done):
+        if self.strategy is not None:
+            return self.strategy.step(events, done)  # Only the strategy's timers run, and it calls the shared parts.
         self.control()
         for watcher in self.watchers:
             watcher.poll()

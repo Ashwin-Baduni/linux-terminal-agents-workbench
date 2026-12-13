@@ -85,7 +85,7 @@ class ExactDispatch(Relay):
         self.assertIs(pair.policy_for(config('four', 3)), pair.FourRoute3)
 
     def test_an_unknown_protocol_is_refused_for_both_shapes(self):
-        for made in (config('four', 4), config('four', 7), config('pair', 4), config('four', 'x')):
+        for made in (config('four', 9), config('four', 7), config('pair', 9), config('four', 'x')):
             with self.subTest(shape=made['shape'], protocol=made['protocol']):
                 with self.assertRaises(ValueError) as caught:
                     self.pair.policy_for(made)
@@ -94,7 +94,7 @@ class ExactDispatch(Relay):
                     self.pair.setup_text(made, 'orchestrator')
 
     def test_the_runtime_refuses_before_it_writes_anything(self):
-        for made in (config('four', 7), config('pair', 4)):
+        for made in (config('four', 7), config('pair', 9)):
             with self.subTest(shape=made['shape']):
                 directory = folder_with(self, made)
                 before = tree(directory)
@@ -103,7 +103,7 @@ class ExactDispatch(Relay):
                 self.assertEqual(tree(directory), before)          # no journal, no status written
 
     def test_revive_refuses_before_it_moves_anything(self):
-        for made in (config('four', 7), config('pair', 4)):
+        for made in (config('four', 7), config('pair', 9)):
             with self.subTest(shape=made['shape']):
                 directory = folder_with(self, made)
                 (directory / 'events' / '1-coder.json').write_text('{}')
@@ -114,7 +114,7 @@ class ExactDispatch(Relay):
                 self.assertEqual(tree(directory), before)
 
     def test_the_hook_adds_no_line_for_rules_it_does_not_know(self):
-        for made, role in ((config('four', 7), 'auditor'), (config('pair', 4), 'coder')):
+        for made, role in ((config('four', 7), 'auditor'), (config('pair', 9), 'coder')):
             with self.subTest(shape=made['shape']):
                 self.assertIsNone(self.pair.human_context(folder_with(self, made), role, 'How is it going?'))
 
@@ -153,7 +153,7 @@ class ExactDispatch(Relay):
     def test_the_hook_leaves_a_relay_with_unknown_rules_byte_identical(self):
         """Review finding 8: the hook checks the saved rules before it files an event, touches a heartbeat or claims
         an urgent message (or marks a foreign agent)."""
-        for made, role in ((config('four', 7), 'auditor'), (config('pair', 4), 'coder')):
+        for made, role in ((config('four', 7), 'auditor'), (config('pair', 9), 'coder')):
             for data in self.HOOK_EVENTS:
                 with self.subTest(shape=made['shape'], event=data['hook_event_name']):
                     before, after, printed = self.hooked(folder_with(self, made), role, data)

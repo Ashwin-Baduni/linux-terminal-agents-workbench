@@ -1,6 +1,6 @@
 """Read manifests/architecture.toml: the code components, the files each owns, and what each may use.
 
-Used by tests/repo/test_architecture.py, tools/ci/check_boundaries.py and (later) tests/run.py --changed.
+Used by tests/repo/test_architecture.py, tools/ci/check_boundaries.py and tools/ci/changed.py (tests/run.py --changed).
 Standard library only.
 
 Globs (paths, tests, run-everything):
