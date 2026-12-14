@@ -93,7 +93,21 @@ def budget_jobs(table=None):
     return jobs
 
 
+def job_ids(jobs, panes):
+    """Jobs as an agent may read of them: the PID of each started from a member's pane, with that member's role, and
+    only a count of those matched by the folder alone; never a command or a description, which can hold another
+    process's words. panes: {role: pane id}. The human's own lines keep job_line() (decision: relay-texts-v4-0-4)."""
+    roles = {pane: role for role, pane in (panes or {}).items()}
+    own = [f"PID {job['pid']} from the {roles[job['pane']]}'s pane" for job in jobs if job.get('pane') in roles]
+    rest = len(jobs) - len(own)
+    if rest:
+        own.append(f'{rest} {"more " if own else ""}in this folder whose owner is unknown, which '
+                   + ('is' if rest == 1 else 'are') + ' the human\'s to judge')
+    return '; '.join(own)
+
+
 def job_line(job):
+    """A job for the human: its description or command, PID, start and agent."""
     what = ' '.join(str(job.get('what') or job.get('cmd') or 'a job').split())[:90]
     started = str(job.get('started') or '')[11:16]
     return f"\"{what}\" (PID {job['pid']}" + (f", started {started}" if started else '') + (

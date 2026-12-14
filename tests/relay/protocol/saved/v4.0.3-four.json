@@ -1,0 +1,396 @@
+{
+ "brief_paused": [],
+ "brief_tries": {},
+ "briefs": {
+  "auditor": "brief for the auditor",
+  "coder": "brief for the coder",
+  "orchestrator": "brief for the orchestrator",
+  "researcher": "brief for the researcher"
+ },
+ "counters": {
+  "delivery": 7,
+  "draft": 2,
+  "item": 3,
+  "message": 9,
+  "pause": 0,
+  "question": 0
+ },
+ "deliveries": [
+  {
+   "at": 0.0,
+   "holds": null,
+   "id": 1,
+   "messages": [
+    1
+   ],
+   "prefaces": [],
+   "reminder": false,
+   "state": "answered",
+   "text": "[relay \u2192 orchestrator \u00b7 Agent 1 \u00b7 setup]\n\nbrief for the orchestrator",
+   "to": "orchestrator",
+   "why": "",
+   "within": null
+  },
+  {
+   "at": 10.0,
+   "holds": null,
+   "id": 2,
+   "messages": [
+    2
+   ],
+   "prefaces": [],
+   "reminder": false,
+   "state": "answered",
+   "text": "[relay \u2192 researcher \u00b7 Agent 2 \u00b7 setup]\n\nbrief for the researcher",
+   "to": "researcher",
+   "why": "",
+   "within": null
+  },
+  {
+   "at": 20.0,
+   "holds": null,
+   "id": 3,
+   "messages": [
+    3
+   ],
+   "prefaces": [],
+   "reminder": false,
+   "state": "answered",
+   "text": "[relay \u2192 auditor \u00b7 Agent 3 \u00b7 setup]\n\nbrief for the auditor",
+   "to": "auditor",
+   "why": "",
+   "within": null
+  },
+  {
+   "at": 30.0,
+   "holds": null,
+   "id": 4,
+   "messages": [
+    4
+   ],
+   "prefaces": [],
+   "reminder": false,
+   "state": "answered",
+   "text": "[relay \u2192 coder \u00b7 Agent 4 \u00b7 setup]\n\nbrief for the coder",
+   "to": "coder",
+   "why": "",
+   "within": null
+  },
+  {
+   "at": 40.0,
+   "holds": null,
+   "id": 5,
+   "messages": [
+    5
+   ],
+   "prefaces": [],
+   "reminder": false,
+   "state": "answered",
+   "text": "[human \u2192 orchestrator \u00b7 Agent 1 \u00b7 the task #1]\n\nBuild the loader. MARK-TASK\n\n[relay \u2192 orchestrator] Give the researcher work under PAIR-REQUEST researcher. Hand the auditor a plan under PAIR-HANDOFF. When the whole task is done and checked: PAIR-DONE. Text under no header reaches nobody.",
+   "to": "orchestrator",
+   "why": "",
+   "within": null
+  },
+  {
+   "at": 50.0,
+   "holds": null,
+   "id": 6,
+   "messages": [
+    6
+   ],
+   "prefaces": [],
+   "reminder": false,
+   "state": "started",
+   "text": "[orchestrator \u00b7 Agent 1 \u2192 researcher \u00b7 Agent 2 \u00b7 request #2 \u00b7 a reply is expected]\n\nFind N in the notes. MARK-R\n\n[relay \u2192 researcher] Finished #2? Put PAIR-REPLY #2 on its own line, then the result. Progress for the orchestrator: PAIR-FYI orchestrator #2. Need an answer first? PAIR-REQUEST orchestrator.",
+   "to": "researcher",
+   "why": "",
+   "within": null
+  },
+  {
+   "at": 50.0,
+   "holds": null,
+   "id": 7,
+   "messages": [
+    7
+   ],
+   "prefaces": [],
+   "reminder": false,
+   "state": "answered",
+   "text": "[orchestrator \u00b7 Agent 1 \u2192 auditor \u00b7 Agent 3 \u00b7 plan #3 \u00b7 it stays open until your PAIR-RESULT]\n\nPlan: triple N once it is known. MARK-PLAN\n\n[relay \u2192 auditor] Done with plan #3? Put PAIR-RESULT #3 on its own line, then the checked result. Give the steps out with PAIR-REQUEST coder.",
+   "to": "auditor",
+   "why": "",
+   "within": null
+  }
+ ],
+ "drafts": [
+  {
+   "at": 60.0,
+   "codes": [
+    "no-header"
+   ],
+   "id": "D1",
+   "loose": true,
+   "role": "auditor",
+   "state": "open",
+   "text": "I looked at the input and I think the loader should read the December sample first and then the rest of it. MARK-LOOSE"
+  },
+  {
+   "at": 70.0,
+   "codes": [
+    "fyi-target"
+   ],
+   "id": "D2",
+   "loose": false,
+   "role": "orchestrator",
+   "state": "open",
+   "text": "PAIR-FYI researcher #999\nUse the December rows. MARK-HARD"
+  }
+ ],
+ "end_reason": null,
+ "format": 1,
+ "incidents": [],
+ "items": [
+  {
+   "accepted_by": null,
+   "alarmed": false,
+   "body": "Build the loader. MARK-TASK",
+   "closed": null,
+   "delivered": 40.0,
+   "estimate": null,
+   "evidence": null,
+   "held_result": null,
+   "holder": "orchestrator",
+   "issuer": "human",
+   "kind": "task",
+   "number": 1,
+   "opened": 40.0,
+   "parent": null,
+   "progress": 40.0,
+   "report": null,
+   "state": "open",
+   "wakes": 0,
+   "woke": null
+  },
+  {
+   "accepted_by": null,
+   "alarmed": false,
+   "body": "Find N in the notes. MARK-R",
+   "closed": null,
+   "delivered": 50.0,
+   "estimate": null,
+   "evidence": null,
+   "held_result": null,
+   "holder": "researcher",
+   "issuer": "orchestrator",
+   "kind": "request",
+   "number": 2,
+   "opened": 50.0,
+   "parent": 1,
+   "progress": 50.0,
+   "report": null,
+   "state": "open",
+   "wakes": 0,
+   "woke": null
+  },
+  {
+   "accepted_by": null,
+   "alarmed": false,
+   "body": "Plan: triple N once it is known. MARK-PLAN",
+   "closed": null,
+   "delivered": 50.0,
+   "estimate": null,
+   "evidence": null,
+   "held_result": null,
+   "holder": "auditor",
+   "issuer": "orchestrator",
+   "kind": "plan",
+   "number": 3,
+   "opened": 50.0,
+   "parent": 1,
+   "progress": 50.0,
+   "report": null,
+   "state": "open",
+   "wakes": 0,
+   "woke": null
+  }
+ ],
+ "life": "running",
+ "loops": [],
+ "members": {
+  "auditor": "Agent 3",
+  "coder": "Agent 4",
+  "orchestrator": "Agent 1",
+  "researcher": "Agent 2"
+ },
+ "messages": [
+  {
+   "about": null,
+   "body": "brief for the orchestrator",
+   "created": 0.0,
+   "draft": null,
+   "id": 1,
+   "kind": "brief",
+   "not_before": null,
+   "pause": null,
+   "sender": "relay",
+   "state": "answered",
+   "to": "orchestrator",
+   "urgent": false,
+   "what": "setup"
+  },
+  {
+   "about": null,
+   "body": "brief for the researcher",
+   "created": 0.0,
+   "draft": null,
+   "id": 2,
+   "kind": "brief",
+   "not_before": null,
+   "pause": null,
+   "sender": "relay",
+   "state": "answered",
+   "to": "researcher",
+   "urgent": false,
+   "what": "setup"
+  },
+  {
+   "about": null,
+   "body": "brief for the auditor",
+   "created": 0.0,
+   "draft": null,
+   "id": 3,
+   "kind": "brief",
+   "not_before": null,
+   "pause": null,
+   "sender": "relay",
+   "state": "answered",
+   "to": "auditor",
+   "urgent": false,
+   "what": "setup"
+  },
+  {
+   "about": null,
+   "body": "brief for the coder",
+   "created": 0.0,
+   "draft": null,
+   "id": 4,
+   "kind": "brief",
+   "not_before": null,
+   "pause": null,
+   "sender": "relay",
+   "state": "answered",
+   "to": "coder",
+   "urgent": false,
+   "what": "setup"
+  },
+  {
+   "about": 1,
+   "body": "Build the loader. MARK-TASK",
+   "created": 40.0,
+   "draft": null,
+   "id": 5,
+   "kind": "task",
+   "not_before": null,
+   "pause": null,
+   "sender": "human",
+   "state": "answered",
+   "to": "orchestrator",
+   "urgent": false,
+   "what": "the task #1"
+  },
+  {
+   "about": 2,
+   "body": "Find N in the notes. MARK-R",
+   "created": 50.0,
+   "draft": null,
+   "id": 6,
+   "kind": "request",
+   "not_before": null,
+   "pause": null,
+   "sender": "orchestrator",
+   "state": "received",
+   "to": "researcher",
+   "urgent": null,
+   "what": "request #2 \u00b7 a reply is expected"
+  },
+  {
+   "about": 3,
+   "body": "Plan: triple N once it is known. MARK-PLAN",
+   "created": 50.0,
+   "draft": null,
+   "id": 7,
+   "kind": "plan",
+   "not_before": null,
+   "pause": null,
+   "sender": "orchestrator",
+   "state": "answered",
+   "to": "auditor",
+   "urgent": null,
+   "what": "plan #3 \u00b7 it stays open until your PAIR-RESULT"
+  },
+  {
+   "about": null,
+   "body": "Draft D1 had no header, so nobody got it. If it was for someone, send it under its header; to send it as it is, reply with only PAIR-DRAFT D1 and the header (PAIR-REQUEST coder). If it was for nobody, write PAIR-DRAFT D1 drop.",
+   "created": 60.0,
+   "draft": "D1",
+   "id": 8,
+   "kind": "repair",
+   "not_before": null,
+   "pause": null,
+   "sender": "relay",
+   "state": "queued",
+   "to": "auditor",
+   "urgent": false,
+   "what": "your reply was held"
+  },
+  {
+   "about": null,
+   "body": "Draft D2 (your PAIR-FYI to the researcher) was held: PAIR-FYI researcher #999: #999 is not an item you hold from the researcher or gave it. No part of it was delivered. Name an item you hold from that agent, or gave it, or leave the number out. Send the whole reply again, fixed.",
+   "created": 70.0,
+   "draft": "D2",
+   "id": 9,
+   "kind": "repair",
+   "not_before": null,
+   "pause": null,
+   "sender": "relay",
+   "state": "queued",
+   "to": "orchestrator",
+   "urgent": false,
+   "what": "your reply was held"
+  }
+ ],
+ "notes": [],
+ "pause": null,
+ "prefaces": {},
+ "protocol": 4,
+ "questions": [],
+ "ready": [
+  "auditor",
+  "coder",
+  "orchestrator",
+  "researcher"
+ ],
+ "remind": [],
+ "repairs": {
+  "orchestrator": [
+   "fyi-target",
+   1
+  ]
+ },
+ "shutdown": null,
+ "talk": [
+  [
+   [
+    "orchestrator",
+    "researcher"
+   ],
+   [
+    "find n in the notes. mark-r"
+   ]
+  ]
+ ],
+ "task": "Build the loader. MARK-TASK",
+ "timers": [],
+ "told": [],
+ "topology": "four"
+}

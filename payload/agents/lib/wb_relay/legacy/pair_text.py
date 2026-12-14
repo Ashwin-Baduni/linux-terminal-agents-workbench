@@ -177,8 +177,9 @@ WAIT_REMINDER = ('\n\n(You were waiting on your own work: you ended a turn with 
 OWED_REMINDER = '\n\n(You still owe the orchestrator your report on round {round}.)'
 TRIVIAL_NOTE = '(Relay note: the coder answered round {round} with only {what}, so nothing else was sent.)'
 # Asking the human: the question stays open until answered; the orchestrator hears once that no answer came.
-# Agents tend to stop and ask rather than work; the human would rather they carry on, avoiding only what is risky.
-RISKY = 'Only deleting things, spending money and pushing code need the human; leave those for later.'
+# Agents tend to stop and ask rather than work; the human would rather they carry on, avoiding only what is risky. A
+# closed list of what needs the human read as leave for everything else (decision: relay-texts-v4-0-4).
+RISKY = 'Leave actions requiring permission until the human approves them.'
 ASK_NOTE = ('(Relay note: the human has not answered your question for {minutes} and most likely cannot answer for now. '
             'Answer it yourself: pick the most sensible option, tell the human which in a PAIR-NOTE: line so they can change '
             'it later, and carry on with everything you can. ' + RISKY +
@@ -207,10 +208,12 @@ QUIET_PAIR_NOTE = ('(Relay check-in: nothing has happened in this pair for {minu
                    'that stays silent another {answer} is stopped.)')
 # Shutdown chosen: PAIR-DONE while jobs it started through agent-budget still run (agents
 # forget a job, or one that is done never exits, and it keeps the PC on).
-JOBS_DONE_NOTE = ('(Relay note: you ended with PAIR-DONE, but these jobs started through agent-budget in this folder '
-                  'are still running, and the PC stays on while they work: {jobs}. Stop any that is no longer needed '
-                  '(kill its PID); one that must finish can keep running. Then end with PAIR-DONE again.)')
-FAREWELL_JOBS = (' Still running from agent-budget in this folder: {jobs}. If one is no longer needed, stop it{why}.')
+# The jobs in an agent's notes are PIDs and a count (shutdown.job_ids), never a command: another process's words stay
+# with the human's strip, notification and agent-budget; each agent stops only its own job (decision: relay-texts-v4-0-4).
+JOBS_DONE_NOTE = ('(Relay note: you ended with PAIR-DONE, but jobs started through agent-budget for this pair are still '
+                  'running, and the PC stays on while they work: {jobs}. Stop only your own confirmed obsolete job; one '
+                  'that must finish can keep running. Then end with PAIR-DONE again.)')
+FAREWELL_JOBS = (' Agent-budget still lists jobs for this relay: {jobs}.{why} Stop only your own confirmed obsolete job.')
 ANSWER = 'The human answered your question:\n\n{text}'
 URGENT_TAIL = ('\n\n(Relay: the orchestrator sent this while you were working on round {round}. Read it now and adjust; '
                'your report on round {round} still goes back when you finish.)')
@@ -238,7 +241,7 @@ REMIND = {
 
 # Seen in a real pair: the coder started its own Claude window from inside its pane, and that window's hooks spoke
 # for the coder. The relay now ignores it and says so once.
-FOREIGN_NOTE = ('(Relay note: another agent was started inside the {role}\'s pane: {command}. The relay ignores it: its '
+FOREIGN_NOTE = ('(Relay note: another agent was started inside the {role}\'s pane. The relay ignores it: its '
                 'messages are not the {role}\'s, and nothing you write goes to it. {members} never start other '
                 'agents; if work needs another agent, the human {starts}.)')
 # The note and the strip line go to both shapes; a relay of four is not "a pair".

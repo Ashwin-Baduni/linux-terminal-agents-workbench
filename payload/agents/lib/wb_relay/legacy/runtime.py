@@ -17,7 +17,7 @@ from .. import shutdown
 from .. import system
 from ..dispatch import policy_for, setup_text
 from ..panes import PANE_FIELDS, SHELLS, busy, release
-from ..shutdown import job_line, running_chains
+from ..shutdown import job_ids, job_line, running_chains
 from ..system import AgentGone, BIN, HOME, Late, SEP, STATE, atomic_json, binary, clean, conversation, read_json, screen_error
 from ..views import AMBER, BLUE, GREY, TIMES, WHITE, colour, paint, relay_label, strip_lines
 from .grammar import AUTOMATIC, RELAYED, clock, error_name, failure_kind, header, human_prompt_place, minutes, question_line, retry_wait, signature, transcript_origin, words
@@ -323,8 +323,9 @@ class Relay:
             notify(f'Agent relay — another agent runs inside the {role}\'s pane',
                    f"Process {data.get('pid')}: {command}\nThe {shape['relay']} ignores it. Close it if it should not be there.")
             conversation(self.dir, f'Relay · another agent inside the {role}\'s pane (ignored)', command or '(unknown)')
+            # The agent's note names no command: that stays with the human's strip, notification and conversation.
             self.queue[self.lead].append({'kind': 'note', 'text': FOREIGN_NOTE.format(
-                role=role, command=command, members=shape['members'], starts=shape['starts'])})
+                role=role, members=shape['members'], starts=shape['starts'])})
 
     def stuck_check(self):
         """Shutdown chosen: a running pair where nothing has happened for STUCK_QUIET, and nothing is waiting on a time
@@ -1227,8 +1228,8 @@ class Relay:
             text = self.policy.FAREWELL.format(head=header('relay', role, 'relay off'),
                                                why=self.policy.farewell_why(role, reason))
             if jobs:  # A job left running keeps the GPU budget, and with the shutdown on, the PC on.
-                text += FAREWELL_JOBS.format(jobs='; '.join(job_line(job) for job in jobs),
-                                             why=': the PC stays on while it works' if shutdown_plan()['on'] else '')
+                text += FAREWELL_JOBS.format(jobs=job_ids(jobs, self.config.get('panes')),
+                                             why=' The PC stays on while they work.' if shutdown_plan()['on'] else '')
             try:
                 deadline = time.monotonic() + 10
                 while screen_busy(self.panes[role]) and time.monotonic() < deadline:

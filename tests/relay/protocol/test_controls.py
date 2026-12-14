@@ -305,5 +305,101 @@ class TextsForV403(unittest.TestCase):
                 self.assertIn('so you start none', text)
 
 
+
+class TextsForV404(unittest.TestCase):
+    """Release v4.0.4: the brief says what a delivery holds and how to mention a word (U1), keeps PAIR-WAIT for the
+    agent's own job (U2) and tells a worker what plain text does (U3); the reference files say what the program does
+    (decision: relay-texts-v4-0-4)."""
+    U1 = ('Each relay message starts with a sender bracket. A delivery can end with an action hint. When the human types '
+          'to you, your answer stays with them. To share a part, use PAIR-FYI {partner}. In prose, put control words in '
+          'backticks.')
+    U2 = 'Use PAIR-WAIT only for a job you started. Plan a check-in, avoid kill timeouts and make sure failures reach you.'
+    U3 = 'Plain text can answer the request that started your turn, even above PAIR-NOTHING.'
+
+    def test_every_brief_has_u1_and_u2_once_and_every_sandbox_combination_fits(self):
+        import itertools
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            for size in range(len(topo.order) + 1):
+                for sandboxed in itertools.combinations(topo.order, size):
+                    _, text = brief(shape, role, sandboxed=frozenset(sandboxed))
+                    flat = ' '.join(text.split())
+                    with self.subTest(shape=shape, role=role, sandboxed=sandboxed):
+                        self.assertEqual(flat.count(self.U1.format(partner=topo.partners(role)[0])), 1)
+                        self.assertEqual(flat.count(self.U2), 1)
+                        self.assertNotIn('ends with a line from the relay', flat)
+                        self.assertLessEqual(len(text.split()), SANDBOXED_WORDS if sandboxed else BRIEF_WORDS)
+
+    def test_a_worker_reads_u3_in_its_brief_its_files_and_its_reminder_and_no_promise_that_nothing_is_lost(self):
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            texts = [brief(shape, role)[1], h.controls.files(topo)[f'{role}/2-your-words.md'],
+                     h.notes.reminder(topo, role, [41], '/c', small=True)]
+            for text in texts:
+                self.assertEqual(self.U3 in ' '.join(text.split()), role in topo.leaves, (shape, role))
+                self.assertNotIn('ever lost', text)
+                self.assertNotIn('put a remark above it', text)
+
+    def test_the_helper_chain_starts_after_the_holder_and_the_top_reaches_the_human(self):
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            text = h.controls.files(topo)[f'{role}/1-who-you-are.md']
+            chain = ' → '.join(topo.levels(role)[2:])
+            self.assertIn(f'the relay asks you twice, then: {chain}.', text, (shape, role))
+            if role == topo.top:
+                self.assertIn('then: human.', text)
+            self.assertNotIn(f'then: {role}', text)
+
+    def test_file_four_says_what_comes_first_what_a_check_in_and_an_alarm_mean_and_how_to_resend(self):
+        from wb_relay.protocol import unattended
+        for shape, role in every_role():
+            text = ' '.join(h.controls.files(h.topology.get(shape))[f'{role}/4-when-the-relay-writes-to-you.md'].split())
+            with self.subTest(shape=shape, role=role):
+                self.assertIn('Repairs, urgent messages and recovery notes can come first.', text)
+                self.assertNotIn('in the order they were sent', text)
+                self.assertIn('the relay sees no current activity for it', text)
+                self.assertIn(f'answered {unattended.ALARM_WAKES} or more wakes with another wait, and no new report '
+                              f'reached you for {int(unattended.ALARM_QUIET // 60)} minutes or more', text)
+                self.assertIn('put PAIR-DRAFT D3 alone on the first line, then a line holding only ---, then the complete '
+                              'corrected reply', text)
+                self.assertIn('An ID alone cannot mark a draft resent', text)
+                self.assertNotIn('Your fixed reply to that note resends it', text)
+
+    def test_a_words_closing_note_reaches_only_the_roles_it_concerns(self):
+        only = {'A reply on a plan is an update': lambda t, r: r == t.plan_holder,
+                'A plan you handed off can be withdrawn': lambda t, r: r == t.planner,
+                'A second plan while one is open needs your confirmation': lambda t, r: r == t.planner,
+                'You can also accept one between two agents below you':
+                    lambda t, r: any(t.children(c) for c in t.children(r)),
+                'When the relay lists work still open': lambda t, r: r == t.top,
+                'Requests given out under it stay open.': lambda t, r: True,
+                'A reply on a closed request is a late report.': lambda t, r: True}
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            text = h.controls.files(topo)[f'{role}/2-your-words.md']
+            for sentence, who in only.items():
+                self.assertEqual(sentence in text, who(topo, role), (shape, role, sentence))
+
+    def test_prose_names_every_partner_with_its_article_and_every_example_one_receiver(self):
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            members = h.topology.members(topo)
+            files = h.controls.files(topo)
+            words = files[f'{role}/2-your-words.md']
+            partners = ' or '.join(f'the {p}' for p in topo.partners(role))
+            self.assertIn(f'work or an answer you need from {partners};', words, (shape, role))
+            self.assertIn(f'information for {partners};', words, (shape, role))
+            self.assertNotRegex(words, r'(?:from|for|request|plan) (?:\d|' + '|'.join(topo.order) + r')\b')
+            for name in ('2-your-words.md', '3-examples.md'):
+                for wrong, example in re.findall(r'(Not like this[^\n]*\n)?```\n(.*?)\n```', files[f'{role}/{name}'], re.S):
+                    if wrong or 'PAIR-PAUSE' in example:
+                        continue
+                    reading = h.grammar.read(example, topo, role, members)
+                    with self.subTest(shape=shape, role=role, example=example):
+                        self.assertEqual(reading.faults, [])
+                        for part in reading.parts:
+                            self.assertTrue(part.to is None or topo.linked(role, part.to))
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

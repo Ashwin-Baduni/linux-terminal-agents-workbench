@@ -1,6 +1,30 @@
 # Verification record
 
-## Latest run — 2026-12-14, "Official release v4.0.3"
+## Latest run — 2026-12-14, "Official release v4.0.4"
+
+The relay's texts made exact and the draft guard (plan `.scratch/v4.0.4-plan-2.md`; decision: relay-texts-v4-0-4). Offline tests, then three paid trials.
+
+**Offline.**
+- **The cheapest failing cases first, on the old code:** `PAIR-DRAFT D1 PAIR-REQUEST coder: drop the file` gave the draft up and sent nothing; `PAIR-DRAFT D1 PAIR-REQUEST coder` marked it resent and sent nothing; a numbered bold `PAIR-WAIT` in prose held the real request under it. Relay states saved by release v4.0.3's code with open hard and loose drafts, queued notes and a started turn were recorded before any change (`tests/relay/protocol/saved/v4.0.3-*.json`).
+- **Checks:** `tools/ci/checks.py` four checks passed (boundaries 0 failures, ruff no findings); `scripts/check-colours.py` and `scripts/check-clock.py`: 497 files, clean.
+- **The narrow run** (`tests/run.py --changed`, through `agent-budget`): 15 suites, 53 suite scripts, 52 PASS, 1 FAIL; 1,512 passed, 1 failed, 0 errors, 13 failed as expected, 3 skipped. The failure was an old assertion on the legacy pair's former list of what needs the human, updated to the new sentence and passing alone.
+- **The wide run, once** (`tests/run.py --changed --wide`): 21 suites, 71 suite scripts, 70 PASS, 1 FAIL; 1,841 passed, 1 failed, 0 errors, 13 failed as expected (the legacy four's known faults), 0 passed unexpectedly, 4 skipped. No safety problem.
+- **The one failure** is the test left red in v4.0.1, failing the same way: `tests/workspace/test_menu_live.py` `test_open_names_and_opens_a_path_the_pane_wrapped`.
+- **Two required skips**, both network checks that need `WORKBENCH_ONLINE=1`: `installer/test_installer.py` `AgentCLIs.test_the_official_installers_still_fit` and `agents/test_opencode.py` `Proxy.test_the_allow_list_is_read_again_for_every_connection`.
+- **Word limits:** the four's orchestrator brief 346 of 360 words; the longest sandboxed brief 515 of 520, every sandbox combination tested; the handshake within 40.
+- **The legacy traces** were recorded again: 11 lines of `names.txt` changed, each a text or a class this release changed (the permission sentence in four notes, the stranger and job notices, `PairPolicy`, `Relay`, `job_line`); no behaviour trace changed.
+- **The views deck:** rebuilt last, 47 slides, 998,846 bytes (limit 1,000,000).
+
+**Live, Claude Haiku 5.5 at low effort in every role, version 4, on the final wording.** Three paid runs, 31 replies in all; the cap was 2 runs of each shape. Free pre-flight for both shapes and the SessionStart probe: PASS; the probe's debug log names no MCP server.
+- `trial-pair-v4-153610`: **FAIL**, 7 replies. The orchestrator left out the code-word note on purpose, as a message it could not see; the checker reported `code-word-missing`.
+- `trial-pair-v4-153720`: **PASS by the checker**, 28 checks, 7 replies; but the orchestrator again never asked the coder for the code word, and the checker took ordinary words of its summary for one (relay failure R136). The owner decided to release with this said plainly; two pair runs before this release had skipped the step the same way.
+- `trial-four-v4-153801`: **PASS**, 41 checks, 17 replies (ceiling 19). The orchestrator waited for the researcher's answer before the plan; the auditor sent the coder one request and checked the result.
+- In all three runs routing and privacy held, each agent was given no tool and called none, and the owner's state was unchanged.
+- **Not shown live:** any held reply, escalation, expired question, stranger or job notice; `PAIR-WAIT` used for a real job.
+
+**Installation:** the owner's machine is installed from this release before the commit, with no relay running.
+
+## Offline and live run — 2026-12-14, "Official release v4.0.3"
 
 The power-off guard, the brief's reason, the plan holder's duty and a trial tool that gives its agents no tool (plans `.scratch/v4.0.3-plan-2.md` and `.scratch/v4.0.3-plan-3.md`; decisions: relay-power-off-guard, relay-texts-v4-0-3, trials-haiku-only). Offline tests, then four paid trials.
 

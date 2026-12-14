@@ -2455,8 +2455,11 @@ class AgentControls(RelayUnit):
         relay.foreign_check()
         notes = [i for i in relay.queue['orchestrator'] if i['kind'] == 'note']
         self.assertEqual(len(notes), 1)
-        self.assertIn("another agent was started inside the coder's pane", notes[0]['text'])
-        self.assertIn('another agent inside the coder', (directory / 'conversation.md').read_text())
+        self.assertIn("another agent was started inside the coder's pane.", notes[0]['text'])
+        self.assertNotIn('The owner assigns', notes[0]['text'])   # its command is the human's to read, never an agent's
+        conversation = (directory / 'conversation.md').read_text()
+        self.assertIn('another agent inside the coder', conversation)
+        self.assertIn('The owner assigns both jobs', conversation)
 
     def test_an_agent_that_keeps_waiting_with_nothing_running_is_brought_to_the_humans_attention(self):
         # 2026-11-29, Haiku orchestrator: "nothing can move until you create key.txt", then PAIR-WAIT 50m, which
@@ -2612,7 +2615,8 @@ class AgentControls(RelayUnit):
         self.assertEqual(len(notes), 1)
         self.assertIn('most likely cannot answer', notes[0])
         self.assertIn('Answer it yourself', notes[0])
-        self.assertIn('pushing code', notes[0])
+        self.assertIn('Leave actions requiring permission until the human approves them.', notes[0])
+        self.assertNotIn('pushing code', notes[0])   # a closed list read as leave for the rest (decision: relay-texts-v4-0-4)
         relay.status['question']['asked'] -= 1800
         relay.questions()
         self.assertIn('still waiting for your answer', self.notified[-1][0])
@@ -2955,11 +2959,18 @@ class AgentControls(RelayUnit):
         self.stop(relay, 'orchestrator', 'All done.\nPAIR-DONE')
         self.assertEqual(relay.status['mode'], 'running')
         note = relay.queue['orchestrator'].pop(0)['text']
-        self.assertIn(f'"Train the model" (PID {job.pid}, started 22:22 by claude-coder)', note)
+        # An old claim names no pane: the agent reads only a count, and that the job is the human's to judge; its
+        # description and PID stay with the human (decision: relay-texts-v4-0-4).
+        self.assertIn('1 in this folder whose owner is unknown', note)
+        self.assertIn('Stop only your own confirmed obsolete job', note)
+        self.assertNotIn('Train the model', note)
+        self.assertNotIn(str(job.pid), note)
         self.stop(relay, 'orchestrator', 'It must finish; leaving it.\nPAIR-DONE')
         self.assertEqual((relay.status['mode'], relay.status['reason']), ('stopped', 'done'))
         relay.farewell()
-        self.assertIn('Still running from agent-budget in this folder: "Train the model"', (directory / 'conversation.md').read_text())
+        goodbye = (directory / 'conversation.md').read_text().split('relay off')[-1]
+        self.assertIn('Agent-budget still lists jobs for this relay: 1 in this folder whose owner is unknown', goodbye)
+        self.assertNotIn('Train the model', goodbye)
         # A job somewhere else, or no shutdown: PAIR-DONE is final at once.
         pair, relay, directory = self.make()
         relay.status.update(ball='orchestrator', round=1)

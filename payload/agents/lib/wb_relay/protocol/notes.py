@@ -1,5 +1,5 @@
-"""Every text the relay writes into a message: the bracket over each message, the relay line under a delivery (what the
-receiver can do with this item), the reminder after a compaction, and the relay's notes. Built from the topology and
+"""Every text the relay writes into a message: the bracket over each message, the reminder after a compaction, and the
+relay's notes; the relay line under a delivery is footer.py's. Built from the topology and
 the registry; no role is named here except through them. Notes state facts and the next legal action; they quote an
 agent only where D4 allows (see recovery.escalation)."""
 from . import registry
@@ -48,70 +48,16 @@ def bracket(st, message):
     return f'[{who(st, message.sender)} → {who(st, message.to)}{tail}]'
 
 
-def footer(st, topo, role, batch, big, held):
-    """The relay's line at the end of a delivery: what the receiver can do with what it got. held(role) lists the
-    receiver's open items."""
-    first = next((m for m in batch if m.kind in ('task', 'plan', 'request')), batch[0])
-    item = st.items.get(first.about) if first.about else None
-    n, kind = (item.number if item else None), first.kind
-    short, more = '', ''
-    if kind == 'request' and item and item.state == 'open':
-        short = f'Finished #{n}? Put PAIR-REPLY #{n} on its own line, then the result.'
-        if item.estimate:
-            short += f' The {item.issuer} expects at least {int(item.estimate // 60)} minutes: once your job runs, PAIR-WAIT #{n} with the time it needs.'
-        more = f'Progress for the {item.issuer}: PAIR-FYI {item.issuer} #{n}. Need an answer first? PAIR-REQUEST {item.issuer}.'
-    elif kind == 'plan' and item:
-        short = f'Done with plan #{n}? Put PAIR-RESULT #{n} on its own line, then the checked result.'
-        more = f'Give the steps out with PAIR-REQUEST {topo.children(role)[0]}.' if topo.children(role) else ''
-    elif kind == 'task':
-        short = ' '.join(task_moves(topo, role)) + ' When the whole task is done and checked: PAIR-DONE.'
-        more = 'Text under no header reaches nobody.'
-    elif kind in ('check-in', 'wake', 'retry', 'reconcile') and item and item.state == 'open':
-        finish = {'plan': f'PAIR-RESULT #{n}', 'task': 'PAIR-DONE'}.get(item.kind, f'PAIR-REPLY #{n}')
-        short = f'Finished {label(item)}? {finish}. Your own job for it still running? PAIR-WAIT #{n} with the time it needs.'
-        more = f'Need an answer first? PAIR-REQUEST {topo.lead(role)}.' if topo.lead(role) else ''
-    elif kind == 'wake':
-        short = 'Report what your job produced, or PAIR-WAIT with the time it still needs.'
-    elif kind == 'fyi' and item and item.state == 'open' and item.issuer == role and item.kind == 'request':
-        short = f'#{n} stays open. Checked the finished work? PAIR-ACCEPT #{n}, with what you checked under it.'
-    elif kind == 'fyi':
-        short, more = 'For information: nothing opens or closes.', 'Nothing to send? PAIR-NOTHING.'
-    elif kind in ('reply', 'result') and item:
-        short = f'{label(item).capitalize()} is answered: no acknowledgement needed.'
-        if role == topo.top and [i.kind for i in held(role)] == ['task']:
-            short += ' Next step, or PAIR-DONE once the whole task is checked.'
-        more = 'Nothing to send? PAIR-NOTHING.'
-    elif kind == 'repair':
-        d = first.draft
-        short = f'Your fixed reply to this note resends draft {d}. To give it up: PAIR-DRAFT {d} drop.'
-    elif kind == 'cancel' and item:
-        short = f'Stop work on #{n}. Say in one line what you had already changed.'
-    elif kind == 'answer':
-        short = "Use the human's answer to continue."
-    elif kind == 'escalation' and item:
-        holder = item.holder
-        short = (f'Ask the {holder} for an update on #{n}'
-                 + (f', withdraw it (PAIR-CANCEL #{n})' if item.issuer == role else '')
-                 + (f', or raise it with PAIR-REQUEST {topo.lead(role)}.' if topo.lead(role) else ', or ask the human with PAIR-ASK.'))
-    if not short:
-        return ''
-    return short if big or not more else f'{short} {more}'
-
-
-def task_moves(topo, role):
-    moves = [(f'Hand the {child} a plan under PAIR-HANDOFF.' if child == topo.plan_holder and role == topo.planner
-              else f'Give the {child} work under PAIR-REQUEST {child}.') for child in topo.children(role)]
-    return moves or ['Do the task and report it.']
-
-
 def label(item):
     return {'plan': f'plan #{item.number}', 'task': f'the task #{item.number}'}.get(item.kind, f'#{item.number}')
 
 
 def leaf_rule(topo, role):
     lead = topo.lead(role)
-    return (f'When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Plain text alone '
-            f'answers the request that started your turn and goes to the {lead}. Progress: PAIR-FYI {lead} #41.')
+    # U3: what plain text does, above PAIR-NOTHING too, without promising that nothing is ever lost: its routing
+    # depends on the turn (requests._leaf; decision: relay-texts-v4-0-4).
+    return (f'When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Plain text can '
+            f'answer the request that started your turn, even above PAIR-NOTHING. Progress: PAIR-FYI {lead} #41.')
 
 
 def hub_rule(topo, role):
@@ -139,24 +85,42 @@ def human_line(topo, role):
 
 
 # --- the relay's notes ---------------------------------------------------------------------------------------------------
-def repair(draft, faults, parts):
+def repair(draft, faults, parts, ids=None, again=False, partners=()):
+    """The note on a held reply: what was held, the fault, its fix and how to resend or give it up. ids: the drafts a
+    resend names (a held reply that named open drafts resends them too); again: an empty retry, held under the draft it
+    named; partners: whom a draft with no header can go to."""
     sent = [f'your PAIR-{p.word}' + (f' to the {p.to}' if p.to else '') for p in parts if p.word in registry.SENDING]
     what_ = (' (' + ', '.join(sent) + ')') if sent else ''
     fixes = ' '.join(dict.fromkeys(registry.FAULTS[f.code] for f in faults))
-    return (f'Draft {draft.id}{what_} was held: {"; ".join(f.detail for f in faults)}. No part of it was delivered. '
-            f'{fixes} Send the whole reply again, fixed.')
+    head = f'Draft {draft.id} is still held' if again else f'Draft {draft.id}{what_} was held'
+    end = loose_steps(draft, partners) if draft.loose else resend(ids or [draft.id])
+    return f'{head}: {"; ".join(f.detail for f in faults)}. No part of it was delivered. {fixes} {end}'
+
+
+def resend(ids):
+    names = ' and '.join(ids)
+    return (f'To resend {names}, put PAIR-DRAFT {" ".join(ids)} alone on the first line, then a line containing only '
+            '---, then the complete corrected reply.')
 
 
 def loose(draft, partners):
-    forms = ' or '.join(f'PAIR-REQUEST {p}' for p in partners)
-    return (f'Draft {draft.id} had no header, so nobody got it. If it was for someone, send it under its header; to send '
-            f'it as it is, reply with only PAIR-DRAFT {draft.id} and the header ({forms}). If it was for nobody, write '
-            f'PAIR-DRAFT {draft.id} drop.')
+    return f'Nobody received draft {draft.id}: it had no header. ' + loose_steps(draft, partners)
+
+
+def loose_steps(draft, partners):
+    """One legal destination as three lines to copy, the others named outside them (decision: relay-texts-v4-0-4)."""
+    first, others = partners[0], partners[1:]
+    after = [f'For the {p}, the last line is PAIR-REQUEST {p}.' for p in others] + [
+        'For a different purpose, put the corrected reply under the ---.',
+        f'If it was for nobody, send PAIR-DRAFT {draft.id} drop alone.']
+    return (f'To send its text as it was, as a request to the {first}, reply with these three lines:\n\n'
+            f'PAIR-DRAFT {draft.id}\n---\nPAIR-REQUEST {first}\n\n' + ' '.join(after))
 
 
 def checkin(item, stage, minutes):
-    return (f'Check-in on {label(item)}: you hold it and nothing is running.' if stage == 0 else
-            f'Second check-in on {label(item)}: nothing has moved for {minutes} minutes.')
+    return (f'Check-in on {label(item)}: you hold it, and the relay sees no activity for it. Check whether your job '
+            'is still running.' if stage == 0 else
+            f'Second check-in on {label(item)}: the relay has seen no progress on it for {minutes} minutes.')
 
 
 def escalation(st, item, minutes, attempts, received, quote):
@@ -188,10 +152,12 @@ def restate(item):
             f'said:\n\n{item.body}')
 
 
-def loop(a, b, count, items):
+def loop(a, b, count, items, via=None):
+    """via: the one of the two the reader instructs (it reaches both through it); None: the reader is the human."""
     on = (' on ' + ', '.join(f'#{n}' for n in items)) if items else ''
+    step = f'Give the {via} the next step for both agents.' if via else 'Tell them what to do next.'
     return (f'The {a} and the {b} have exchanged {count} near-identical messages{on}. The last one is held; nothing of it '
-            'is closed. Tell them what to do next.')
+            f'is closed. {step}')
 
 
 def cut(text, limit):
@@ -217,7 +183,8 @@ def confirm_done(open_items, unread=(), drafts=()):
     if drafts:
         text += ('Held, never sent: ' + ', '.join(f'draft {d} of the {role}' for d, role in drafts)
                  + ' (its author resends it, or gives it up with PAIR-DRAFT <id> drop). ')
-    return text + 'Accept, answer or cancel what is open, or send PAIR-DONE again to end anyway.'
+    return text + ('Resolve the items above first. To end anyway, repeat PAIR-DONE in this reply. Anything still '
+                   'outstanding makes the finish partial.')
 
 
 def mail_line(kind, item, sender, to):

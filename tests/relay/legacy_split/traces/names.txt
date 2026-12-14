@@ -4,9 +4,9 @@ AFTER_YOU_NOTE '(Relay note: your last reply went to the human, not the orchestr
 AMBER (249, 226, 175)
 ANSWER 'The human answered your question:\n\n{text}'
 ASKING {'Clarification requested', 'Needs input', 'Permission required'}
-ASK_NOTE '(Relay note: the human has not answered your question for {minutes} and most likely cannot answer for now. Answer it yourself: pick the most sensible option, tell the human which in a PAIR-NOTE: line so they can change it later, and carry on with everything you can. Only deleting things, spending money and pushing code need the human; leave those for later. If you truly cannot go on without them, say what is pending and end with PAIR-STUCK. Their answer still reaches you here if it comes.)'
+ASK_NOTE '(Relay note: the human has not answered your question for {minutes} and most likely cannot answer for now. Answer it yourself: pick the most sensible option, tell the human which in a PAIR-NOTE: line so they can change it later, and carry on with everything you can. Leave actions requiring permission until the human approves them. If you truly cannot go on without them, say what is pending and end with PAIR-STUCK. Their answer still reaches you here if it comes.)'
 AUTOMATIC re.compile('\\s*<(task-notification|system-reminder|local-command-stdout|bash-notification|agent-message)\\b', 32)
-AWAY_NOTE '(Relay note: the human is away, and the PC shuts down once every pair on it has finished. Work through everything you can rather than stopping to ask: make the decisions yourself and note them in PAIR-NOTE: lines so the human can change them later. Only deleting things, spending money and pushing code need the human; leave those for later. End with PAIR-DONE when the work is done; if you truly cannot go on without the human, say what is pending and end with PAIR-STUCK.)'
+AWAY_NOTE '(Relay note: the human is away, and the PC shuts down once every pair on it has finished. Work through everything you can rather than stopping to ask: make the decisions yourself and note them in PAIR-NOTE: lines so the human can change them later. Leave actions requiring permission until the human approves them. End with PAIR-DONE when the work is done; if you truly cannot go on without the human, say what is pending and end with PAIR-STUCK.)'
 AWAY_WAIT '(The human is away: if what you are waiting for is them, end with PAIR-STUCK instead, so the PC can shut down.)'
 AgentGone class AgentGone(Exception) b557c6278e15732c
 BACK_NOTE '(Relay note: the PC no longer shuts down when the pairs finish.)'
@@ -40,10 +40,10 @@ ENDED_SECONDS 300
 EVENT_FIELDS ('hook_event_name', 'session_id', 'turn_id', 'prompt', 'last_assistant_message', 'model', 'transcript_path', 'source', 'reason', 'error', 'error_details', 'background_tasks', 'session_crons', 'prompt_id', 'effort')
 FAILING_PARK 18000
 FAREWELL '{head}\n\nThe relay is off: {why}. It is disconnected until further notice. If the pair is started again, you will get a new brief.'
-FAREWELL_JOBS ' Still running from agent-budget in this folder: {jobs}. If one is no longer needed, stop it{why}.'
+FAREWELL_JOBS ' Agent-budget still lists jobs for this relay: {jobs}.{why} Stop only your own confirmed obsolete job.'
 FAREWELL_WHY {'done': {'orchestrator': 'you ended it with PAIR-DONE', 'coder': 'the orchestrator ended it with PAIR-DONE'}, 'by you': 'the human stopped it', 'parked': 'it was parked because the work needs the human'}
 FENCE re.compile('\\s*(?:```|~~~)[\\w-]*\\s*', 32)
-FOREIGN_NOTE "(Relay note: another agent was started inside the {role}'s pane: {command}. The relay ignores it: its messages are not the {role}'s, and nothing you write goes to it. {members} never start other agents; if work needs another agent, the human {starts}.)"
+FOREIGN_NOTE "(Relay note: another agent was started inside the {role}'s pane. The relay ignores it: its messages are not the {role}'s, and nothing you write goes to it. {members} never start other agents; if work needs another agent, the human {starts}.)"
 FOR_YOU (255, 255, 255)
 FOUR3_ENDED_NOTE '(Relay note: your last turn ended without a reply. Carry on where you left off. You hold: {items}.)'
 FOUR3_HUMAN_CONTEXT '(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent. To pass something on, put it under its header, for example PAIR-FYI or PAIR-REQUEST.)'
@@ -120,7 +120,7 @@ HUMAN_CONTEXT {'orchestrator': '(Relay: this message is from the human, not the 
 HUMAN_IDLE_NOTE '(Relay check-in: you last answered the human {ago} ago, and nothing has happened since. Those answers went only to them; the coder has nothing to do. If work for the coder is ready, send it now: what you write goes to it. If you are waiting for the human, ask with PAIR-ASK, or say what is pending and end with PAIR-STUCK. If the work is complete, end with PAIR-DONE.)'
 IDLE_NOTE '(Relay check-in: your last turn ended {ago} ago and nothing has happened since.{owed} Carry on{carry}, or end with PAIR-WAIT if you are waiting on your own work.{human})'
 INLINE_TO_CODER re.compile('[ \\t]*[*_`#>]*[ \\t]*\\[(?:orchestrator|relay)\\s*(?:→|->)\\s*coder\\b[^\\]\\n]*\\][*_`]*[ \\t]*', 34)
-JOBS_DONE_NOTE '(Relay note: you ended with PAIR-DONE, but these jobs started through agent-budget in this folder are still running, and the PC stays on while they work: {jobs}. Stop any that is no longer needed (kill its PID); one that must finish can keep running. Then end with PAIR-DONE again.)'
+JOBS_DONE_NOTE '(Relay note: you ended with PAIR-DONE, but jobs started through agent-budget for this pair are still running, and the PC stays on while they work: {jobs}. Stop only your own confirmed obsolete job; one that must finish can keep running. Then end with PAIR-DONE again.)'
 JOB_CPU 1.0
 JOB_IDLE 900
 JOINED '[relay → {role} · setup · {token}]\n\n(If you had a relay brief before, this one replaces it.)\n\n'
@@ -151,9 +151,9 @@ PAUSE_REMINDER 1800
 PERMANENT {'account_on_hold', 'authentication_failed', 'badRequest', 'billing_error', 'cloud_credential_error', 'contextWindowExceeded', 'cyberPolicy', 'invalid_request', 'misalignmentPolicyViolation', 'model_not_found', 'oauth_org_not_allowed', 'sandboxError', 'sessionBudgetExceeded', 'threadRollbackFailed', 'tooManyDenials', 'unauthorized', 'verification_required'}
 PROGRESS_ABOVE_WAIT 800
 PROGRESS_LEAD '(Progress on round {round}, written while the coder waits on its own work; its report comes later. Reply only if it needs something from you now; otherwise end with PAIR-WAIT.)\n\n'
-PUSH_NOTE '(Relay note: before you stop, make sure nothing is left that you can do without the human. Where a decision is missing, make it yourself, note it in a PAIR-NOTE: line and carry on. Only deleting things, spending money and pushing code need the human; leave those for later. If you still cannot go on, end with PAIR-STUCK again: {then}.)'
+PUSH_NOTE '(Relay note: before you stop, make sure nothing is left that you can do without the human. Where a decision is missing, make it yourself, note it in a PAIR-NOTE: line and carry on. Leave actions requiring permission until the human approves them. If you still cannot go on, end with PAIR-STUCK again: {then}.)'
 PUSH_THEN {True: 'the relay then stops and the PC shuts down, and the human reads what is pending in the morning', False: 'the relay then pauses and tells the human'}
-PairPolicy class PairPolicy(RelayView) 57721fa58b8737c6
+PairPolicy class PairPolicy(RelayView) d738624be7731319
 Path class pathlib.Path
 QUESTION_NOTE 900
 QUESTION_REMINDERS (3600, 7200, 14400)
@@ -175,12 +175,12 @@ RESUMED_NOTE '(Relay note: the relay is running again. Carry on; your next messa
 RETRY_NOTE {'coder': '(Relay note: your last turn stopped on an error ({error}). Carry on where you left off, then report to the orchestrator.)', 'orchestrator': '(Relay note: your last turn stopped on an error ({error}). Carry on where you left off.)'}
 RETRY_SCALE 1.0
 RETRY_WAITS {'rate_limit': (300, 900, 1800, 3600), 'transient': (60, 180, 600), 'permanent': ()}
-RISKY 'Only deleting things, spending money and pushing code need the human; leave those for later.'
+RISKY 'Leave actions requiring permission until the human approves them.'
 ROLES ('orchestrator', 'coder')
 ROLE_COLOURS {'orchestrator': (203, 166, 247), 'researcher': (108, 243, 220), 'auditor': (245, 196, 81), 'coder': (255, 168, 145), 'you': (255, 145, 200)}
 ROLE_HEX {'orchestrator': '#cba6f7', 'researcher': '#6cf3dc', 'auditor': '#f5c451', 'coder': '#ffa891', 'you': '#ff91c8'}
 RULES 2
-Relay class Relay(object) 73815dc37d613983
+Relay class Relay(object) 02fcc9ab807afa8f
 RelayView class RelayView(object) 139a972d5c97b16b
 SANDBOX_HELP {True: 'Your partner ({other}) is sandboxed too, so put the NEED: in a PAIR-NOTE: line for the human.', False: 'Your partner ({other}) has full access and will answer.'}
 SANDBOX_OTHER "\nThe {role} ({other}) runs inside a sandbox: it sees only {folder}, with no sudo, drives, keys or browser, and its only network is its model gateway. A report line starting `NEED:` asks for something only you can do. Do it yourself (download, install, run a command) and put the result in {folder}, then tell it where. A file kept outside the folder may be there on purpose, because it is private or too big: do not copy it in just because it was asked for. Do the step that needs it yourself, or give a small harmless excerpt, or ask the human with PAIR-ASK. Never copy in anything private (keys, tokens, browser data, the memory folder): the folder's content goes to a third-party model. Never widen its network (`~/.config/opencode-sandbox/allowed-hosts`) unless the human said so; fetch things yourself instead. Its blocked requests are logged in `~/.local/state/opencode-sandbox/proxy.log`."
@@ -290,7 +290,7 @@ hook def 825eefaff5f6242b
 hook_target def 4253194b419e101d
 human_context def d21dae6b5f8b6aa8
 human_prompt_place def a3be48dd2e8591ce
-job_line def 6b7619dc36ae2487
+job_line def acd1cf3d0b52ffce
 join def e3cb5c2c56f3c3ba
 join_four def ae7671c1a9e37cb5
 join_four_locked def a14db8bc6e3ec870

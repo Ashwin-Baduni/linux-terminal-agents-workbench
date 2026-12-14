@@ -2,8 +2,9 @@
 moves, and loops.
 
 Drafts (finding 7): a held reply is a draft with an id and stable fault codes; its repair note goes first in line and
-names the draft, what was held and the exact fix. It stays unresolved until it is resent (the valid reply to its note,
-or PAIR-DRAFT D3 on a fixed reply) or dropped (PAIR-DRAFT D3 drop); another success resolves nothing.
+names the draft, what was held and the exact fix. It stays unresolved until it is resent (the valid reply to its note
+that carries its words, or PAIR-DRAFT D3 above a fixed reply) or dropped (PAIR-DRAFT D3 drop); another success, and an
+ID with nothing under it, resolve nothing.
 
 Deliveries (finding 1): a typed message whose turn never started is uncertain; one whose turn stopped on an error is
 interrupted. Neither is typed again, and neither blocks the inbox. Its item stays open and visible: after a retry,
@@ -30,15 +31,31 @@ QUOTE = 160
 
 
 # --- drafts --------------------------------------------------------------------------------------------------------------
-def hold(st, topo, role, text, faults, parts, now):
-    draft = Draft(f"D{st.next('draft')}", role, text, tuple(f.code for f in faults), now)
-    st.drafts[draft.id] = draft
+def hold(st, topo, role, text, faults, parts, now, preamble=''):
+    """A reply with a fault becomes a draft, and its author gets a note on it. A reply of nothing but PAIR-DRAFT lines
+    naming open drafts of its author (an empty retry) is held under the first draft it names: no second draft holds
+    it, and that draft keeps its own text. A held reply that names open drafts besides is a new draft, and its note
+    names them all, so resending it resends them (decision: relay-texts-v4-0-4)."""
+    named = list(dict.fromkeys(d for p in parts if p.word == 'DRAFT' and not p.drop for d in p.drafts
+                               if d in st.drafts and st.drafts[d].role == role and st.drafts[d].state == 'open'))
+    again = bool(named) and not preamble.strip() and all(p.word == 'DRAFT' and not p.body.strip() for p in parts)
+    if again:
+        draft, ids = st.drafts[named[0]], named
+        draft.codes = tuple(dict.fromkeys(draft.codes + tuple(f.code for f in faults)))
+        for message in st.messages.values():  # one note on a draft waits at a time: this one replaces the queued one
+            if message.kind == 'repair' and message.draft == draft.id and message.state == 'queued':
+                message.state = 'dropped'
+    else:
+        draft = Draft(f"D{st.next('draft')}", role, text, tuple(f.code for f in faults), now)
+        st.drafts[draft.id] = draft
+        ids = named + [draft.id]
     code, count = st.repairs.get(role, (None, 0))
     count = count + 1 if code == faults[0].code else 1
     st.repairs[role] = (faults[0].code, count)
     if count <= MAX_REPAIRS:   # the last note says so; a later hold on the same fault stays silent, still a draft
-        text = notes.repair(draft, faults, parts) + (' ' + notes.LAST_REPAIR if count == MAX_REPAIRS else '')
-        mail.queue(st, role, 'relay', 'repair', text, now, draft=draft.id)
+        text = notes.repair(draft, faults, parts, ids, again, topo.children(role) or topo.partners(role))
+        mail.queue(st, role, 'relay', 'repair', text + (' ' + notes.LAST_REPAIR if count == MAX_REPAIRS else ''), now,
+                   draft=draft.id)
     return [Effect('held', role, '; '.join(f.detail for f in faults))]
 
 
@@ -164,7 +181,9 @@ def timers_due(st, now, busy):
             body = f'Your last turn stopped on an error ({timer.reason}). Carry on where you left off.'
             mail.queue(st, timer.role, 'relay', 'retry', body, now, about=timer.item or None)
         else:
-            mail.queue(st, timer.role, 'relay', 'wake', f'Your PAIR-WAIT is over: {timer.reason or "your job"}.', now,
+            reason = timer.reason or 'your job'
+            end = '' if reason.rstrip().endswith(('.', '?', '!')) else '.'   # one full stop, never two
+            mail.queue(st, timer.role, 'relay', 'wake', f'Your PAIR-WAIT is over: {reason}{end}', now,
                        about=item.number if item else None)
         out.append(Effect('wake' if timer.kind == 'wait' else 'retry', timer.role, item=timer.item or None))
     return out
@@ -255,8 +274,11 @@ def loop(st, topo, sender, to, body, about, now):
         return True, []
     st.loops.add(link)
     items = sorted({m.about for m in st.messages.values() if {m.sender, m.to} == set(link) and m.about} | ({about} - {None}))
-    text = notes.loop(sender, to, LOOP_REPEATS, items[-2:])
     if topo.top in link:
+        text = notes.loop(sender, to, LOOP_REPEATS, items[-2:])
         return True, [Effect('alert', sender, text, item=about, tone='problem')]
+    # The top instructs the one of the two it is linked to, or the agent on its way to them (decision: relay-texts-v4-0-4).
+    via = next((r for r in (sender, to) if topo.linked(topo.top, r)), None) or topo.path(topo.top, sender)
+    text = notes.loop(sender, to, LOOP_REPEATS, items[-2:], via)
     mail.queue(st, topo.top, 'relay', 'escalation', text, now, about=about, what=f'about the {sender} and the {to}')
     return True, [Effect('loop', topo.top, text, item=about, tone='problem')]

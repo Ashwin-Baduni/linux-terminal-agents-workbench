@@ -2537,7 +2537,7 @@ class Deck:
     def v4_slides(self):
         k, pair, four = self.kicker(True), self.v4['pair']['log'], self.v4['four']['log']
         self.slide('v4-pair-animated', k, 'In a pair of version 4 every message names its request, and a reply closes it',
-                   'The coder gets request #2 with a line saying how to finish it; progress, a wait and the human\'s own '
+                   'The coder gets request #2 with a line suggesting how to finish it; progress, a wait and the human\'s own '
                    'question come next; PAIR-REPLY #2 closes it, and PAIR-DONE ends the relay. Words that send nothing '
                    'show what the agent wrote and that nobody got it.',
                    self.legend() + animation(v4_frames(pair), ('orchestrator', 'coder'), pair=True, name='b2'),
@@ -2568,17 +2568,17 @@ class Deck:
         lines = relay_lines(pair + four)
         rows = ''.join(f'<tr><td><code>{esc(what)}</code></td><td><b style="color:{role_colour(role)}">{role}</b></td>'
                        f'<td>{painted(line, you=False)}</td></tr>' for what, role, line in lines)
-        self.slide('v4-relay-line', k, 'Every delivered message ends with one line saying what the receiver can do with it',
+        self.slide('v4-relay-line', k, 'A delivery can end with one line suggesting what the receiver can do next',
                    'The line depends on what the message is: a request says how to finish it, progress says it stays open, '
-                   'a reply needs no acknowledgement. Small models get the longer form shown here; big models the first '
-                   'sentence only.',
+                   'a reply needs no acknowledgement. It names only moves the relay accepts. Small models get the longer '
+                   'form shown here; big models a shorter one.',
                    f'<div class="card scrollbox"><table class="t">{rows}</table></div>', self.V4_FOOT,
                    rendered=[('v4-relay-line', 'deck_v4 runs: the [relay → role] line of each delivery', ['relay'])])
         again = next(e['text'] for e in pair if e['kind'] == 'paste' and 'this is the brief again' in e['text'])
         reminder = next(e['text'] for e in four if e['kind'] == 'paste' and '(Relay reminder:' in e['text'])
         self.slide('v4-again', k, 'After a compaction an agent is told again who it is and what it holds',
-                   'Compacted between turns, it gets its whole brief again with what it holds. Compacted in the middle of a '
-                   'turn, its next message carries a reminder instead. The ends of both are shown; scroll for the whole.',
+                   'Between turns the stored setup is typed again with what it holds. During a turn, its next delivery '
+                   'carries a reminder instead. The ends of both are shown; scroll for the whole.',
                    f'<div class="cols2">{quote_card("orchestrator", "Between turns: the brief again (its end)", tail(again, 9))}'
                    f'{quote_card("coder", "Inside a turn: the next message carries a reminder", reminder)}</div>',
                    self.V4_FOOT, rendered=[('v4-again', 'deck_v4 runs: compaction between and inside turns', ['relay'])])

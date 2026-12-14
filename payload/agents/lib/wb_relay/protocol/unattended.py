@@ -14,7 +14,7 @@ turn it started answered with PAIR-WAIT on the same item again, once however man
 counts as new only when it reached its reader and differs from the last one; it resets the count and the clock. After
 ALARM_WAKES counted wake-ups and ALARM_QUIET since the last new report (or since the work reached its holder), the
 item's issuer is told once in the item's life."""
-from . import mail
+from . import mail, notes
 from .types import MINUTE, Effect
 
 QUESTION_LIMIT = 30 * MINUTE
@@ -63,12 +63,16 @@ def expire(st, topo, now):
 
 
 def expired(topo, question):
+    """The notice on an expired question: past tense, no permission in it, a later answer followed, and PAIR-STUCK
+    stopping the relay only while the notice stands; it may be read after an answer or the switch ended it
+    (decision: relay-texts-v4-0-4)."""
     lead = topo.lead(question.role)
     end = ('end with PAIR-DONE saying what is left' if question.role == topo.top
            else f'tell the {lead} with PAIR-FYI what is left')
-    return (f'Nobody answered your question #{question.id}, and the PC is set to shut down. Go on with the safest '
-            f'choice and say which one you took with PAIR-NOTE; or {end}; or say PAIR-STUCK again, and the relay stops '
-            'as stuck.')
+    return (f'Your question #{question.id} ("{notes.cut(question.text, 160)}") was not answered within '
+            f'{int(QUESTION_LIMIT // MINUTE)} minutes while the PC was set to shut down. Go on only within the '
+            'permission you already have, and record each assumption with PAIR-NOTE. If an answer comes later, follow '
+            f'it. If you cannot go on, {end}. While this notice stands, PAIR-STUCK again stops the relay as stuck.')
 
 
 def answered(st, question, now):
@@ -112,9 +116,10 @@ def renewed(st, topo, role, wakes, number, now):
     item.alarmed = True
     minutes = int((now - since) // MINUTE)
     text = (f'The {role} has renewed its PAIR-WAIT on #{item.number} {item.wakes} times, and no new report on it has '
-            f'reached the {item.issuer} for {minutes} minutes. Ask the {role} what its job is doing.')
-    if item.issuer in st.members:
+            f'reached the {item.issuer} for {minutes} minutes.')
+    if item.issuer in st.members:  # the relay line under it gives the agent its moves (footer.escalate)
         mail.queue(st, item.issuer, 'relay', 'escalation', text, now, about=item.number, what=f'about the {role}')
         return [Effect('lead told', item.issuer, text, item=item.number, tone='problem')]
+    text += f' Ask the {role} what its job is doing.'   # the human's alarm keeps its own next step
     st.notes.append((now, 'relay', 'wait alarm', text))
     return [Effect('alert', role, text, item=item.number, tone='problem')]

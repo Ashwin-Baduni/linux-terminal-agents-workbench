@@ -63,8 +63,9 @@ def cancel(st, topo, turn, effect, parent):
     typed = [m for m in st.messages.values() if m.about == item.number and m.kind in ('request', 'plan')
              and m.state not in ('queued', 'dropped')]
     mail.close_item(st, item.number, 'withdrawn', turn.now)
-    if typed:
-        mail.queue(st, item.holder, turn.role, 'cancel', notes.cancelled(item.number, turn.role), turn.now, about=item.number)
+    if typed:  # a plan's bracket says plan (decision: relay-texts-v4-0-4)
+        mail.queue(st, item.holder, turn.role, 'cancel', notes.cancelled(item.number, turn.role), turn.now, about=item.number,
+                   what=f'plan #{item.number} withdrawn' if item.kind == 'plan' else None)
     return [Effect('cancelled', turn.role, f'#{item.number}' + ('' if typed else ' (never typed)'), item=item.number)]
 
 

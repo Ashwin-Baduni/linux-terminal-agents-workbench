@@ -9,7 +9,7 @@ rendered at dispatch from the state then, and are consumed only once a turn star
 
 A delivery is attempted when typed, started when a turn begins with it, answered when that turn ends. A turn
 settles only the delivery that started it."""
-from . import notes, requests
+from . import footer, notes, requests
 from .types import EXPECTS_REPLY, PRIORITY, Delivery, Item, Message
 
 BATCH, BATCH_CHARS = 6, 12000
@@ -123,7 +123,7 @@ def dispatch(st, topo, role, now, big, folder):
     left = sum(1 for m in st.messages.values() if m.to == role and m.state == 'queued' and m not in batch)
     if left and batch[0].kind != 'brief':
         text += f'\n\n({left} more wait for you; they come after this.)'
-    line = notes.footer(st, topo, role, batch, big, lambda r: requests.held(st, r)) if batch[0].kind != 'brief' else ''
+    line = footer.footer(st, topo, role, batch, big, lambda r: requests.held(st, r)) if batch[0].kind != 'brief' else ''
     if line:
         text += f'\n\n[relay → {role}] {line}'
     for message in batch:

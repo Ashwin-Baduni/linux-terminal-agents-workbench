@@ -2,14 +2,15 @@
 
 Each message starts with a bracket: [sender · pane → you · pane · what it is]. "request #41 · a reply is expected" opens work for you; "reply to your request #41" closes yours; "progress on #41" leaves it open.
 
-Several messages may come in one delivery, each under its own bracket, in the order they were sent.
+Several messages may come in one delivery, each under its own bracket. Repairs, urgent messages and recovery notes can come first.
 
 ## The relay's own notes
 
-- **Your reply was held**: nothing of it was delivered. It is a draft with a number (D3). Your fixed reply to that note resends it; PAIR-DRAFT D3 drop gives it up. Another success does not resolve it.
-- **Check-in on #41**: you hold #41 and nothing is running. Finish it, or PAIR-WAIT #41 with the time.
+- **Your reply was held**: nothing of it was delivered. It is a draft with a number (D3). To resend it, put PAIR-DRAFT D3 alone on the first line, then a line holding only ---, then the complete corrected reply; PAIR-DRAFT D3 drop alone gives it up. An ID alone cannot mark a draft resent, and another success does not resolve it. A draft that had no header comes with the three lines that send it as it was.
+- **Check-in on #41**: you hold #41 and the relay sees no current activity for it; a job of yours may still run, so check before restarting work. Finish it, or PAIR-WAIT #41 with the time.
 - **About #41** after an error, after the human talked to you or after your conversation was cleared: #41 is still yours.
 - **Your PAIR-WAIT is over**: report, or wait again with the time the job still needs.
 - **Request #41 withdrawn**: stop, and say in one line what you had already changed.
 - **(Relay: ...)** under a message: a remark, such as an item someone accepted.
 - **Relay reminder** after your conversation was compacted: what you hold now and where your words are.
+- **A wait alarm on #41** (it has renewed its PAIR-WAIT), about an item you gave out: its holder answered 2 or more wakes with another wait, and no new report reached you for 60 minutes or more. Check the job with its holder. The relay says this once per item.

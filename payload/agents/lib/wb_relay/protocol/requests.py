@@ -205,6 +205,7 @@ def decide(st, topo, turn, reading, human=False):
     if 'DONE' in words and any(w in registry.SENDING for w in words):
         faults.append(Fault('done-with-work', 0, 'PAIR-DONE ends the relay; it cannot come with new work'))
     _fill_loose_drafts(st, turn, parts)
+    faults += _draft_lines(topo, turn, reading)
     for part in parts:
         word = registry.WORDS[part.word]
         if not topo.may_use(turn.role, word.who):
@@ -212,7 +213,8 @@ def decide(st, topo, turn, reading, human=False):
         elif word.body == 'required' and not part.body.strip():
             faults.append(Fault('empty-part', part.line, f'the PAIR-{part.word} part is empty: put the text under it'))
         elif word.body == 'none' and part.body.strip():
-            faults.append(Fault('nothing-with-text', part.line, f'PAIR-{part.word} takes no text under it'))
+            code = 'draft-with-text' if part.word == 'DRAFT' else 'nothing-with-text'
+            faults.append(Fault(code, part.line, f'PAIR-{part.word} takes no text under it'))
         elif not human or part.word in registry.SENDING + ('ACCEPT', 'CANCEL', 'DRAFT', 'DONE'):
             fault, effect = HANDLERS[word.effect](st, topo, turn, part)
             faults += [fault] if fault else []
@@ -229,6 +231,23 @@ def decide(st, topo, turn, reading, human=False):
         elif not parts and turn.origin == 'relay' and grammar.words_in(reading.preamble) > LOOSE_WORDS:
             effects = [{'do': 'loose', 'text': reading.preamble}]
     return [], effects
+
+
+def _draft_lines(topo, turn, reading):
+    """A PAIR-DRAFT line with more than its ids and drop on it, and a PAIR-DRAFT that names a draft to resend with
+    nothing to resend it with (no other part; for a worker, no plain text either), are faults: the draft stays held. An
+    ID alone cannot mark a draft resent (decision: relay-texts-v4-0-4)."""
+    faults, drafts = [], [p for p in reading.parts if p.word == 'DRAFT']
+    for part in [p for p in drafts if p.extra]:
+        faults.append(Fault('draft-line', part.line, f'line {part.line}: the PAIR-DRAFT line holds only its draft ids, '
+                                                     'or its ids and drop'))
+    resend = [d for p in drafts if not p.drop and not p.extra for d in p.drafts]
+    others = [p for p in reading.parts if p.word != 'DRAFT']
+    plain = reading.preamble and turn.role in topo.leaves
+    if resend and not others and not plain and not any(p.body.strip() for p in drafts):
+        faults.append(Fault('draft-empty', 0, f'{" ".join(resend)} still needs its reply: an ID alone cannot mark a '
+                                              'draft resent'))
+    return faults
 
 
 def _fill_loose_drafts(st, turn, parts):

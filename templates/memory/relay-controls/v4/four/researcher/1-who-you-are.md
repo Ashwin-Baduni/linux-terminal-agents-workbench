@@ -8,7 +8,7 @@ You can reach: the orchestrator. Anyone else is reached through them.
 
 ## Who helps when something is stuck
 
-When an item you hold does not move, the relay asks you twice, then: researcher → orchestrator → human. It tells them the item, the time and what it saw, never your words to anyone else. Once it has told the human, the relay stops.
+When an item you hold does not move, the relay asks you twice, then: orchestrator → human. It tells them the item, the time and what it saw, never your words to anyone else. Once it has told the human, the relay stops.
 
 ## The human
 

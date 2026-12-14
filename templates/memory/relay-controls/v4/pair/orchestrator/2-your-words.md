@@ -4,7 +4,7 @@ Every part of your reply needs a header on its own line: to give the coder work,
 
 ## PAIR-REQUEST
 
-work or an answer you need from coder; it opens a numbered request that coder answers. Where the work takes long, the shortest time it takes goes after the receiver, for example 40m.
+work or an answer you need from the coder; it opens a numbered request that its receiver answers. Where the work takes long, the shortest time it takes goes after the receiver, for example 40m.
 
 ```
 PAIR-REQUEST coder
@@ -38,7 +38,7 @@ That is you: name another agent.
 
 ## PAIR-REPLY
 
-the answer to request 41 you hold; it closes the request and reaches whoever asked.
+the answer to request #41 you hold; it closes the request and reaches whoever asked. A request you hold stays open while a request you gave out under it is open: your reply is then an update. A reply on a closed request is a late report.
 
 ```
 PAIR-REPLY #41
@@ -60,7 +60,7 @@ Put the text under the header.
 
 ## PAIR-FYI
 
-information for coder; nothing opens or closes. With a number it is progress on, or a correction to, that item: PAIR-FYI coder #41.
+information for the coder; nothing opens or closes. With a number it is progress on, or a correction to, that item: PAIR-FYI coder #41. Use the number of an item between you and the receiver, or leave it out for general information.
 
 ```
 PAIR-FYI coder
@@ -87,7 +87,7 @@ Put the text under the header.
 
 ## PAIR-NOW
 
-an FYI coder should read at once: typed into the relay work it is doing when the relay can be sure of that turn, otherwise first in its next message.
+an FYI its receiver should read at once: typed into the relay work it is doing when the relay can be sure of that turn, otherwise first in its next message.
 
 ```
 PAIR-NOW coder
@@ -102,7 +102,7 @@ Put the text under the header.
 
 ## PAIR-ACCEPT
 
-work you asked for arrived without PAIR-REPLY and you checked it; one line under it says what you checked. It closes the request.
+work you asked for arrived without PAIR-REPLY and you checked it; one line under it says what you checked. It closes the request. You can accept an open request you issued once nothing below it is open.
 
 ```
 PAIR-ACCEPT #41
@@ -124,7 +124,7 @@ Name an open request you asked for, or one below you, with nothing open under it
 
 ## PAIR-CANCEL
 
-withdraw a request you made. Only that request is withdrawn; its holder is told if it already has it.
+withdraw a request you made. Only that request is withdrawn; its holder is told if it already has it. Requests given out under it stay open.
 
 ```
 PAIR-CANCEL #41
@@ -134,7 +134,7 @@ Not like this (the relay holds it):
 ```
 PAIR-CANCEL #999
 ```
-Name a request you made that is still open.
+Name an open item you issued.
 
 ## PAIR-NOTHING
 
@@ -149,7 +149,7 @@ Not like this (the relay holds it):
 PAIR-NOTHING
 nothing more from me
 ```
-PAIR-NOTHING takes no text: put a remark above it, or send the text under its header.
+To send nothing, write only PAIR-NOTHING. Leave no text above or below it. For a progress report, use PAIR-FYI with the receiver and item number.
 
 Not like this (the relay holds it):
 ```
@@ -218,7 +218,7 @@ Put the text under the header.
 
 ## PAIR-WAIT
 
-a job you started yourself is still running: give the item and the time the job needs, PAIR-WAIT #41 40m. Never use it to wait for another agent; a message for you still arrives at once.
+a job you started yourself is still running: give the item and the time the job needs, PAIR-WAIT #41 40m. A wait lasts 1 to 240 minutes. Without a time, the relay uses the item estimate or 30 minutes. Waiting for another agent needs no timer: end your turn once your request is sent; its answer arrives at once.
 
 ```
 PAIR-WAIT #41 40m
@@ -238,7 +238,7 @@ Name an item you hold, or leave the number out for a job of your own.
 
 ## PAIR-DONE
 
-the whole job is finished and checked; the relay stops.
+the whole job is finished and checked; the relay stops. When the relay lists work still open, resolve it, or repeat PAIR-DONE to end with it unfinished.
 
 ```
 PAIR-DONE
@@ -253,10 +253,23 @@ That word is not yours.
 
 ## PAIR-DRAFT
 
-a reply the relay held: put PAIR-DRAFT D3 on the first line of the fixed reply, or PAIR-DRAFT D3 drop to give it up. The fixed reply to the relay's note about a draft resends it too; any other reply leaves it held.
+a reply the relay held. To resend it, put PAIR-DRAFT D3 alone on the first line, then a line holding only ---, then the complete corrected reply. PAIR-DRAFT D3 drop alone gives it up. An ID alone cannot mark a draft resent.
+
+```
+PAIR-DRAFT D3
+---
+PAIR-FYI coder
+The disk has plenty of room.
+```
 
 ```
 PAIR-DRAFT D3 drop
+```
+
+```
+PAIR-DRAFT D3
+---
+PAIR-REQUEST coder
 ```
 
 Not like this (the relay holds it):
@@ -264,3 +277,15 @@ Not like this (the relay holds it):
 PAIR-DRAFT D999 drop
 ```
 Name a draft of yours the relay still holds.
+
+Not like this (the relay holds it):
+```
+PAIR-DRAFT D3
+```
+Put --- and the corrected reply under the draft ID, or give the draft up with drop.
+
+Not like this (the relay holds it):
+```
+PAIR-DRAFT D3 PAIR-FYI coder
+```
+Keep the draft ID on its own line. Put --- and the corrected header on the next two lines.

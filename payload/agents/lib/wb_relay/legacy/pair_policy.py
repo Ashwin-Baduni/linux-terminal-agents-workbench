@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 
 from .. import system
-from ..shutdown import job_line
+from ..shutdown import job_ids
 from ..system import HOME, Late, conversation
 from .grammar import COPIED_HEADER, NOTHING_NEW, PROGRESS_ABOVE_WAIT, PROGRESS_LEAD, TO_CODER, TO_ORCHESTRATOR, WAITS_FOR_HUMAN, WAITS_FOR_OTHER, body_of, clock, find_control, header, marker, minutes, note_asks, question_line, similar, span_words, split_for_coder, split_notes, split_sends, task_label, trivial
 from .pair_text import AFTER_YOU_NOTE, ANSWER, ASK_NOTE, AWAY_WAIT, BRIEFED_NOTE, CARRY, CHECKIN_ABOVE, CHECKIN_HUMAN, CHECKIN_NOTE, CHECKIN_OWED, CLEARED_NOTE, CODER_IDLE_NOTE, ENDED_NOTE, FAREWELL, FAREWELL_WHY, HELD, HUMAN_IDLE_NOTE, IDLE_NOTE, JOBS_DONE_NOTE, LOOP_NOTE, MIXED_NOTE, OWED, OWED_REMINDER, PUSH_NOTE, PUSH_THEN, QUIET_NOTE, QUIET_PAIR_NOTE, REMIND, REMINDER, RESTARTED_NOTE, RESTORED, RESTORED_THEN, RESUMED_NOTE, RETRY_NOTE, SKIP_NOTE, STUCK_NOTE, TRIVIAL_NOTE, TWICE_NOTE, UNSENT_URGENT, URGENT_TAIL, WAIT_REMINDER
@@ -736,9 +736,9 @@ class PairPolicy(RelayView):
                 self.status['done_pushed'] = True
                 conversation(self.dir, 'Orchestrator · done (asked about the jobs still running)', text)
                 self.queue['orchestrator'].insert(0, {'kind': 'nudge', 'text': JOBS_DONE_NOTE.format(
-                    jobs='; '.join(job_line(job) for job in jobs))})
+                    jobs=job_ids(jobs, self.config.get('panes')))})
                 self.say('The orchestrator ended with PAIR-DONE while jobs from this folder still run', 'shutdown',
-                         detail='it is asked once to stop what is not needed')
+                         detail='it is asked once to stop only its own jobs that are no longer needed')
                 return
             # Final: the relay stops and lets the panes go, so nothing said afterwards is forwarded.
             conversation(self.dir, 'Orchestrator · done', text)

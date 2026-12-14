@@ -65,6 +65,37 @@ class Crashes(unittest.TestCase):
                 self.assertEqual(len([i for i in team.state.items.values() if 'MARK-ONCE' in i.body]), 1)
                 self.assertEqual(sum('MARK-ONCE' in t for t in team.typed(worker)), 1)
 
+    def test_a_draft_resend_read_twice_is_applied_once(self):
+        """The reply that resends a held draft, its event file back after a crash between applying it and filing it:
+        the draft is resent once, its words typed once, and nothing typed or stored before changes (review 3 of the
+        v4.0.4 plan; decision: relay-texts-v4-0-4)."""
+        for shape in SHAPES:
+            with self.subTest(shape):
+                team = self.running(shape)
+                worker = WORKER[shape]
+                self.request(team, worker, 'MARK-ASK')
+                team.step(2)
+                team.take(worker)
+                team.reply(worker, 'PAIR-FYI orchestrator #999\nThe table has 40 rows. MARK-HELD')
+                team.step()
+                team.take(worker)                                   # the note on draft D1
+                self.assertEqual([d.state for d in team.state.drafts.values()], ['open'])
+                before = {key: dict(a) for key, a in team.route.attempts.items()}
+                team.hook(worker, 'Stop', last_assistant_message='PAIR-DRAFT D1\n---\nPAIR-FYI orchestrator\n'
+                                                                 'The table has 40 rows. MARK-FIX')
+                path = sorted((team.directory / 'events').glob('*.json'))[-1]
+                saved = path.read_text()
+                team.step()
+                path.write_text(saved)
+                team.step(3)
+                self.assertEqual([d.state for d in team.state.drafts.values()], ['resent'])
+                self.assertEqual(len([m for m in team.state.messages.values() if 'MARK-FIX' in m.body]), 1)
+                self.assertEqual(sum('MARK-FIX' in t for t in team.typed('orchestrator')), 1)
+                self.assertFalse([t for t in team.typed('orchestrator') if 'MARK-HELD' in t])
+                for key, attempt in before.items():                 # an earlier receipt keeps its digest and text
+                    self.assertEqual((team.route.attempts[key]['digest'], team.route.attempts[key]['text']),
+                                     (attempt['digest'], attempt['text']))
+
     def test_a_crash_before_the_intent_leaves_the_mail_waiting(self):
         for shape in SHAPES:
             with self.subTest(shape):

@@ -113,21 +113,23 @@ def v4_section(runs, human):
             folded('Started without a task, once all are READY',
                    pastes(runs['activation']['log'], 'orchestrator', 'the relay is ready]')[0]),
             '\n### With every message\n\n',
-            'Every message starts with a bracket naming who sent it, to whom, and what it is, and ends with one '
-            '`[relay → role]` line saying what the receiver can do with it. Small models get the longer line, as here; '
-            'big models get its first sentence only. One delivery of each kind from the two runs:\n\n']
+            'Every message starts with a bracket naming who sent it, to whom, and what it is. A delivery can hold '
+            'several messages, and it can end with one `[relay → role]` line suggesting a next step; the setup and a '
+            'notice that stands alone have none. Small models get the longer line, as here; big models a shorter one, '
+            'which can still be several sentences. One delivery of each kind from the two runs:\n\n']
     out += [folded(f'{what} (to the {role})', text) for what, role, text in kinds(pair + four)]
     out += ['\n### After a compaction\n\n',
-            'An agent compacted between turns gets its whole brief again, with what it holds. An agent compacted in the '
-            'middle of a turn gets a reminder under its next message instead.\n\n',
+            'Between turns the stored setup is typed again, with what the agent holds. During a turn the next delivery '
+            'carries a reminder instead.\n\n',
             folded('Between turns: the orchestrator\'s brief again', pastes(pair, 'orchestrator', 'this is the brief again')[0]),
             folded('Inside a turn: the coder\'s next message, with the reminder', pastes(four, 'coder', '(Relay reminder:')[0]),
             '\n### When the human types to an agent\n\n',
-            'The relay adds this line, unseen by the human, to what the human types into an agent\'s pane:\n\n']
+            'When the human types into a ready agent\'s pane between relay turns, its hook adds this line, unseen by the '
+            'human:\n\n']
     out += [folded(f'{shape.title()}: to the {role}', text) for shape, lines in human.items() for role, text in lines.items()]
     out += ['\n### At the end\n\n',
-            'PAIR-DONE ends the relay: its summary and every PAIR-NOTE go to the notes for the human, and every agent is '
-            'told the relay is off.\n\n',
+            'PAIR-DONE ends the relay, after a confirmation when work is still open: its summary and every PAIR-NOTE go '
+            'to the notes for the human, and every agent is told the relay is off.\n\n',
             folded('To the orchestrator, which ended it', pastes(pair, 'orchestrator', 'relay off]')[0]),
             folded('To every other agent', pastes(pair, 'coder', 'relay off]')[0]),
             folded('The notes for the human (notes.md of the pair)', runs['pair']['files'].get('notes.md', ''))]
@@ -138,7 +140,9 @@ def page(runs, human):
     default = runs['default']['word']
     out = ['# What the relay types into each agent\n',
            'The relay passes the relevant part of one agent\'s reply to another, as a person copying and pasting would. '
-           'Besides those messages it types a few texts of its own. This page shows every one of them word for word.\n',
+           'Besides those messages it types texts of its own. These are examples from sample runs, word for word: a '
+           'delivery can contain several messages, its optional last line suggests a next step, and some models get a '
+           'shorter version of that line.\n',
            '- **For a pair:** an orchestrator and a coder.\n',
            '- **For four agents:** an orchestrator, a researcher, an auditor and a coder.\n',
            '- **Under version 4** (both shapes on one engine) and **under the legacy rules** (the pair\'s, and version 3 '
@@ -176,7 +180,8 @@ def page(runs, human):
     out += [folded('The orchestrator\'s brief again', read('pair-orchestrator-rebrief.txt')),
             folded('The coder\'s brief again', read('pair-coder-rebrief.txt')),
             '\n### When the human types to an agent\n\n',
-            'The relay adds this line, unseen by the human, to what the human types into an agent\'s pane:\n\n']
+            'When the human types into a ready agent\'s pane between relay turns, its hook adds this line, unseen by the '
+            'human:\n\n']
     out += [folded(f'To the {title.split(" · ")[1]}', text)
             for title, text in sections('hook-human-context.txt') if title.startswith('pair')]
     out += ['\n## Four agents (version 3, legacy rules)\n\n',

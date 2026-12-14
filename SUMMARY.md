@@ -45,12 +45,12 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest offline run, on 2026-12-14 for "Official release v4.0.3", ran the narrow selection (`tests/run.py --changed`) and then the wide one once (`--changed --wide`) under the test-safety environment, and after a fix to the trial tools only the suites that fix touched. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
-- 1,861 tests passed in the wide run, with no safety problem;
+The latest offline run, on 2026-12-14 for "Official release v4.0.4", ran the narrow selection (`tests/run.py --changed`) and then the wide one once (`--changed --wide`) under the test-safety environment. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
+- 1,841 tests passed in the wide run, with no safety problem;
 - 1 failed: the live test of Open on a wrapped path, left red since v4.0.1 and failing the same way;
 - 13 known relay faults failed as expected (the conformance suite records them in advance);
 - `tools/ci/checks.py`, the colour and clock checks, the memory starter check and the publication scan passed;
-- live trials on Claude Haiku 5.5 at low effort: two four-agent runs failed on faults of the trial tool itself, which were fixed; then the pair passed (8 replies) and the four passed (17 replies), each agent with no tool.
+- live trials on Claude Haiku 5.5 at low effort: the four passed (17 replies); the pair's first run failed and its second passed by the checker, though in both its orchestrator never asked the coder for the code-word note (see the record relay-texts-v4-0-4).
 
 The skips that count against release mode are two network checks that need `WORKBENCH_ONLINE=1` (the official CLI installers and the OpenCode proxy), and `agent-budget` when other jobs run (it ran in full in this release). The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
 
@@ -66,6 +66,8 @@ These are known and not fixed yet:
 
 - Version 3 of the four-agent relay has not been run live through a killed agent or a real reboot.
 - A relay member's command to power the PC off is refused in code only for a Claude member in a Workspace pane. A Codex or OpenCode member, a Claude outside a Workspace pane, and a command hidden in a script, a variable, `eval`, `xargs`, a heredoc fed to a shell, a timer or `ssh` to this machine rest on the brief's sentence alone. The refusal was verified offline only: no live run has shown Claude Code honouring it ([relay-power-off-guard](docs/decisions/relay-power-off-guard.md)).
+- The texts release v4.0.4 changed for a held reply, an escalation, an expired question and the notices on strangers and jobs are verified offline only: the trial's task never makes them appear. Two of them ask for less than before under a named exception ([relay-texts-v4-0-4](docs/decisions/relay-texts-v4-0-4.md)).
+- In the pair's paid trials the orchestrator often leaves out the step that asks the coder for a note it cannot see, and the trial checker can pass such a run, because it takes any long word of a note for the human as the code word (relay failure R136).
 - What the plan holder's new duty saves (work handed on in as few requests as a plan allows) is not measured on a plan of several steps: the trial's plan has one step, so that is read from real nights.
 - Paid trials before v4.0.3 gave every agent browser tools and an advisor tool that the launch line was thought to remove; in one run an agent called a browser tool once, which ran nothing. Since v4.0.3 a trial agent has no tool, and the free probe and the checker prove it ([trials-haiku-only](docs/decisions/trials-haiku-only.md)). Relay members in your own sessions still have the browser tools when Claude in Chrome is on by default for you.
 - When several questions are open at once, the answer box shows the oldest one, with no way to pick another.

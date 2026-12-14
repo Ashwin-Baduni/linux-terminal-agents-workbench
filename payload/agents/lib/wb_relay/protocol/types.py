@@ -51,6 +51,7 @@ class Part:
     span: str = None    # time words: a request's shortest runtime, a wait's length
     drafts: tuple = ()  # PAIR-DRAFT: the draft ids it names
     drop: bool = False  # PAIR-DRAFT ... drop
+    extra: str = ''     # PAIR-DRAFT: what its line holds besides its ids and drop (a fault: requests.decide)
     body: str = ''
     line: int = 0
     inferred: bool = False  # the receiver was left out and the author has exactly one partner

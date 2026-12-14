@@ -39,6 +39,13 @@ def situation(shape, role, name):
     elif name == 'drafts':
         team.say(role, 'PAIR-FYI Agent 99\nA reply the relay holds. MARK-SIT')
         return team, 41, team.relay.drafts()[-1]['id']
+    elif name == 'loose' and topo.children(role):
+        if role != topo.top:  # a hub's text with no header is a loose draft only on a turn a delivery started
+            team.say(topo.lead(role), f'PAIR-REQUEST {role}\nDo the step. MARK-SIT')
+        team.got(role)
+        team.say(role, 'I read the input and I think the loader should take the December sample first, then the rest.')
+        found = [d for d in team.relay.drafts() if 'no-header' in d['codes']]
+        return (team, 41, found[-1]['id']) if found else None
     else:
         return None
     return team, team.item('MARK-SIT').number, None

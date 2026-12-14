@@ -1,5 +1,5 @@
 # What the relay types into each agent
-The relay passes the relevant part of one agent's reply to another, as a person copying and pasting would. Besides those messages it types a few texts of its own. This page shows every one of them word for word.
+The relay passes the relevant part of one agent's reply to another, as a person copying and pasting would. Besides those messages it types texts of its own. These are examples from sample runs, word for word: a delivery can contain several messages, its optional last line suggests a next step, and some models get a shorter version of that line.
 - **For a pair:** an orchestrator and a coder.
 - **For four agents:** an orchestrator, a researcher, an auditor and a coder.
 - **Under version 4** (both shapes on one engine) and **under the legacy rules** (the pair's, and version 3 for four agents). New relays start under version 4; `agent-pair protocol 4` or `agent-pair protocol legacy` chooses for this PC.
@@ -21,7 +21,7 @@ New relays run version 4 by default. A saved relay keeps the rules it started wi
 An agent already running when it is paired gets its whole brief typed into its chat, under its relay token. An agent the relay starts has the brief as its system prompt, and only a short handshake is typed. Each answers READY; an agent that answers anything else is asked again. Once all are READY the orchestrator gets the task, or, started without one, hears that the relay is ready.
 
 <details>
-<summary>Pair: the orchestrator, joined (322 words)</summary>
+<summary>Pair: the orchestrator, joined (312 words)</summary>
 
 ````text
 [relay → orchestrator · Agent 1 · setup]
@@ -49,16 +49,16 @@ Two parts need a line holding only --- between them:
   The sample is from December.
 Nothing to send: PAIR-NOTHING alone, no text under it. Your words: PAIR-REQUEST, PAIR-REPLY, PAIR-FYI, PAIR-NOW, PAIR-ACCEPT, PAIR-CANCEL, PAIR-NOTHING, PAIR-NOTE, PAIR-ASK, PAIR-STUCK, PAIR-WAIT, PAIR-DONE, PAIR-DRAFT.
 
-Every message you get starts with a bracket saying who sent it and what it is, and ends with a line from the relay saying what you can do with it. A message with no bracket is the human: your answer stays with them; to pass something on, put it under PAIR-FYI coder.
+Each relay message starts with a sender bracket. A delivery can end with an action hint. When the human types to you, your answer stays with them. To share a part, use PAIR-FYI coder. In prose, put control words in backticks.
 Every word, with examples: /home/you/ai-memory/relay-controls/v4/pair/orchestrator/2-your-words.md. `/home/you/.local/bin/agent-pair status` shows who holds what.
-Background work: plan a check-in rather than a timeout that kills it, and make sure failures reach you. Never shut down the computer (others may be working) or start another agent (every agent must stay visible).
+Use PAIR-WAIT only for a job you started. Plan a check-in, avoid kill timeouts and make sure failures reach you. Never shut down the computer (others may be working) or start another agent (every agent must stay visible).
 
 Reply READY.
 ````
 
 </details>
 <details>
-<summary>Pair: the coder, joined (311 words)</summary>
+<summary>Pair: the coder, joined (299 words)</summary>
 
 ````text
 [relay → coder · Agent 2 · setup]
@@ -71,7 +71,7 @@ A relay connects two agents working on one job in /home/you/project. It copies t
 
 You are the CODER. You do the work the orchestrator gives you and report what you did and how you checked it. You can reach the orchestrator.
 
-When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Plain text alone answers the request that started your turn and goes to the orchestrator. Progress: PAIR-FYI orchestrator #41. Put a line holding only --- before every further part.
+When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Plain text can answer the request that started your turn, even above PAIR-NOTHING. Progress: PAIR-FYI orchestrator #41. Put a line holding only --- before every further part.
 For example, the orchestrator writes "PAIR-REQUEST coder" with a step under it; you get it as request #41 and answer:
   PAIR-REPLY #41
   Created alpha.txt; cat shows hello.
@@ -83,16 +83,16 @@ Two parts need a line holding only --- between them:
   The sample is from December.
 Nothing to send: PAIR-NOTHING alone, no text under it. Your words: PAIR-REQUEST, PAIR-REPLY, PAIR-FYI, PAIR-NOW, PAIR-ACCEPT, PAIR-CANCEL, PAIR-NOTHING, PAIR-NOTE, PAIR-ASK, PAIR-WAIT, PAIR-DRAFT.
 
-Every message you get starts with a bracket saying who sent it and what it is, and ends with a line from the relay saying what you can do with it. A message with no bracket is the human: your answer stays with them; to pass something on, put it under PAIR-FYI orchestrator.
+Each relay message starts with a sender bracket. A delivery can end with an action hint. When the human types to you, your answer stays with them. To share a part, use PAIR-FYI orchestrator. In prose, put control words in backticks.
 Every word, with examples: /home/you/ai-memory/relay-controls/v4/pair/coder/2-your-words.md. `/home/you/.local/bin/agent-pair status` shows who holds what.
-Background work: plan a check-in rather than a timeout that kills it, and make sure failures reach you. Never shut down the computer (others may be working) or start another agent (every agent must stay visible).
+Use PAIR-WAIT only for a job you started. Plan a check-in, avoid kill timeouts and make sure failures reach you. Never shut down the computer (others may be working) or start another agent (every agent must stay visible).
 
 Reply READY.
 ````
 
 </details>
 <details>
-<summary>Four agents: the orchestrator, joined (377 words)</summary>
+<summary>Four agents: the orchestrator, joined (367 words)</summary>
 
 ````text
 [relay → orchestrator · Agent 1 · setup]
@@ -123,16 +123,16 @@ Two parts need a line holding only --- between them:
   The sample is from December.
 Nothing to send: PAIR-NOTHING alone, no text under it. Your words: PAIR-REQUEST, PAIR-REPLY, PAIR-FYI, PAIR-NOW, PAIR-ACCEPT, PAIR-CANCEL, PAIR-NOTHING, PAIR-NOTE, PAIR-ASK, PAIR-STUCK, PAIR-WAIT, PAIR-DONE, PAIR-HANDOFF, PAIR-DRAFT.
 
-Every message you get starts with a bracket saying who sent it and what it is, and ends with a line from the relay saying what you can do with it. A message with no bracket is the human: your answer stays with them; to pass something on, put it under PAIR-FYI researcher.
+Each relay message starts with a sender bracket. A delivery can end with an action hint. When the human types to you, your answer stays with them. To share a part, use PAIR-FYI researcher. In prose, put control words in backticks.
 Every word, with examples: /home/you/ai-memory/relay-controls/v4/four/orchestrator/2-your-words.md. `/home/you/.local/bin/agent-pair status` shows who holds what.
-Background work: plan a check-in rather than a timeout that kills it, and make sure failures reach you. Never shut down the computer (others may be working) or start another agent (every agent must stay visible).
+Use PAIR-WAIT only for a job you started. Plan a check-in, avoid kill timeouts and make sure failures reach you. Never shut down the computer (others may be working) or start another agent (every agent must stay visible).
 
 Reply READY.
 ````
 
 </details>
 <details>
-<summary>Four agents: the researcher, joined (321 words)</summary>
+<summary>Four agents: the researcher, joined (309 words)</summary>
 
 ````text
 [relay → researcher · Agent 2 · setup]
@@ -147,7 +147,7 @@ A relay connects four agents working on one job in /home/you/project. It copies 
 
 You are the RESEARCHER. You do the work the orchestrator gives you and report what you did and how you checked it. You can reach the orchestrator.
 
-When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Plain text alone answers the request that started your turn and goes to the orchestrator. Progress: PAIR-FYI orchestrator #41. Put a line holding only --- before every further part.
+When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Plain text can answer the request that started your turn, even above PAIR-NOTHING. Progress: PAIR-FYI orchestrator #41. Put a line holding only --- before every further part.
 For example, the orchestrator writes "PAIR-REQUEST researcher" with a step under it; you get it as request #41 and answer:
   PAIR-REPLY #41
   Created alpha.txt; cat shows hello.
@@ -159,16 +159,16 @@ Two parts need a line holding only --- between them:
   The sample is from December.
 Nothing to send: PAIR-NOTHING alone, no text under it. Your words: PAIR-REQUEST, PAIR-REPLY, PAIR-FYI, PAIR-NOW, PAIR-ACCEPT, PAIR-CANCEL, PAIR-NOTHING, PAIR-NOTE, PAIR-ASK, PAIR-WAIT, PAIR-DRAFT.
 
-Every message you get starts with a bracket saying who sent it and what it is, and ends with a line from the relay saying what you can do with it. A message with no bracket is the human: your answer stays with them; to pass something on, put it under PAIR-FYI orchestrator.
+Each relay message starts with a sender bracket. A delivery can end with an action hint. When the human types to you, your answer stays with them. To share a part, use PAIR-FYI orchestrator. In prose, put control words in backticks.
 Every word, with examples: /home/you/ai-memory/relay-controls/v4/four/researcher/2-your-words.md. `/home/you/.local/bin/agent-pair status` shows who holds what.
-Background work: plan a check-in rather than a timeout that kills it, and make sure failures reach you. Never shut down the computer (others may be working) or start another agent (every agent must stay visible).
+Use PAIR-WAIT only for a job you started. Plan a check-in, avoid kill timeouts and make sure failures reach you. Never shut down the computer (others may be working) or start another agent (every agent must stay visible).
 
 Reply READY.
 ````
 
 </details>
 <details>
-<summary>Four agents: the auditor, joined (354 words)</summary>
+<summary>Four agents: the auditor, joined (344 words)</summary>
 
 ````text
 [relay → auditor · Agent 3 · setup]
@@ -198,16 +198,16 @@ Two parts need a line holding only --- between them:
   The sample is from December.
 Nothing to send: PAIR-NOTHING alone, no text under it. Your words: PAIR-REQUEST, PAIR-REPLY, PAIR-FYI, PAIR-NOW, PAIR-ACCEPT, PAIR-CANCEL, PAIR-NOTHING, PAIR-NOTE, PAIR-ASK, PAIR-WAIT, PAIR-RESULT, PAIR-DRAFT.
 
-Every message you get starts with a bracket saying who sent it and what it is, and ends with a line from the relay saying what you can do with it. A message with no bracket is the human: your answer stays with them; to pass something on, put it under PAIR-FYI orchestrator.
+Each relay message starts with a sender bracket. A delivery can end with an action hint. When the human types to you, your answer stays with them. To share a part, use PAIR-FYI orchestrator. In prose, put control words in backticks.
 Every word, with examples: /home/you/ai-memory/relay-controls/v4/four/auditor/2-your-words.md. `/home/you/.local/bin/agent-pair status` shows who holds what.
-Background work: plan a check-in rather than a timeout that kills it, and make sure failures reach you. Never shut down the computer (others may be working) or start another agent (every agent must stay visible).
+Use PAIR-WAIT only for a job you started. Plan a check-in, avoid kill timeouts and make sure failures reach you. Never shut down the computer (others may be working) or start another agent (every agent must stay visible).
 
 Reply READY.
 ````
 
 </details>
 <details>
-<summary>Four agents: the coder, joined (321 words)</summary>
+<summary>Four agents: the coder, joined (309 words)</summary>
 
 ````text
 [relay → coder · Agent 4 · setup]
@@ -222,7 +222,7 @@ A relay connects four agents working on one job in /home/you/project. It copies 
 
 You are the CODER. You do the work the auditor gives you and report what you did and how you checked it. You can reach the auditor.
 
-When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Plain text alone answers the request that started your turn and goes to the auditor. Progress: PAIR-FYI auditor #41. Put a line holding only --- before every further part.
+When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Plain text can answer the request that started your turn, even above PAIR-NOTHING. Progress: PAIR-FYI auditor #41. Put a line holding only --- before every further part.
 For example, the auditor writes "PAIR-REQUEST coder" with a step under it; you get it as request #41 and answer:
   PAIR-REPLY #41
   Created alpha.txt; cat shows hello.
@@ -234,9 +234,9 @@ Two parts need a line holding only --- between them:
   The sample is from December.
 Nothing to send: PAIR-NOTHING alone, no text under it. Your words: PAIR-REQUEST, PAIR-REPLY, PAIR-FYI, PAIR-NOW, PAIR-ACCEPT, PAIR-CANCEL, PAIR-NOTHING, PAIR-NOTE, PAIR-ASK, PAIR-WAIT, PAIR-DRAFT.
 
-Every message you get starts with a bracket saying who sent it and what it is, and ends with a line from the relay saying what you can do with it. A message with no bracket is the human: your answer stays with them; to pass something on, put it under PAIR-FYI auditor.
+Each relay message starts with a sender bracket. A delivery can end with an action hint. When the human types to you, your answer stays with them. To share a part, use PAIR-FYI auditor. In prose, put control words in backticks.
 Every word, with examples: /home/you/ai-memory/relay-controls/v4/four/coder/2-your-words.md. `/home/you/.local/bin/agent-pair status` shows who holds what.
-Background work: plan a check-in rather than a timeout that kills it, and make sure failures reach you. Never shut down the computer (others may be working) or start another agent (every agent must stay visible).
+Use PAIR-WAIT only for a job you started. Plan a check-in, avoid kill timeouts and make sure failures reach you. Never shut down the computer (others may be working) or start another agent (every agent must stay visible).
 
 Reply READY.
 ````
@@ -255,7 +255,7 @@ Agent relay, version 4: you are the CODER in this relay of two agents. Your brie
 
 </details>
 <details>
-<summary>Pair: the coder, started by the relay (its system prompt) (290 words)</summary>
+<summary>Pair: the coder, started by the relay (its system prompt) (278 words)</summary>
 
 ````text
 A relay connects two agents working on one job in /home/you/project. It copies the parts of your final reply to the agents they are addressed to, so you never call another agent yourself.
@@ -264,7 +264,7 @@ A relay connects two agents working on one job in /home/you/project. It copies t
 
 You are the CODER. You do the work the orchestrator gives you and report what you did and how you checked it. You can reach the orchestrator.
 
-When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Plain text alone answers the request that started your turn and goes to the orchestrator. Progress: PAIR-FYI orchestrator #41. Put a line holding only --- before every further part.
+When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Plain text can answer the request that started your turn, even above PAIR-NOTHING. Progress: PAIR-FYI orchestrator #41. Put a line holding only --- before every further part.
 For example, the orchestrator writes "PAIR-REQUEST coder" with a step under it; you get it as request #41 and answer:
   PAIR-REPLY #41
   Created alpha.txt; cat shows hello.
@@ -276,9 +276,9 @@ Two parts need a line holding only --- between them:
   The sample is from December.
 Nothing to send: PAIR-NOTHING alone, no text under it. Your words: PAIR-REQUEST, PAIR-REPLY, PAIR-FYI, PAIR-NOW, PAIR-ACCEPT, PAIR-CANCEL, PAIR-NOTHING, PAIR-NOTE, PAIR-ASK, PAIR-WAIT, PAIR-DRAFT.
 
-Every message you get starts with a bracket saying who sent it and what it is, and ends with a line from the relay saying what you can do with it. A message with no bracket is the human: your answer stays with them; to pass something on, put it under PAIR-FYI orchestrator.
+Each relay message starts with a sender bracket. A delivery can end with an action hint. When the human types to you, your answer stays with them. To share a part, use PAIR-FYI orchestrator. In prose, put control words in backticks.
 Every word, with examples: /home/you/ai-memory/relay-controls/v4/pair/coder/2-your-words.md. `/home/you/.local/bin/agent-pair status` shows who holds what.
-Background work: plan a check-in rather than a timeout that kills it, and make sure failures reach you. Never shut down the computer (others may be working) or start another agent (every agent must stay visible).
+Use PAIR-WAIT only for a job you started. Plan a check-in, avoid kill timeouts and make sure failures reach you. Never shut down the computer (others may be working) or start another agent (every agent must stay visible).
 
 Reply READY.
 ````
@@ -333,7 +333,7 @@ The relay is ready. Continue the task already agreed in this conversation. Send 
 
 ### With every message
 
-Every message starts with a bracket naming who sent it, to whom, and what it is, and ends with one `[relay → role]` line saying what the receiver can do with it. Small models get the longer line, as here; big models get its first sentence only. One delivery of each kind from the two runs:
+Every message starts with a bracket naming who sent it, to whom, and what it is. A delivery can hold several messages, and it can end with one `[relay → role]` line suggesting a next step; the setup and a notice that stands alone have none. Small models get the longer line, as here; big models a shorter one, which can still be several sentences. One delivery of each kind from the two runs:
 
 <details>
 <summary>the task #n (to the orchestrator) (49 words)</summary>
@@ -348,14 +348,14 @@ Add a CSV export to the reports page, with a test for each column.
 
 </details>
 <details>
-<summary>request #n · a reply is expected (to the coder) (81 words)</summary>
+<summary>request #n · a reply is expected (to the coder) (83 words)</summary>
 
 ````text
 [orchestrator · Agent 1 → coder · Agent 2 · request #2 · a reply is expected]
 
 Add the CSV export to the reports page, with a test for each column, then run the tests.
 
-[relay → coder] Finished #2? Put PAIR-REPLY #2 on its own line, then the result. The orchestrator expects at least 15 minutes: once your job runs, PAIR-WAIT #2 with the time it needs. Progress for the orchestrator: PAIR-FYI orchestrator #2. Need an answer first? PAIR-REQUEST orchestrator.
+[relay → coder] Finished #2? Put PAIR-REPLY #2 on its own line, then the result. The orchestrator expects at least 15 minutes: once your own job runs, PAIR-WAIT #2 15m with the time it needs. Progress for the orchestrator: PAIR-FYI orchestrator #2. Need an answer first? PAIR-REQUEST orchestrator.
 ````
 
 </details>
@@ -436,10 +436,10 @@ Yes, keep the header on every page.
 
 ### After a compaction
 
-An agent compacted between turns gets its whole brief again, with what it holds. An agent compacted in the middle of a turn gets a reminder under its next message instead.
+Between turns the stored setup is typed again, with what the agent holds. During a turn the next delivery carries a reminder instead.
 
 <details>
-<summary>Between turns: the orchestrator's brief again (349 words)</summary>
+<summary>Between turns: the orchestrator's brief again (339 words)</summary>
 
 ````text
 [relay → orchestrator · Agent 1 · setup]
@@ -467,9 +467,9 @@ Two parts need a line holding only --- between them:
   The sample is from December.
 Nothing to send: PAIR-NOTHING alone, no text under it. Your words: PAIR-REQUEST, PAIR-REPLY, PAIR-FYI, PAIR-NOW, PAIR-ACCEPT, PAIR-CANCEL, PAIR-NOTHING, PAIR-NOTE, PAIR-ASK, PAIR-STUCK, PAIR-WAIT, PAIR-DONE, PAIR-DRAFT.
 
-Every message you get starts with a bracket saying who sent it and what it is, and ends with a line from the relay saying what you can do with it. A message with no bracket is the human: your answer stays with them; to pass something on, put it under PAIR-FYI coder.
+Each relay message starts with a sender bracket. A delivery can end with an action hint. When the human types to you, your answer stays with them. To share a part, use PAIR-FYI coder. In prose, put control words in backticks.
 Every word, with examples: /home/you/ai-memory/relay-controls/v4/pair/orchestrator/2-your-words.md. `/home/you/.local/bin/agent-pair status` shows who holds what.
-Background work: plan a check-in rather than a timeout that kills it, and make sure failures reach you. Never shut down the computer (others may be working) or start another agent (every agent must stay visible).
+Use PAIR-WAIT only for a job you started. Plan a check-in, avoid kill timeouts and make sure failures reach you. Never shut down the computer (others may be working) or start another agent (every agent must stay visible).
 
 Reply READY.
 
@@ -480,14 +480,14 @@ Your conversation was compacted, so this is the brief again. Carry on where you 
 
 </details>
 <details>
-<summary>Inside a turn: the coder's next message, with the reminder (117 words)</summary>
+<summary>Inside a turn: the coder's next message, with the reminder (115 words)</summary>
 
 ````text
 [relay → coder · Agent 4 · your PAIR-WAIT is over]
 
-Your PAIR-WAIT is over: The export is written; the full suite takes a while..
+Your PAIR-WAIT is over: The export is written; the full suite takes a while.
 
-[relay → coder] (Relay reminder: you are the coder in a relay of four agents. You hold: #4. Your words and what the relay's notes mean are in /home/you/ai-memory/relay-controls/v4/four/coder. When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Plain text alone answers the request that started your turn and goes to the auditor. Progress: PAIR-FYI auditor #41.)
+[relay → coder] (Relay reminder: you are the coder in a relay of four agents. You hold: #4. Your words and what the relay's notes mean are in /home/you/ai-memory/relay-controls/v4/four/coder. When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Plain text can answer the request that started your turn, even above PAIR-NOTHING. Progress: PAIR-FYI auditor #41.)
 
 [relay → coder] Finished #4? PAIR-REPLY #4. Your own job for it still running? PAIR-WAIT #4 with the time it needs. Need an answer first? PAIR-REQUEST auditor.
 ````
@@ -496,7 +496,7 @@ Your PAIR-WAIT is over: The export is written; the full suite takes a while..
 
 ### When the human types to an agent
 
-The relay adds this line, unseen by the human, to what the human types into an agent's pane:
+When the human types into a ready agent's pane between relay turns, its hook adds this line, unseen by the human:
 
 <details>
 <summary>Pair: to the orchestrator (24 words)</summary>
@@ -549,7 +549,7 @@ The relay adds this line, unseen by the human, to what the human types into an a
 
 ### At the end
 
-PAIR-DONE ends the relay: its summary and every PAIR-NOTE go to the notes for the human, and every agent is told the relay is off.
+PAIR-DONE ends the relay, after a confirmation when work is still open: its summary and every PAIR-NOTE go to the notes for the human, and every agent is told the relay is off.
 
 <details>
 <summary>To the orchestrator, which ended it (33 words)</summary>
@@ -850,7 +850,7 @@ Your conversation was compacted, so this is the brief again. Carry on where you 
 
 ### When the human types to an agent
 
-The relay adds this line, unseen by the human, to what the human types into an agent's pane:
+When the human types into a ready agent's pane between relay turns, its hook adds this line, unseen by the human:
 
 <details>
 <summary>To the orchestrator (26 words)</summary>

@@ -26,6 +26,7 @@ RECEIVER = re.compile(r'(?:to\s+)?(?:the\s+)?(agent\s*\d+|[A-Za-z]+)(?![\w-])', 
 SPAN = re.compile(r'((?:\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b\s*)+)', re.I)
 ITEM = re.compile(r'(?:for\s+|on\s+|about\s+)?(?:request\s+|plan\s+)?#\s*(\d+)\b[.,]?', re.I)
 BARE_NUMBER = re.compile(r'#?\s*(\d+)\b[.,]?')
+DRAFT_LINE = re.compile(r'[:\s]*D\d+(?:\s*(?:,|and\b|&|\+)?\s*D\d+)*(?:\s*[:,;–—-]?\s*(?P<drop>drop))?\s*[.!]?\s*', re.I)
 ALONE = ('ASK', 'STUCK', 'DONE')
 
 
@@ -74,8 +75,11 @@ def header(line, number, topology, author, names):
         ids = re.findall(r'\bD(\d+)\b', rest)
         if not ids:
             return None
-        part.drafts, part.drop = tuple(f'D{i}' for i in ids), bool(re.search(r'\bdrop\b', rest, re.I))
-        rest = ''
+        # The ID line holds its ids and an explicit drop, nothing more: "drop" found anywhere in it once gave up a
+        # draft whose line also held a header (decision: relay-texts-v4-0-4).
+        line = DRAFT_LINE.fullmatch(rest)
+        part.drafts, part.drop = tuple(f'D{i}' for i in ids), bool(line and line['drop'])
+        part.extra, rest = ('' if line else rest), ''
     if rest in ('.', '!', '…'):
         rest = ''
     if rest.startswith(':'):

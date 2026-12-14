@@ -17,7 +17,9 @@ def fill(text, topo, role, number=41, draft='D3'):
     """An example for this role: its partners, lead and child in the placeholders; None when one cannot be filled."""
     partners, lead, children = topo.partners(role), topo.lead(role), topo.children(role)
     strangers = [r for r in topo.order if r != role and not topo.linked(role, r)]
-    values = {'partner': partners[0], 'lead': lead, 'child': children[0] if children else None, 'self': role,
+    # {partners}: every partner, in prose only; a runnable example names one reachable receiver ({partner}).
+    values = {'partner': partners[0], 'partners': ' or '.join(f'the {p}' for p in partners), 'lead': lead,
+              'child': children[0] if children else None, 'self': role,
               'holder': topo.plan_holder, 'stranger': strangers[0] if strangers else None, 'number': number,
               'draft': draft}
     needed = [key for key in values if '{' + key + '}' in text]
@@ -145,13 +147,15 @@ def brief(topo, role, members, folder, status_command, controls, agents=None, sa
             f'You are the {role.upper()}. {duty(topo, role)} You can reach the {reach}.\n\n'
             f'{how(topo, role)}\n{worked(topo, role)}\n{two_parts(topo, role)}\n'
             f'Nothing to send: PAIR-NOTHING alone, no text under it. Your words: {words}.\n\n'
-            'Every message you get starts with a bracket saying who sent it and what it is, and ends with a line from the '
-            'relay saying what you can do with it. A message with no bracket is the human: your answer stays with them; '
-            f'to pass something on, put it under PAIR-FYI {partners[0]}.\n'
+            # U1 and U2 (decision: relay-texts-v4-0-4): what a delivery holds, as the relay types it; one reachable
+            # receiver in the example; a mention of a word in backticks, so the reader never takes it for a header.
+            'Each relay message starts with a sender bracket. A delivery can end with an action hint. When the human '
+            f'types to you, your answer stays with them. To share a part, use PAIR-FYI {partners[0]}. In prose, put '
+            'control words in backticks.\n'
             f'Every word, with examples: {controls}/{role}/2-your-words.md. `{status_command}` shows who '
-            'holds what.\nBackground work: plan a check-in rather than a timeout that kills it, and make sure failures '
-            'reach you. Never shut down the computer (others may be working) or start another agent (every agent '
-            'must stay visible).' + (f'\n\n{note}' if note else '')
+            'holds what.\nUse PAIR-WAIT only for a job you started. Plan a check-in, avoid kill timeouts and make sure '
+            'failures reach you. Never shut down the computer (others may be working) or start another agent (every '
+            'agent must stay visible).' + (f'\n\n{note}' if note else '')
             + '\n\nReply READY.')
 
 
@@ -164,7 +168,7 @@ def handshake(topo, role):
 
 # --- the reference files ----------------------------------------------------------------------------------------------------
 def who_you_are(topo, role):
-    chain = ' → '.join(topo.levels(role)[1:])
+    chain = ' → '.join(topo.levels(role)[2:])   # after its holder twice: the leads above it, then the human
     lines = [f'# {role.capitalize()}: who you are in the relay', '', f'{STAMP}, a relay of {topo.count_word} agents: '
              + ', '.join(topo.order) + '.', '', duty(topo, role), '',
              'You can reach: ' + ', '.join(f'the {p}' for p in topo.partners(role)) + '. Anyone else is reached through them.',
@@ -188,7 +192,8 @@ def your_words(topo, role):
     lines = [f'# Your words ({role})', '', how(topo, role), '']
     for word in registry.usable(topo, role):
         summary = fill(word.summary, topo, role) or word.summary.replace('{', '').replace('}', '')
-        lines += [f'## PAIR-{word.name}', '', summary, '']
+        more = [text for who, text in word.more if registry.ROLE_NOTES[who](topo, role)]
+        lines += [f'## PAIR-{word.name}', '', ' '.join([summary, *more]), '']
         examples = [fill(text, topo, role) for _, text in word.legal]
         for text in [t for t in examples if t]:
             lines += ['```', text, '```', '']
@@ -212,27 +217,40 @@ def relay_writes(topo, role):
     lines = [f'# When the relay writes to you ({role})', '',
              'Each message starts with a bracket: [sender · pane → you · pane · what it is]. "request #41 · a reply is '
              'expected" opens work for you; "reply to your request #41" closes yours; "progress on #41" leaves it open.', '',
-             'Several messages may come in one delivery, each under its own bracket, in the order they were sent.', '',
+             'Several messages may come in one delivery, each under its own bracket. Repairs, urgent messages and '
+             'recovery notes can come first.', '',
              '## The relay\'s own notes', '',
-             '- **Your reply was held**: nothing of it was delivered. It is a draft with a number (D3). Your fixed reply '
-             'to that note resends it; PAIR-DRAFT D3 drop gives it up. Another success does not resolve it.',
-             '- **Check-in on #41**: you hold #41 and nothing is running. Finish it, or PAIR-WAIT #41 with the time.',
+             '- **Your reply was held**: nothing of it was delivered. It is a draft with a number (D3). To resend it, put '
+             'PAIR-DRAFT D3 alone on the first line, then a line holding only ---, then the complete corrected reply; '
+             'PAIR-DRAFT D3 drop alone gives it up. An ID alone cannot mark a draft resent, and another success does not '
+             'resolve it. A draft that had no header comes with the three lines that send it as it was.',
+             '- **Check-in on #41**: you hold #41 and the relay sees no current activity for it; a job of yours may '
+             'still run, so check before restarting work. Finish it, or PAIR-WAIT #41 with the time.',
              '- **About #41** after an error, after the human talked to you or after your conversation was cleared: '
              '#41 is still yours.',
              '- **Your PAIR-WAIT is over**: report, or wait again with the time the job still needs.',
              '- **Request #41 withdrawn**: stop, and say in one line what you had already changed.',
              '- **(Relay: ...)** under a message: a remark, such as an item someone accepted.',
-             '- **Relay reminder** after your conversation was compacted: what you hold now and where your words are.']
+             '- **Relay reminder** after your conversation was compacted: what you hold now and where your words are.',
+             # The wait alarm's numbers, from the constants (unattended.py).
+             f'- **A wait alarm on #41** (it has renewed its PAIR-WAIT), about an item you gave out: its holder '
+             f'answered {unattended.ALARM_WAKES} or more wakes with another wait, and no new report reached you for '
+             f'{int(unattended.ALARM_QUIET // MINUTE)} minutes or more. Check the job with its holder. The relay says '
+             'this once per item.']
     if role in topo.hubs:
         lines.append('- **About the worker** (an escalation): an item below you has not moved. It names the item, the '
-                     'holder and the time; ask for an update, withdraw it, or raise it.')
+                     'holder and the time. Ask for an update with PAIR-REQUEST to the holder, or to the agent between '
+                     'you, and name the item in its text; withdraw it with PAIR-CANCEL only if you issued it; or raise '
+                     'it.')
     if role == topo.top:  # only the top may say PAIR-STUCK, so only it gets this notice (unattended.expire)
-        lines.append(f'- **Your question #3 was not answered** and the PC is set to shut down '
+        lines.append(f'- **Your question #3 was not answered** while the PC was set to shut down '
                      f'({int(unattended.QUESTION_LIMIT // MINUTE)} minutes after you asked, or after the shutdown was '
-                     'switched on if that came later): go on with the safest choice and say which with PAIR-NOTE, or end '
-                     'with PAIR-DONE saying what is left. PAIR-STUCK again stops the relay as stuck, but only while this '
-                     'notice stands: a late answer, the shutdown switched off, or any other valid reply from you ends it, '
-                     'and a later PAIR-STUCK is then a new question.')
+                     'switched on if that came later). It gives no permission: go on only within the permission you '
+                     'already have and record each assumption with PAIR-NOTE, or end with PAIR-DONE saying what is left. '
+                     'A late answer still reaches you, headed "late answer to your question": follow it. PAIR-STUCK again '
+                     'stops the relay as stuck, but only while this notice stands: a late answer, the shutdown switched '
+                     'off, or any other valid reply from you ends it, and a later PAIR-STUCK is then a new question. '
+                     'Typing in a pane leaves a relay question open; an explicit answer closes it.')
     return '\n'.join(lines) + '\n'
 
 

@@ -546,5 +546,61 @@ class RefusalLine(unittest.TestCase):
                 self.assertEqual(list((team.directory / 'events').glob('*.json')), [])
 
 
+
+class AgentNotices(unittest.TestCase):
+    """Under every rule set: the note on another agent in a member's pane and the farewell's line on jobs carry no
+    command and no description, only the role, PIDs of jobs from a member's pane and a count of the rest; the human's
+    strip, notification and conversation keep the command (decision: relay-texts-v4-0-4)."""
+    team = RefusalLine.team
+
+    def agent_texts(self, team):
+        """Every text an agent was typed or has waiting."""
+        texts = list(team.typed()) + [str(i.get('text')) for q in team.relay.queue.values() for i in q]
+        state = getattr(getattr(team.relay.strategy, 'v4', None), 'state', None)
+        return texts + ([m.body for m in state.messages.values()] if state else [])
+
+    def test_the_note_on_a_stranger_names_no_command_while_the_human_reads_it(self):
+        for rules in RULE_SETS:
+            with self.subTest(rules=rules):
+                team = self.team(rules)
+                told = []
+                team.pair.notify = lambda title, body='': told.append(body)
+                (team.directory / 'foreign-coder-4242.json').write_text(json.dumps(
+                    {'pid': 4242, 'role': 'coder', 'time': 0, 'command': 'claude MARK-CMD-SECRET'}))
+                team.relay.foreign_check()
+                team.step(2)
+                agents = self.agent_texts(team)
+                self.assertTrue([t for t in agents if "inside the coder's pane. The relay ignores it" in t])
+                self.assertFalse([t for t in agents if 'MARK-CMD' in t])
+                self.assertIn('MARK-CMD-SECRET', ''.join(told))
+                self.assertIn('MARK-CMD-SECRET', (team.directory / 'conversation.md').read_text())
+
+    def test_the_farewell_lists_pids_of_the_members_jobs_and_a_count_of_the_rest(self):
+        for rules in RULE_SETS:
+            for on in (False, True):
+                with self.subTest(rules=rules, shutdown=on), mock.patch.dict(os.environ, {'TMUX': '/s/own,1,0'}):
+                    team = self.team(rules)
+                    panes = json.loads((team.directory / 'config.json').read_text())['panes']
+                    secret = {'what': 'MARK-DESC-SECRET', 'cmd': 'python MARK-CMD-SECRET'}
+                    folder = str(team.base / 'project')
+                    jobs = [{'pid': 501, 'pane': panes['coder'], 'tmux': '/s/own', 'cwd': folder, **secret},
+                            {'pid': 502, 'pane': panes['orchestrator'], 'cwd': folder, **secret},
+                            {'pid': 503, 'pane': panes['coder'], 'tmux': '/s/other', 'cwd': folder, **secret},
+                            {'pid': 504, 'pane': '%31', 'cwd': folder, **secret},     # another relay, same folder
+                            {'pid': 505, 'cwd': folder, **secret}, {'pid': 506, 'cwd': folder, **secret}]
+                    team.pair.budget_jobs = lambda: jobs
+                    team.pair.shutdown_plan = lambda: {'on': on}
+                    team.relay.farewell()
+                    goodbyes = [t for t in team.typed() if 'relay off' in t]
+                    self.assertEqual(len(goodbyes), len(team.roles))
+                    for text in goodbyes:
+                        self.assertIn("Agent-budget still lists jobs for this relay: PID 501 from the coder's pane; PID "
+                                      "502 from the orchestrator's pane; 2 more in this folder whose owner is unknown, "
+                                      "which are the human's to judge.", text)
+                        self.assertIn('Stop only your own confirmed obsolete job.', text)
+                        self.assertEqual('The PC stays on while they work.' in text, on)
+                        for gone in ('MARK-', '503', '504', '505', '506'):
+                            self.assertNotIn(gone, text)
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

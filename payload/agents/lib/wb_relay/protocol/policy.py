@@ -119,7 +119,7 @@ class Relay(Moves):
         reading = grammar.read(text, self.topo, role, st.members)
         faults, todo = requests.decide(st, self.topo, turn, reading)
         if faults:
-            return recovery.hold(st, self.topo, role, text, faults, reading.parts, now)
+            return recovery.hold(st, self.topo, role, text, faults, reading.parts, now, reading.preamble)
         if todo and todo[0]['do'] == 'loose':
             return recovery.loose(st, self.topo, role, todo[0]['text'], now)
         outcomes = effects.apply(st, self.topo, turn, todo)
@@ -199,7 +199,7 @@ class Relay(Moves):
         found.state, found.answer, found.answered = 'answered', text, now
         unattended.answered(st, found, now)
         mail.queue(st, found.role, 'human', 'answer', notes.answer_body(found.text, text), now,
-                   what='answer to your question' + (' (you have decided meanwhile)' if late else ''))
+                   what=('late answer to your question' if late else 'answer to your question'))
         return [Effect('answer', found.role)]
 
     def pause(self, reason, now, busy):
