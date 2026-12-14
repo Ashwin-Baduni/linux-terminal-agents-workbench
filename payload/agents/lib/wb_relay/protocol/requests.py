@@ -8,7 +8,7 @@ is open); on its own turn the text goes to its lead as an FYI. Length plays no p
 from dataclasses import dataclass
 
 from . import grammar, registry
-from .types import EXPECTS_REPLY, MINUTE, Fault, stranded
+from .types import EXPECTS_REPLY, MINUTE, Fault
 
 WAIT_DEFAULT, WAIT_MIN, WAIT_MAX = 30 * MINUTE, 1 * MINUTE, 240 * MINUTE
 LOOSE_WORDS = 12  # A hub's text with no header reaches nobody; above this count the hub is also asked who it was for.
@@ -23,6 +23,7 @@ class Turn:
     kinds: tuple = ()       # the kinds of that delivery's messages
     confirm: str = None     # a confirmation that delivery asked for: 'done', 'handoff'
     wakes: tuple = ()       # (message id, item) of the wake messages in that delivery (unattended.renewed)
+    messages: tuple = ()    # the ids of that delivery's messages (a confirmation counts only on its own: finish.judge)
 
 
 # --- items ------------------------------------------------------------------------------------------------------------
@@ -163,17 +164,8 @@ def wait(st, topo, turn, part):
 
 
 def done(st, topo, turn, part):
-    """DONE with work still open, with mail from an agent or the human that its receiver has not received yet (a
-    reply or result: an item closes when it is queued; the human's answer; any other message), or with a held draft
-    (any member's: only its author may drop it), asks for confirmation first; confirmed, the relay ends 'partial' and
-    the notes name what was never read or sent. A clean end needs delivery, and every draft resent or dropped
-    (decision: v4-default)."""
-    left = sorted(i.number for i in st.items.values() if i.state == 'open' and i.kind != 'task')
-    waiting = [(m.kind, m.about, m.sender, m.to) for m in stranded(st)]
-    held = sorted(((d.id, d.role) for d in st.drafts.values() if d.state == 'open'), key=lambda d: int(d[0][1:]))
-    if (left or waiting or held) and turn.confirm != 'done':
-        return None, {'do': 'confirm', 'what': 'done', 'open': left, 'unread': waiting, 'drafts': held}
-    return None, {'do': 'done', 'text': part.body, 'partial': bool(left or waiting or held)}
+    """PAIR-DONE is judged after the rest of the reply was applied (finish.judge; decision: relay-finish-v4-0-6)."""
+    return None, {'do': 'done', 'text': part.body}
 
 
 def draft(st, topo, turn, part):
@@ -206,6 +198,8 @@ def decide(st, topo, turn, reading, human=False):
         faults.append(Fault('done-with-work', 0, 'PAIR-DONE ends the relay; it cannot come with new work'))
     _fill_loose_drafts(st, turn, parts)
     faults += _draft_lines(topo, turn, reading)
+    from .finish import refusals   # here: finish reaches mail, which reaches this module
+    faults += refusals(st, reading)
     for part in parts:
         word = registry.WORDS[part.word]
         if not topo.may_use(turn.role, word.who):

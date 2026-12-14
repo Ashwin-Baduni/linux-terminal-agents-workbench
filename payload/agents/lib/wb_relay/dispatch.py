@@ -41,6 +41,12 @@ def policy_for(config):
     shape, protocol = key = protocol_of(config)
     if key in POLICIES:
         found = POLICIES[key]
+        rules = (config or {}).get('v4_rules')
+        if protocol == 4 and rules not in (None, 1, 2):
+            # A revision of version 4's rules this program does not run: refused before anything is written, as an
+            # unknown protocol is; none named means revision 1 (decision: relay-finish-v4-0-6).
+            raise UnknownProtocol(f'This relay was started under revision {rules!r} of version 4\'s rules, which this '
+                                  'agent-pair does not run. Nothing was changed; update agent-pair to open it.')
         if found == VERSION_4:
             from .runtime.adapter import Route4     # only now: see VERSION_4
             return Route4

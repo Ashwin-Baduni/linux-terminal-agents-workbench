@@ -222,7 +222,7 @@ def relay_writes(topo, role):
              '## The relay\'s own notes', '',
              '- **Your reply was held**: nothing of it was delivered. It is a draft with a number (D3). To resend it, put '
              'PAIR-DRAFT D3 alone on the first line, then a line holding only ---, then the complete corrected reply; '
-             'PAIR-DRAFT D3 drop alone gives it up. An ID alone cannot mark a draft resent, and another success does not '
+             'PAIR-DRAFT D3 drop on a line of its own gives it up. An ID alone cannot mark a draft resent, and another success does not '
              'resolve it. A draft that had no header comes with the three lines that send it as it was.',
              '- **Check-in on #41**: you hold #41 and the relay sees no current activity for it; a job of yours may '
              'still run, so check before restarting work. Finish it, or PAIR-WAIT #41 with the time.',
@@ -242,6 +242,14 @@ def relay_writes(topo, role):
                      'holder and the time. Ask for an update with PAIR-REQUEST to the holder, or to the agent between '
                      'you, and name the item in its text; withdraw it with PAIR-CANCEL only if you issued it; or raise '
                      'it.')
+    if role == topo.top:  # only the top ends the relay (finish.py; decision: relay-finish-v4-0-6)
+        lines.append('- **Before PAIR-DONE**: your PAIR-DONE was judged after the rest of your reply, which was applied; '
+                     'what is still open is listed by ids and roles. Resolve it, or repeat PAIR-DONE in your reply to that '
+                     'note to end with it unfinished; a bare PAIR-DONE keeps your summary. If the note says your ending '
+                     'waits, nothing you send gives that up: you hear once when it clears.')
+        lines.append('- **The PC waits for this relay**: the PC is set to shut down, and the work you gave out has all '
+                     'closed. If the whole job is finished, end with PAIR-DONE; if work remains, continue it; if you need '
+                     'the human, ask with PAIR-STUCK.')
     if role == topo.top:  # only the top may say PAIR-STUCK, so only it gets this notice (unattended.expire)
         lines.append(f'- **Your question #3 was not answered** while the PC was set to shut down '
                      f'({int(unattended.QUESTION_LIMIT // MINUTE)} minutes after you asked, or after the shutdown was '

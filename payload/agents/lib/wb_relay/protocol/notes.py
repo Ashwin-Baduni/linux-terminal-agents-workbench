@@ -112,7 +112,7 @@ def loose_steps(draft, partners):
     first, others = partners[0], partners[1:]
     after = [f'For the {p}, the last line is PAIR-REQUEST {p}.' for p in others] + [
         'For a different purpose, put the corrected reply under the ---.',
-        f'If it was for nobody, send PAIR-DRAFT {draft.id} drop alone.']
+        f'If it was for nobody, send PAIR-DRAFT {draft.id} drop on a line of its own.']
     return (f'To send its text as it was, as a request to the {first}, reply with these three lines:\n\n'
             f'PAIR-DRAFT {draft.id}\n---\nPAIR-REQUEST {first}\n\n' + ' '.join(after))
 
@@ -174,17 +174,62 @@ def cancelled(item, issuer):
     return f'Stop work on #{item}: the {issuer} withdrew it.'
 
 
-def confirm_done(open_items, unread=(), drafts=()):
-    """open_items: item numbers; unread: (kind, item, sender, receiver) of mail not read yet (types.stranded); drafts:
-    (draft id, author) of replies the relay still holds. Ids and roles only, never a draft's words."""
-    text = ('Still open: ' + ', '.join(f'#{n}' for n in open_items) + '. ') if open_items else ''
-    if unread:
-        text += 'Not read yet: ' + ', '.join(mail_line(*m) for m in unread) + '. '
-    if drafts:
-        text += ('Held, never sent: ' + ', '.join(f'draft {d} of the {role}' for d, role in drafts)
-                 + ' (its author resends it, or gives it up with PAIR-DRAFT <id> drop). ')
-    return text + ('Resolve the items above first. To end anyway, repeat PAIR-DONE in this reply. Anything still '
-                   'outstanding makes the finish partial.')
+GROUPS = (('item', 'Still open'), ('mail', 'Not read yet'), ('draft', 'Held, never sent'), ('timer', 'Under way'),
+          ('withdrawal', 'Under way'), ('turn', 'Under way'), ('question', 'Unanswered'))
+
+
+def listed(found):
+    """finish.blockers' {key: words} as sentences, a group per kind, in a fixed order: ids and roles only."""
+    out = []
+    for heading in dict.fromkeys(h for _, h in GROUPS):
+        words = [w for key, w in found.items() if dict(GROUPS).get(key.split(':')[0]) == heading]
+        if words:
+            out.append(f'{heading}: ' + ', '.join(words) + '.')
+    return ' '.join(out)
+
+
+def confirm_done(found, applied=()):
+    """found: {key: words} of what is open (finish.blockers); applied: what of the reply was done. Ids and roles only,
+    never an agent's words (decisions: v4-default, relay-finish-v4-0-6)."""
+    drafts = ' A held draft is its author\'s to resend, or to give up with PAIR-DRAFT <id> drop.' if any(
+        k.startswith('draft:') for k in found) else ''
+    return (done_parts(applied) + listed(found) + drafts + ' Resolve the items above first. To end anyway, repeat '
+            'PAIR-DONE in this reply. Anything still outstanding makes the finish partial. Your summary is kept: a bare '
+            'PAIR-DONE uses it.')
+
+
+def finish_waits(hard, others, applied=()):
+    """The ending waits for what no confirmation gives up (mail from the human, a blocking question)."""
+    also = (' Also: ' + listed(others)) if others else ''
+    return (done_parts(applied) + f'Your PAIR-DONE waits for this, which no confirmation gives up: {listed(hard)}{also} '
+            'When it clears you get one note to decide; nothing more comes meanwhile. Your summary is kept.')
+
+
+def finish_return(found):
+    """One return to a pending ending, once what blocked it cleared."""
+    rest = (listed(found) + ' To end anyway, repeat PAIR-DONE in this reply; the finish is then partial. ') if found \
+        else 'Nothing stands in the way of ending now. '
+    return ('What your PAIR-DONE waited for has cleared. ' + rest + 'To end, send PAIR-DONE: your summary is kept. '
+            'Otherwise continue the work.')
+
+
+def done_parts(applied):
+    return ('From your reply: ' + ', '.join(applied) + '; only the ending waits. ') if applied else ''
+
+
+# The relay line under an answer to the top when nothing else stops a clean end (decision: relay-finish-v4-0-6).
+FINISH_HINT = 'Check the result. If the whole job is finished, end the relay with PAIR-DONE. Otherwise continue the work.'
+# The idle reminder under the PC shutdown (finish.remind): three ways on, and none of them silence.
+REMINDER = ('The work you gave out has all closed, and the PC is set to shut down once relays finish: this relay keeps '
+            'it on. If the whole job is finished, end the relay with PAIR-DONE. If work remains, continue it. If you '
+            'need the human, ask with PAIR-STUCK.')
+
+
+def drop_and_end(ids):
+    """The top's own held drafts are all that stand in the way: the lines that drop them and end in one reply."""
+    which = f'draft {ids[0]} is' if len(ids) == 1 else 'drafts ' + ' and '.join(ids) + ' are'
+    return (f'Your {which} still held. If its work already reached the right agent, you can drop it and end in one '
+            f'reply, with your summary under the last line:\nPAIR-DRAFT {" ".join(ids)} drop\n---\nPAIR-DONE')
 
 
 def mail_line(kind, item, sender, to):

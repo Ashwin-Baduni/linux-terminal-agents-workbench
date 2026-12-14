@@ -96,6 +96,48 @@ class Crashes(unittest.TestCase):
                     self.assertEqual((team.route.attempts[key]['digest'], team.route.attempts[key]['text']),
                                      (attempt['digest'], attempt['text']))
 
+    def test_a_revision_the_program_does_not_run_or_a_journal_that_disagrees_is_refused_before_any_write(self):
+        """Revision 2 of version 4's rules (decision: relay-finish-v4-0-6): a config naming another revision is refused
+        as an unknown protocol is; a config and a journal that disagree are refused, and the journal stays as it was."""
+        from wb_relay import dispatch
+        from wb_relay.protocol import ProtocolError
+        for shape in SHAPES:
+            with self.subTest(shape):
+                for rules in (3, '2', 0):
+                    with self.assertRaises(dispatch.UnknownProtocol):
+                        dispatch.policy_for({'shape': shape, 'protocol': 4, 'v4_rules': rules})
+                for rules in (None, 1, 2):
+                    self.assertEqual(dispatch.policy_for({'shape': shape, 'protocol': 4, 'v4_rules': rules}).__name__,
+                                     'Route4')
+                team = self.running(shape)
+                self.assertEqual(team.state.rules, 2)
+                journal = team.directory / 'journal-v4.db'
+                team.close()
+                before = journal.read_bytes()
+                path = team.directory / 'config.json'
+                config = json.loads(path.read_text())
+                path.write_text(json.dumps({**config, 'v4_rules': 1}))
+                with self.assertRaises(ProtocolError):
+                    team.open()
+                self.assertEqual(journal.read_bytes(), before)
+
+    def test_a_note_and_done_read_twice_are_applied_once(self):
+        """One reply with a note and PAIR-DONE, its event file back after a crash: one note, one summary, one end."""
+        for shape in SHAPES:
+            with self.subTest(shape):
+                team = self.running(shape)
+                team.hook('orchestrator', 'Stop', last_assistant_message='PAIR-NOTE\nFor you. MARK-NOTE\n---\n'
+                                                                         'PAIR-DONE\nAll of it is checked. MARK-END')
+                path = sorted((team.directory / 'events').glob('*.json'))[-1]
+                saved = path.read_text()
+                team.step()
+                path.write_text(saved)
+                team.step(2)
+                notes = [(kind, text) for _, _, kind, text in team.state.notes if kind in ('note', 'summary')]
+                self.assertEqual(notes, [('note', 'For you. MARK-NOTE'), ('summary', 'All of it is checked. MARK-END')])
+                self.assertEqual((team.state.life, team.state.end_reason), ('stopped', 'done'))
+                self.assertEqual((team.directory / 'notes.md').read_text().count('MARK-NOTE'), 1)
+
     def test_a_crash_before_the_intent_leaves_the_mail_waiting(self):
         for shape in SHAPES:
             with self.subTest(shape):

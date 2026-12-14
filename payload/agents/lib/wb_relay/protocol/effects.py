@@ -5,23 +5,35 @@ Closure needs delivery (round 1, finding 3): a reply or result the loop check ho
 stays open with the held result attached until it is released. ACCEPT and CANCEL act on the exact item they name; a
 withdrawn request that was never typed is dropped, one already seen gets a note to stop. Nothing replaces anything
 implicitly: a new hand-off over an open plan needs the planner's confirmation."""
-from . import mail, notes, recovery, requests, unattended
+from . import finish, mail, notes, recovery, requests, unattended
 from .types import Effect, Question, Timer
 
 
 def apply(st, topo, turn, effects):
-    """The outcomes of a checked reply's effects, in order: reports first, then waits."""
+    """The outcomes of a checked reply's effects, in order: reports first, then waits, and PAIR-DONE last, judged
+    against the state the rest left (finish.judge; decision: relay-finish-v4-0-6)."""
     parent = requests.context(st, turn)
     outcomes = []
-    for effect in [e for e in effects if e['do'] != 'wait'] + [e for e in effects if e['do'] == 'wait']:
+    for effect in ([e for e in effects if e['do'] not in ('wait', 'done')] + [e for e in effects if e['do'] == 'wait']):
         outcomes += DO[effect['do']](st, topo, turn, effect, parent)
+    for effect in [e for e in effects if e['do'] == 'done']:
+        outcomes += finish.judge(st, topo, turn, effect, applied(outcomes))
     return outcomes or [Effect('quiet', turn.role)]
+
+
+def applied(outcomes):
+    """What a reply's other parts did, in words, for the confirmation: ids only."""
+    words = {'resolved': lambda o: o.detail, 'note': lambda o: 'your note saved', 'accepted': lambda o: f'{o.detail} accepted',
+             'cancelled': lambda o: f'{o.detail} withdrawn'}
+    return [words[o.what](o) for o in outcomes if o.what in words]
 
 
 def send(st, topo, turn, effect, parent):
     role, to, kind, body, now = turn.role, effect['to'], effect['kind'], effect['body'], turn.now
     about = effect.get('about')
     if kind in ('request', 'plan'):
+        if role == topo.top:
+            finish.cancel(st, role)   # newer work: an ending the top asked for is no longer its decision
         for old in effect.get('replaces') or ():
             supersede(st, topo, old, now)
         item = mail.open_item(st, kind, role, to, body, now, parent=parent.number if parent else None,
@@ -63,6 +75,9 @@ def cancel(st, topo, turn, effect, parent):
     typed = [m for m in st.messages.values() if m.about == item.number and m.kind in ('request', 'plan')
              and m.state not in ('queued', 'dropped')]
     mail.close_item(st, item.number, 'withdrawn', turn.now)
+    for m in st.messages.values():   # never typed: given up now, so nothing waits on it
+        if m.about == item.number and m.kind in ('request', 'plan') and m.state == 'queued':
+            m.state = 'dropped'
     if typed:  # a plan's bracket says plan (decision: relay-texts-v4-0-4)
         mail.queue(st, item.holder, turn.role, 'cancel', notes.cancelled(item.number, turn.role), turn.now, about=item.number,
                    what=f'plan #{item.number} withdrawn' if item.kind == 'plan' else None)
@@ -99,22 +114,9 @@ def wait(st, topo, turn, effect, parent):
             + unattended.renewed(st, topo, turn.role, turn.wakes, effect['item'], turn.now))
 
 
-def done(st, topo, turn, effect, parent):
-    """The relay ends. A full DONE completes the task its top holds; a partial one leaves it open in the notes."""
-    if not effect['partial']:
-        for task in requests.held(st, turn.role, ('task',)):
-            mail.close_item(st, task.number, 'answered', turn.now)
-    mail.stop(st, 'partial' if effect['partial'] else 'done', turn.now, effect['text'], turn.role)
-    return [Effect('done', turn.role, effect['text'])]
-
-
 def confirm(st, topo, turn, effect, parent):
-    if effect['what'] == 'done':
-        text = notes.confirm_done(effect['open'], effect['unread'], effect.get('drafts', ()))
-        mail.queue(st, turn.role, 'relay', 'confirm-done', text, turn.now, what='before PAIR-DONE')
-    else:
-        mail.queue(st, turn.role, 'relay', 'confirm-handoff', notes.confirm_handoff(effect['item']), turn.now,
-                   what='before PAIR-HANDOFF')
+    mail.queue(st, turn.role, 'relay', 'confirm-handoff', notes.confirm_handoff(effect['item']), turn.now,
+               what='before PAIR-HANDOFF')
     return [Effect('held', turn.role, f"asked to confirm PAIR-{effect['what'].upper()}")]
 
 
@@ -124,6 +126,6 @@ def draft(st, topo, turn, effect, parent):
     return [Effect('resolved', turn.role, f"{', '.join(effect['ids'])} {state}")]
 
 
-DO = {'send': send, 'accept': accept, 'cancel': cancel, 'note': note, 'ask': ask, 'wait': wait, 'done': done,
+DO = {'send': send, 'accept': accept, 'cancel': cancel, 'note': note, 'ask': ask, 'wait': wait,
       'confirm': confirm, 'draft': draft, 'quiet': lambda st, topo, turn, e, p: [Effect('quiet', turn.role)],
       'stuck': lambda st, topo, turn, e, p: ask(st, topo, turn, e, p, blocking=True)}

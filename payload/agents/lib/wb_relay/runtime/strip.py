@@ -24,6 +24,17 @@ def line(effect):
         return f'The {role} answered you', '', detail or 'that reply stays with you', '', False, None
     if what == 'held':
         return f"The {role}'s reply was not sent", 'quiet', detail[:200], '', False, None
+    # The rest of a reply with PAIR-DONE was applied; only the ending waits (decision: relay-finish-v4-0-6).
+    if what == 'ending asked':
+        return f'The {role} asked to end the relay', 'quiet', 'what is still open went back to it: ' + detail[:180], '', \
+            False, None
+    if what == 'ending waits':
+        return f"The {role}'s ending waits", 'quiet', 'for ' + detail[:200], '', False, None
+    if what == 'reminded':
+        return f'The {role} was asked once to end the relay or go on', 'shutdown', 'the PC waits for this relay: ' \
+            'the work it gave out is done', '', False, None
+    if what == 'ending can go on':
+        return f'What held the {role}\'s ending has cleared', '', 'it is asked once more', '', False, None
     if what == 'sent':
         return (f'The {role} sent {detail}', 'problem', '', '', False, None) if '(held' in detail else None
     if what == 'question':

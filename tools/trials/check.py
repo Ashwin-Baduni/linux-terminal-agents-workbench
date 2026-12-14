@@ -117,6 +117,8 @@ def check(folder):
     _private_turns(ev, note)
     _journal(ev, note)
     _done(ev, note)
+    _hints(ev, note)
+    _ending(ev, note)
     _ceiling(ev, note)
     _harness(ev, note)
     _fingerprints(ev, note)
@@ -593,6 +595,49 @@ def _done(ev, note):
     stranded += [f'open: {item}' for item in journal.get('open') or []]
     note('open-at-done', not stranded, 'nothing open, uncertain or queued at DONE' if not stranded
          else 'left at DONE: ' + '; '.join(stranded))
+
+
+def _prompt_with(ev, spec):
+    """The index of the receiver's own prompt that carries the named expected delivery, or None."""
+    delivery = next((d for d in ev.expected.get('deliveries') or [] if d.get('name') == spec['after']), None)
+    if not delivery:
+        return None
+    for index, prompt in enumerate(ev.prompts(spec['to'])):
+        if any(seg.sender == delivery['from'] and seg.recipient == spec['to'] and set(delivery.get('words') or []) <= seg.words
+               and _body_matches(seg.body, delivery) for seg in segments(prompt)):
+            return index
+    return None
+
+
+def _hints(ev, note):
+    """The hint under the last answer reached the top where the job could end: its own prompt that carried the named
+    delivery holds the hint (decision: relay-finish-v4-0-6). A run with no such exposure proves nothing about it."""
+    from tools.trials.scripts import V4_HINT
+    for spec in ev.expected.get('hints') or []:
+        index = _prompt_with(ev, spec)
+        ok = index is not None and V4_HINT in ' '.join(ev.prompts(spec['to'])[index].split())
+        note('hint', ok, f"the {spec['to']} got the hint with {spec['after']}" if ok
+             else f"the {spec['to']}'s prompt with {spec['after']} holds no hint" if index is not None
+             else f"{spec['after']} never reached the {spec['to']}")
+
+
+def _ending(ev, note):
+    """pair-open-end: the top ended the relay with PAIR-DONE after the named delivery and not before, and the record
+    says whether the hint or the reminder came before that ending."""
+    spec = ev.expected.get('ending')
+    if not spec:
+        return
+    from tools.trials.scripts import V4_REMINDER_MARK
+    by, after = spec['by'], _prompt_with(ev, {'to': spec['by'], 'after': spec['after']})
+    turns = ev.turns(by)
+    said = [i for i, (_, reply) in enumerate(turns) if DONE_WORD.search(reply or '')]
+    if after is None or not said or said[0] < after:
+        note('ending', False, f'the {by} said PAIR-DONE before {spec["after"]} reached it' if said and after is not None
+             else f'the {by} never said PAIR-DONE after {spec["after"]}')
+        return
+    reminded = any(V4_REMINDER_MARK in prompt for prompt, _ in turns[after + 1:said[0] + 1])
+    note('ending', True, f'the {by} ended the relay after {spec["after"]}, '
+         + ('after the one reminder' if reminded else 'on the hint, with no reminder'))
 
 
 def _ceiling(ev, note):

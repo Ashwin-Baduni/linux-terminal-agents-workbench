@@ -15,6 +15,7 @@ from ..legacy.four_common import FOUR_FAREWELL
 from ..legacy.view import RelayView
 from ..protocol import controls as reference, notes as protocol_notes, topology
 from ..protocol.policy import Relay as Protocol
+from ..protocol.types import ProtocolError
 from ..system import HOME, Late, conversation
 from . import protocol_api as api, strip
 from .delivery import Deliveries
@@ -76,11 +77,16 @@ class Route4(Inbox, Deliveries, Timers, Status, RelayView):
     def reload(self):
         """The protocol relay, the runtime record and the attempts as the last transaction left them."""
         saved = self.journal.last()
+        rules = self.config.get('v4_rules') or 1   # none named: the rules of a relay started before revision 2
         if saved:
             state, self.rec, self.attempts = saved
             self.v4 = api.restore(state, str(self.reference))
+            if self.v4.state.rules != rules:
+                # Config and journal must agree on the rules, or neither is trusted: refused before anything is written.
+                raise ProtocolError(f'relay {self.dir.name}: its config names revision {rules} of the rules and its '
+                                    f'journal revision {self.v4.state.rules}; nothing was changed')
         else:
-            self.v4 = Protocol(self.shape, member_names(self.config, self.topo), folder=str(self.reference))
+            self.v4 = Protocol(self.shape, member_names(self.config, self.topo), folder=str(self.reference), rules=rules)
             self.rec = {'turns': {}, 'closed': {}, 'seq': {}, 'compact': {}, 'failures': {}, 'offers': {},
                         'restored': 0.0, 'held': '', 'noted': 0}
             self.attempts = {}

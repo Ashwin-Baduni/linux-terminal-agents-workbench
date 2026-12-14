@@ -145,6 +145,9 @@ def interrupt(st, topo, delivery, now, why):
     """A started delivery whose turn ended without its end being seen: interrupted, never settled, its item still open.
     Urgent mail typed into that turn and never reported read is uncertain."""
     out = [e for unread in mail.unread_within(st, delivery) for e in uncertain(st, topo, unread, now)]
+    if delivery.to == topo.top and st.finish:
+        from .finish import cancel   # here: finish reaches mail, which reaches this module
+        cancel(st, delivery.to)      # its turn interrupted: the ending it asked for is no longer its decision
     delivery.state, delivery.why = 'interrupted', why
     for message in mail.messages(st, delivery):
         message.state = 'interrupted'

@@ -291,12 +291,19 @@ class Closure(unittest.TestCase):
 
     def test_a_queued_reply_never_disappears_behind_done(self):
         for shape, lead, leaf in EDGES:
-            team = team_at(shape, lead, leaf)
+            team = h.Team(shape)
             top = team.topo.top
+            team.got(top)                 # the top reads its task (from the human: no ending gives that up unread)
+            if lead == top:
+                team.say(lead, f'PAIR-REQUEST {leaf}\nRun the export. MARK-R')
+            else:
+                team.say(top, 'PAIR-NOTHING')
+                team.say(lead, f'PAIR-REQUEST {leaf}\nRun the export. MARK-R')
+            team.got(leaf)
             team.say(leaf, 'Done: 40 rows. MARK-REPLY')  # closes the request; the reply waits for the lead
             team.running.pop(top, None)
             outcomes = team.say(top, 'PAIR-DONE\nAll of it is checked.')
-            self.assertEqual((outcomes[0].what, team.state.life), ('held', 'running'), shape)
+            self.assertEqual((outcomes[0].what, team.state.life), ('ending asked', 'running'), shape)
             if lead == top:  # the lead reads the reply before the question; then DONE ends it all
                 text = team.got(top)
                 self.assertLess(text.index('MARK-REPLY'), text.index('before PAIR-DONE'), shape)
@@ -587,6 +594,385 @@ class RuntimeMoves(unittest.TestCase):
 
 
 
+# --- the ending (release v4.0.6; decision relay-finish-v4-0-6) ------------------------------------------------------
+def ended(team):
+    return team.state.life, team.state.end_reason
+
+
+def kept(team, kind):
+    return [text for _, _, k, text in team.state.notes if k == kind]
+
+
+def asked_to_end(team, role, queued=False):
+    return [m for m in team.state.messages.values() if m.to == role and m.what == 'before PAIR-DONE'
+            and m.state not in (('dropped', 'received', 'answered') if queued else ('dropped',))]
+
+
+class FinishV406(unittest.TestCase):
+    """Pair and four: PAIR-DONE is judged after the rest of the reply; what still matters is saved once and only the
+    ending waits; mail from the human and a blocking question are never given up; a pending ending comes back once."""
+
+    def started(self, shape, rules=None):
+        team = h.Team(shape, rules=rules)
+        top = team.topo.top
+        team.got(top)
+        return team, top, team.topo.children(top)[0]
+
+    def test_drop_the_last_draft_note_and_end_in_one_reply_in_either_order(self):
+        for rules in (1, 2):
+            for shape in BOTH:
+                for order in ('drop first', 'done first'):
+                    team, top, child = self.started(shape, rules)
+                    team.say(top, f'PAIR-FYI {child} #999\nUse the December rows. MARK-HELD')   # D1
+                    parts = ['PAIR-DRAFT D1 drop', 'PAIR-NOTE\nI checked the totals. MARK-N',
+                             'PAIR-DONE\nThe totals match. MARK-S']
+                    team.say(top, '\n---\n'.join(parts if order == 'drop first' else parts[::-1]))
+                    with self.subTest(rules=rules, shape=shape, order=order):
+                        self.assertEqual(ended(team), ('stopped', 'done'))
+                        self.assertEqual(team.state.drafts['D1'].state, 'dropped')
+                        self.assertEqual(kept(team, 'note'), ['I checked the totals. MARK-N'])
+                        self.assertEqual(kept(team, 'summary'), ['The totals match. MARK-S'])
+                        self.assertEqual(asked_to_end(team, top), [])
+
+    def test_a_note_beside_done_is_saved_once_and_the_first_summary_is_carried(self):
+        for rules in (1, 2):
+            for shape in BOTH:
+                for second, summary in (('PAIR-DONE', 'First. MARK-S1'), ('PAIR-DONE\nSecond. MARK-S2', 'Second. MARK-S2')):
+                    team, top, child = self.started(shape, rules)
+                    team.say(top, 'PAIR-NOTHING')
+                    team.say(team.topo.leaves[-1], 'PAIR-FYI Agent 99\nHeld. MARK-HELD')      # another author's draft
+                    outcomes = team.say(top, 'PAIR-NOTE\nFor the human. MARK-N\n---\nPAIR-DONE\nFirst. MARK-S1')
+                    with self.subTest(rules=rules, shape=shape, second=second):
+                        self.assertEqual([o.what for o in outcomes], ['note', 'ending asked'])
+                        text = team.got(top)
+                        self.assertIn('From your reply: your note saved; only the ending waits.', text)
+                        self.assertIn('Held, never sent: draft D1 of the', text)
+                        team.say(top, second)
+                        self.assertEqual(ended(team), ('stopped', 'partial'))
+                        self.assertEqual((kept(team, 'note'), kept(team, 'summary')), (['For the human. MARK-N'], [summary]))
+
+    def test_accepting_the_last_request_beside_done_ends_clean(self):
+        for rules in (1, 2):
+            for shape in BOTH:
+                team, top, child = self.started(shape, rules)
+                team.say(top, f'PAIR-REQUEST {child}\nCount the rows. MARK-R')
+                number = team.item('MARK-R').number
+                team.got(child)
+                team.say(child, f'PAIR-FYI {top} #{number}\nAll 40 rows are counted.')
+                team.got(top)
+                team.say(top, f'PAIR-ACCEPT #{number}\nChecked: 40.\n---\nPAIR-DONE\nAll checked.')
+                self.assertEqual(ended(team), ('stopped', 'done'), (rules, shape))
+                self.assertEqual(team.item('MARK-R').state, 'accepted', (rules, shape))
+
+    def test_a_withdrawal_never_typed_is_given_up_and_one_seen_waits_for_its_holder(self):
+        for shape in BOTH:
+            team, top, child = self.started(shape)
+            team.say(top, f'PAIR-REQUEST {child}\nCount the rows. MARK-R')
+            number = team.item('MARK-R').number
+            team.say(top, f'PAIR-CANCEL #{number}\n---\nPAIR-DONE\nNothing more to do.')
+            self.assertEqual(ended(team), ('stopped', 'done'), shape)
+            team, top, child = self.started(shape)
+            team.say(top, f'PAIR-REQUEST {child}\nCount the rows. MARK-R')
+            number = team.item('MARK-R').number
+            team.got(child)                                              # the holder works on it
+            outcomes = team.say(top, f'PAIR-CANCEL #{number}\n---\nPAIR-DONE\nNothing more to do.')
+            self.assertEqual((outcomes[-1].what, team.state.life), ('ending asked', 'running'), shape)
+            stop = [m for m in team.state.messages.values() if m.kind == 'cancel' and m.about == number]
+            self.assertEqual([m.state for m in stop], ['queued'], shape)  # the stop notice is never dropped silently
+            self.assertIn('Under way: ', team.got(top), shape)
+            team.say(top, 'PAIR-DONE')                                   # leaving earlier: partial, by its decision
+            self.assertEqual(ended(team), ('stopped', 'partial'), shape)
+
+    def answered(self, shape, rules=None):
+        """The top asked its child for work; the child asked the human and is busy, so the answer waits for it."""
+        team, top, child = self.started(shape, rules)
+        team.say(top, f'PAIR-REQUEST {child}\nCount the rows. MARK-R')
+        team.got(child)
+        team.say(child, 'PAIR-ASK\nShould archived rows count? MARK-Q')
+        question = next(q.id for q in team.state.questions.values() if 'MARK-Q' in q.text)
+        team.relay.answer('Yes, count them. MARK-ANS', team.now, question)
+        return team, top, child
+
+    def test_mail_from_the_human_is_never_given_up_and_the_ending_returns_once_when_it_clears(self):
+        for shape in BOTH:
+            team, top, child = self.answered(shape)
+            outcomes = team.say(top, 'PAIR-DONE\nAll counted. MARK-S')
+            self.assertEqual((outcomes[-1].what, team.state.life), ('ending waits', 'running'), shape)
+            text = team.got(top)
+            self.assertIn('Your PAIR-DONE waits for this, which no confirmation gives up: Not read yet: answer from the '
+                          f'human for the {child}.', text, shape)
+            outcomes = team.say(top, 'PAIR-DONE\nAll counted. MARK-S')           # again: told once while blocked
+            self.assertEqual(([o.what for o in outcomes], len(asked_to_end(team, top, queued=True))), (['ending waits'], 0),
+                             shape)
+            self.assertEqual(team.state.life, 'running', shape)
+            self.assertEqual(minutes(team, 3), [], shape)                          # still blocked: nothing comes
+            self.assertIn('MARK-ANS', team.got(child), shape)
+            team.say(child, 'PAIR-NOTHING')
+            returns = [o.what for o in minutes(team, 6) if o.what == 'ending can go on']
+            self.assertEqual(returns, ['ending can go on'], shape)                 # once (the ladder goes on)
+            text = team.got(top)
+            self.assertIn('What your PAIR-DONE waited for has cleared.', text, shape)
+            team.say(top, 'PAIR-DONE')
+            self.assertEqual(ended(team), ('stopped', 'partial'), shape)           # #R is still open, its decision
+            self.assertEqual(kept(team, 'summary'), ['All counted. MARK-S'], shape)
+
+    def test_newer_work_from_the_top_cancels_a_pending_ending(self):
+        for shape in BOTH:
+            team, top, child = self.answered(shape)
+            team.say(top, 'PAIR-DONE\nAll counted.')
+            team.got(top)
+            team.say(top, f'PAIR-FYI {child}\nAlso the archive. MARK-MORE\n---\nPAIR-REQUEST {child}\nAnd the totals.')
+            self.assertIsNone(team.state.finish, shape)
+            team.got(child)
+            team.say(child, 'PAIR-NOTHING')
+            self.assertEqual(minutes(team, 3), [], shape)
+
+    def test_an_answer_that_may_not_have_arrived_is_shown_to_the_person_once_and_never_typed_again(self):
+        for shape in BOTH:
+            team, top, child = self.answered(shape)
+            team.say(child, 'PAIR-NOTHING')                                        # its turn ends
+            delivery = team.relay.next_delivery(child, team.now)
+            team.relay.delivery_not_started(delivery.id, team.now)               # typed, started no turn
+            team.say(top, 'PAIR-DONE\nAll counted.')
+            alerts = [o for o in minutes(team, 5) if o.what == 'alert']
+            self.assertEqual(len(alerts), 1, shape)
+            self.assertIn('End the relay yourself', alerts[0].detail, shape)
+            self.assertEqual(team.state.life, 'running', shape)
+            typed = [d for d in team.state.deliveries.values() if d.to == child]
+            self.assertEqual(sum(1 for d in typed for m in d.messages if team.state.messages[m].kind == 'answer'), 1)
+
+    def test_only_companions_and_one_action_per_id_come_with_done_under_revision_2(self):
+        for shape in BOTH:
+            for extra in ('PAIR-WAIT 20m\nMy build.', 'PAIR-ASK\nWhy?', 'PAIR-STUCK\nNo key.', 'PAIR-DONE\nTwice.',
+                          'PAIR-DRAFT D1'):
+                team, top, child = self.started(shape)
+                team.say(top, f'PAIR-FYI {child} #999\nHeld. MARK-HELD')               # D1
+                outcomes = team.say(top, f'{extra}\n---\nPAIR-DONE\nAll done.')
+                with self.subTest(shape=shape, extra=extra):
+                    self.assertTrue(team.held(outcomes))
+                    self.assertEqual((team.state.life, team.state.timers, len(team.state.questions)), ('running', {}, 0))
+            team, top, child = self.started(shape)
+            team.say(top, f'PAIR-REQUEST {child}\nCount. MARK-R')
+            number = team.item('MARK-R').number
+            outcomes = team.say(top, f'PAIR-ACCEPT #{number}\nOK.\n---\nPAIR-CANCEL #{number}\n---\nPAIR-DONE\nEnd.')
+            self.assertTrue(team.held(outcomes), shape)
+            self.assertEqual(team.item('MARK-R').state, 'open', shape)
+            team, top, child = self.started(shape, rules=1)                          # revision 1 as before
+            team.say(top, 'PAIR-WAIT 20m\nMy build.\n---\nPAIR-DONE\nAll done.')
+            self.assertEqual(team.state.life, 'stopped', shape)
+
+    def test_a_confirmation_counts_only_on_its_own_delivery_for_what_it_listed(self):
+        for shape in BOTH:
+            team, top, child = self.started(shape)
+            team.say(top, 'PAIR-NOTHING')
+            leaf = team.topo.leaves[-1]
+            team.say(leaf, 'PAIR-FYI Agent 99\nHeld. MARK-H1')                        # D1
+            team.say(top, 'PAIR-DONE\nAll done.')
+            team.say(top, 'PAIR-DONE')                     # its own turn, not the confirmation's: a fresh list
+            self.assertEqual((team.state.life, len(asked_to_end(team, top, queued=True))), ('running', 1), shape)
+            team.got(top)
+            team.say(leaf, 'PAIR-FYI Agent 99\nHeld too. MARK-H2')                    # D2: new since the list
+            team.say(top, 'PAIR-DONE')
+            self.assertEqual(team.state.life, 'running', shape)
+            self.assertIn('draft D2', team.got(top), shape)
+            team.relay.human_typed(top, 'Are you done?', team.now)
+            self.assertEqual(team.state.life, 'running', shape)
+            team.say(top, 'PAIR-DONE', origin='you')                                   # a private turn never confirms
+            self.assertEqual(team.state.life, 'running', shape)
+
+    def test_a_summary_that_matches_never_resolves_another_draft(self):
+        for shape in BOTH:
+            team, top, child = self.started(shape)
+            team.say(top, f'PAIR-FYI {child} #999\nThe table has 40 rows.')            # D1
+            team.got(top)                                                             # its note on D1
+            team.say(top, 'PAIR-DONE\nThe table has 40 rows.')
+            self.assertEqual((team.state.drafts['D1'].state, team.state.life), ('open', 'running'), shape)
+
+    def test_the_hint_under_the_last_answer_and_only_when_nothing_else_stops_a_clean_end(self):
+        for shape in BOTH:
+            for big in (True, False):
+                team, top, child = self.started(shape)
+                team.say(top, f'PAIR-REQUEST {child}\nCount. MARK-R')
+                team.got(child)
+                team.say(child, 'Counted: 40.')
+                line = team.got(top, big=big).split(f'[relay → {top}] ')[-1]
+                self.assertEqual(line, h.notes.FINISH_HINT, (shape, big))
+            team, top, child = self.started(shape)
+            team.say(top, f'PAIR-FYI {child} #999\nHeld.\n---\nPAIR-REQUEST {child}\nCount.')   # held: D1
+            team.got(top)                                                             # its note on D1
+            team.say(top, f'PAIR-REQUEST {child}\nCount. MARK-R')
+            team.got(child)
+            team.say(child, 'Counted: 40.')
+            line = team.got(top).split(f'[relay → {top}] ')[-1]
+            self.assertIn('Your draft D1 is still held.', line, shape)
+            self.assertIn('\nPAIR-DRAFT D1 drop\n---\nPAIR-DONE', line, shape)
+            self.assertNotIn('PAIR-NOTHING', line, shape)
+            for blocker in ('draft', 'question'):
+                team, top, child = self.started(shape)
+                team.say(top, f'PAIR-REQUEST {child}\nCount. MARK-R')
+                team.got(child)
+                if blocker == 'draft':
+                    team.say(team.topo.leaves[-1], 'PAIR-FYI Agent 99\nHeld.')       # another author's draft
+                team.say(child, 'Counted: 40.' if blocker == 'draft' else 'PAIR-ASK\nArchived too?\n---\nPAIR-REPLY\n40.')
+                text = team.got(top)
+                self.assertNotIn(h.notes.FINISH_HINT, text, (shape, blocker))
+        team, top, child = self.started('four')                                       # another branch is open
+        team.say(top, 'PAIR-REQUEST researcher\nLegs? MARK-R\n---\nPAIR-HANDOFF\nPlan: triple it.')
+        team.got('researcher')
+        team.say('researcher', '8.')
+        self.assertNotIn(h.notes.FINISH_HINT, team.got(top))
+
+    def test_a_revision_2_relay_is_saved_in_a_format_the_v404_reader_refuses(self):
+        import subprocess
+        import tempfile
+        from wb_relay.protocol import state_io
+        old = Path(tempfile.mkdtemp(prefix='v404-reader-'))
+        self.addCleanup(__import__('shutil').rmtree, old, ignore_errors=True)
+        archive = subprocess.run(['git', '-C', str(h.LIB.parents[2]), 'archive', 'ad5a3e2', 'payload/agents/lib/wb_relay/protocol'],
+                                 capture_output=True, check=True).stdout
+        subprocess.run(['tar', '-x', '-C', str(old)], input=archive, check=True)
+        reader = ('import json, sys; sys.path.insert(0, sys.argv[1]); from wb_relay.protocol import state_io; '
+                  'assert sys.argv[1] in state_io.__file__; data = json.load(sys.stdin); '
+                  'print(json.dumps(state_io.dump(state_io.load(data))))')
+
+        def old_load(data):
+            return subprocess.run([sys.executable, '-I', '-c', reader, str(old / 'payload/agents/lib')], input=json.dumps(data),
+                                  capture_output=True, text=True)
+        for shape in BOTH:
+            fresh = h.Relay(shape, folder='/x')                                     # no setup at all
+            team, _, _ = self.started(shape)
+            for state in (fresh.state, team.state):
+                data = json.loads(json.dumps(state_io.dump(state)))
+                self.assertEqual((data['format'], data['rules']), (2, 2), shape)
+                refused = old_load(data)
+                self.assertNotEqual(refused.returncode, 0, shape)
+                self.assertIn('relay state format 2 is not known to this program', refused.stderr, shape)
+            one = json.loads(json.dumps(state_io.dump(h.Team(shape, rules=1).state)))
+            self.assertEqual((one['format'], 'rules' in one, 'finish' in one), (1, False, False), shape)
+            read = old_load(one)
+            self.assertEqual((read.returncode, json.loads(read.stdout or 'null')), (0, one), shape)   # revision 1 as before
+        from wb_relay.protocol import ProtocolError
+        data = state_io.dump(h.Team('pair').state)
+        for change in ({'rules': 1}, {'rules': 3, 'format': 3}, {'format': 1}):
+            with self.assertRaises(ProtocolError, msg=change):
+                state_io.load({**data, **change})
+
+
+class IdleReminder(unittest.TestCase):
+    """The PC shutdown on, a relay started without a task: once the work the top gave out has all closed and five quiet
+    minutes passed, the top gets one note per group of that work; never before its first work, never with the switch
+    off, never for a relay with a task, and never a way to stay silent (decision: relay-finish-v4-0-6)."""
+
+    def blank(self, shape, on=True):
+        team = h.Team(shape, task='')
+        top = team.topo.top
+        team.got(top)                                   # the activation
+        team.say(top, 'PAIR-NOTHING')
+        if on:
+            team.relay.shutdown_switch(True, team.now, team.now)
+        return team, top, team.topo.children(top)[0]
+
+    def work(self, team, top, child, marker='MARK-R'):
+        team.relay.human_typed(top, 'Ask for the count.', team.now)
+        team.say(top, f'PAIR-REQUEST {child}\nCount the rows. {marker}', origin='you')
+        team.got(child)
+        team.say(child, 'Counted: 40.')
+        team.got(top)
+        team.say(top, 'PAIR-NOTHING')
+
+    def reminders(self, outcomes):
+        return [o for o in outcomes if o.what == 'reminded']
+
+    def test_none_before_the_first_work_none_with_the_switch_off_and_one_after_five_quiet_minutes(self):
+        for shape in BOTH:
+            team, top, child = self.blank(shape)
+            self.assertEqual(self.reminders(minutes(team, 480)), [], shape)        # eight hours, no work given yet
+            self.work(team, top, child)
+            self.assertEqual(self.reminders(minutes(team, 5)), [], shape)          # the quiet starts at the first tick
+            got = self.reminders(minutes(team, 1))
+            self.assertEqual(len(got), 1, shape)
+            text = team.got(top)
+            self.assertIn(h.notes.REMINDER, text, shape)
+            self.assertNotIn('PAIR-NOTHING', text, shape)
+            team.say(top, 'PAIR-NOTHING')
+            self.assertEqual(self.reminders(minutes(team, 480)), [], shape)        # once for that group
+            self.work(team, top, child, 'MARK-R2')                                 # a new group: one more
+            self.assertEqual(len(self.reminders(minutes(team, 7))), 1, shape)
+            team, top, child = self.blank(shape, on=False)
+            self.work(team, top, child)
+            self.assertEqual(self.reminders(minutes(team, 480)), [], shape)        # switch off: never
+            team.relay.shutdown_switch(True, team.now, team.now)                  # switched on later: counted from it
+            self.assertEqual(self.reminders(minutes(team, 5)), [], shape)
+            self.assertEqual(len(self.reminders(minutes(team, 2))), 1, shape)
+            team = h.Team(shape)                                                   # a relay with a task: never
+            team.relay.shutdown_switch(True, team.now, team.now)
+            team.got(team.topo.top)
+            team.say(team.topo.top, f'PAIR-REQUEST {team.topo.children(team.topo.top)[0]}\nCount.')
+            self.assertEqual([o for o in minutes(team, 60) if o.what == 'reminded'], [], shape)
+
+    def test_activity_restarts_the_quiet_and_a_reminder_no_longer_due_is_dropped_at_typing(self):
+        for shape in BOTH:
+            team, top, child = self.blank(shape)
+            self.work(team, top, child)
+            minutes(team, 4)
+            self.assertEqual(self.reminders(minutes(team, 3, busy={child: True})), [], shape)   # busy: quiet restarts
+            self.assertEqual(self.reminders(minutes(team, 5)), [], shape)
+            self.assertEqual(len(self.reminders(minutes(team, 1))), 1, shape)
+            team.relay.shutdown_switch(False, None, team.now)                       # off before it was typed
+            self.assertIsNone(team.got(top), shape)
+            self.assertEqual([m.state for m in team.state.messages.values() if m.kind == 'reminder'], ['dropped'], shape)
+
+    def test_the_reminder_is_saved_once_per_group_across_a_reload(self):
+        from wb_relay.protocol import state_io
+        for shape in BOTH:
+            team, top, child = self.blank(shape)
+            self.work(team, top, child)
+            minutes(team, 7)
+            again = h.Relay.restore(json.loads(json.dumps(state_io.dump(team.state))), f'{h.FOLDER}/v4/{shape}')
+            self.assertEqual(again.state.reminded, team.state.reminded, shape)
+            self.assertEqual([o for t in range(1, 60) for o in again.tick(team.now + t * 60, {}) if o.what == 'reminded'],
+                             [], shape)
+
+
+class SavedBeforeV406(unittest.TestCase):
+    """Relays saved by v4.0.5 and v4.0.3 keep revision 1: a queued old confirmation still gives the top its partial end,
+    an unread or uncertain answer from the human included (decision: relay-protocol-4), and the loss fixes reach them."""
+
+    def load(self, name, shape):
+        data = json.loads((Path(__file__).resolve().parent / 'saved' / f'{name}-{shape}.json').read_text())
+        return h.Relay.restore(data, f'{h.FOLDER}/v4/{shape}'), data
+
+    def test_an_old_confirmation_ends_partial_as_it_promised_and_the_state_loads_as_saved(self):
+        from wb_relay.protocol import state_io
+        for shape in BOTH:
+            relay, data = self.load('v4.0.5', shape)
+            st, top = relay.state, relay.topo.top
+            self.assertEqual((st.rules, state_io.dump(st)), (1, data), shape)
+            delivery = relay.next_delivery(top, 500.0)
+            self.assertIn('before PAIR-DONE', delivery.text, shape)
+            relay.delivery_started(delivery.id, 500.0)
+            relay.turn_ended(top, 'PAIR-NOTE\nLeft for later. MARK-N\n---\nPAIR-DONE', 510.0, delivery=delivery.id)
+            self.assertEqual((st.life, st.end_reason), ('stopped', 'partial'), shape)
+            self.assertIn('Left for later. MARK-N', [t for _, _, k, t in st.notes if k == 'note'], shape)
+            self.assertEqual(relay.power_off_allowed(), True, shape)
+
+    def test_a_v403_relays_draft_drops_beside_done_are_applied_though_the_ending_waits(self):
+        for shape in BOTH:
+            relay, _ = self.load('v4.0.3', shape)
+            st, top = relay.state, relay.topo.top
+            hub = 'orchestrator' if shape == 'pair' else 'auditor'
+            started = next(d for d in st.deliveries.values() if d.state == 'started')
+            number = next(st.messages[m].about for m in started.messages)
+            relay.turn_ended(started.to, f'PAIR-REPLY #{number}\nThe answer is 8.', 100.0, delivery=started.id)
+            if hub != top:
+                relay.turn_ended(hub, 'PAIR-DRAFT D1 drop', 105.0)
+            outcomes = relay.turn_ended(top, ('PAIR-DRAFT D1 D2 drop' if hub == top else 'PAIR-DRAFT D2 drop')
+                                        + '\n---\nPAIR-DONE\nAll done.', 110.0)
+            # The drops are applied though the ending waits: an answer is still unread, and in the four a plan is open.
+            self.assertEqual(([d.state for d in st.drafts.values()], outcomes[-1].what, st.life),
+                             (['dropped', 'dropped'], 'ending asked', 'running'), shape)
+
+
 class DraftsAtDone(unittest.TestCase):
     """Pair and four: a held draft at PAIR-DONE. The top is asked first and told the draft's id and author, never its
     words; only the author resends or drops it, then DONE ends clean; DONE again with it held ends partial and the
@@ -605,7 +991,7 @@ class DraftsAtDone(unittest.TestCase):
         for shape in h.SHAPES:
             team, top, author, draft = self.held(shape)
             outcomes = team.say(top, 'PAIR-DONE\nAll of it is checked.')
-            self.assertEqual((outcomes[0].what, team.state.life), ('held', 'running'), shape)
+            self.assertEqual((outcomes[0].what, team.state.life), ('ending asked', 'running'), shape)
             asked = team.got(top)
             self.assertIn(f'draft {draft} of the {author}', asked, shape)
             self.assertNotIn('MARK-DRAFT', asked, shape)
@@ -677,8 +1063,8 @@ class PlannerExample(unittest.TestCase):
 class AnswerBeforeDone(unittest.TestCase):
     """The human's numbered answer is queued to a member whose turn runs, so it waits; the top says DONE just then."""
 
-    def answered(self, shape):
-        team = h.Team(shape)
+    def answered(self, shape, rules=None):
+        team = h.Team(shape, rules=rules)
         top, asker = team.topo.top, team.topo.leaves[-1]
         team.got(top)  # the task: the top's DONE ends that turn
         team.say(asker, 'PAIR-ASK\nShould archived rows count? MARK-Q')
@@ -688,10 +1074,12 @@ class AnswerBeforeDone(unittest.TestCase):
         return team, top, asker
 
     def test_done_while_a_human_answer_is_unread_asks_first_and_never_drops_it(self):
+        """Revision 1's documented right: a repeated PAIR-DONE may give up an unread answer from the human (decision:
+        relay-protocol-4). Under revision 2 it cannot (FinishV406)."""
         for shape in h.SHAPES:
-            team, top, asker = self.answered(shape)
+            team, top, asker = self.answered(shape, rules=1)
             outcomes = team.say(top, 'PAIR-DONE\nAll of it is checked.')
-            self.assertEqual((outcomes[0].what, team.state.life), ('held', 'running'), shape)
+            self.assertEqual((outcomes[0].what, team.state.life), ('ending asked', 'running'), shape)
             self.assertIn(f'Not read yet: answer from the human for the {asker}', team.got(top), shape)
             team.say(top, 'PAIR-DONE\nEnd it anyway.')  # the explicit decision to end partial
             self.assertEqual(team.state.end_reason, 'partial', shape)
@@ -729,7 +1117,7 @@ class AnswerBeforeDone(unittest.TestCase):
             held = self.looping(team, lead, leaf, f'PAIR-FYI {lead}\nThe disk is full. MARK-H')
             self.assertIsNone(held.about, shape)  # no item stands for it
             outcomes = team.say(top, 'PAIR-DONE\nAll of it is checked.')
-            self.assertEqual((outcomes[0].what, team.state.life), ('held', 'running'), shape)
+            self.assertEqual((outcomes[0].what, team.state.life), ('ending asked', 'running'), shape)
             self.assertIn(f'Not read yet: fyi from the {leaf} for the {lead}', team.got(top), shape)
             team.say(top, 'PAIR-DONE\nEnd it anyway.')
             self.assertEqual(team.state.end_reason, 'partial', shape)
@@ -744,6 +1132,7 @@ class AnswerBeforeDone(unittest.TestCase):
             held = self.looping(team, lead, leaf, f'PAIR-FYI {lead} #{number}\nHalf done. MARK-P')
             self.assertEqual(held.about, number, shape)
             top = team.topo.top
+            team.got(top)   # its task from the human: under revision 2 no ending gives that up unread
             team.say(top, 'PAIR-DONE\nAll of it is checked.')
             asked = team.got(top)
             self.assertIn(f'Still open: #{number}', asked, shape)
@@ -760,7 +1149,7 @@ class AnswerBeforeDone(unittest.TestCase):
             team.got(top)
             team.say(leaf, f'PAIR-FYI {lead}\nThe disk is nearly full. MARK-FYI')  # waits for the lead
             outcomes = team.say(top, 'PAIR-DONE\nAll of it is checked.')
-            self.assertEqual((outcomes[0].what, team.state.life), ('held', 'running'), shape)
+            self.assertEqual((outcomes[0].what, team.state.life), ('ending asked', 'running'), shape)
 
 
 class Recovery(unittest.TestCase):

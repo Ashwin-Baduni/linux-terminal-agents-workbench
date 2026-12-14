@@ -220,8 +220,19 @@ class Session:
         return True
 
     # --- after the run ---------------------------------------------------------------------------------------------------
+    def shutdown(self, on):
+        """The PC-wide shutdown choice of the run's own home (its power-off is a trap): a script that runs a relay with
+        it on (pair-open-end). Switched off again before the run ends (end())."""
+        result = subprocess.run([str(self.layout.home / '.local/bin/agent-pair'), 'shutdown', 'on' if on else 'off'],
+                                env=self.env, cwd=self.layout.home, capture_output=True, text=True, timeout=60)
+        self.shutdown_on = on and not result.returncode
+        self.say(f"agent-pair shutdown {'on' if on else 'off'}: exit {result.returncode}")
+        return not result.returncode or self.halt('shutdown-refused', (result.stderr or result.stdout).strip()[-300:])
+
     def end(self):
         """Always through agent-pair end; then the farewells get a minute to be answered."""
+        if getattr(self, 'shutdown_on', False):
+            self.shutdown(False)   # never left on: the run's power-off would be reached after its countdown
         if not self.relay:
             return
         # A relay that stopped by itself tells each agent it is off (status 'farewell'); ending it sooner cuts that short.
@@ -295,7 +306,8 @@ class Trial(Session):
                 problems.append(f'the ticket names {what}')
         if refused:
             problems.append("the paid run's private project is not the validated one: " + '; '.join(refused))
-        standin = next((s for s in ticket.get('standin') or [] if isinstance(s, dict) and s.get('shape') == self.script), None)
+        shape = scripts.SHAPE[self.script]
+        standin = next((s for s in ticket.get('standin') or [] if isinstance(s, dict) and s.get('shape') == shape), None)
         probe = ticket.get('probe') if isinstance(ticket.get('probe'), dict) else None
         if not standin:
             problems.append(f'the ticket holds no stand-in pre-flight for the {self.script}')
@@ -390,6 +402,8 @@ class Trial(Session):
                 ok = self.join(step['task'])
             elif step['do'] == 'type':
                 ok = self.type_into(step['role'], step['text'])
+            elif step['do'] == 'shutdown':
+                ok = self.shutdown(step['on'])
             elif step['do'] == 'wait-responses':
                 ok = self.watch(lambda s=step: self.responses(self.events()).get(s['role'], 0) >= s['count']
                                 and self.idle(s['role']), f"{step['count']} responses from the {step['role']}")

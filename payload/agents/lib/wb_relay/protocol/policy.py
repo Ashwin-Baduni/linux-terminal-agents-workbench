@@ -5,9 +5,9 @@ moves on deliveries and members (typing, failures, interruptions, urgent mail, c
 which Relay mixes in; the turns, the human's controls and time are here."""
 import re
 
-from . import effects, grammar, mail, notes, recovery, requests, state_io, topology, unattended
+from . import effects, finish, grammar, mail, notes, recovery, requests, state_io, topology, unattended
 from .moves import Moves
-from .types import KNOWN_PROTOCOLS, PROTOCOL, Effect, ProtocolError, State
+from .types import KNOWN_PROTOCOLS, KNOWN_RULES, PROTOCOL, RULES, Effect, ProtocolError, State
 
 READY = re.compile(r'[\W_]*(?:ready[\W_]*)?', re.I)
 SETUP_READY = re.compile(r'[\W_]*ready\b', re.I)  # a reply to the brief that starts with READY joins the relay
@@ -26,14 +26,17 @@ HUMAN_TURN_EFFECTS = ('send', 'accept', 'cancel', 'draft', 'done', 'confirm')
 
 
 class Relay(Moves):
-    def __init__(self, shape='four', members=None, protocol=PROTOCOL, folder=''):
+    def __init__(self, shape='four', members=None, protocol=PROTOCOL, folder='', rules=RULES):
         """shape: a topology name; members: {role: pane name}; folder: where the role's reference files are (named in
-        reminders). An unknown protocol or a broken topology is refused here, before any state exists."""
+        reminders); rules: the revision of version 4's rules (a new relay: the newest). An unknown protocol or revision,
+        or a broken topology, is refused here, before any state exists."""
         if protocol not in KNOWN_PROTOCOLS:
             raise ProtocolError(f'relay protocol {protocol} is not known to this program (it knows {KNOWN_PROTOCOLS}); '
                                 'unpair the relay or update the program')
+        if rules not in KNOWN_RULES:
+            raise ProtocolError(f'revision {rules!r} of the rules is not known to this program (it knows {KNOWN_RULES})')
         self.topo = topology.get(shape)
-        self.state = State(shape, topology.members(self.topo, members))
+        self.state = State(shape, topology.members(self.topo, members), rules=rules)
         self.folder = folder
 
     @classmethod
@@ -41,7 +44,7 @@ class Relay(Moves):
         """The relay a runtime kept as state_io.dump(relay.state), on reopen: the same state, topology and rules;
         folder as at start. Data of another format or protocol is refused (ProtocolError) before anything is built."""
         state = state_io.load(data)
-        relay = cls(state.topology, state.members, data['protocol'], folder)
+        relay = cls(state.topology, state.members, data['protocol'], folder, state.rules)
         relay.state = state
         return relay
 
@@ -115,7 +118,8 @@ class Relay(Moves):
             return self._checkpoint(role, text, now, found)
         confirm = 'done' if 'confirm-done' in kinds else 'handoff' if 'confirm-handoff' in kinds else None
         wakes = tuple((m.id, m.about) for m in mail.messages(st, found) if m.kind == 'wake') if found else ()
-        turn = requests.Turn(role, origin, now, mail.bound(st, found), kinds, confirm, wakes)
+        turn = requests.Turn(role, origin, now, mail.bound(st, found), kinds, confirm, wakes,
+                             tuple(found.messages) if found else ())
         reading = grammar.read(text, self.topo, role, st.members)
         faults, todo = requests.decide(st, self.topo, turn, reading)
         if faults:
@@ -125,7 +129,8 @@ class Relay(Moves):
         outcomes = effects.apply(st, self.topo, turn, todo)
         draft = mail.repair_draft(st, found)
         # Every part with words is the correction: a short reply split from the note it held is the same words.
-        sent = [part.body for part in reading.parts if part.body]
+        # Under revision 2 a PAIR-DONE summary that happens to match is never the draft's correction (relay-finish-v4-0-6).
+        sent = [part.body for part in reading.parts if part.body and not (st.rules >= 2 and part.word == 'DONE')]
         if draft and st.drafts[draft].state == 'open' and recovery.corrects(st.drafts[draft], sent):
             # A draft closes by PAIR-DRAFT or by its correction: the reply to its note that sends its words again. An
             # unrelated send, or a quiet reply, gives nothing up.
@@ -244,8 +249,8 @@ class Relay(Moves):
             return []
         busy = busy or {}
         shutdown_on = st.shutdown is not None if shutdown_on is None else shutdown_on
-        return (unattended.expire(st, self.topo, now) + recovery.timers_due(st, now, busy)
-                + recovery.ladder(st, self.topo, now, busy, shutdown_on))
+        return (unattended.expire(st, self.topo, now) + finish.check(st, self.topo, now) + recovery.timers_due(st, now, busy)
+                + recovery.ladder(st, self.topo, now, busy, shutdown_on) + finish.remind(st, self.topo, now, busy))
 
     # --- views ------------------------------------------------------------------------------------------------------------------
     def power_off_allowed(self):

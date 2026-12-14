@@ -115,6 +115,22 @@ class OtherRelays(unittest.TestCase):
                     path.unlink()
                 folder.rmdir()
 
+    def test_an_idle_or_waiting_relay_of_either_revision_keeps_the_pc_waiting(self):
+        """A relay of revision 2 nobody told to end, or one whose ending waits, still counts: silence never lets the PC
+        power off (decision: relay-finish-v4-0-6)."""
+        for shape in ('pair', 'four'):
+            for rules in (None, 2):
+                for mode, reason in (('running', ''), ('waiting', 'needs you')):
+                    with self.subTest((shape, rules, mode)):
+                        folder = self.sibling(f'{shape}-{rules}-{mode}', shape, 4, mode, reason)
+                        if rules:
+                            config = json.loads((folder / 'config.json').read_text())
+                            (folder / 'config.json').write_text(json.dumps({**config, 'v4_rules': rules}))
+                        self.assertTrue(self.team.relay.other_activity())
+                        for path in sorted(folder.iterdir()):
+                            path.unlink()
+                        folder.rmdir()
+
     def test_one_relay_finished_and_one_blocked_in_either_order(self):
         for names in (('a-done', 'b-blocked'), ('b-done', 'a-blocked')):
             with self.subTest(names):

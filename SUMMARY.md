@@ -45,11 +45,11 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest offline run, on 2026-12-14 for "Official release v4.0.5", ran the narrow selection (`tests/run.py --changed`) and then the wide one once (`--changed --wide`) under the test-safety environment. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
-- 1,771 tests passed in the wide run, none failed, with no safety problem; the live test of Open on a wrapped path passes again;
+The latest offline run, on 2026-12-14 for "Official release v4.0.6", ran the narrow selection (`tests/run.py --changed`) and then the wide one once (`--changed --wide`) under the test-safety environment. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
+- 1,873 tests passed in the wide run, none failed, with no safety problem;
 - 13 known relay faults failed as expected (the conformance suite records them in advance);
 - `tools/ci/checks.py`, the colour and clock checks, the memory starter check and the publication scan passed;
-- live trials on Claude Haiku 5.5 at low effort, the pair only: two runs on the first wording of its task failed the new check that the coder writes the note; on the final wording the pair passed, the coder writing the note itself.
+- live trials on Claude Haiku 5.5 at low effort: the pair, the four and a new script that leaves the ending to the orchestrator each passed on the first attempt.
 
 The skips that count against release mode are two network checks that need `WORKBENCH_ONLINE=1` (the official CLI installers and the OpenCode proxy), and `agent-budget` when other jobs run (it ran in full in this release). The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
 
@@ -82,6 +82,9 @@ These are known and not fixed yet:
 - The run loop every relay shares, version 4 included, still sits in the package folder `wb_relay/legacy/`, and the older engines (the legacy pair, four agents under versions 2 and 3) have no retirement date.
 - Each existing conformance scenario is written for one shape; nothing forces a twin for the other. The tests added in v4.0.1 run on both.
 - No live trial with real models was run for v4.0.1; its relay changes are covered by offline tests only.
+- A relay started since v4.0.6 runs revision 2 of version 4's rules: its ending never gives up your message or your answer. Do not roll the workbench back to v4.0.5 or earlier while such a relay exists: the older program refuses its state ([relay-finish-v4-0-6](docs/decisions/relay-finish-v4-0-6.md)).
+- The reminder that asks a quiet orchestrator once to end, go on or ask you (with the PC shutdown on) is verified offline only; in the live run the orchestrator ended on the hint first. An orchestrator that ignores it still keeps the PC on.
+- If the relay process stops between saving a note in its journal and writing it into the notes file, that note is missing from Notes for you; the journal keeps it (relay failure R138).
 - A Workspace server that still runs the right-click binding from before v4.0.1 opens ordinary paths only: a path an agent wrapped onto two lines needs the binding loaded, by reopening the Workspace on a new server or reloading its configuration.
 - Most right-click actions are tested as menu rows, not as actions; Open is the exception since v4.0.1.
 - Rolling back from v4.0.1 to v4 is not promised for a relay that is running: v4 cannot reopen a relay saved by v4.0.1 (the other way round works).

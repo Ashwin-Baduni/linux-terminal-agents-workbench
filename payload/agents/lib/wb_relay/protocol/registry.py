@@ -6,7 +6,8 @@ Examples use placeholders filled per role and topology: {partner} {lead} {child}
 {stranger} (a member the role has no link to), {number} (a work item in the example's situation) and {draft}. A situation says what must hold for
 the example: 'any', 'holds' (the role holds {number} from its lead), 'issued' (it gave {number} to a child), 'plan'
 (it holds plan {number}), 'drafts' (it has the held draft {draft}), 'loose' (its held draft {draft} is text with no
-header, which only a role that leads someone can have), 'top', 'planner', 'not-top', 'not-planner',
+header, which only a role that leads someone can have), 'top-drafts' (the top, with the held draft {draft} and nothing else
+open), 'top', 'planner', 'not-top', 'not-planner',
 'not-plan-holder', 'leads' (it has someone below it, to give work to), 'human' (typed by the human, not written by an
 agent)."""
 from dataclasses import dataclass
@@ -97,9 +98,14 @@ WORDS = {w.name: w for w in (
          (('holds', 'PAIR-WAIT #999 20m', 'wait-target'),)),
     Word('DONE', '', 'top', 'done', 'optional', False,
          'the whole job is finished and checked; the relay stops.',
-         (('top', 'PAIR-DONE\nAll of it is checked.'),),
+         (('top', 'PAIR-DONE\nAll of it is checked.'),
+          # A draft of the top's own that is obsolete is dropped and the relay ended in one reply (relay-finish-v4-0-6).
+          ('top-drafts', 'PAIR-DRAFT {draft} drop\n---\nPAIR-DONE\nAll of it is checked.')),
          (('not-top', 'PAIR-DONE', 'not-your-word'),),
-         (('any', 'When the relay lists work still open, resolve it, or repeat PAIR-DONE to end with it unfinished.'),)),
+         (('any', 'Beside it a reply may drop your own drafts, accept, cancel and note: those are applied first, and '
+                  'the ending is judged after them. When the relay lists work still open, resolve it, or repeat '
+                  'PAIR-DONE to end with it unfinished. If the list says the ending waits, nothing you send gives that '
+                  'up: you hear once when it clears.'),)),
     Word('HANDOFF', '', 'planner', 'handoff', 'required', True,
          'a plan for the {holder}: it holds the plan, gives the steps out and returns the checked result.',
          (('planner', 'PAIR-HANDOFF\nPlan: build the loader, then check it on the sample.'),),
@@ -111,7 +117,7 @@ WORDS = {w.name: w for w in (
          (('not-plan-holder', 'PAIR-RESULT\nDone.', 'not-your-word'), ('plan', 'PAIR-RESULT #999\nDone.', 'result-target'))),
     Word('DRAFT', 'drafts', 'any', 'draft', 'none', False,
          'a reply the relay held. To resend it, put PAIR-DRAFT {draft} alone on the first line, then a line holding '
-         'only ---, then the complete corrected reply. PAIR-DRAFT {draft} drop alone gives it up. An ID alone cannot '
+         'only ---, then the complete corrected reply. PAIR-DRAFT {draft} drop on a line of its own gives it up. An ID alone cannot '
          'mark a draft resent.',
          (('drafts', 'PAIR-DRAFT {draft}\n---\nPAIR-FYI {partner}\nThe disk has plenty of room.'),
           ('drafts', 'PAIR-DRAFT {draft} drop'),
@@ -161,6 +167,8 @@ FAULTS = {
     'draft-with-text': 'Keep the draft ID on its own line. Put --- and the corrected header on the next two lines.',
     'draft-line': 'Keep the draft ID on its own line. Put --- and the corrected header on the next two lines.',
     'draft-empty': 'Put --- and the corrected reply under the draft ID, or give the draft up with drop.',
+    'done-alone': 'Beside PAIR-DONE a reply may hold only draft drops, PAIR-ACCEPT, PAIR-CANCEL and PAIR-NOTE.',
+    'one-action': 'Act on each item and draft once in a reply.',
 }
 
 

@@ -384,14 +384,14 @@ Your PAIR-WAIT is over: your job.
 
 </details>
 <details>
-<summary>reply to your request #n (to the orchestrator) (51 words)</summary>
+<summary>reply to your request #n (to the orchestrator) (49 words)</summary>
 
 ````text
 [coder · Agent 2 → orchestrator · Agent 1 · reply to your request #2]
 
 The CSV export is in: six columns, and all six column tests pass.
 
-[relay → orchestrator] #2 is answered: no acknowledgement needed. Next step, or PAIR-DONE once the whole task is checked. Nothing to send? PAIR-NOTHING.
+[relay → orchestrator] Check the result. If the whole job is finished, end the relay with PAIR-DONE. Otherwise continue the work.
 ````
 
 </details>
@@ -408,14 +408,14 @@ Plan: 1. CSV export with a test for each column. 2. PDF export with the library 
 
 </details>
 <details>
-<summary>result of plan #n (to the orchestrator) (62 words)</summary>
+<summary>result of plan #n (to the orchestrator) (59 words)</summary>
 
 ````text
 [auditor · Agent 3 → orchestrator · Agent 1 · result of plan #3]
 
 Step 1 is done and checked: the CSV matches the reports page, column by column. Step 2 (the PDF) comes in a new plan.
 
-[relay → orchestrator] Plan #3 is answered: no acknowledgement needed. Next step, or PAIR-DONE once the whole task is checked. Nothing to send? PAIR-NOTHING.
+[relay → orchestrator] Check the result. If the whole job is finished, end the relay with PAIR-DONE. Otherwise continue the work.
 ````
 
 </details>

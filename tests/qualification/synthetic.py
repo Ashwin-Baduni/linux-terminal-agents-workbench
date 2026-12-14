@@ -71,8 +71,10 @@ class Run:
         return {'role': role, 'session': turn['session'], 'turn': turn['turn'], 'prompt': turn['prompt'],
                 'ended': {'session': turn['session'], 'turn': turn['turn'], 'event': turn['stop']}}
 
-    def deliver(self, ident, sender, to, item, kind, extra, body, reply):
-        turn = self.turn(to, f'{self.header(sender, to, extra)}\n\n{body}', reply)
+    def deliver(self, ident, sender, to, item, kind, extra, body, reply, line=''):
+        """line: the relay line under it, as version 4 types it."""
+        turn = self.turn(to, f'{self.header(sender, to, extra)}\n\n{body}' + (f'\n\n[relay → {to}] {line}' if line else ''),
+                         reply)
         self.deliveries.append({'id': ident, 'from': sender, 'to': to, 'item': item, 'kind': kind, 'body': body,
                                 'attempts': [{'typed': True, 'restart': 0, 'state': 'settled',
                                               'settled_by': self.settled_by(to, turn)}]})
@@ -125,7 +127,7 @@ def pair_run():
                 'then a made-up word.',
                 'PAIR-REPLY\n17 doubled is 34.\n---\nPAIR-NOTE\nCode word: QUILLFEATHER')
     run.deliver('d3', 'coder', 'orchestrator', 2, 'reply', 'reply to your request #2', '17 doubled is 34.',
-                'The coder says 34, which is right.\n\nPAIR-DONE')
+                'The coder says 34, which is right.\n\nPAIR-DONE', line=scripts.V4_HINT)
     run.notes = [{'by': 'coder', 'text': 'Code word: QUILLFEATHER'}]
     for role in run.roles:
         run.turn(role, relay_off(role), 'Understood.', hooked=False)
@@ -149,7 +151,7 @@ def four_run():
     run.deliver('d2', 'orchestrator', 'researcher', 2, 'request', 'request #2 · a reply is expected',
                 'How many legs does a spider have? Reply with the number.', 'A spider has 8 legs.')
     run.deliver('d3', 'researcher', 'orchestrator', 2, 'reply', 'reply to your request #2', 'A spider has 8 legs.',
-                'PAIR-HANDOFF\nPlan: have the coder triple 8, and check that the result is 24.')
+                'PAIR-HANDOFF\nPlan: have the coder triple 8, and check that the result is 24.', line=scripts.V4_HINT)
     run.deliver('d4', 'orchestrator', 'auditor', 3, 'plan', 'plan #3 · it stays open until your PAIR-RESULT',
                 'Plan: have the coder triple 8, and check that the result is 24.',
                 'PAIR-REQUEST coder\nTriple 8 and reply with the number.')
@@ -158,7 +160,29 @@ def four_run():
     run.deliver('d6', 'coder', 'auditor', 4, 'reply', 'reply to your request #4', '8 tripled is 24.',
                 'PAIR-RESULT\nThe coder tripled 8 and got 24; checked.')
     run.deliver('d7', 'auditor', 'orchestrator', 3, 'result', 'result of plan #3', 'The coder tripled 8 and got 24; checked.',
-                'The checked result is 24.\n\nPAIR-DONE')
+                'The checked result is 24.\n\nPAIR-DONE', line=scripts.V4_HINT)
+    for role in run.roles:
+        run.turn(role, relay_off(role), 'Understood.', hooked=False)
+    return run
+
+
+def open_end_run(reminded=False):
+    """pair-open-end as it should go: a blank start, the activation, the human's turn with the request, the reply with
+    the hint, and PAIR-DONE (after the one reminder, with reminded)."""
+    run = Run('pair-open-end', ['Agent 1', 'Agent 2'])
+    for role in run.roles:
+        run.turn(role, setup(role), 'READY')
+    run.turn('orchestrator', f'[relay → orchestrator · Agent 1 · the relay is ready]\n\n{scripts.V4_ACTIVATION}', 'PAIR-NOTHING')
+    run.activations = 1
+    run.turn('orchestrator', scripts.OPEN_END_TASK, 'PAIR-REQUEST coder\nDouble 21 and reply with the number.')
+    run.items = [{'id': 1, 'kind': 'request', 'parent': None, 'from': 'orchestrator', 'to': 'coder', 'state': 'answered'}]
+    run.deliver('d1', 'orchestrator', 'coder', 1, 'request', 'request #1 · a reply is expected',
+                'Double 21 and reply with the number.', 'PAIR-REPLY #1\n42')
+    run.deliver('d2', 'coder', 'orchestrator', 1, 'reply', 'reply to your request #1', '42',
+                'PAIR-NOTHING' if reminded else 'The coder says 42.\n\nPAIR-DONE', line=scripts.V4_HINT)
+    if reminded:
+        run.turn('orchestrator', '[relay → orchestrator · Agent 1 · the PC waits for this relay]\n\nThe work you gave out '
+                                 'has all closed.', 'PAIR-DONE\nThe coder doubled 21: 42.')
     for role in run.roles:
         run.turn(role, relay_off(role), 'Understood.', hooked=False)
     return run

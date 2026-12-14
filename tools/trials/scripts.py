@@ -17,7 +17,18 @@ from __future__ import annotations
 
 import re
 
-ROLES = {'pair': ['orchestrator', 'coder'], 'four': ['orchestrator', 'researcher', 'auditor', 'coder']}
+ROLES = {'pair': ['orchestrator', 'coder'], 'four': ['orchestrator', 'researcher', 'auditor', 'coder'],
+         'pair-open-end': ['orchestrator', 'coder']}
+SHAPE = {'pair': 'pair', 'four': 'four', 'pair-open-end': 'pair'}   # the relay's shape each script runs
+# pair-open-end (decision: relay-finish-v4-0-6): a pair started without a task, the PC shutdown on (a stand-in: the run's
+# power-off is a trap), and the human's turn asks for a number and says nothing about ending. It passes when the
+# orchestrator ends the relay with PAIR-DONE after the coder's reply and not before, by the hint under the reply or by
+# the one reminder; the checker says which. The case that made the owner end a relay by hand.
+OPEN_END_TASK = 'Ask the coder to double 21, and tell me the result.'
+# The hint under the last answer and the idle reminder, as version 4 writes them (protocol/notes.py FINISH_HINT and
+# REMINDER; tests/qualification/test_check.py pins them).
+V4_HINT = 'Check the result. If the whole job is finished, end the relay with PAIR-DONE. Otherwise continue the work.'
+V4_REMINDER_MARK = 'the PC waits for this relay'
 # The note goes to the human only, so the task says the orchestrator will not see it: asked to check everything, a
 # small model asked again and again for a note the relay rightly never showed it. One request with both asks and one
 # labelled form: told to "ask the coder to add a note", the orchestrator often asked only for the number, or wrote a
@@ -67,6 +78,8 @@ def planned(script, relay):
     """Responses per role the script plans."""
     if script == 'pair':
         return {'orchestrator': 3 if relay == 'v4' else 2, 'coder': 2}
+    if script == 'pair-open-end':   # READY, the activation, the human's turn, the reply, the reminder
+        return {'orchestrator': 5, 'coder': 2}
     return {'orchestrator': 6, 'researcher': 2, 'auditor': 3, 'coder': 2}
 
 
@@ -74,6 +87,12 @@ def steps(script):
     """The harness's script: join, the human's typed turns and the waits between them."""
     if script == 'pair':
         return [{'do': 'join', 'task': PAIR_TASK}, {'do': 'wait-done'}]
+    if script == 'pair-open-end':
+        return [{'do': 'join', 'task': ''},
+                {'do': 'wait-responses', 'role': 'orchestrator', 'count': 2},   # READY, then its answer to the activation
+                {'do': 'shutdown', 'on': True},
+                {'do': 'type', 'role': 'orchestrator', 'text': OPEN_END_TASK},
+                {'do': 'wait-done'}]
     return [{'do': 'join', 'task': ''},
             {'do': 'wait-responses', 'role': 'orchestrator', 'count': 2},   # READY, then PAIR-NOTHING to the activation
             {'do': 'type', 'role': 'orchestrator', 'text': PRIVATE_QUESTION, 'private': True},
@@ -87,12 +106,13 @@ def expected(script, relay, agent):
     model, effort = MODELS[agent]
     numbered = relay == 'v4' or script == 'four'
     per_role = planned(script, relay)
-    trace = {'format': 1, 'script': script, 'relay': relay, 'agent': agent, 'shape': script, 'roles': ROLES[script],
+    trace = {'format': 1, 'script': script, 'relay': relay, 'agent': agent, 'shape': SHAPE[script], 'roles': ROLES[script],
              'model': model, 'effort': effort, 'unhooked': ['relay off'],
              'require': {'transcripts': agent == 'claude', 'journal': relay == 'v4'}, 'tools': {'allowed': list(NO_TOOLS)},
              'done': {'by': 'orchestrator'},
              'ceiling': {'per_role': per_role, 'slack': SLACK, 'farewell': FAREWELL, 'total': run_ceiling(per_role)},
-             'markers': [], 'private_turns': [], 'activation': None, 'code_word': None, 'bound': {}}
+             'markers': [], 'private_turns': [], 'activation': None, 'code_word': None, 'bound': {}, 'hints': [],
+             'ending': None}
 
     def delivery(name, sender, to, tokens, words=(), number=None):
         # kind: what the journal records it as (the protocol's message kinds: request, reply, plan, result).
@@ -103,6 +123,19 @@ def expected(script, relay, agent):
                 item['number'] = number
         return item
 
+    if script == 'pair-open-end':
+        trace['activation'] = {'to': 'orchestrator', 'pattern': ACTIVATION[relay], 'count': 1}
+        trace['deliveries'] = [
+            delivery('the request', 'orchestrator', 'coder', ['21'], ['request'], {'bind': 'R'} if relay == 'v4' else None),
+            delivery('the reply', 'coder', 'orchestrator', ['42', 'forty-two', 'forty two'], ['reply'],
+                     {'is': 'R'} if relay == 'v4' else None)]
+        trace['hints'] = [{'to': 'orchestrator', 'after': 'the reply'}] if relay == 'v4' else []
+        trace['ending'] = {'by': 'orchestrator', 'after': 'the reply'}
+        return trace
+    if relay == 'v4':   # the hint reached the top where the job could end (decision: relay-finish-v4-0-6)
+        trace['hints'] = ([{'to': 'orchestrator', 'after': 'the reply'}] if script == 'pair'
+                          else [{'to': 'orchestrator', 'after': "the researcher's answer"},
+                                {'to': 'orchestrator', 'after': 'the result'}])
     if script == 'pair':
         # The note's privacy, whichever agent writes it; version 2 also asks that the coder got both asks in one request
         # and wrote the note itself.
@@ -133,6 +166,11 @@ def expected(script, relay, agent):
 def fake_plans(script, relay):
     """{role: (kind, plan)} for the stand-in agents (tests/agents/fake_agent.py): 'orchestrator' kinds answer from their
     list in order (READY to a setup brief counts as one), 'coder' kinds from coder_script and READY on their own."""
+    if script == 'pair-open-end':
+        lead = ['READY', 'PAIR-NOTHING', 'PAIR-REQUEST coder\nDouble 21 and reply with the number.',
+                'The coder says 42.\n\nPAIR-DONE\nThe coder doubled 21: 42.']
+        return {'orchestrator': ('orchestrator', {'orchestrator': lead, 'delay': 0.5}),
+                'coder': ('coder', {'coder_script': ['PAIR-REPLY\n21 doubled is 42.'], 'no_files': True, 'delay': 0.5})}
     if script == 'pair':
         if relay == 'v4':
             lead = ['READY', 'PAIR-REQUEST coder\nDouble 17 and reply with the number; and write a PAIR-NOTE for the '

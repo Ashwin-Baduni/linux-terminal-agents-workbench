@@ -39,9 +39,10 @@ class Team:
     """One relay of a shape, every member ready and the task with the top. got(role) types the next delivery to it and
     starts its turn; say(role, text) ends the running turn (or its own turn when none runs)."""
 
-    def __init__(self, shape='four', task='Build the loader.', names=None):
+    def __init__(self, shape='four', task='Build the loader.', names=None, rules=None):
+        """rules: the revision of version 4's rules (None: a new relay's, the newest)."""
         self.now, self.running = 0.0, {}
-        self.relay = Relay(shape, names, folder=f'{FOLDER}/v4/{shape}')
+        self.relay = Relay(shape, names, folder=f'{FOLDER}/v4/{shape}', **({'rules': rules} if rules else {}))
         self.topo, self.state = self.relay.topo, self.relay.state
         self.relay.setup({role: f'brief for the {role}' for role in self.topo.order}, task, self.now)
         for role in self.topo.order:

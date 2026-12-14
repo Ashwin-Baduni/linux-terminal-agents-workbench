@@ -37,13 +37,16 @@ def footer(st, topo, role, batch, big, held):
     elif kind == 'fyi':
         short, more = 'For information: nothing opens or closes.', 'Nothing to send? PAIR-NOTHING.'
     elif kind in ('reply', 'result') and item:
-        short = f'{label(item).capitalize()} is answered: no acknowledgement needed.'
-        if role == topo.top and [i.kind for i in held(role)] == ['task']:
-            short += ' Next step, or PAIR-DONE once the whole task is checked.'
-        more = 'Nothing to send? PAIR-NOTHING.'
+        from .finish import hint   # here: finish reaches mail, which reaches this module
+        short = hint(st, topo, role, batch)   # nothing else stops a clean end: the same line for every model
+        if not short:
+            short = f'{label(item).capitalize()} is answered: no acknowledgement needed.'
+            if role == topo.top and [i.kind for i in held(role)] == ['task']:
+                short += ' Next step, or PAIR-DONE once the whole task is checked.'
+            more = 'Nothing to send? PAIR-NOTHING.'
     elif kind == 'repair':
         d = first.draft
-        short = f'To discard draft {d}, send PAIR-DRAFT {d} drop alone.'
+        short = f'To discard draft {d}, send PAIR-DRAFT {d} drop on a line of its own.'
     elif kind == 'cancel' and item:
         short = f'Stop work on #{n}. Say in one line what you had already changed.'
     elif kind == 'answer':

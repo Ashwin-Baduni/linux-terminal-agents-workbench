@@ -104,6 +104,8 @@ def dispatch(st, topo, role, now, big, folder):
     typing is paused because its brief started no turn after the one repeat)."""
     if st.life == 'stopped' or in_flight(st, role) or role in st.brief_paused:
         return None
+    from .finish import stale_reminders   # here: finish reaches this module
+    stale_reminders(st, topo)
     batch = select(st, role, now)
     if not batch:
         return None

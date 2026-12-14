@@ -6,15 +6,18 @@ keyed by their own id become plain lists). load(data) returns a State equal to t
 
 The data carries its format and the protocol it follows. load refuses a format it does not know, a protocol this
 program does not run and a record it cannot read, with ProtocolError, before it builds anything: an older program
-never runs a newer relay's state under other rules. Data an older program wrote loads with every field a newer one
+never runs a newer relay's state under other rules. A relay under revision 2 of version 4's rules is saved in format 2,
+which a program from before that revision refuses (it reads format 1 only); a relay under revision 1 keeps format 1, and
+its data names no revision, as before (decision: relay-finish-v4-0-6). Data an older program wrote loads with every field a newer one
 added at its default (a record's missing field, a counter, a top-level field), so a saved relay keeps working after an
 upgrade; the other way round is refused. Pure: nothing here reads or writes a file."""
 from dataclasses import asdict, fields
 
-from .types import (COUNTERS, KNOWN_PROTOCOLS, PROTOCOL, Delivery, Draft, Incident, Item, Message, ProtocolError,
-                    Question, State, Timer)
+from .types import (COUNTERS, KNOWN_PROTOCOLS, KNOWN_RULES, PROTOCOL, Delivery, Draft, Incident, Item, Message,
+                    ProtocolError, Question, State, Timer)
 
 FORMAT = 1
+FORMATS = {1: 1, 2: 2}   # the format each revision of the rules is saved in
 # State fields that hold records keyed by one of their own fields: (field, record class, that field).
 RECORDS = (('items', Item, 'number'), ('messages', Message, 'id'), ('deliveries', Delivery, 'id'),
            ('drafts', Draft, 'id'), ('questions', Question, 'id'), ('incidents', Incident, 'item'))
@@ -40,10 +43,13 @@ def _order(value):
 
 def dump(state):
     """The state as JSON-ready data (see the module notes)."""
-    data = {'format': FORMAT, 'protocol': PROTOCOL}
+    data = {'format': FORMATS[state.rules], 'protocol': PROTOCOL}
     records = {name for name, _, _ in RECORDS}
     for field in fields(State):
         value = getattr(state, field.name)
+        if (field.name == 'rules' and value == 1) or (field.name in ('finish', 'quiet') and value is None) \
+                or (field.name == 'reminded' and value == 0):
+            continue   # as data from before they existed: a revision 1 relay dumps as it always did
         if field.name in records:
             data[field.name] = [_plain(asdict(r)) for _, r in sorted(value.items(), key=lambda kv: _order(kv[0]))]
         elif field.name in SETS:
@@ -74,9 +80,13 @@ def _record(cls, row):
 
 def load(data):
     """The State dumped as data. ProtocolError for an unknown format or protocol, or a record it cannot read."""
-    if not isinstance(data, dict) or data.get('format') != FORMAT:
+    if not isinstance(data, dict) or data.get('format') not in FORMATS.values():
         raise ProtocolError(f'relay state format {data.get("format") if isinstance(data, dict) else None!r} is not '
-                            f'known to this program (it reads format {FORMAT}); update the program')
+                            f'known to this program (it reads formats {sorted(FORMATS.values())}); update the program')
+    rules = data.get('rules', 1)
+    if rules not in KNOWN_RULES or FORMATS[rules] != data['format']:
+        raise ProtocolError(f'relay state: revision {rules!r} of the rules in format {data["format"]} is not one this '
+                            'program runs; update the program')
     if data.get('protocol') not in KNOWN_PROTOCOLS:
         raise ProtocolError(f'relay protocol {data.get("protocol")!r} is not known to this program (it knows '
                             f'{KNOWN_PROTOCOLS}); unpair the relay or update the program')

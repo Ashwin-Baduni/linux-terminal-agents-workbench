@@ -446,6 +446,17 @@ class Rehearsal(unittest.TestCase):
         self.assertNotIn('QUILLFEATHER', orchestrator)   # the note's code word went to the human only
         self.assertIn('relay off', (run_dir / 'evidence/received/coder.jsonl').read_text())   # the farewell arrived
 
+    def test_the_open_end_script_runs_with_the_shutdown_stand_in_and_passes(self):
+        """pair-open-end on version 4 (decision: relay-finish-v4-0-6): a blank start, the run's own shutdown on and off
+        again, the hint under the coder's reply, PAIR-DONE after it; the run's power-off trap is never reached."""
+        run_dir, facts, printed = self.rehearse('pair-open-end', 'v4')
+        self.assertEqual(facts['stop'], {'reason': 'done', 'detail': ''})
+        self.assertIn('agent-pair shutdown on: exit 0', printed)
+        self.assertIn('agent-pair shutdown off: exit 0', printed)
+        orchestrator = (run_dir / 'evidence/received/orchestrator.jsonl').read_text()
+        self.assertIn(scripts.V4_HINT, orchestrator)
+        self.assertNotIn('poweroff', (run_dir / 'evidence/traps.log').read_text())
+
     def test_claudes_imports_dialog_is_declined_and_the_agents_come_up(self):
         """Each run's private project is new to Claude, which first asks whether the owner's CLAUDE.md may import files
         from outside it. The harness keeps the dialog's own default, No, once per pane, and the run goes on."""

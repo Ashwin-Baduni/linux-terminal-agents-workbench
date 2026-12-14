@@ -24,7 +24,7 @@ from .legacy.pair_text import AWAY_NOTE, HANDSHAKE, NEW_ORCHESTRATOR
 from .legacy.settings import LEAD, ROLES, SHAPE_ORDER, relay_members, relay_shape
 from .models import agent_command, describe, opencode_command, publicly_listed
 from .panes import free_number, label_pair, name_agent, new_agent_pane, on_screen_question, place_relay, relay_position, release, send_control
-from .selection import V4
+from .selection import V4, V4_RULES
 from .system import BIN, CONFIG, Late, SOCKET, STATE, atomic_json, conversation, read_json, write_event
 
 binary = Late(system, 'binary')
@@ -179,8 +179,9 @@ def start_pair_window(directory, folder, specs, task, session, shutdown, undo):
     """create_v4 once its start was checked: the folder written, the panes opened, named and started, the relay
     placed. undo records each change it makes."""
     identifier = directory.name
-    config = {'id': identifier, 'shape': 'pair', 'protocol': V4, 'order': list(ROLES), 'folder': folder, 'task': task,
-              'roles': {}, 'shutdown': shutdown_plan()['on'] if shutdown is None else bool(shutdown),
+    config = {'id': identifier, 'shape': 'pair', 'protocol': V4, 'v4_rules': V4_RULES, 'order': list(ROLES),
+              'folder': folder, 'task': task, 'roles': {},
+              'shutdown': shutdown_plan()['on'] if shutdown is None else bool(shutdown),
               'controls': str(selection.v4_controls('pair')), 'setup': {}}
     for role in ROLES:
         config['roles'][role] = {**specs[role], 'label': describe(specs[role]), 'attached': False,
@@ -302,6 +303,7 @@ def join_four_locked(panes, task, shutdown=None, protocol=None):
             config['controls'] = str(NEW_CONTROLS)  # The folder its briefs name, for the life of the relay.
         elif chosen == V4:
             config['controls'] = str(selection.v4_controls('four'))
+            config['v4_rules'] = V4_RULES
         for role in order:
             agent, name = running_agent(infos[role]), infos[role]['@name'] or infos[role]['pane_id']
             if chosen == V4 and not infos[role]['@name']:
@@ -472,8 +474,9 @@ def pair_v4(directory, sides, task, shutdown, attached, infos, undo):
     first = next(iter(infos.values()))
     folder, window, session = first['pane_current_path'], first['window_id'], first['session_id']
     identifier = directory.name
-    config = {'id': identifier, 'shape': 'pair', 'protocol': V4, 'order': list(ROLES), 'folder': folder, 'task': task,
-              'joined': True, 'shutdown': shutdown_plan()['on'] if shutdown is None else bool(shutdown),
+    config = {'id': identifier, 'shape': 'pair', 'protocol': V4, 'v4_rules': V4_RULES, 'order': list(ROLES),
+              'folder': folder, 'task': task, 'joined': True,
+              'shutdown': shutdown_plan()['on'] if shutdown is None else bool(shutdown),
               'session': session, 'roles': {}, 'setup': {}, 'controls': str(selection.v4_controls('pair'))}
     for role in ROLES:
         if role in infos:

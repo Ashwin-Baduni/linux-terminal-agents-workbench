@@ -7,6 +7,9 @@ from dataclasses import dataclass, field
 
 PROTOCOL = 4
 KNOWN_PROTOCOLS = (4,)
+# Revisions of version 4's rules (decision: relay-finish-v4-0-6): 1, the rules every relay started before v4.0.6 keeps
+# (a state or config that names none); 2, the rules of every relay started since. One engine runs both (finish.py).
+RULES, KNOWN_RULES = 2, (1, 2)
 MINUTE = 60.0
 
 # Message kinds. A reply-expecting kind binds the turn its delivery starts to its work item.
@@ -212,6 +215,10 @@ class State:
     brief_tries: dict = field(default_factory=dict)  # role -> briefs queued again since its last brief started a turn
     brief_paused: set = field(default_factory=set)   # roles typed nothing until they answer READY or the human acts
     shutdown: float = None  # while the PC is set to shut down: when that period began (unattended.py); None while off
+    rules: int = 1          # the revision of version 4's rules this relay follows (RULES); 1 when its data names none
+    finish: dict = None     # an ending the top asked for that has not happened yet (finish.py)
+    reminded: int = 0       # the top's newest work item the idle reminder already answered (finish.remind)
+    quiet: float = None     # since when a relay eligible for that reminder has been quiet (not saved past a restart)
 
     def next(self, counter):
         self.counters[counter] += 1

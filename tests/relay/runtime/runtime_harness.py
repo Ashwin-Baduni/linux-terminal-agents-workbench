@@ -129,7 +129,8 @@ class Team:
         rid = '20260101-000000-' + uuid.uuid4().hex[:6]
         (self.directory / 'events' / 'done').mkdir(parents=True)   # the relay's loop() makes it; step() does not
         (self.base / 'project').mkdir(exist_ok=True)
-        config = {'id': rid, 'shape': self.shape, 'protocol': 4, 'order': list(self.roles), 'folder': str(self.base / 'project'),
+        config = {'id': rid, 'shape': self.shape, 'protocol': 4, 'v4_rules': 2, 'order': list(self.roles),
+                  'folder': str(self.base / 'project'),
                   'task': task, 'joined': True, 'shutdown': False, 'session': '$0', 'roles': {}, 'setup': {},
                   'panes': {role: f'%{i}' for i, role in enumerate(self.roles, 1)},
                   'controls': str(self.base / 'relay-controls' / 'v4' / self.shape)}

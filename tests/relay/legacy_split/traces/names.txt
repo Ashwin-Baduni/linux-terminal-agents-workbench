@@ -293,7 +293,7 @@ human_prompt_place def a3be48dd2e8591ce
 job_line def acd1cf3d0b52ffce
 join def e3cb5c2c56f3c3ba
 join_four def ae7671c1a9e37cb5
-join_four_locked def a14db8bc6e3ec870
+join_four_locked def f3148c5a7adf5c42
 join_locked def d7cfb3261c6126c8
 label_pair def def0ed631ea2f721
 last_line def 8fa49b27ce97f99a
@@ -319,7 +319,7 @@ parse_spec def 73342cb5f62ec979
 partner_dialog def 7c2c42c316d55981
 place_relay def 0d156eb93f491ce0
 plain_title def f8a05d454f913f1b
-policy_for def fcb529fb0d7575dc
+policy_for def 38e366a6ef1b3dae
 process_table def d340c9cd64c653bb
 public_data_folders def 12218a247af3fe25
 public_entries def b80a6662b1b5929f

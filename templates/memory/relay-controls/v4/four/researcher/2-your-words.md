@@ -218,7 +218,7 @@ Name an item you hold, or leave the number out for a job of your own.
 
 ## PAIR-DRAFT
 
-a reply the relay held. To resend it, put PAIR-DRAFT D3 alone on the first line, then a line holding only ---, then the complete corrected reply. PAIR-DRAFT D3 drop alone gives it up. An ID alone cannot mark a draft resent.
+a reply the relay held. To resend it, put PAIR-DRAFT D3 alone on the first line, then a line holding only ---, then the complete corrected reply. PAIR-DRAFT D3 drop on a line of its own gives it up. An ID alone cannot mark a draft resent.
 
 ```
 PAIR-DRAFT D3

@@ -245,9 +245,16 @@ Name an item you hold, or leave the number out for a job of your own.
 
 ## PAIR-DONE
 
-the whole job is finished and checked; the relay stops. When the relay lists work still open, resolve it, or repeat PAIR-DONE to end with it unfinished.
+the whole job is finished and checked; the relay stops. Beside it a reply may drop your own drafts, accept, cancel and note: those are applied first, and the ending is judged after them. When the relay lists work still open, resolve it, or repeat PAIR-DONE to end with it unfinished. If the list says the ending waits, nothing you send gives that up: you hear once when it clears.
 
 ```
+PAIR-DONE
+All of it is checked.
+```
+
+```
+PAIR-DRAFT D3 drop
+---
 PAIR-DONE
 All of it is checked.
 ```
@@ -282,7 +289,7 @@ Put the text under the header.
 
 ## PAIR-DRAFT
 
-a reply the relay held. To resend it, put PAIR-DRAFT D3 alone on the first line, then a line holding only ---, then the complete corrected reply. PAIR-DRAFT D3 drop alone gives it up. An ID alone cannot mark a draft resent.
+a reply the relay held. To resend it, put PAIR-DRAFT D3 alone on the first line, then a line holding only ---, then the complete corrected reply. PAIR-DRAFT D3 drop on a line of its own gives it up. An ID alone cannot mark a draft resent.
 
 ```
 PAIR-DRAFT D3

@@ -25,6 +25,13 @@ import synthetic  # noqa: E402
 from tools.trials import check, scripts  # noqa: E402
 
 
+def notes_module():
+    """The protocol's texts from this checkout (the hint is pinned against them)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'payload/agents/lib'))
+    from wb_relay.protocol import notes
+    return notes
+
+
 class Checker(unittest.TestCase):
     def judge(self, run):
         folder = Path(tempfile.mkdtemp(prefix='trial-evidence-'))
@@ -314,6 +321,27 @@ class Checker(unittest.TestCase):
             run.expected['relay'] = 'legacy'
             run.end = {k: v for k, v in run.end.items() if k != 'end_reason'}
             self.assertFalse(self.judge(run).failed('done'), build.__name__)   # legacy evidence as before
+
+    def test_9i_the_hint_must_reach_the_top_where_the_job_could_end(self):
+        """Decision relay-finish-v4-0-6: a run whose top never got the hint proves nothing about its wording."""
+        for build, after in ((synthetic.pair_run, 'reply to your request #2'), (synthetic.four_run, 'result of plan #3')):
+            run = build()
+            self.assertFalse(self.judge(run).failed('hint'), build.__name__)
+            at = synthetic.rows_with(run.received['orchestrator'], after)[0]
+            row = run.received['orchestrator'][at]
+            row['text'] = row['text'].split('\n\n[relay → orchestrator]')[0]
+            self.assertFailsWith(run, 'hint')
+        self.assertEqual(scripts.V4_HINT, notes_module().FINISH_HINT)
+
+    def test_9j_pair_open_end_passes_on_the_hint_or_the_reminder_and_fails_a_done_before_the_reply(self):
+        for reminded, how in ((False, 'on the hint, with no reminder'), (True, 'after the one reminder')):
+            report = self.judge(synthetic.open_end_run(reminded))
+            self.assertEqual(report.verdict, 'PASS', report.text())
+            self.assertIn(f'ended the relay after the reply, {how}', report.text())
+        run = synthetic.open_end_run()
+        at = [i for i, row in enumerate(run.received['orchestrator']) if row['kind'] == 'reply' and 'Double 21' in row['text']][0]
+        run.received['orchestrator'][at]['text'] += '\n---\nPAIR-DONE'          # its DONE before the reply reached it
+        self.assertFailsWith(run, 'ending')
 
     def test_9d_effort_reported_as_a_level_object_counts(self):
         """Claude reports its effort as {"level": "low"}."""

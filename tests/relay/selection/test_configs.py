@@ -104,6 +104,7 @@ class Version4Starts(Starts):
     def assert_v4(self, config, shape):
         self.assertEqual(config['protocol'], 4)
         self.assertIs(type(config['protocol']), int)                     # the number, never the text '4'
+        self.assertEqual(config['v4_rules'], 2)                          # every start saves the revision before setup
         self.assertEqual(config['shape'], shape)
         self.assertEqual(config['controls'], str(self.selection.v4_controls(shape)))
         self.assertEqual(config['controls'], str(HOME / f'ai-memory/relay-controls/v4/{shape}'))
@@ -135,7 +136,8 @@ class Version4Starts(Starts):
                 self.assert_v4(config, 'four')
                 self.assertEqual(config['task'], task.strip())
                 legacy = json.loads(LegacyStarts.GOLDEN['four, with a task'])
-                self.assertEqual(list(config), list(legacy))                 # the same keys, in the same order
+                self.assertEqual([k for k in config if k != 'v4_rules'], list(legacy))   # the same keys, in order;
+                # v4_rules: the revision of version 4's rules, saved by version 4 only (relay-finish-v4-0-6)
                 self.assertEqual(config['roles']['orchestrator'], {**legacy['roles']['orchestrator'],
                                                                    'token': config['id'] + ':orchestrator'})
 

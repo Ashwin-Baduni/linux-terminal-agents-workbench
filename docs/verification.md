@@ -1,6 +1,29 @@
 # Verification record
 
-## Latest run — 2026-12-14, "Official release v4.0.5"
+## Latest run — 2026-12-14, "Official release v4.0.6"
+
+A relay ends in one reply when it can, and never on silence; revision 2 of version 4's rules for new relays (plan `.scratch/v4.0.5-plan-2.md`, the v4.0.6 part; decision: relay-finish-v4-0-6). Offline tests, then three paid runs.
+
+**Offline.**
+- **The failures first, on the released code:** the draft's probes on both shapes, now `FinishV406` (a drop, a note and an acceptance beside PAIR-DONE lost; a repeated PAIR-DONE giving up an answer from the human; a quiet blank relay under shutdown never reminded).
+- **Saved relays:** states recorded with v4.0.5's code (`tests/relay/protocol/saved/v4.0.5-*.json`: a held draft, a turn under way, a queued confirmation, an uncertain answer from the human) and with v4.0.3's load as revision 1 and keep their rights; a revision 2 state is saved in format 2, which v4.0.4's reader, run in a process of its own, refuses, an empty fresh state included; a config and a journal that disagree are refused before anything is written; a reply with a note and PAIR-DONE read twice is applied once.
+- **Checks:** `tools/ci/checks.py` four checks passed (boundaries 0 failures, ruff no findings after one fix); `scripts/check-colours.py` and `scripts/check-clock.py`: 501 files, clean.
+- **The narrow run** (`tests/run.py --changed`, through `agent-budget`): 18 suites, 65 suite scripts, 64 PASS, 1 FAIL; 1,740 passed, 1 failed, 13 failed as expected, 3 skipped. The failure was the deck's check after a lint fix to `finish.py`; the deck was rebuilt last and `views` passed, 45 passed.
+- **The wide run, once** (`tests/run.py --changed --wide`): 21 suites, 71 suite scripts, 71 PASS; 1,873 passed, 0 failed, 0 errors, 13 failed as expected (the legacy four's known faults), 4 skipped. No safety problem.
+- **Two required skips**, both network checks that need `WORKBENCH_ONLINE=1`: `installer/test_installer.py` `AgentCLIs.test_the_official_installers_still_fit` and `agents/test_opencode.py` `Proxy.test_the_allow_list_is_read_again_for_every_connection`.
+- **The legacy traces:** two source fingerprints changed (`join_four_locked`, which saves the revision, and `policy_for`, which checks it); no behaviour trace changed.
+- **The views deck:** rebuilt last, 47 slides, 998,693 bytes (limit 1,000,000). Its two diagrams stay pinned to `ad5a3e2`.
+
+**Live, Claude Haiku 5.5 at low effort in every role, version 4, revision 2.** Three paid runs on one ticket, each passed on its first attempt; 32 replies.
+- `trial-pair-v4-190154`: **PASS**, 7 replies. The coder wrote the code word in its own note; the hint reached the orchestrator with the reply.
+- `trial-four-v4-190228`: **PASS**, 17 replies. The hint came with the researcher's answer, and the orchestrator went on to the plan; it came again with the result.
+- `trial-pair-open-end-v4-190327` (new script): **PASS**, 8 replies. A blank relay, the run's shutdown on, a human turn that said nothing about ending: the orchestrator ended after the coder's reply on the hint; no reminder was needed.
+- In every run routing and privacy held, no agent was given or called a tool, and the owner's state was unchanged.
+- **Not shown live:** the reminder answered, the confirmation's wording, the one-reply drop, a pending ending's return.
+
+**Installation:** the owner's machine is installed from this release before the commit, with no relay running.
+
+## Offline and live run — 2026-12-14, "Official release v4.0.5"
 
 The trial tool made honest about the pair's task and the relay's ending, and right-click Open freed from an old binding (plan `.scratch/v4.0.5-plan-2.md`, the v4.0.5 part; decisions: trials-haiku-only and wrapped-path-open, their v4.0.5 updates). Offline tests, then four paid pair runs.
 
@@ -14,7 +37,7 @@ The trial tool made honest about the pair's task and the relay's ending, and rig
 - **After the task's wording changed:** `qualification` again, 116 passed, 0 failed.
 - **The views deck:** the two diagrams' source lines moved to where the code is now and pinned to `ad5a3e2`, rendered again with the pinned Archify, then the deck rebuilt last: 47 slides, 998,562 bytes (limit 1,000,000).
 
-**Live, Claude Haiku 5.5 at low effort in both roles, version 4, the pair only** (the four's script did not change). Four paid runs, 28 replies.
+**Live, Claude Haiku 5.5 at low effort in both roles, version 4, the pair only** (the four's script did not change). Three paid runs, 21 replies.
 - `trial-pair-v4-171114` and `trial-pair-v4-171152`, on the first wording: **FAIL**, 7 replies each, on the new `code-word-task` check alone. Each time the orchestrator asked the coder only for the number, in one sentence, and wrote the labelled note itself; no leak, and a clean ending. The plan's two attempts were used, and the owner chose a new wording and two more attempts.
 - `trial-pair-v4-172530`, on the final wording ("Do not write that note yourself", no limit of one sentence), on a fresh ticket: **PASS**, 7 replies. The coder got one request with both asks and wrote `Code word: lanternwick` in its own note, which reached the human and no agent; a clean ending; no tool given or called. The orchestrator also sent an untimed `PAIR-WAIT` while it waited for the coder.
 - In every run routing and privacy held and the owner's state was unchanged.
