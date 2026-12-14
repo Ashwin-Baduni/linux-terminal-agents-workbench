@@ -189,5 +189,81 @@ class WrappedPath(unittest.TestCase):
         self.assertEqual(files.read_click('%1')[0], self.deck)
         self.assertEqual(asked, [])
 
+
+class NewClick(unittest.TestCase):
+    """The target a click stored is forgotten once per new click, whatever binding the Workspace server loaded: under a
+    binding from before v4.0.1 (no row kept, nothing unset) the first click's "no file" stuck on the pane and Open was
+    gone. Back to the first list keeps it (decision: wrapped-path-open, the v4.0.5 update)."""
+
+    def setUp(self):
+        load()
+        self.files = sys.modules['wb_workspace.files']
+        self.cli = sys.modules['wb_workspace.cli']
+        self.tmp = Path(tempfile.mkdtemp(prefix='new-click-'))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        for name in ('alpha.md', 'beta.md'):
+            (self.tmp / name).write_text('x\n')
+        self.pane = {'pane_width': '80', 'scroll_position': '0', 'history_size': '0', 'pane_current_path': str(self.tmp)}
+        self.lines = ['']
+
+        class Done:
+            def __init__(self, stdout):
+                self.stdout, self.returncode = stdout, 0
+
+        def tmux(*args, check=True, **kwargs):
+            if args[0] == 'display-message':
+                return Done('\x1f'.join(self.pane.get(f[2:-1], '') for f in args[-1].split('\x1f')) + '\n')
+            if args[:2] == ('set-option', '-pu'):
+                self.pane.pop(args[-1], None)
+            return Done('\n'.join(self.lines))
+        saved = self.files.tmux, self.files.option
+        self.files.tmux = tmux
+        self.files.option = lambda target, name, value: self.pane.update({name: value})
+        self.addCleanup(lambda: (setattr(self.files, 'tmux', saved[0]), setattr(self.files, 'option', saved[1])))
+
+    def old_click(self, text):
+        """A right-click under the binding from before v4.0.1: the word and the line, no row, nothing unset."""
+        self.lines = [text]
+        self.pane.update({'@clicked': text.split()[-1], '@clicked_line': text, '@clicked_x': str(len(text) - 1)})
+
+    def fresh(self):
+        self.files.forget_click('%1')       # what the first list does on a new click (cli)
+        return self.files.read_click('%1')
+
+    def test_stale_no_file_then_a_path_then_another_then_no_file_in_one_pane(self):
+        self.old_click('nothing to open here')
+        self.assertIsNone(self.fresh())
+        self.old_click('see alpha.md')
+        self.assertIsNone(self.files.read_click('%1'))          # without forgetting: the stale "no file", as before
+        self.assertEqual(self.fresh()[0], self.tmp / 'alpha.md')
+        self.old_click('then beta.md')
+        self.assertEqual(self.fresh()[0], self.tmp / 'beta.md')
+        self.old_click('and nothing')
+        self.assertIsNone(self.fresh())
+
+    def test_back_to_the_first_list_keeps_the_target_though_the_screen_moved(self):
+        self.old_click('see alpha.md')
+        self.assertEqual(self.fresh()[0], self.tmp / 'alpha.md')
+        self.lines = ['the screen scrolled on']
+        self.assertEqual(self.files.read_click('%1')[0], self.tmp / 'alpha.md')   # show(..., '.') from Back
+
+    def test_only_the_first_list_opened_from_a_click_forgets(self):
+        from unittest import mock
+        forgot, shown = [], []
+
+        class Menu:
+            @staticmethod
+            def show(entry, pane, ctx, path):
+                shown.append(path)
+
+            do = show
+        for argv, expect in ((['menu', '%1', 'c,1,1', '.'], ['%1']), (['menu', '%1', 'c,1,1', 'agents'], []),
+                             (['menu-do', '%1', 'c,1,1', 'open'], [])):
+            forgot.clear()
+            with mock.patch.object(sys, 'argv', ['workspace-control', *argv]), \
+                    mock.patch.object(self.cli, 'forget_click', forgot.append):
+                self.assertEqual(self.cli.main(None, lambda: Menu), 0)
+            self.assertEqual(forgot, expect, argv)
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

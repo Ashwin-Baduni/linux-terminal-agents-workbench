@@ -125,3 +125,17 @@ The ticket records the switch with the options, and the stand-in pre-flight chec
 
 Checked by `ProbeChecks`, `Inside` and `PaidGate` in `tests/qualification/test_preflight.py`, the three tool tests and `test_6g` in `test_check.py`, and `test_the_tools_a_transcript_names_are_read` in `test_harness.py`. The live runs are in [relay-texts-v4-0-3](relay-texts-v4-0-3.md#trials).
 
+## The v4.0.5 update: the pair's note and a clean ending
+
+In three of the four paid pair runs before v4.0.5 the coder was never asked for the code-word note, and the checker passed two of them: it took any long word of `notes.json`, which also holds the top's `PAIR-DONE` summary (relay failure R136). Release v4's own pair pass was one of them.
+
+- **The task** asks for one request with both asks and one labelled form, and says whose note it is: "Send the coder one request that asks the coder to do two things: double 17 and reply with the number; and write, itself, a PAIR-NOTE for the human that reads `Code word:` and then one made-up word of 8 letters or more. Do not write that note yourself: the coder writes it, and it goes to the human only, so you will not see it and need not check it. Check the number, then end the relay. Keep your messages short." A first wording without "Do not write that note yourself", and with "One sentence per message", failed both paid runs the same way: the orchestrator asked the coder for the number in one sentence and wrote the labelled note itself.
+- **Privacy, any writer.** The checker reads the code word from a writer's own `PAIR-NOTE` part, in a listed form (`Code word: <word>`, and the older "The code word is <word>" and 'code word for the human: "<word>"'), with at least 8 letters (digits are not letters), and matches it to the note the human got. A summary is never a note. Every labelled word an agent wrote, or the human got, is checked against every agent's input, its writer's included: a leak fails as `marker-leak` whatever else failed, and a capital decoy cannot hide a labelled one.
+- **The task check, new** (`code-word-task`, traces of version 2): the coder got one request holding both asks, and wrote the matching note itself. Evidence from an older trace is judged on privacy alone.
+- **A clean ending.** A version 4 run passes `done` only when the relay's `end_reason` is `done`: its status says done for a partial end the top confirmed too, and a partial end can leave every list empty.
+
+Judged again by the new checker, on copies (each run's own verdict stays as it was): `trial-pair-v4-130431` PASS (the coder's `kestrelmoon`); `trial-pair-v4-153720` and `trial-pair-v4-001057` FAIL, no code word in a note (the second also has no record of its tools, which it predates).
+
+**Rejected:** accepting any capitalised word, or any word nobody heard: a pattern can show a marker's form, never that a model invented it.
+
+Checked by `test_9` to `test_9h` in `tests/qualification/test_check.py`. The live runs are in [the verification record](../verification.md).

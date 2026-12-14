@@ -10,7 +10,7 @@ Each new workspace starts with two terminal panes, Agent 1 and Agent 2. **Split*
 
 Right-click any pane for a short first list at the pointer. Its rows say where they lead, and none carries an arrow:
 
-- **Open** names the file under the pointer, paths with spaces included, and is dimmed when there is none. **Paste** and **Copy everything** follow.
+- **Open** names the file under the pointer, paths with spaces and paths an agent wrapped onto two lines included, and is dimmed when there is none. Each right-click works the file out afresh. A Workspace server keeps the mouse bindings it loaded: after an install that changes them, a server already running opens wrapped paths only once its configuration is reloaded or it restarts. **Paste** and **Copy everything** follow.
 - **Agents**, **Pairing agents**, **Split**, **Window view**, **Output**, **Files**, **Resources** and **Workspace** each lead to their own steps.
 - **Close pane** sits at the bottom and asks first. On a relay member it offers that relay's controls before **Close it anyway**. While a PC shutdown countdown runs, **Cancel PC shutdown** appears above it.
 

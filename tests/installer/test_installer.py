@@ -123,6 +123,28 @@ class Scratch(unittest.TestCase):
         return sorted(folder.iterdir()) if folder.is_dir() else []
 
 
+class WorkspaceBindingNote(unittest.TestCase):
+    """A real install that changed workspace.conf says once that a running Workspace server keeps its bindings; a
+    staged home, a check and an install that left the file alone say nothing of it, and nothing probes a server
+    (decision: wrapped-path-open, the v4.0.5 update)."""
+    NOTE = ('A running Workspace server keeps its mouse bindings until the configuration is reloaded or the server '
+            'restarts.')
+
+    def notes(self, real, changed):
+        from types import SimpleNamespace
+        from installer import engine
+        said = []
+        fake = SimpleNamespace(log=said.append, options=SimpleNamespace(real=real, desktop=False), chosen=['workspace'],
+                               record=lambda versions: None, home=SimpleNamespace(root='/staged'))
+        plan = SimpleNamespace(changes=[SimpleNamespace(path=path) for path in changed])
+        engine.Run.final_notes(fake, plan, None, {})
+        return [line for line in said if self.NOTE in line]
+
+    def test_only_a_real_change_of_the_file_brings_the_note(self):
+        self.assertEqual(len(self.notes(True, ['.config/tmux/workspace.conf'])), 1)
+        self.assertEqual(self.notes(True, ['.config/tmux/tmux.conf']), [])
+        self.assertEqual(self.notes(False, ['.config/tmux/workspace.conf']), [])
+
 class Staging(Scratch):
     def broken_agents(self):
         binaries = {}

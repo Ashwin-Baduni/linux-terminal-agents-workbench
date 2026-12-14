@@ -182,6 +182,14 @@ def read_click(target):
     return found
 
 
+def forget_click(target):
+    """A new right-click: the target an earlier click stored on the pane is forgotten, so read_click works it out again.
+    The binding unsets it too, but a Workspace server keeps the binding it loaded: under one from before the binding
+    did, the first click's "no file" stuck on the pane and Open was gone (decision: wrapped-path-open, the v4.0.5
+    update). Back to the first list is not a new click and keeps it."""
+    tmux('set-option', '-pu', '-t', target, '@clicked_target', check=False)
+
+
 def stored_target(value):
     """The target read_click stored: (Path, line, column), or None for '-' or anything unreadable."""
     try:

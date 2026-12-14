@@ -314,13 +314,31 @@ print(match)
         self.client.right_click(x + 3, y)
         self.see('Open REPORT.md')
 
+    def diagnose(self, pane, ctx):
+        """What a failed right-click had to go on: the binding in force, the pane's click options, its rows, and the
+        first list's own run with its error shown (the binding runs it with output dropped)."""
+        options = self.tmux('display-message', '-p', '-t', pane, '#{@clicked}|#{@clicked_x}|#{@clicked_y}|'
+                                                                 '#{@clicked_target}|#{pane_width}|#{scroll_position}')
+        control = CONTROL or str(HOME / '.local/bin/workspace-control')
+        run = subprocess.run([control, 'menu', pane, ctx, '.'], capture_output=True, text=True, env=self.env,
+                             stdin=subprocess.DEVNULL, timeout=20)
+        return (f"binding: {self.tmux('list-keys', '-T', 'root', 'MouseDown3Pane')}\n"
+                f"options (word|x|y|target|width|scroll): {options}\n"
+                f"rows: {self.tmux('capture-pane', '-p', '-t', pane)!r}\n"
+                f"first list run by hand: exit {run.returncode}; stderr {run.stderr[-800:]!r}\n"
+                f"screen:\n{self.client.text()}")
+
     def test_open_names_and_opens_a_path_the_pane_wrapped(self):
-        deck = self.tmp / 'docs' / ('views-' + 'x' * 50) / 'index.html'
+        """Each half of a path the pane wrapped is clicked on its own row, and each click stores the whole path and
+        opens it (decision: wrapped-path-open; the halves have text of their own, so a click on the second half cannot
+        land on the first row, as it once could)."""
+        deck = self.tmp / 'docs' / ('views-' + 'k' * 30 + 'q' * 20) / 'index.html'
         deck.parent.mkdir(parents=True)
         deck.write_text('<p>deck</p>\n')
         rel, width = str(deck.relative_to(self.tmp)), self.WRAP_WIDTH
         self.assertGreaterEqual(len(rel), 70)
         first, rest = rel[:width - 2], rel[width - 2:]   # an agent's own wrap: the first line runs to the edge
+        self.assertNotIn(rest[:12], first)               # the text clicked on the second row is on no other row
         (self.bin / 'xdg-open').write_text((self.bin / 'agent-chain').read_text())   # records its call, opens nothing
         (self.bin / 'xdg-open').chmod(0o755)
         ready = self.tmp / 'width-set'       # the path is printed once the pane has its width
@@ -339,16 +357,25 @@ print(match)
         self.assertEqual(self.tmux('display-message', '-p', '-t', self.panes[0], '#{pane_width}'), str(width))
         ready.write_text('')
         self.assertTrue(self.client.wait_for(rest, 5), self.client.text())
+        rows = []
         for half in (first, rest):
             x, y = self.client.find(half[:12])
+            rows.append(y)
             self.client.right_click(x + 3, y)
-            self.see('Open index.html')
-            if half is first:
-                self.client.send('q')                   # close the menu; the second half is clicked next
-                self.assertTrue(self.client.wait_gone('Open index.html', 5), self.client.text())
-        self.client.click_label('Open index.html')
-        found = self.wait_call('xdg-open')
-        self.assertEqual(Path(found[-1][-1]).resolve(), deck.resolve())
+            ctx = f"{self.tmux('list-clients', '-F', '#{client_name}').split()[0]},{x + 3},{y}"
+            if not self.client.wait_for('Open index.html', 6):
+                self.fail(f'the click on row {y} ({half[:12]!r}) showed no Open row\n' + self.diagnose(self.panes[0], ctx))
+            stored = self.tmux('display-message', '-p', '-t', self.panes[0], '#{@clicked_target}')
+            self.assertIn(str(deck), stored, f'row {y}')
+            calls = len(self.calls_of('xdg-open'))
+            self.client.click_label('Open index.html')
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline and len(self.calls_of('xdg-open')) <= calls:
+                time.sleep(0.1)
+            opened = self.calls_of('xdg-open')
+            self.assertGreater(len(opened), calls, f'row {y}: nothing was opened\n{self.client.text()}')
+            self.assertEqual(Path(opened[-1][-1]).resolve(), deck.resolve(), f'row {y}')
+        self.assertEqual(rows[1], rows[0] + 1, rows)      # two distinct rows of the pane, one under the other
 
     def test_pc_power_ticks_the_setting_and_switches_it(self):
         self.start(agents=1)

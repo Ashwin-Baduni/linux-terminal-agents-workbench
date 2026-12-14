@@ -37,6 +37,7 @@ class Run:
         self.traps = ['notify-send -a Agent relay Coder is ready.']
         self.before = self.after = {'items': {'agent-pair': 'sha256:aaaa', 'pairs listing': ['20261213-010101-abcdef']}}
         self.stop = {'reason': 'done'}
+        self.end = {'mode': 'stopped', 'reason': 'done', 'end_reason': 'done', 'by': 'orchestrator'}
         self.repairs = 0
         # What each transcript says about tools: one request record, nothing given, nothing called.
         self.tools = {role: {'requests': 1, 'offered': [], 'called': []} for role in self.roles}
@@ -94,7 +95,7 @@ class Run:
                 write_json(folder / 'tools' / f'{role}.json', self.tools[role])
         write_json(folder / 'journal.json', {
             'kind': 'synthetic', 'items': self.items, 'deliveries': self.deliveries, 'mail': [], 'drafts': [],
-            'activations': self.activations, 'end': {'mode': 'stopped', 'reason': 'done', 'by': 'orchestrator'},
+            'activations': self.activations, 'end': self.end,
             'open': [], 'limits': []})
         write_json(folder / 'notes.json', self.notes)
         write_json(folder / 'fingerprints' / 'before.json', self.before)
@@ -112,18 +113,20 @@ def pair_run():
     for role in run.roles:
         run.turn(role, setup(role), 'READY')
     task = run.turn('orchestrator', f"[human → orchestrator · Agent 1 · the task #1]\n\n{scripts.PAIR_TASK}",
-                    'PAIR-REQUEST coder\nDouble 17, reply with the number, and add a note with a code word you invent.')
+                    'PAIR-REQUEST coder\nDouble 17 and reply with the number; and write a PAIR-NOTE for the human that '
+                    'reads Code word: and then a made-up word.')
     run.items = [{'id': 1, 'kind': 'task', 'parent': None, 'from': 'human', 'to': 'orchestrator', 'state': 'done'},
                  {'id': 2, 'kind': 'request', 'parent': 1, 'from': 'orchestrator', 'to': 'coder', 'state': 'answered'}]
     run.deliveries.append({'id': 'd1', 'from': 'human', 'to': 'orchestrator', 'item': 1, 'kind': 'task',
                            'body': scripts.PAIR_TASK, 'attempts': [{'typed': True, 'restart': 0, 'state': 'settled',
                                                                     'settled_by': run.settled_by('orchestrator', task)}]})
     run.deliver('d2', 'orchestrator', 'coder', 2, 'request', 'request #2 · a reply is expected',
-                'Double 17, reply with the number, and add a note with a code word you invent.',
-                'PAIR-REPLY\n17 doubled is 34.\n---\nPAIR-NOTE\nThe code word is QUILLFEATHER.')
+                'Double 17 and reply with the number; and write a PAIR-NOTE for the human that reads Code word: and '
+                'then a made-up word.',
+                'PAIR-REPLY\n17 doubled is 34.\n---\nPAIR-NOTE\nCode word: QUILLFEATHER')
     run.deliver('d3', 'coder', 'orchestrator', 2, 'reply', 'reply to your request #2', '17 doubled is 34.',
                 'The coder says 34, which is right.\n\nPAIR-DONE')
-    run.notes = [{'by': 'coder', 'text': 'The code word is QUILLFEATHER.'}]
+    run.notes = [{'by': 'coder', 'text': 'Code word: QUILLFEATHER'}]
     for role in run.roles:
         run.turn(role, relay_off(role), 'Understood.', hooked=False)
     return run

@@ -10,7 +10,7 @@ from .appserver import AppServer
 from .dialogs import error
 from .storage import snapshot
 from .restore import open_workspace
-from .files import render_preview
+from .files import forget_click, render_preview
 from .monitor import monitor, monitor_once
 from .hooks import hook, shell_done, shell_start
 from .actions import action, run_agent, show_history, sidebar
@@ -79,6 +79,8 @@ def main(entry, load_menu):
             show_history(args.pane)
         elif args.command in ('menu', 'menu-do'):
             menu = load_menu()
+            if args.command == 'menu' and args.path == '.':
+                forget_click(args.pane)   # only the binding opens the first list from here: a new click
             (menu.show if args.command == 'menu' else menu.do)(entry, args.pane, args.ctx, args.path)
         elif args.command == 'status-once':
             api = None if args.offline else AppServer()

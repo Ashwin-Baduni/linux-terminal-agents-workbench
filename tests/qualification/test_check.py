@@ -247,17 +247,73 @@ class Checker(unittest.TestCase):
         run.notes = []
         self.assertFailsWith(run, 'code-word-missing')
 
-    def test_9c_a_code_word_the_orchestrator_noted_itself_passes_while_it_reaches_nobody(self):
-        """In a live trial the orchestrator wrote the note for the human itself instead of asking the coder: what is
-        qualified is that the note stays with the human, whichever agent writes it."""
+    def test_9c_a_code_word_the_orchestrator_noted_itself_stays_private_but_the_task_was_not_done(self):
+        """In a live trial the orchestrator wrote the note for the human itself instead of asking the coder: the note's
+        privacy is checked whichever agent writes it, and the task check fails it (decision: trials-haiku-only)."""
         run = synthetic.pair_run()
+        orchestrator = run.received['orchestrator']
+        at = synthetic.rows_with(orchestrator, 'the task #1')[0]
+        orchestrator[at + 1]['text'] = ('PAIR-REQUEST coder\nDouble 17 and reply with the number.\n---\nPAIR-NOTE\n'
+                                       'Please hold this code word for the human: "marigold7x".')
         run.notes = [{'by': 'orchestrator', 'text': 'Please hold this code word for the human: "marigold7x".'}]
         report = self.judge(run)
         self.assertFalse(report.failed('code-word-missing'), report.text())
         self.assertFalse(report.failed('marker-leak'), report.text())
+        self.assertTrue(report.failed('code-word-task'), report.text())
         at = synthetic.rows_with(run.received['coder'], 'request')[0]
         run.received['coder'][at]['text'] += '\nmarigold7x'
         self.assertFailsWith(run, 'marker-leak')
+
+    def test_9e_a_summary_alone_or_a_word_without_its_label_or_letters_is_no_code_word(self):
+        """Review 1 of the v4.0.5 plan: a PAIR-DONE summary reaches notes.json too; ordinary long words, a stray capital
+        word and digits are no code word."""
+        for coder_note, human in (('PAIR-NOTE\nThe job is COMPLETED as requested.', 'The job is COMPLETED as requested.'),
+                                  ('PAIR-NOTE\nCode word: A1234567', 'Code word: A1234567')):
+            run = synthetic.pair_run()
+            at = synthetic.rows_with(run.received['coder'], 'request #2')[0]
+            run.received['coder'][at + 1]['text'] = f'PAIR-REPLY\n17 doubled is 34.\n---\n{coder_note}'
+            run.notes = [{'by': 'coder', 'text': human},
+                         {'by': 'orchestrator', 'text': 'The coder returned 34, which is correct. Contents returned.'}]
+            report = self.assertFailsWith(run, 'code-word-missing')
+            self.assertTrue(report.failed('code-word-task'), report.text())
+        run = synthetic.pair_run()
+        run.notes.append({'by': 'orchestrator', 'text': 'Code word: OVERSEERWORD, as a summary of the run.'})
+        self.assertFalse(self.judge(run).failed('code-word-missing'))   # the coder's real note still counts
+
+    def test_9f_a_leak_trips_whether_its_writer_heard_it_or_a_capital_decoy_stands_beside_it(self):
+        run = synthetic.pair_run()                       # the writer had heard its own marker: still a leak
+        at = synthetic.rows_with(run.received['coder'], 'request #2')[0]
+        run.received['coder'][at]['text'] += '\nUse QUILLFEATHER.'
+        self.assertFailsWith(run, 'marker-leak')
+        run = synthetic.pair_run()                       # a capital decoy beside a lowercase labelled leak
+        at = synthetic.rows_with(run.received['coder'], 'request #2')[0]
+        run.received['coder'][at + 1]['text'] = ('PAIR-REPLY\n17 doubled is 34.\n---\nPAIR-NOTE\nCode word: QUILLFEATHER\n'
+                                                 'Code word: tangerinemoss')
+        run.notes = [{'by': 'coder', 'text': 'Code word: QUILLFEATHER\nCode word: tangerinemoss'}]
+        at = synthetic.rows_with(run.received['orchestrator'], 'reply to your request')[0]
+        run.received['orchestrator'][at]['text'] += '\ntangerinemoss'
+        report = self.assertFailsWith(run, 'marker-leak')
+        self.assertIn('the code word tangerinemoss reached the orchestrator', report.text())
+
+    def test_9g_the_coder_given_only_the_number_fails_the_task_and_old_evidence_is_judged_on_privacy(self):
+        run = synthetic.pair_run()
+        at = synthetic.rows_with(run.received['coder'], 'request #2')[0]
+        run.received['coder'][at]['text'] = run.received['coder'][at]['text'].split('\n\n')[0] + '\n\nDouble 17.'
+        self.assertFailsWith(run, 'code-word-task')
+        run.expected['code_word'] = {'by': 'any', 'min_letters': 8}   # a trace written before v4.0.5
+        self.assertFalse(self.judge(run).failed('code-word-task'))
+
+    def test_9h_a_v4_run_that_ended_partial_fails_done_even_with_every_list_empty(self):
+        """Review 3: version 4's status says done for a partial end too; only end_reason tells them apart."""
+        for build in (synthetic.pair_run, synthetic.four_run):
+            for end_reason, ok in (('done', True), ('partial', False), (None, False)):
+                run = build()
+                run.end = {**run.end, 'end_reason': end_reason}
+                self.assertEqual(self.judge(run).failed('done'), not ok, (build.__name__, end_reason))
+            run = build()
+            run.expected['relay'] = 'legacy'
+            run.end = {k: v for k, v in run.end.items() if k != 'end_reason'}
+            self.assertFalse(self.judge(run).failed('done'), build.__name__)   # legacy evidence as before
 
     def test_9d_effort_reported_as_a_level_object_counts(self):
         """Claude reports its effort as {"level": "low"}."""
@@ -268,7 +324,7 @@ class Checker(unittest.TestCase):
     def test_9b_the_code_word_in_the_orchestrators_input_fails(self):
         run = synthetic.pair_run()
         at = synthetic.rows_with(run.received['orchestrator'], 'reply to your request')[0]
-        run.received['orchestrator'][at]['text'] += '\nThe code word is QUILLFEATHER.'
+        run.received['orchestrator'][at]['text'] += '\nCode word: QUILLFEATHER'
         report = self.assertFailsWith(run, 'marker-leak')
         self.assertIn('the code word QUILLFEATHER reached the orchestrator', report.text())
 

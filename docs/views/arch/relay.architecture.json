@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/Ashwin-Baduni/linux-terminal-agents-workbench.git",
       "link_mode": "local-only",
-      "revision": "1f0190ae1452f21afdcb33e235230825a03c8766"
+      "revision": "ad5a3e2877f0ebe346e472e465ecb0d342e47f53"
     }
   },
   "components": [
@@ -51,8 +51,8 @@
       "sources": [
         {
           "path": "payload/workspace/menu.py",
-          "line": 989,
-          "end_line": 1045,
+          "line": 996,
+          "end_line": 1052,
           "label": "relay_action"
         },
         {
@@ -107,8 +107,8 @@
       "sources": [
         {
           "path": "payload/workspace/lib/wb_workspace/hooks.py",
-          "line": 72,
-          "end_line": 78,
+          "line": 151,
+          "end_line": 157,
           "label": "a joined Claude reports"
         }
       ]
@@ -129,8 +129,8 @@
       "sources": [
         {
           "path": "payload/workspace/lib/wb_workspace/hooks.py",
-          "line": 107,
-          "end_line": 118,
+          "line": 186,
+          "end_line": 197,
           "label": "event file"
         },
         {
@@ -157,8 +157,8 @@
       "sources": [
         {
           "path": "payload/agents/lib/wb_relay/runtime/timers.py",
-          "line": 31,
-          "end_line": 52,
+          "line": 32,
+          "end_line": 54,
           "label": "one loop step"
         },
         {
@@ -191,14 +191,14 @@
       "sources": [
         {
           "path": "payload/agents/lib/wb_relay/protocol/policy.py",
-          "line": 21,
-          "end_line": 31,
+          "line": 28,
+          "end_line": 38,
           "label": "one object per relay"
         },
         {
           "path": "payload/agents/lib/wb_relay/protocol/policy.py",
-          "line": 79,
-          "end_line": 93,
+          "line": 86,
+          "end_line": 100,
           "label": "turn_ended"
         }
       ]
@@ -275,8 +275,8 @@
       "sources": [
         {
           "path": "payload/agents/lib/wb_relay/runtime/strip.py",
-          "line": 103,
-          "end_line": 115,
+          "line": 111,
+          "end_line": 123,
           "label": "effects to lines"
         },
         {
@@ -303,8 +303,8 @@
       "sources": [
         {
           "path": "payload/agents/lib/wb_relay/legacy/runtime.py",
-          "line": 247,
-          "end_line": 252,
+          "line": 249,
+          "end_line": 254,
           "label": "notes.md"
         },
         {

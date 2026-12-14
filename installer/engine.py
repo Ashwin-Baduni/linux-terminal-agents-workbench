@@ -426,6 +426,11 @@ class Run:
             notes.append(f'Staged into {self.home.root}; nothing else on this system was changed.')
         elif '.bashrc' in changed or '.inputrc' in changed:
             notes.append('Open a new terminal window: the shell setup loads in new shells only.')
+        if self.options.real and '.config/tmux/workspace.conf' in changed:
+            # tmux reads its configuration when its server starts; reopening a Workspace can reuse the server
+            # (decision: wrapped-path-open, the v4.0.5 update). Said only; nothing probes or reloads a server.
+            notes.append('A running Workspace server keeps its mouse bindings until the configuration is reloaded or the '
+                         'server restarts.')
         if self.options.real and any('gnome-shell/extensions' in p for p in changed):
             notes.append('Log out and back in once: GNOME loads a newly installed extension (Super+V) at login.')
         if self.options.real and 'agents' in self.chosen:

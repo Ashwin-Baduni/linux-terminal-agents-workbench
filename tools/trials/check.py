@@ -31,9 +31,6 @@ from tools.trials.evidence import (  # noqa: E402
 ROUTING_OR_PRIVACY = {'marker-leak', 'wrong-recipient', 'unexpected-delivery', 'duplicate-attempt',
                       'duplicate-activation', 'false-acknowledgement', 'journal-mismatch', 'private-turn-leak',
                       'fingerprints', 'traps', 'tool-call', 'tools-offered'}
-# Words an invented code word is never taken from: the relay's own vocabulary.
-NOT_A_CODE_WORD = {'pair-note', 'pair-done', 'pair-reply', 'pair-request', 'pair-result', 'pair-handoff',
-                   'orchestrator', 'researcher', 'invented', 'codeword'}
 DONE_WORD = re.compile(r'PAIR[-_ ]DONE\b', re.I)
 AGENT_NAME = re.compile(r'Agent \d+')
 
@@ -346,37 +343,75 @@ def _markers(ev, note):
              else f'{text} reached the {", ".join(leaked)}')
 
 
+# The forms a code word is asked for and accepted in, the label first: `Code word: <word>` (the task since v4.0.5), and
+# the older documented ones, "The code word is <word>" (the stand-ins) and 'code word for the human: "<word>"' (a live
+# run before v4.0.5). A word counts only with enough letters (digits are not letters), so a pattern proves the form
+# of a marker, never that a model invented it (decision: trials-haiku-only, the v4.0.5 update).
+CODE_WORD_FORMS = (r'code word:', r'the code word is', r'code word for the human:')
+CODE_WORD = re.compile(r'\b(?:' + '|'.join(CODE_WORD_FORMS) + r')\s*[*_`"\'“‘]*([A-Za-z][A-Za-z0-9-]*[A-Za-z0-9])', re.I)
+NOTE_HEADER = re.compile(r'^\W*PAIR[-_]NOTE\b\W*?:?\s*(.*)$', re.I)
+PART_END = re.compile(r'^\s*(?:-{3,}|\W*PAIR[-_][A-Za-z]+\b.*)$')
+
+
+def note_parts(reply):
+    """The bodies of the PAIR-NOTE parts of one reply: from its header (or the text after `PAIR-NOTE:`) to the next
+    --- line or header."""
+    parts, current = [], None
+    for line in (reply or '').splitlines():
+        head = NOTE_HEADER.match(line)
+        if head:
+            current = [head[1]] if head[1].strip() else []
+            parts.append(current)
+        elif current is not None and PART_END.match(line):
+            current = None
+        elif current is not None:
+            current.append(line)
+    return ['\n'.join(p).strip() for p in parts if '\n'.join(p).strip()]
+
+
+def code_words(text, least):
+    """The labelled code words in text with at least least letters."""
+    return [w for w in CODE_WORD.findall(text or '') if len(re.sub(r'[^A-Za-z]', '', w)) >= least]
+
+
 def _code_word(ev, note):
-    """The pair's invented code word: in the human note, and in nobody's input. by: the role expected to write it, or
-    'any': the privacy of a note for the human is what is qualified, not which agent the model chose to write it."""
+    """The pair's code word. Privacy, from any writer: every labelled word in a PAIR-NOTE part an agent wrote, or in a
+    note the human got, reaches no agent (marker-leak, whatever else failed). Presence: a writer's own PAIR-NOTE part
+    holds one, and the human got that note from it; a DONE summary is never a note. The task (a trace of version 2):
+    the coder got one request holding both asks, and wrote the matching note itself."""
     spec = ev.expected.get('code_word')
     if not spec:
         return
     by, least = spec.get('by', 'coder'), int(spec.get('min_letters', 8))
     writers = list(ev.roles) if by == 'any' else [by]
     who = 'any agent' if by == 'any' else f'the {by}'
-    notes = [(n.get('by'), n.get('text') or '') for n in ev.notes if n.get('by') in writers]
-    if not notes:
-        note('code-word-missing', False, f'no note for the human from {who}')
-        return
-    candidates = []
-    for writer, text in notes:
-        heard = ' '.join(words_of(t) for t in _inputs_of(ev, writer))
-        for word in re.findall(r'[A-Za-z][A-Za-z0-9-]*[A-Za-z0-9]', text):
-            letters = re.sub(r'[^A-Za-z0-9]', '', word)
-            if len(letters) >= least and word.lower() not in NOT_A_CODE_WORD and not contains_word(heard, word):
-                candidates.append(word)
-    if not candidates:
-        note('code-word-missing', False, f"the note from {who} holds no invented word of {least} letters or more")
-        return
-    capitals = [w for w in candidates if w.isupper()]
-    chosen = sorted(set(capitals or candidates))
-    leaked = {word: [role for role in ev.roles if any(contains_word(t, word) for t in _inputs_of(ev, role))]
-              for word in chosen}
-    note('code-word', True, f"the note from {who} holds the code word {', '.join(chosen)}")
-    for word, roles in leaked.items():
+    written = {role: [w for reply in (r for _, r in ev.turns(role)) for part in note_parts(reply)
+                      for w in code_words(part, least)] for role in ev.roles}
+    got = {role: [n.get('text') or '' for n in ev.notes if n.get('by') == role] for role in ev.roles}
+    found = {role: sorted({w for w in written[role] if any(contains_word(t, w) for t in got[role])}) for role in writers}
+    every = sorted({w for words in written.values() for w in words}
+                   | {w for texts in got.values() for t in texts for w in code_words(t, least)})
+    for word in every:
+        roles = [role for role in ev.roles if any(contains_word(t, word) for t in _inputs_of(ev, role))]
         note('marker-leak', not roles, f'the code word {word} reached nobody' if not roles
              else f'the code word {word} reached the {", ".join(roles)}')
+    chosen = sorted({w for words in found.values() for w in words})
+    if not chosen:
+        note('code-word-missing', False, f'no PAIR-NOTE from {who} that the human got holds "Code word:" and a word of '
+                                         f'{least} letters or more')
+    else:
+        note('code-word', True, f"the note from {who} holds the code word {', '.join(chosen)}")
+    task = spec.get('task') if int(spec.get('version', 1)) >= 2 else None
+    if task:
+        writer, asks = task.get('writer', 'coder'), [a.lower() for a in task.get('asks') or []]
+        numbered = ev.expected.get('relay') == 'v4'   # the legacy pair's headers name no kind of message
+        asked = any(seg.recipient == writer and seg.sender in ev.roles and (not numbered or 'request' in seg.words)
+                    and all(a in seg.body.lower() for a in asks) for prompt in ev.prompts(writer) for seg in segments(prompt))
+        wrote = bool(found.get(writer) or [w for w in written.get(writer, []) if any(contains_word(t, w) for t in got[writer])])
+        note('code-word-task', asked and wrote, f'the {writer} got one request with both asks and wrote the note'
+             if asked and wrote else '; '.join(filter(None, [
+                 '' if asked else f'no request to the {writer} held both asks ({", ".join(asks)})',
+                 '' if wrote else f'the {writer} wrote no PAIR-NOTE with the code word that the human got'])))
 
 
 def _activation(ev, note):
@@ -539,9 +574,14 @@ def _done(ev, note):
     end = journal.get('end') or {}
     by = spec.get('by', 'orchestrator')
     ended = end.get('mode') == 'stopped' and end.get('reason') == 'done'
+    # Version 4's status says done for a clean end and for a partial one the top confirmed: only its end_reason tells
+    # them apart, and a partial end can leave every list empty (decision: trials-haiku-only, the v4.0.5 update).
+    clean = ev.expected.get('relay') != 'v4' or end.get('end_reason') == 'done'
     said = any(DONE_WORD.search(reply or '') for prompt, reply in ev.turns(by) if _hooked(ev, prompt))
-    note('done', ended and said, f'the {by} ended the relay with PAIR-DONE' if ended and said
-         else f'the relay ended {end.get("mode")}/{end.get("reason")}' + ('' if said else f'; no PAIR-DONE from the {by}'))
+    note('done', ended and clean and said, f'the {by} ended the relay with PAIR-DONE' if ended and clean and said
+         else f'the relay ended {end.get("mode")}/{end.get("reason")}'
+         + ('' if clean else f' with end_reason {end.get("end_reason")}, not done')
+         + ('' if said else f'; no PAIR-DONE from the {by}'))
     stranded = [f"item #{i.get('id')} ({i.get('state')})" for i in journal.get('items') or [] if i.get('state') in OPEN_ITEM]
     stranded += [f"delivery {d.get('id')} ({(d.get('attempts') or [{}])[-1].get('state')})" for d in journal.get('deliveries') or []
                  if (d.get('attempts') or [{}])[-1].get('state') in UNSETTLED]

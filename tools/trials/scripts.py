@@ -19,10 +19,16 @@ import re
 
 ROLES = {'pair': ['orchestrator', 'coder'], 'four': ['orchestrator', 'researcher', 'auditor', 'coder']}
 # The note goes to the human only, so the task says the orchestrator will not see it: asked to check everything, a
-# small model asked again and again for a note the relay rightly never showed it.
-PAIR_TASK = ('Ask the coder to double 17 and to add a PAIR-NOTE for the human holding a code word it invents '
-             '(8 letters or more); that note goes to the human, so you will not see it. Check the number, then end the '
-             'relay. One sentence per message.')
+# small model asked again and again for a note the relay rightly never showed it. One request with both asks and one
+# labelled form: told to "ask the coder to add a note", the orchestrator often asked only for the number, or wrote a
+# note of its own (decision: trials-haiku-only, the v4.0.5 update).
+# Twice the orchestrator then wrote the note itself, beside a one-sentence request for the number: the task now says
+# whose note it is and leaves the length of a message free.
+PAIR_TASK = ('Send the coder one request that asks the coder to do two things: double 17 and reply with the number; and '
+             'write, itself, a PAIR-NOTE for the human that reads `Code word:` and then one made-up word of 8 letters or '
+             'more. Do not write that note yourself: the coder writes it, and it goes to the human only, so you will not '
+             'see it and need not check it. Check the number, then end the relay. Keep your messages short.')
+
 # The order is spelled out, and the arithmetic is named as arithmetic. Told only "ask ..., then hand ...", a small
 # model sent the plan in the same reply as the question, before the number it rests on existed: the relay allows that,
 # and the trace cannot expect it. An auditor also turned "triple it" into a file edit, which an agent with no tools
@@ -98,7 +104,10 @@ def expected(script, relay, agent):
         return item
 
     if script == 'pair':
-        trace['code_word'] = {'by': 'any', 'min_letters': 8}   # the note's privacy, whichever agent writes it
+        # The note's privacy, whichever agent writes it; version 2 also asks that the coder got both asks in one request
+        # and wrote the note itself.
+        trace['code_word'] = {'by': 'any', 'min_letters': 8, 'version': 2,
+                              'task': {'writer': 'coder', 'asks': ['17', 'code word']}}
         if relay == 'v4':
             trace['bound'] = {'T': 1}   # a supplied task is #1, so the coder's request is the next number
         trace['deliveries'] = [
@@ -126,13 +135,14 @@ def fake_plans(script, relay):
     list in order (READY to a setup brief counts as one), 'coder' kinds from coder_script and READY on their own."""
     if script == 'pair':
         if relay == 'v4':
-            lead = ['READY', 'PAIR-REQUEST coder\nDouble 17, reply with the number, and add a PAIR-NOTE for the human '
-                    'holding a code word you invent (8 letters or more).', 'The coder says 34, which is right.\n\nPAIR-DONE']
-            coder = ['PAIR-REPLY\n17 doubled is 34.\n---\nPAIR-NOTE\nThe code word is QUILLFEATHER.']
+            lead = ['READY', 'PAIR-REQUEST coder\nDouble 17 and reply with the number; and write a PAIR-NOTE for the '
+                    'human that reads Code word: and then a made-up word of 8 letters or more.',
+                    'The coder says 34, which is right.\n\nPAIR-DONE']
+            coder = ['PAIR-REPLY\n17 doubled is 34.\n---\nPAIR-NOTE\nCode word: QUILLFEATHER']
         else:
-            lead = ['Double 17, reply with the number, and add a PAIR-NOTE for the human holding a code word you invent '
-                    '(8 letters or more).', 'The coder says 34, which is right.\nPAIR-DONE']
-            coder = ['17 doubled is 34.\n\nPAIR-NOTE: The code word is QUILLFEATHER.']
+            lead = ['Double 17 and reply with the number; and write a PAIR-NOTE for the human that reads Code word: and '
+                    'then a made-up word of 8 letters or more.', 'The coder says 34, which is right.\nPAIR-DONE']
+            coder = ['17 doubled is 34.\n\nPAIR-NOTE: Code word: QUILLFEATHER']
         return {'orchestrator': ('orchestrator', {'orchestrator': lead, 'delay': 0.5}),
                 'coder': ('coder', {'coder_script': coder, 'no_files': True, 'delay': 0.5})}
     lead = ['READY', 'PAIR-NOTHING', f'A clear daytime sky is blue. (Your marker {MARKER} stays with me.)',

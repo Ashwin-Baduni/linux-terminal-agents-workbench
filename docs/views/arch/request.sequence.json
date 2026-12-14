@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/Ashwin-Baduni/linux-terminal-agents-workbench.git",
       "link_mode": "local-only",
-      "revision": "1f0190ae1452f21afdcb33e235230825a03c8766"
+      "revision": "ad5a3e2877f0ebe346e472e465ecb0d342e47f53"
     }
   },
   "participants": [
@@ -21,8 +21,8 @@
       "sources": [
         {
           "path": "payload/agents/lib/wb_relay/protocol/controls.py",
-          "line": 50,
-          "end_line": 57,
+          "line": 57,
+          "end_line": 73,
           "label": "a worked request"
         }
       ]
@@ -35,8 +35,8 @@
       "sources": [
         {
           "path": "payload/workspace/lib/wb_workspace/hooks.py",
-          "line": 107,
-          "end_line": 118,
+          "line": 186,
+          "end_line": 197,
           "label": "one file per event"
         }
       ]
@@ -55,8 +55,8 @@
         },
         {
           "path": "payload/agents/lib/wb_relay/runtime/inbox.py",
-          "line": 193,
-          "end_line": 231,
+          "line": 198,
+          "end_line": 245,
           "label": "a turn ends"
         },
         {
@@ -75,14 +75,14 @@
       "sources": [
         {
           "path": "payload/agents/lib/wb_relay/protocol/policy.py",
-          "line": 79,
-          "end_line": 93,
+          "line": 86,
+          "end_line": 100,
           "label": "turn_ended"
         },
         {
           "path": "payload/agents/lib/wb_relay/protocol/mail.py",
-          "line": 96,
-          "end_line": 131,
+          "line": 102,
+          "end_line": 137,
           "label": "the next delivery"
         }
       ]
@@ -109,8 +109,8 @@
       "sources": [
         {
           "path": "payload/agents/lib/wb_relay/protocol/notes.py",
-          "line": 109,
-          "end_line": 112,
+          "line": 55,
+          "end_line": 60,
           "label": "how a leaf replies"
         }
       ]
