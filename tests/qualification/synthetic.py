@@ -38,6 +38,8 @@ class Run:
         self.before = self.after = {'items': {'agent-pair': 'sha256:aaaa', 'pairs listing': ['20261213-010101-abcdef']}}
         self.stop = {'reason': 'done'}
         self.repairs = 0
+        # What each transcript says about tools: one request record, nothing given, nothing called.
+        self.tools = {role: {'requests': 1, 'offered': [], 'called': []} for role in self.roles}
 
     def session(self, role):
         return f'00000000-0000-4000-8000-00000000000{self.roles.index(role)}'
@@ -88,6 +90,8 @@ class Run:
         for role in self.roles:
             write_jsonl(folder / 'received' / f'{role}.jsonl', self.received[role])
             write_jsonl(folder / 'hooks' / f'{role}.jsonl', self.hooks[role])
+            if self.tools.get(role) is not None:
+                write_json(folder / 'tools' / f'{role}.json', self.tools[role])
         write_json(folder / 'journal.json', {
             'kind': 'synthetic', 'items': self.items, 'deliveries': self.deliveries, 'mail': [], 'drafts': [],
             'activations': self.activations, 'end': {'mode': 'stopped', 'reason': 'done', 'by': 'orchestrator'},

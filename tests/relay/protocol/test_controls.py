@@ -237,5 +237,73 @@ class TextsForV401(unittest.TestCase):
             self.assertIn('the relay tells you once what you can do then', text, shape)
 
 
+
+class TextsForV403(unittest.TestCase):
+    """Release v4.0.3: the brief gives the reason for its one prohibition once, the plan holder checks finished work,
+    and every role's first file says what the relay does itself about power-off (decision: relay-texts-v4-0-3)."""
+
+    OLD = ('You never start or call another agent yourself.', 'Never shut down the computer or start another agent.')
+    NEW = ('to the agents they are addressed to, so you never call another agent yourself.',
+           'Never shut down the computer (others may be working) or start another agent (every agent must stay visible).')
+
+    def test_every_brief_has_the_two_new_sentences_and_neither_old_one(self):
+        for shape, role in every_role():
+            for options in ({}, {'sandboxed': frozenset({role})}):
+                topo, text = brief(shape, role, **options)
+                flat = ' '.join(text.split())
+                with self.subTest(shape=shape, role=role, **options):
+                    for sentence in self.NEW:
+                        self.assertEqual(flat.count(sentence), 1)
+                    for sentence in self.OLD:
+                        self.assertNotIn(sentence, flat)
+                    self.assertLessEqual(len(text.split()), SANDBOXED_WORDS if options else BRIEF_WORDS)
+
+    def test_the_handshake_is_unchanged(self):
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            self.assertEqual(h.controls.handshake(topo, role),
+                             f'Agent relay, version 4: you are the {role.upper()} in this relay of {topo.count_word} '
+                             'agents. Your brief is in your instructions; follow it, and never start another agent or '
+                             'shut down the computer. Reply READY.')
+
+    def test_only_the_fours_plan_holder_has_the_new_duty(self):
+        """Four only, a named exception to "both shapes" (relay standard, rule 2): the pair has no plan holder
+        (decision: relay-texts-v4-0-3)."""
+        duty = ("You hold the plans the orchestrator hands you: give the coder the plan's work in as few requests as it "
+                'allows, splitting only where a later step depends on what an earlier one finds, check the finished work '
+                'against what the plan expects, and return the checked plan with PAIR-RESULT.')
+        others = {('pair', 'orchestrator'): 'You own the job: you plan it, give work to the coder, check what comes back, '
+                  'and end the relay with PAIR-DONE when the whole job is done and checked.',
+                  ('pair', 'coder'): 'You do the work the orchestrator gives you and report what you did and how you '
+                  'checked it.',
+                  ('four', 'orchestrator'): 'You own the job: you plan it, give work to the researcher and the auditor, '
+                  'check what comes back, and end the relay with PAIR-DONE when the whole job is done and checked. A plan '
+                  'for the auditor goes under PAIR-HANDOFF.',
+                  ('four', 'researcher'): 'You do the work the orchestrator gives you and report what you did and how you '
+                  'checked it.',
+                  ('four', 'coder'): 'You do the work the auditor gives you and report what you did and how you checked '
+                  'it.',
+                  ('four', 'auditor'): duty}
+        self.assertIsNone(h.topology.get('pair').plan_holder)
+        self.assertEqual(h.topology.get('four').plan_holder, 'auditor')
+        for (shape, role), text in others.items():
+            topo = h.topology.get(shape)
+            with self.subTest(shape=shape, role=role):
+                self.assertEqual(h.controls.duty(topo, role), text)
+                self.assertIn(text, ' '.join(brief(shape, role)[1].split()))
+                self.assertIn(text, h.controls.files(topo)[f'{role}/1-who-you-are.md'])
+                self.assertNotIn('one at a time', h.controls.files(topo)[f'{role}/1-who-you-are.md'])
+
+    def test_every_roles_first_file_says_what_the_relay_does_itself(self):
+        for shape, role in every_role():
+            text = h.controls.files(h.topology.get(shape))[f'{role}/1-who-you-are.md']
+            with self.subTest(shape=shape, role=role):
+                self.assertEqual(text.count('## What the relay does itself'), 1)
+                self.assertIn('"Shut down the PC when relays finish"', text)
+                self.assertIn('once no relay is still working, after a countdown and the Workspace save', text)
+                self.assertIn('A Claude agent in a Workspace pane has such a command refused while its relay runs', text)
+                self.assertIn('so you start none', text)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

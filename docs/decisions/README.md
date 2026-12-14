@@ -49,6 +49,8 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 | [wait-alarm-v4](wait-alarm-v4.md) | Version 4 tells an item's issuer once after 2 real wake-ups and an hour with no new report. | accepted |
 | [explicit-answers-v4](explicit-answers-v4.md) | Under version 4 answers are explicit, a note that asks stays a note, Resume is offered only when there is something to resume, and skip is refused where there is nothing to skip. | accepted |
 | [relay-texts-v4-0-2](relay-texts-v4-0-2.md) | Texts that say what the relay already does ship on offline tests; texts that change what an agent is asked wait for a live trial; the third repair note says it is the last; a timed request is shown only to a role that gives work out. | accepted |
+| [relay-power-off-guard](relay-power-off-guard.md) | While its relay runs, a Claude member in a Workspace pane has a command to power the PC off, restart, suspend, log out or switch the PC shutdown on refused in code; the strip says so in fixed words; fails open before the decision, firm after it. | accepted |
+| [relay-texts-v4-0-3](relay-texts-v4-0-3.md) | The brief gives the reason for its one prohibition once, inside the limits; the plan holder hands on the plan's work in as few requests as it allows and checks the finished work (four only); a PASS counts only for the wording it ran on. | accepted |
 | [opencode-sealed-session](opencode-sealed-session.md) | An OpenCode member of a version 4 relay gets the session's read-only reference files and a role-fixed hook socket, never the relay folder. | accepted |
 
 ### Colours and UI
@@ -70,7 +72,7 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 
 | Record | Decision | Status |
 |---|---|---|
-| [trials-haiku-only](trials-haiku-only.md) | The relay's qualification trials run Claude Haiku 5.5 at low effort in every role, on one isolated launch line, run by the integration owner before a default switch. | accepted |
+| [trials-haiku-only](trials-haiku-only.md) | The relay's qualification trials run Claude Haiku 5.5 at low effort in every role, on one isolated launch line that gives an agent no tool, run by the integration owner before a default switch. | accepted |
 | [test-what-changed](test-what-changed.md) | Before a push, run only the suites the change reaches (`tests/run.py --changed`); a second agent reviews the plan once, not the code round after round. | accepted |
 | [runner-ends-what-it-starts](runner-ends-what-it-starts.md) | Each suite runs in its own process group; what is left in it, or still names the run's scratch folder, is ended, also when the runner is stopped by a signal. | accepted |
 | [changed-selection-by-reverse-dependencies](changed-selection-by-reverse-dependencies.md) | `tests/run.py --changed` runs the suites of the changed components and of every component that uses them; what the map cannot rule out runs everything; a base git cannot resolve stops the run. | superseded by changed-two-selections |

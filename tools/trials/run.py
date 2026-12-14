@@ -39,7 +39,7 @@ if __package__ in (None, ''):
 from tools.trials import check, scripts  # noqa: E402
 from tools.trials.evidence import (  # noqa: E402
     hooks_from_relay, journal_for, notes_from_markdown, read_json, received_from_fake_log,
-    received_from_transcript, write_json, write_jsonl)
+    received_from_transcript, tools_from_transcript, write_json, write_jsonl)
 from tools.trials.sandbox import (  # noqa: E402
     DESKTOP_TMUX, REAL_HOME, REPO, Layout, Refused, Tmux, account_identity, candidate_identity, check_run_home,
     clean_env, default_runs_root, destination_problem, executable_identity, fingerprint, read_regular, stage,
@@ -55,7 +55,10 @@ STANDIN_CHECKS = {'up', 'project-settings', 'inside', 'joined', 'traps', 'finger
 # granted, and the owner's memory stays out of the trial agents. Any other dialog is left alone, and the run stops as
 # agents-not-up.
 NO_EXTERNAL_IMPORTS = ('Allow external CLAUDE.md file imports?', '❯ No, disable external imports')
-PROBE_CHECKS = {'project-settings', 'sessionstart', 'fingerprints', 'user-hooks'}
+PROBE_CHECKS = {'project-settings', 'sessionstart', 'fingerprints', 'user-hooks', 'mcp-servers'}
+# What the trial sets in each agent's own environment, beside the owner's HOME: Claude Code's switch for its advisor
+# tool. --tools "" does not remove that tool, and with it a trial agent could consult a larger model.
+CLAUDE_ENV = {'CLAUDE_CODE_DISABLE_ADVISOR_TOOL': '1'}
 TMUX_CONF = '''# The trial's own tmux server: nothing from an attaching client's environment reaches its panes, a watcher who
 # detaches never closes it, a pane whose agent exits stays on screen, and every pane shows its name.
 set -g update-environment ""
@@ -71,10 +74,16 @@ set -g pane-border-format " #{@name} #{@role_label} "
 def claude_flags(settings):
     """The trial's Claude options (claude --help): the smallest model at low effort; setting sources limited to the
     project, so the owner's user and local settings (their hooks, plugins and auto-memory folder) stay out; the trial's
-    own hooks from --settings; no MCP servers but --mcp-config's (none); permission prompts denied, never asked; and
-    no built-in tools at all (--tools "" last, as it takes a list)."""
+    own hooks from --settings; no MCP servers but --mcp-config's (none); no Claude in Chrome, whose browser tools
+    Claude Code adds by itself where the owner has it on by default, whatever --strict-mcp-config and --tools say;
+    permission prompts denied, never asked; and no built-in tools at all (--tools "" last, as it takes a list)."""
     return ['--model', MODEL, '--effort', EFFORT, '--setting-sources', 'project', '--settings', str(settings),
-            '--strict-mcp-config', '--permission-mode', 'dontAsk', '--tools', '']
+            '--strict-mcp-config', '--no-chrome', '--permission-mode', 'dontAsk', '--tools', '']
+
+
+def launch_options(settings):
+    """The launch line as a ticket records it: what the trial sets in the agent's environment, then its options."""
+    return [*(f'{key}={value}' for key, value in CLAUDE_ENV.items()), *claude_flags(settings)]
 
 
 class Session:
@@ -139,8 +148,9 @@ class Session:
         (layout.run / 'tmux.conf').write_text(TMUX_CONF)
 
     def launch_line(self, role):
-        """The pane's command: the trial's launch line, with the owner's HOME for Claude's sign-in only."""
-        prefix = {'HOME': str(self.args.owner_home)}
+        """The pane's command: the trial's launch line, with the owner's HOME for Claude's sign-in only and the
+        trial's own switches (CLAUDE_ENV)."""
+        prefix = {'HOME': str(self.args.owner_home), **CLAUDE_ENV}
         if self.agent == 'claude':
             binary = self.claude
         else:
@@ -271,7 +281,7 @@ class Trial(Session):
             raise Refused(f'the pre-flight ticket {self.args.ticket} cannot be read: a paid run needs both pre-flights '
                           'passed first (preflight.py --claude-sessionstart writes the ticket)')
         candidate, claude = candidate_identity(self.args.candidate), executable_identity(self.claude)
-        options, problems = claude_flags(SETTINGS), []
+        options, problems = launch_options(SETTINGS), []
         owner = account_identity(self.args.owner_home)
         # The private project, validated right before the panes open in it: the snapshot must be the ticket's.
         project, refused = validate_project(self.layout.project, self.args.owner_home)
@@ -440,6 +450,8 @@ class Trial(Session):
         copy = self.layout.evidence / 'transcripts' / f'{role}.jsonl'
         copy.parent.mkdir(parents=True, exist_ok=True)
         copy.write_bytes(data)
+        # The tools that transcript says the agent was given and called: the checker fails a run that shows either.
+        write_json(self.layout.evidence / 'tools' / f'{role}.json', tools_from_transcript(copy))
         return received_from_transcript(copy), ''
 
     def collect(self):

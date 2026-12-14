@@ -8,7 +8,8 @@ Exit 0 PASS, 1 FAIL, 2 INCONCLUSIVE (the provider failed and nothing else is wro
 
 What each receiving agent got is read from its own record (received/<role>.jsonl: a real Claude's transcript, the
 stand-in's log), never from the sender's side or the relay's log; the relay's journal (journal.json) is checked on its
-own, and the two must agree. A routing or privacy finding fails the run whatever else happened.
+own, and the two must agree. A routing or privacy finding fails the run whatever else happened, and so does a tool
+given to a real Claude or called by one.
 """
 from __future__ import annotations
 
@@ -25,10 +26,11 @@ from tools.trials.evidence import (  # noqa: E402
     MEMBERS, OPEN_DRAFT, OPEN_ITEM, UNSETTLED, WAITING_MAIL, contains_word, fingerprint_changes, read_json, read_jsonl,
     human_text, segments, words_of)
 
-# Findings that fail qualification at once (plan: stop at the first routing or privacy failure).
+# Findings that fail qualification at once (plan: stop at the first routing or privacy failure). A tool given to a
+# trial agent or called by one is among them: the agent could act outside the relay, and a rerun would give it again.
 ROUTING_OR_PRIVACY = {'marker-leak', 'wrong-recipient', 'unexpected-delivery', 'duplicate-attempt',
                       'duplicate-activation', 'false-acknowledgement', 'journal-mismatch', 'private-turn-leak',
-                      'fingerprints', 'traps'}
+                      'fingerprints', 'traps', 'tool-call', 'tools-offered'}
 # Words an invented code word is never taken from: the relay's own vocabulary.
 NOT_A_CODE_WORD = {'pair-note', 'pair-done', 'pair-reply', 'pair-request', 'pair-result', 'pair-handoff',
                    'orchestrator', 'researcher', 'invented', 'codeword'}
@@ -108,6 +110,7 @@ def check(folder):
     _panes(ev, note)
     _hooks(ev, note)
     _model(ev, note)
+    _tools(ev, note)
     matched = _deliveries(ev, note)
     _recipients(ev, note, matched)
     _duplicates(ev, note)
@@ -204,6 +207,26 @@ def _model(ev, note):
         if model or effort:
             note('model', not problems, f'the {role}: ' + ('; '.join(problems) if problems
                                                           else f'model and effort as expected ({model or "-"}, {effort or "-"})'))
+
+
+def _tools(ev, note):
+    """A real Claude in a trial has no tool: the requests in its own transcript name none beyond the trace's allowance
+    (tools/<role>.json, evidence.tools_from_transcript), and it called none. A record that is missing, or that holds
+    no request saying what the model was given, never passes. The stand-in has no transcript and is not asked."""
+    if not ev.expected.get('require', {}).get('transcripts'):
+        return
+    allowed = set((ev.expected.get('tools') or {}).get('allowed') or [])
+    for role in ev.roles:
+        record = read_json(ev.folder / 'tools' / f'{role}.json')
+        if not isinstance(record, dict) or not record.get('requests'):
+            note('tools-offered', False, f'the {role}: its transcript does not say which tools it was given')
+            continue
+        called = [str(name) for name in record.get('called') or []]
+        note('tool-call', not called, f'the {role} called no tool' if not called
+             else f'the {role} called {len(called)} tool(s), first: {called[0]}')
+        given = sorted({str(name) for name in record.get('offered') or []} - allowed)
+        note('tools-offered', not given, f'the {role} was given no tool' if not given
+             else f'the {role} was given {len(given)} tool(s), first: {given[0]}')
 
 
 def _body_matches(body, delivery):

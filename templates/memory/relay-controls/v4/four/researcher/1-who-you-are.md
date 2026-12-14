@@ -13,3 +13,7 @@ When an item you hold does not move, the relay asks you twice, then: researcher 
 ## The human
 
 What the human types to you is private: your answer stays with them. Only parts you address on purpose leave such a turn.
+
+## What the relay does itself
+
+The human decides whether the PC goes off, with the switch "Shut down the PC when relays finish". The relay then powers it off itself, once no relay is still working, after a countdown and the Workspace save. So a power-off, a restart, a suspend and that switch are never yours. A Claude agent in a Workspace pane has such a command refused while its relay runs; for every other agent the rule holds all the same. Agents are started by the human or the relay, in panes the human can see, so you start none.

@@ -244,6 +244,16 @@ FOREIGN_NOTE = ('(Relay note: another agent was started inside the {role}\'s pan
 # The note and the strip line go to both shapes; a relay of four is not "a pair".
 FOREIGN_WORDS = {'pair': {'members': 'Agents in a pair', 'starts': 'starts and pairs it', 'relay': 'pair'},
                  'four': {'members': 'Agents in a relay', 'starts': 'starts it', 'relay': 'relay'}}
+# A member's command to power the PC off, refused by the Workspace's hook before it ran (decision: relay-power-off-guard).
+# The hook writes this event with the role and one of these keys, never the command; the strip says the fixed words, the
+# same under every rule set. The Workspace keeps the same name and keys (wb_workspace.hooks.REFUSED_EVENT,
+# wb_workspace.processes.POWER_ACTIONS); tests/relay/runtime/test_hooks.py holds them equal.
+REFUSED_EVENT = 'PowerCommandRefused'
+REFUSED_WORDS = {'power-off': 'power off the PC', 'restart': 'restart the PC', 'suspend': 'suspend the PC',
+                 'log-out': 'log you out', 'shutdown-on': 'switch on the PC shutdown'}
+REFUSED_LINE = "A command in the {role}'s pane to {what} was refused"
+REFUSED_OTHER = "change the PC's power"   # an action this relay has no words for
+REFUSED_DETAIL = 'the relay powers the PC off itself when you switch it on'
 # Seen in a real pair: the human's question was folded into the turn that carried their answer, and the
 # orchestrator's reply (an answer for them, a note for the coder, a bare PAIR-SEND) went to the coder whole.
 MIXED_NOTE = ('(Relay note: your last reply came from a turn that carried both the relay\'s message and a message the human '

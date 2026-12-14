@@ -21,7 +21,7 @@ from ..shutdown import job_line, running_chains
 from ..system import AgentGone, BIN, HOME, Late, SEP, STATE, atomic_json, binary, clean, conversation, read_json, screen_error
 from ..views import AMBER, BLUE, GREY, TIMES, WHITE, colour, paint, relay_label, strip_lines
 from .grammar import AUTOMATIC, RELAYED, clock, error_name, failure_kind, header, human_prompt_place, minutes, question_line, retry_wait, signature, transcript_origin, words
-from .pair_text import AWAY_NOTE, BACK_NOTE, FAREWELL_JOBS, FOREIGN_NOTE, FOREIGN_WORDS, RULES
+from .pair_text import AWAY_NOTE, BACK_NOTE, FAREWELL_JOBS, FOREIGN_NOTE, FOREIGN_WORDS, REFUSED_DETAIL, REFUSED_EVENT, REFUSED_LINE, REFUSED_OTHER, REFUSED_WORDS, RULES
 from .settings import ENDED_SECONDS, FAILING_PARK, JOB_CPU, JOB_IDLE, LEAD, LOW_MEMORY, PARK_AFTER, PAUSE_REMINDER, RESTARTS_PER_HOUR, SHUTDOWN_DELAY, STUCK_ANSWER, STUCK_QUIET, STUCK_SECONDS, TIME_SCALE, UNREADABLE_AFTER, WAIT_ALERT, WAIT_DEFAULT, relay_members, relay_shape
 from .view import RelayView
 from .watch import CodexWatch
@@ -453,6 +453,12 @@ class Relay:
         self.last_event[role] = time.monotonic()
         self.idle_since.pop(role, None)
         self.frozen.pop(role, None)
+        if name == REFUSED_EVENT:
+            # A command of this member's was refused before it ran: a sign of life, and a line for the person in fixed
+            # words, before any strategy sees it; no turn state changes (decision: relay-power-off-guard).
+            what = REFUSED_WORDS.get(str(event.get('action')), REFUSED_OTHER)
+            self.say(REFUSED_LINE.format(role=role, what=what), 'problem', detail=REFUSED_DETAIL)
+            return
         if self.strategy is not None and self.strategy.handle(event):
             return  # The strategy updates the conversation a restart carries on, from the events it accepts only.
         if event.get('session_id'):

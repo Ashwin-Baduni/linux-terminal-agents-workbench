@@ -71,7 +71,7 @@ class Inside(unittest.TestCase):
                   'env': {'HOME': str(self.owner), 'TMUX': f'{socket},123,0', 'TMUX_PANE': '%2',
                           'WAYLAND_DISPLAY': 'no-screen', 'XDG_RUNTIME_DIR': str(self.layout.runtime),
                           'DBUS_SESSION_BUS_ADDRESS': f'unix:path={self.layout.runtime}/no-session-bus'},
-                  'claude_code': [], 'hooks': [hook]}
+                  'claude_code': ['CLAUDE_CODE_DISABLE_ADVISOR_TOOL'], 'hooks': [hook]}
         for key, value in change.items():
             if key == 'hook':
                 hook.update(value)
@@ -95,6 +95,8 @@ class Inside(unittest.TestCase):
                  'the Workspace socket in the pane': {'env': {'TMUX': '/tmp/tmux-1/workspace,1,0'}},
                  'a screen': {'env': {'DISPLAY': ':0'}},
                  'an outer agent\'s session': {'env': {'CLAUDECODE': '1'}},
+                 'an outer agent\'s switch': {'claude_code': ['CLAUDE_CODE_DISABLE_ADVISOR_TOOL', 'CLAUDE_CODE_ENTRYPOINT']},
+                 'without the trial\'s own switch': {'claude_code': []},
                  'another launch line': {'argv': ['--model', 'claude-opus-5-5']},
                  'the agent with the run\'s HOME': {'env': {'HOME': str(self.layout.home)}},
                  'no hooks': {'hooks': []}}
@@ -144,10 +146,27 @@ class ProbeChecks(unittest.TestCase):
         checks = preflight.probe_checks(up, None, before, after, log, self.trial_hook, self.owner_hook)
         return {c['check']: c for c in checks}
 
+    MCP_NONE = '[DEBUG] [STARTUP] Loading MCP configs...\n[DEBUG] [STARTUP] MCP configs resolved in 0ms\n'
+
     def test_a_debug_log_showing_only_the_trial_hook_passes(self):
         log = self.root / 'claude-debug.log'
-        log.write_text(f'[DEBUG] Hook SessionStart: running env HOME=/run/home {self.trial_hook} hook\n')
+        log.write_text(self.MCP_NONE + f'[DEBUG] Hook SessionStart: running env HOME=/run/home {self.trial_hook} hook\n')
         self.assertTrue(all(c['ok'] for c in self.judge(log).values()), self.judge(log))
+        self.assertEqual(set(self.judge(log)), harness.PROBE_CHECKS - {'project-settings'})   # the gate asks for each
+
+    def test_an_mcp_server_claude_started_by_itself_fails(self):
+        """Claude Code adds its browser server by itself where the owner has it on by default: --strict-mcp-config and
+        --tools "" do not stop it, and its tools reached the agents of a paid trial."""
+        log = self.root / 'claude-debug.log'
+        hook = f'[DEBUG] Hook SessionStart: running env HOME=/run/home {self.trial_hook} hook\n'
+        log.write_text(self.MCP_NONE + hook + '[DEBUG] MCP server "browser-one": In-process MCP server started\n'
+                       '[DEBUG] MCP server "browser-one": Successfully connected (transport: stdio) in 4ms\n')
+        found = self.judge(log)
+        self.assertFalse(found['mcp-servers']['ok'])
+        self.assertIn('names the MCP server(s) browser-one', found['mcp-servers']['detail'])
+        self.assertTrue(found['user-hooks']['ok'])
+        log.write_text(hook)   # a log that never speaks of MCP servers shows nothing about them
+        self.assertFalse(self.judge(log)['mcp-servers']['ok'])
 
     def test_missing_unreadable_empty_or_silent_debug_logs_fail(self):
         empty, silent, unreadable = self.root / 'empty.log', self.root / 'silent.log', self.root / 'a-folder.log'
@@ -158,6 +177,7 @@ class ProbeChecks(unittest.TestCase):
                           ('silent about hooks', silent)):
             with self.subTest(what):
                 self.assertFalse(self.judge(log)['user-hooks']['ok'], what)
+                self.assertFalse(self.judge(log)['mcp-servers']['ok'], what)
 
     def test_the_owners_hook_in_the_debug_log_fails(self):
         log = self.root / 'claude-debug.log'
@@ -181,6 +201,7 @@ log = args[at + 1]
 del args[at:at + 2]
 settings = json.load(open(args[args.index('--settings') + 1]))
 with open(log, 'w') as file:
+    file.write('[DEBUG] [STARTUP] Loading MCP configs...\\n')
     for event, groups in settings['hooks'].items():
         for group in groups:
             for hook in group['hooks']:
@@ -238,7 +259,7 @@ class PaidGate(unittest.TestCase):
         self.assertIn('SessionStart probe: PASS', self.output.stdout)
         ticket = json.loads(self.ticket.read_text())
         self.assertEqual(ticket['verdict'], 'PASS')
-        self.assertEqual(ticket['options'], harness.claude_flags(harness.SETTINGS))
+        self.assertEqual(ticket['options'], harness.launch_options(harness.SETTINGS))
         self.trial.gate()   # no exception: the paid run may start
 
     def test_a_missing_or_unreadable_ticket_refuses(self):

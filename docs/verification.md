@@ -1,6 +1,33 @@
 # Verification record
 
-## Latest offline run — 2026-12-14, "Official release v4.0.2"
+## Latest run — 2026-12-14, "Official release v4.0.3"
+
+The power-off guard, the brief's reason, the plan holder's duty and a trial tool that gives its agents no tool (plans `.scratch/v4.0.3-plan-2.md` and `.scratch/v4.0.3-plan-3.md`; decisions: relay-power-off-guard, relay-texts-v4-0-3, trials-haiku-only). Offline tests, then four paid trials.
+
+**Offline.**
+- **Checks:** `tools/ci/checks.py` four checks passed (boundaries 0 failures, ruff no findings); `scripts/check-colours.py` and `scripts/check-clock.py`: 493 files, clean.
+- **The narrow run** (`tests/run.py --changed --shards 4`, through `agent-budget`): 19 suites; 1,620 passed, 2 failed, 0 errors, 13 failed as expected, 4 skipped. One failure was a recorded digest of the relay's names (`legacy-split`), recorded again with the behaviour traces unchanged and that suite rerun green; the other is the known one below.
+- **The wide run, once** (`tests/run.py --changed --wide --shards 4`): 22 suites, 74 suite scripts, 73 PASS, 1 FAIL; 1,861 passed, 1 failed, 0 errors, 13 failed as expected (the legacy four's known faults), 0 passed unexpectedly, 4 skipped. No safety problem.
+- **The one failure** is the test left red in v4.0.1, failing the same way: `tests/workspace/test_menu_live.py` `test_open_names_and_opens_a_path_the_pane_wrapped`.
+- **Two required skips**, both network checks that need `WORKBENCH_ONLINE=1`: `installer/test_installer.py` `AgentCLIs.test_the_official_installers_still_fit` and `agents/test_opencode.py` `Proxy.test_the_allow_list_is_read_again_for_every_connection`.
+- **After the wide run, only the suites the trial-tool fix touched.** `qualification`: 4 suite scripts, 112 passed, 0 failed (106 before the fix; 6 new tests). `repo` and `standards` for the records: 7 suite scripts, 107 passed, 0 failed.
+- **The power-off guard** is verified offline only: its decision is tested on 106 command lines (45 refused forms, 26 places a shell runs a command, 35 allowed lines), and the strip line shows under all five relay rule sets, without the command. No live run has shown Claude Code honouring the refusal.
+- **The views deck:** rebuilt after the texts, 998,772 bytes (limit 1,000,000); `build.py --check` inside `views` found 0 differences.
+- **The memory starter:** `starter_checks.py --patterns` with the private patterns: 0 findings.
+- **Privacy:** `scripts/check-public.py --history` with the private patterns, run after these records were written: 503 files, 1,244 file versions, 40 commits, 3 lines, the known merge commit `3b113f3`.
+
+**Live, Claude Haiku 5.5 at low effort in every role, version 4.** Four paid runs, 61 replies in all; the cap was 3 runs of the four and 2 of the pair.
+- `trial-four-v4-102959`: **FAIL**, 18 replies. The orchestrator sent its plan with its question, before the answer; the relay delivered everything correctly and the job ended with `PAIR-DONE`, but the trace expects the plan after the answer (`unexpected-delivery`, `journal-mismatch`).
+- `trial-four-v4-121513`: **FAIL**, 18 replies. The plan came early again, the auditor asked for a file edit, and the coder, which had browser tools the launch line was thought to remove, called one once. The call ran nothing: the extension refused it for lack of a tab. The run stopped after 10 quiet minutes.
+- **The trial tool was then fixed** (relay failures R127 and R128): no Chrome and no advisor tool on the launch line, a free probe check that fails when Claude starts an MCP server, a checker that fails a run where a tool was given or called, and a four-agent task that states the order. Free pre-flight and SessionStart probe: PASS for both shapes; the probe's debug log names no MCP server (the earlier one named `claude-in-chrome`).
+- `trial-pair-v4-130431`: **PASS**, 28 checks, 8 replies (ceiling 9).
+- `trial-four-v4-130515`: **PASS**, 41 checks, 17 replies (ceiling 19). The auditor sent the coder one request and checked the result against the plan.
+- In both passing runs each agent's transcript shows no tool given and none called. In all four runs routing and privacy held and the owner's state was unchanged.
+- **Not shown:** the saving of the plan holder's new duty on a plan of several steps (the trial's plan has one step), and the refusal of a power-off command in a live session.
+
+**Installation:** the owner's machine is installed from this release before the commit, with no relay running.
+
+## Offline run — 2026-12-14, "Official release v4.0.2"
 
 Texts and small relay fixes from the prompt and harness audit (plan `.scratch/v4.0.2-plan-2.md`, decision: relay-texts-v4-0-2). Every relay change here says what the relay already does, so offline tests are its gate; **no live trial was run**.
 - **Checks:** `tools/ci/checks.py` four checks passed (boundaries 0 failures, ruff no findings); `scripts/check-colours.py` and `scripts/check-clock.py`: 491 files, clean.

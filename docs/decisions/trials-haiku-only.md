@@ -95,3 +95,33 @@ Checked by `test_evidence_waits_for_the_projects_scratch`, `test_evidence_is_ref
 
 The release v4 trials (2026-12-14) are in [v4-default](v4-default.md#trials). The pair passed, and so did the four once its trace accepted the number written as a word and "multiply" for "triple". By the stop rule, version 4 became the default (`DEFAULT_NEW = '4'`). The harness now names `--protocol legacy` for a legacy run (R110) and types Enter again while Claude's imports dialog stays (R109).
 
+## Update, release v4.0.3: a trial agent has no tool, and the trial proves it
+
+**What was found.** The launch line above did not do what this record says of it. In every paid trial up to this release each agent was given 20 browser tools of Claude in Chrome and Claude Code's advisor tool on a larger model (each transcript's request record lists them).
+- `--tools ""` removes the built-in tools only.
+- `--strict-mcp-config` does not stop the Chrome server: Claude Code starts it inside itself where the owner has Chrome on by default.
+- `--permission-mode dontAsk` did not refuse the call.
+
+In one paid four-agent run the coder, asked for a file edit it could not make, called a browser tool once. It ran nothing: the extension refused the call for lack of a tab. No other transcript shows a call (relay failure R127).
+
+**The launch line now**, replacing the one above:
+
+```text
+env HOME=<real home> CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 claude --model claude-haiku-5-5 --effort low --setting-sources project --settings <trial.json> --strict-mcp-config --no-chrome --permission-mode dontAsk --tools ""
+```
+
+The ticket records the switch with the options, and the stand-in pre-flight checks that it reaches each pane.
+
+**Proved, not assumed.**
+- **The free probe** reads Claude's debug log for MCP servers. One named there is one Claude started on this launch line: the probe fails and writes no ticket. A log that never speaks of MCP servers fails too.
+- **The harness** writes, for each role, what its transcript says about tools (`evidence/tools/<role>.json`): the tools its requests gave the model, and each tool the model called.
+- **The checker** fails a run when a tool was called (`tool-call`) or given (`tools-offered`), and when a transcript does not say. Both are in the set that fails a run whatever else happened, so a provider error beside one never makes the run "try again". Claude Code's own placeholder for deferred loading names no tool and is allowed.
+
+**The four's task** now says to wait for the researcher's answer before the plan, and that the work is plain arithmetic with no file (relay failure R128). Told only "ask …, then hand …", a small model sent the plan with the question, which the relay allows and the trace cannot expect. The plan's trace accepts the other ways to say "triple", as the auditor's request already did.
+
+**Rejected:** a checker that accepts either order of the question and the plan. The trace is strict on purpose; the task should leave no order open that the trace does not expect.
+
+**Not changed:** whether Chrome is on by default for the owner's own sessions. That is the owner's setting, and relay members started with it have the browser tools.
+
+Checked by `ProbeChecks`, `Inside` and `PaidGate` in `tests/qualification/test_preflight.py`, the three tool tests and `test_6g` in `test_check.py`, and `test_the_tools_a_transcript_names_are_read` in `test_harness.py`. The live runs are in [relay-texts-v4-0-3](relay-texts-v4-0-3.md#trials).
+

@@ -45,12 +45,12 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest offline run, on 2026-12-14 for "Official release v4.0.2", ran the narrow selection (`tests/run.py --changed`) and then the wide one once (`--changed --wide`) under the test-safety environment. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
-- 1,781 tests passed in the wide run, with no safety problem;
+The latest offline run, on 2026-12-14 for "Official release v4.0.3", ran the narrow selection (`tests/run.py --changed`) and then the wide one once (`--changed --wide`) under the test-safety environment, and after a fix to the trial tools only the suites that fix touched. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
+- 1,861 tests passed in the wide run, with no safety problem;
 - 1 failed: the live test of Open on a wrapped path, left red since v4.0.1 and failing the same way;
 - 13 known relay faults failed as expected (the conformance suite records them in advance);
 - `tools/ci/checks.py`, the colour and clock checks, the memory starter check and the publication scan passed;
-- no live trial with real models was run: this release's relay changes only say what the relay already does.
+- live trials on Claude Haiku 5.5 at low effort: two four-agent runs failed on faults of the trial tool itself, which were fixed; then the pair passed (8 replies) and the four passed (17 replies), each agent with no tool.
 
 The skips that count against release mode are two network checks that need `WORKBENCH_ONLINE=1` (the official CLI installers and the OpenCode proxy), and `agent-budget` when other jobs run (it ran in full in this release). The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
 
@@ -65,6 +65,9 @@ These are known and not fixed yet:
 - Version 4 is the default since release v4 after live trials on Claude Haiku 5.5 (the pair passed; the four did the whole job and passed once its checker accepted "eight" for "8"; see the record v4-default). Small models still forget the `---` line between two parts now and then; the relay holds such a reply and asks for it again, which costs a turn.
 
 - Version 3 of the four-agent relay has not been run live through a killed agent or a real reboot.
+- A relay member's command to power the PC off is refused in code only for a Claude member in a Workspace pane. A Codex or OpenCode member, a Claude outside a Workspace pane, and a command hidden in a script, a variable, `eval`, `xargs`, a heredoc fed to a shell, a timer or `ssh` to this machine rest on the brief's sentence alone. The refusal was verified offline only: no live run has shown Claude Code honouring it ([relay-power-off-guard](docs/decisions/relay-power-off-guard.md)).
+- What the plan holder's new duty saves (work handed on in as few requests as a plan allows) is not measured on a plan of several steps: the trial's plan has one step, so that is read from real nights.
+- Paid trials before v4.0.3 gave every agent browser tools and an advisor tool that the launch line was thought to remove; in one run an agent called a browser tool once, which ran nothing. Since v4.0.3 a trial agent has no tool, and the free probe and the checker prove it ([trials-haiku-only](docs/decisions/trials-haiku-only.md)). Relay members in your own sessions still have the browser tools when Claude in Chrome is on by default for you.
 - When several questions are open at once, the answer box shows the oldest one, with no way to pick another.
 - Under the legacy rules `PAIR-NOW` exists only for pairs, not for a relay of four. Version 4 has it in both shapes.
 - The version-2 four-agent code still ships (in the relay's package, `wb_relay.legacy`), so a relay started under it keeps its rules (`protocol` in its `config.json`).

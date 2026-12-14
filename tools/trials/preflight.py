@@ -18,6 +18,9 @@ pane sees), joins them without a task and ends the relay. It passes when, in eve
     same role, in the relay folder inside <run>/home;
 and the traps refused nothing and the owner's fingerprints did not change. Exit 0 when every check passes, 1 otherwise.
 
+The probe reads Claude's own debug log: it must show the trial's hook and no hook of the owner's, and name no MCP
+server (one Claude starts by itself, such as Claude in Chrome, would hand the trial's agents its tools).
+
 With --claude-sessionstart, once the stand-ins passed, it writes the ticket a paid run needs (run.py --ticket): both
 pre-flights passed, on one candidate (commit and changes), one stage digest, one claude program (path and digest) and
 the trial's launch options. Each pre-flight's evidence/preflight.json records the same, and run.py checks both files.
@@ -34,7 +37,8 @@ if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.trials import scripts  # noqa: E402
 from tools.trials.evidence import fingerprint_changes, read_json, read_jsonl, write_json  # noqa: E402
-from tools.trials.run import SETTINGS, Session, claude_flags, common_options, finish_options  # noqa: E402
+from tools.trials.run import (  # noqa: E402
+    CLAUDE_ENV, SETTINGS, Session, claude_flags, common_options, finish_options, launch_options)
 from tools.trials.sandbox import (  # noqa: E402
     Refused, account_identity, candidate_identity, executable_identity, project_settings, validate_project)
 
@@ -78,8 +82,12 @@ class Preflight(Session):
         if env.get('XDG_RUNTIME_DIR') != str(self.layout.runtime) or \
                 not str(env.get('DBUS_SESSION_BUS_ADDRESS') or '').startswith('unix:path=' + str(self.layout.runtime)):
             problems.append('the runtime folder or session bus is not the run\'s own')
-        if env.get('CLAUDECODE') or launch.get('claude_code') or env.get('AGENT_PAIR_DIR'):
+        switches = set(launch.get('claude_code') or [])
+        own = {key for key in CLAUDE_ENV if key.startswith('CLAUDE_CODE_')}
+        if env.get('CLAUDECODE') or switches - own or env.get('AGENT_PAIR_DIR'):
             problems.append('it inherited another agent\'s session variables')
+        if own - switches:
+            problems.append("its environment lacks the trial's own " + ', '.join(sorted(own - switches)))
         hooks = launch.get('hooks') or []
         if not hooks:
             problems.append('it was given no hooks')
@@ -200,7 +208,7 @@ class SessionStartProbe(Session):
         write_json(self.layout.evidence / 'preflight.json', {
             'probe': 'claude-sessionstart', 'relay': self.relay_kind, 'stage': self.stage,
             'candidate': candidate_identity(self.args.candidate), 'claude': executable_identity(self.claude),
-            'options': claude_flags(SETTINGS), 'owner': account_identity(self.args.owner_home),
+            'options': launch_options(SETTINGS), 'owner': account_identity(self.args.owner_home),
             'project': self.snapshot, 'checks': self.checks})
         for c in self.checks:
             print(f"{'ok  ' if c['ok'] else 'FAIL'}  {c['check']:14} {c['detail']}", flush=True)
@@ -214,10 +222,16 @@ def _lines(path):
         return []
 
 
+# A server Claude's debug log names: 'MCP server "claude-in-chrome": In-process Chrome MCP server started'.
+MCP_SERVER = re.compile(r'MCP server "([^"\n]+)"')
+
+
 def probe_checks(up, stop, before, after, debug_log, trial_hook, owner_hook):
     """The SessionStart probe's checks. Missing evidence never passes: no SessionStart, a missing fingerprint, and a
     debug log that is missing, unreadable, empty or silent about the trial's own hook (it would then prove nothing
-    about which hooks ran) all fail, as does one that names the owner's hook."""
+    about which hooks ran) all fail, as does one that names the owner's hook. The same log must speak of MCP servers
+    and name none: one named is one Claude started on the trial's launch line, and its tools would reach the trial's
+    agents whatever --tools says."""
     checks = [{'check': 'sessionstart', 'ok': bool(up), 'detail': 'the trial hook marked the pane before any prompt'
                if up else f"no SessionStart on the run's socket: {stop} (a folder-trust dialog?)"}]
     if not isinstance(before, dict) or not isinstance(after, dict) or 'items' not in before or 'items' not in after:
@@ -228,14 +242,21 @@ def probe_checks(up, stop, before, after, debug_log, trial_hook, owner_hook):
                        else 'changed: ' + ', '.join(changed)})
     try:
         debug = Path(debug_log).read_text(errors='replace')
-        problem = ('the debug log is empty' if not debug.strip() else
-                   f"the debug log names the owner's hook {owner_hook}" if owner_hook in debug else
-                   "the debug log does not show the trial's own hook ran, so it shows nothing about which hooks ran"
-                   if trial_hook not in debug else '')
+        unread = '' if debug.strip() else 'the debug log is empty'
     except OSError as error:
-        problem = f'the debug log cannot be read ({error.strerror or error})'
+        debug, unread = '', f'the debug log cannot be read ({error.strerror or error})'
+    problem = unread or (f"the debug log names the owner's hook {owner_hook}" if owner_hook in debug else
+                         "the debug log does not show the trial's own hook ran, so it shows nothing about which hooks ran"
+                         if trial_hook not in debug else '')
     checks.append({'check': 'user-hooks', 'ok': not problem, 'detail': problem or
                    "the debug log shows the trial's hook and no hook of the owner's"})
+    servers = sorted(set(MCP_SERVER.findall(debug)))
+    problem = unread or (f"the debug log names the MCP server(s) {', '.join(servers)}: the trial's agents would be "
+                         'given their tools' if servers else
+                         'the debug log says nothing about MCP servers, so it shows nothing about which ones started'
+                         if 'MCP' not in debug else '')
+    checks.append({'check': 'mcp-servers', 'ok': not problem, 'detail': problem or
+                   'the debug log names no MCP server: Claude started none on this launch line'})
     return checks
 
 
@@ -289,7 +310,7 @@ def write_ticket(probe, standins, probe_passed):
         (read_json(s['evidence'], {}) or {}).get('candidate') == candidate for s in standins)
     ticket = {'format': 1, 'verdict': 'PASS' if probe_passed and same and all(s['ok'] for s in standins) else 'FAIL',
               'written': time.strftime('%Y-%m-%d %H:%M:%S'), 'relay': probe.relay_kind, 'candidate': candidate,
-              'claude': executable_identity(probe.claude), 'options': claude_flags(SETTINGS), 'stage': probe.stage,
+              'claude': executable_identity(probe.claude), 'options': launch_options(SETTINGS), 'stage': probe.stage,
               'owner': account_identity(probe.args.owner_home),
               'project': probe.snapshot,   # validated immediately before the probe opened
               'standin': [{'shape': s['shape'], 'evidence': s['evidence']} for s in standins],

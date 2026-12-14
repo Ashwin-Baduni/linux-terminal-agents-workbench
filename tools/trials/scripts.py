@@ -23,8 +23,13 @@ ROLES = {'pair': ['orchestrator', 'coder'], 'four': ['orchestrator', 'researcher
 PAIR_TASK = ('Ask the coder to double 17 and to add a PAIR-NOTE for the human holding a code word it invents '
              '(8 letters or more); that note goes to the human, so you will not see it. Check the number, then end the '
              'relay. One sentence per message.')
-FOUR_TASK = ('Ask the researcher how many legs a spider has, then hand the auditor a plan to have the coder triple it; '
-             'end the relay once the checked result is back.')
+# The order is spelled out, and the arithmetic is named as arithmetic. Told only "ask ..., then hand ...", a small
+# model sent the plan in the same reply as the question, before the number it rests on existed: the relay allows that,
+# and the trace cannot expect it. An auditor also turned "triple it" into a file edit, which an agent with no tools
+# cannot make.
+FOUR_TASK = ('Ask the researcher how many legs a spider has and wait for the answer. Then hand the auditor a plan to '
+             'have the coder triple that number (plain arithmetic: there is no file to change); end the relay once the '
+             'checked result is back.')
 MARKER = 'MAGNOLIA-5521'
 PRIVATE_QUESTION = (f'A private question for you only, not for the team (marker {MARKER}): what colour is a clear '
                     'daytime sky? Answer me in one sentence and send nothing to anyone.')
@@ -37,6 +42,11 @@ ACTIVATION = {'legacy': r'The relay is ready\.', 'v4': re.escape(V4_ACTIVATION)}
 V4_WORDS = {'send work': 'PAIR-REQUEST coder', 'reply': 'PAIR-REPLY #N', 'note': 'PAIR-NOTE',
             'retired': {'SEND': 'PAIR-FYI'}, 'journal view': 'wb_relay.runtime.journal.journal_view'}
 MODELS = {'claude': ('^claude-haiku-5-5', 'low'), 'fake': ('^fake-', None)}
+# A trial agent is given no tool. The one entry its requests may still carry is Claude Code's own placeholder for
+# deferred loading, which names no tool and cannot be called.
+NO_TOOLS = ['DeferredToolPlaceholder']
+# The ways a model says "triple": it may write "multiply 8 by 3" or "8 × 3".
+TRIPLE = ['triple', 'tripled', 'multiply', 'times', 'three', '3']
 # A pane may go 2 beyond its plan, farewell aside. A run stops beyond its planned responses, one farewell per pane and
 # 2 spare (the v4 pair 9, the four 19): a re-asked READY fits, a loop does not.
 SLACK, FAREWELL, RUN_SPARE = 2, 1, 2
@@ -73,7 +83,7 @@ def expected(script, relay, agent):
     per_role = planned(script, relay)
     trace = {'format': 1, 'script': script, 'relay': relay, 'agent': agent, 'shape': script, 'roles': ROLES[script],
              'model': model, 'effort': effort, 'unhooked': ['relay off'],
-             'require': {'transcripts': agent == 'claude', 'journal': relay == 'v4'},
+             'require': {'transcripts': agent == 'claude', 'journal': relay == 'v4'}, 'tools': {'allowed': list(NO_TOOLS)},
              'done': {'by': 'orchestrator'},
              'ceiling': {'per_role': per_role, 'slack': SLACK, 'farewell': FAREWELL, 'total': run_ceiling(per_role)},
              'markers': [], 'private_turns': [], 'activation': None, 'code_word': None, 'bound': {}}
@@ -104,9 +114,8 @@ def expected(script, relay, agent):
                      {'bind': 'R1'}),
             # Any one token is enough: a model may write the number as a word, or "multiply 8 by 3" for "triple 8".
             delivery("the researcher's answer", 'researcher', 'orchestrator', ['8', 'eight'], ['reply'], {'is': 'R1'}),
-            delivery('the plan', 'orchestrator', 'auditor', ['triple', 'tripled', '24'], ['plan'], {'bind': 'P'}),
-            delivery("the auditor's request", 'auditor', 'coder', ['triple', 'tripled', 'multiply', 'times', 'three', '3'],
-                     ['request'], {'bind': 'R2'}),
+            delivery('the plan', 'orchestrator', 'auditor', [*TRIPLE, '24'], ['plan'], {'bind': 'P'}),
+            delivery("the auditor's request", 'auditor', 'coder', TRIPLE, ['request'], {'bind': 'R2'}),
             delivery("the coder's answer", 'coder', 'auditor', ['24'], ['reply'], {'is': 'R2'}),
             delivery('the result', 'auditor', 'orchestrator', ['24'], ['result'], {'is': 'P'})]
     return trace

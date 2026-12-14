@@ -18,7 +18,7 @@ Everything is a right-click away. A short first list says where each row leads, 
 
 ![Four agents in one relay: orchestrator, researcher, auditor and coder, with the relay strip below](docs/media/relay.svg)
 
-The relay carries the work between your agents, two of them or four. With four, the orchestrator agrees a plan with the researcher, the auditor gives the coder one step at a time, and the result comes back up for review.
+The relay carries the work between your agents, two of them or four. With four, the orchestrator agrees a plan with the researcher, the auditor hands the coder the plan's work and checks the finished result, and the result comes back up for review.
 
 ## Workspaces that come back
 

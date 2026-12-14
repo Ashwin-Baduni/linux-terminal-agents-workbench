@@ -36,8 +36,11 @@ def duty(topo, role):
             text += f' A plan for the {topo.plan_holder} goes under PAIR-HANDOFF.'
         return text
     if role == topo.plan_holder:
-        return (f'You hold the plans the {lead} hands you: give the {them} the steps one at a time, check each result, '
-                'and return the checked plan with PAIR-RESULT.')
+        # Work in as few requests as the plan allows, the finished work checked: a check after every step cost a full
+        # turn of a second model per step. Four only: the pair has no plan holder (decision: relay-texts-v4-0-3).
+        return (f'You hold the plans the {lead} hands you: give the {them} the plan\'s work in as few requests as it '
+                'allows, splitting only where a later step depends on what an earlier one finds, check the finished '
+                'work against what the plan expects, and return the checked plan with PAIR-RESULT.')
     if children:
         return f'You lead the {them}: give work and check it, and report to the {lead}.'
     return f'You do the work the {lead} gives you and report what you did and how you checked it.'
@@ -138,7 +141,7 @@ def brief(topo, role, members, folder, status_command, controls, agents=None, sa
     words = ', '.join(f'PAIR-{w.name}' for w in registry.usable(topo, role))
     note = sandbox_note(topo, role, members, folder, sandboxed)
     return (f'A relay connects {topo.count_word} agents working on one job in {folder}. It copies the parts of your final '
-            f'reply to the agents they are addressed to. You never start or call another agent yourself.\n{team}\n\n'
+            f'reply to the agents they are addressed to, so you never call another agent yourself.\n{team}\n\n'
             f'You are the {role.upper()}. {duty(topo, role)} You can reach the {reach}.\n\n'
             f'{how(topo, role)}\n{worked(topo, role)}\n{two_parts(topo, role)}\n'
             f'Nothing to send: PAIR-NOTHING alone, no text under it. Your words: {words}.\n\n'
@@ -147,7 +150,8 @@ def brief(topo, role, members, folder, status_command, controls, agents=None, sa
             f'to pass something on, put it under PAIR-FYI {partners[0]}.\n'
             f'Every word, with examples: {controls}/{role}/2-your-words.md. `{status_command}` shows who '
             'holds what.\nBackground work: plan a check-in rather than a timeout that kills it, and make sure failures '
-            'reach you. Never shut down the computer or start another agent.' + (f'\n\n{note}' if note else '')
+            'reach you. Never shut down the computer (others may be working) or start another agent (every agent '
+            'must stay visible).' + (f'\n\n{note}' if note else '')
             + '\n\nReply READY.')
 
 
@@ -169,7 +173,14 @@ def who_you_are(topo, role):
              'time and what it saw, never your words to anyone else. Once it has told the human, the relay stops.', '',
              '## The human', '',
              'What the human types to you is private: your answer stays with them. Only parts you address on purpose '
-             'leave such a turn.']
+             'leave such a turn.', '', '## What the relay does itself', '',
+             # Every clause as the code behaves: the switch is the Workspace menu's row, the power-off waits for every
+             # relay, a countdown and the save; the refusal is the Workspace's hook (decision: relay-power-off-guard).
+             'The human decides whether the PC goes off, with the switch "Shut down the PC when relays finish". The '
+             'relay then powers it off itself, once no relay is still working, after a countdown and the Workspace '
+             'save. So a power-off, a restart, a suspend and that switch are never yours. A Claude agent in a Workspace '
+             'pane has such a command refused while its relay runs; for every other agent the rule holds all the same. '
+             'Agents are started by the human or the relay, in panes the human can see, so you start none.']
     return '\n'.join(lines) + '\n'
 
 

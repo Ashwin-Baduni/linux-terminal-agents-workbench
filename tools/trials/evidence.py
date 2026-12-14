@@ -5,6 +5,8 @@ Folder layout (format 1), all under <run>/evidence/:
   harness.json           what the harness did: the panes, responses per role, the scripted turns, how it stopped
   received/<role>.jsonl  what each agent received and answered, from its own record: the transcript of a real Claude,
                          the stand-in's log in a rehearsal. One line per turn part: {"kind": "prompt"|"reply", "text"}
+  tools/<role>.json      a real Claude only: the tools its transcript says it was given and the tools it called
+                         ({"requests", "offered", "called"}); a trial agent has none
   hooks/<role>.jsonl     the hook events of that role in the relay folder, as the joined hook wrote them
   journal.json           the relay's own record, in one shape for every relay (JOURNAL below)
   notes.json             the notes for the human: [{"by": role, "text": ...}]
@@ -226,6 +228,27 @@ def received_from_transcript(path):
     if reply is not None:
         rows.append(reply)
     return rows
+
+
+def tools_from_transcript(path):
+    """What a real Claude's transcript says about tools: how many of its request records say what the model was given
+    ('requests'), the tools those name ('offered'), and each tool the model called, in order ('called'), a helper's
+    calls included. Claude Code writes a request's tools in an 'api-request-shape' line (shape.tools) and a call as a
+    tool_use block of an assistant message."""
+    requests, offered, called = 0, set(), []
+    for entry in read_jsonl(path):
+        shape = entry.get('shape') if entry.get('type') == 'api-request-shape' else None
+        if isinstance(shape, dict):
+            requests += 1
+            tools = shape.get('tools')
+            offered.update(str(tool.get('name') or tool.get('type') or '?')
+                           for tool in (tools if isinstance(tools, list) else []) if isinstance(tool, dict))
+        message = entry.get('message') if entry.get('type') == 'assistant' else None
+        content = message.get('content') if isinstance(message, dict) else None
+        for block in content if isinstance(content, list) else []:
+            if isinstance(block, dict) and str(block.get('type') or '').endswith('tool_use'):
+                called.append(str(block.get('name') or '?'))
+    return {'requests': requests, 'offered': sorted(offered), 'called': called}
 
 
 # --- the relay folder ---------------------------------------------------------------------------------------------------

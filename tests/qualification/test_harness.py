@@ -20,7 +20,7 @@ import support  # noqa: E402
 
 support.home()   # a direct run stages a home and runs again inside it
 sys.path.insert(0, str(support.REPO))
-from tools.trials import run as harness, sandbox, scripts  # noqa: E402
+from tools.trials import evidence, run as harness, sandbox, scripts  # noqa: E402
 
 RUN = support.REPO / 'tools/trials/run.py'
 
@@ -59,9 +59,11 @@ class Pieces(unittest.TestCase):
     def test_the_claude_options_are_the_trials(self):
         flags = harness.claude_flags(Path('/run/trial.json'))
         self.assertEqual(flags, ['--model', 'claude-haiku-5-5', '--effort', 'low', '--setting-sources', 'project',
-                                 '--settings', '/run/trial.json', '--strict-mcp-config', '--permission-mode', 'dontAsk',
-                                 '--tools', ''])
+                                 '--settings', '/run/trial.json', '--strict-mcp-config', '--no-chrome',
+                                 '--permission-mode', 'dontAsk', '--tools', ''])
         self.assertEqual(flags[-2:], ['--tools', ''], '--tools takes a list: nothing may follow its empty value')
+        # What a ticket records: the switch that removes the advisor tool, then the options.
+        self.assertEqual(harness.launch_options(Path('/run/trial.json')), ['CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1', *flags])
 
     def test_trial_settings_hold_only_the_candidates_hooks_run_in_the_run(self):
         data = sandbox.trial_settings(support.REPO, self.layout)
@@ -98,13 +100,37 @@ class Pieces(unittest.TestCase):
         self.assertIn(' ' + str(self.root / 'bin/claude') + ' --model', harness.Trial(args).launch_line('coder'))
 
     def test_the_claude_launch_line_lends_only_the_owners_home(self):
+        """Of the owner's, only HOME; of its own, the switch that removes Claude's advisor tool, and no Chrome: a trial
+        agent is given no tool."""
         args = harness.parse(['--script', 'pair', '--agent', 'claude', '--paid', '--claude', '/bin/true', '--ticket',
                               str(self.root / 'ticket.json'), '--runs-root', str(self.root), '--owner-home',
                               str(self.root / 'owner'), '--run', 'x'])
         line = harness.Trial(args).launch_line('coder')
-        self.assertEqual(line, 'exec env HOME=' + str(self.root / 'owner') + " /bin/true --model claude-haiku-5-5 "
+        self.assertEqual(line, 'exec env HOME=' + str(self.root / 'owner') + ' CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1'
+                         ' /bin/true --model claude-haiku-5-5 '
                          '--effort low --setting-sources project --settings ' + str(args.run_dir / 'trial.json')
-                         + " --strict-mcp-config --permission-mode dontAsk --tools ''")
+                         + " --strict-mcp-config --no-chrome --permission-mode dontAsk --tools ''")
+
+    def test_the_tools_a_transcript_names_are_read(self):
+        """What the checker judges a real Claude's tools by: the tools its requests name and each call it made, a
+        helper's included; a transcript with no request record says nothing, which the checker fails."""
+        path = self.root / 'transcript.jsonl'
+        rows = [{'type': 'api-request-shape', 'shape': {'system': [], 'tools': [
+                    {'name': 'mcp__browser__run_script'}, {'type': 'advisor_20260301', 'name': 'advisor'},
+                    {'name': 'DeferredToolPlaceholder'}]}},
+                {'type': 'api-request-shape', 'shape': {'system': []}},   # a request with no tools at all
+                {'type': 'user', 'message': {'role': 'user', 'content': 'Triple 8.'}},
+                {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': 'One moment.'},
+                                                              {'type': 'tool_use', 'name': 'mcp__browser__run_script'}]}},
+                {'type': 'assistant', 'isSidechain': True, 'message': {'content': [{'type': 'server_tool_use',
+                                                                                   'name': 'advisor'}]}},
+                {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': '24'}]}}]
+        path.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+        self.assertEqual(evidence.tools_from_transcript(path),
+                         {'requests': 2, 'offered': ['DeferredToolPlaceholder', 'advisor', 'mcp__browser__run_script'],
+                          'called': ['mcp__browser__run_script', 'advisor']})
+        path.write_text(json.dumps(rows[2]) + '\n' + json.dumps(rows[-1]) + '\n')
+        self.assertEqual(evidence.tools_from_transcript(path), {'requests': 0, 'offered': [], 'called': []})
 
     def test_the_environment_drops_the_desktop_tmux_and_agent_pointers(self):
         live = {'DISPLAY': ':0', 'TMUX': '/tmp/tmux-1/workspace,1,0', 'TMUX_PANE': '%3', 'CLAUDECODE': '1',
@@ -322,6 +348,9 @@ class Pieces(unittest.TestCase):
         rows, why = trial.transcript_rows('coder', events, good)
         self.assertEqual((len(rows), why), (2, ''))   # its two prompts
         self.assertEqual((args.run_dir / 'evidence/transcripts/coder.jsonl').read_bytes(), Path(good).read_bytes())
+        # With the copy goes what it says about tools; this transcript holds no request record, which the checker fails.
+        self.assertEqual(json.loads((args.run_dir / 'evidence/tools/coder.json').read_text()),
+                         {'requests': 0, 'offered': [], 'called': []})
         bare = folder / 'bare' / f'{session}.jsonl'   # rightly named, yet no line says which session it is
         bare.parent.mkdir()
         bare.write_text(json.dumps({'type': 'user', 'message': {'role': 'user', 'content': 'Hi'}}) + '\n')
