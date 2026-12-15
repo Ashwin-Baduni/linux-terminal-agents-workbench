@@ -45,11 +45,11 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest offline run, on 2026-12-14 for "Official release v4.0.6", ran the narrow selection (`tests/run.py --changed`) and then the wide one once (`--changed --wide`) under the test-safety environment. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
-- 1,873 tests passed in the wide run, none failed, with no safety problem;
+The latest offline run, on 2026-12-16 for "Official release v4.0.7", ran the narrow selection (`tests/run.py --changed`) and then the wide one once (`--changed --wide`) under the test-safety environment. The environment gives no route to the real screen, tmux, power-off or home, and suites inherit only an allowlisted environment. Results:
+- 1,944 tests passed in the wide run, none failed, with no safety problem;
 - 13 known relay faults failed as expected (the conformance suite records them in advance);
 - `tools/ci/checks.py`, the colour and clock checks, the memory starter check and the publication scan passed;
-- live trials on Claude Haiku 5.5 at low effort: the pair, the four and a new script that leaves the ending to the orchestrator each passed on the first attempt.
+- no live trial: this release changes no relay file or text. The last live trials (v4.0.6, Claude Haiku 5.5 at low effort) passed the pair, the four and a script that leaves the ending to the orchestrator.
 
 The skips that count against release mode are two network checks that need `WORKBENCH_ONLINE=1` (the official CLI installers and the OpenCode proxy), and `agent-budget` when other jobs run (it ran in full in this release). The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
 
@@ -87,6 +87,7 @@ These are known and not fixed yet:
 - If the relay process stops between saving a note in its journal and writing it into the notes file, that note is missing from Notes for you; the journal keeps it (relay failure R138).
 - A Workspace server that still runs the right-click binding from before v4.0.1 opens ordinary paths only: a path an agent wrapped onto two lines needs the binding loaded, by reopening the Workspace on a new server or reloading its configuration.
 - Most right-click actions are tested as menu rows, not as actions; Open is the exception since v4.0.1.
+- Right-click Open on a bare `file://` address that ends within two columns of the pane's edge, with text on the next row, offers no Open: the two rows read as one address. A link is not affected, since its `)` ends the address ([wrapped-path-open](docs/decisions/wrapped-path-open.md)).
 - Rolling back from v4.0.1 to v4 is not promised for a relay that is running: v4 cannot reopen a relay saved by v4.0.1 (the other way round works).
 
 The relay's other known limitations are listed in [using the workspace](docs/workspace.md).

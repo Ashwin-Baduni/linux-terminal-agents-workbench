@@ -23,7 +23,7 @@ sha256 = "1eebd0846962d3f6cd07097d2c3fb95cd275b3210e9d8a21aaa3fd6bba642966"
 [[source]]
 path = "templates/memory/MEMORY.md"
 origin = "written"
-sha256 = "c01380816fc38a595a81cc98b66150824bba26402418f48ff59549e04effacf6"
+sha256 = "1d5dbaa1a61866b204a328261783a3fd1ce07ac0c008cb553dddf2f0ff522cc7"
 
 [[source]]
 path = "templates/memory/README.md"
@@ -38,7 +38,7 @@ sha256 = "aacb7b1f33de26c99e1170102d2ec68dbdc6293cd14543406565a86e6927c9e9"
 [[source]]
 path = "templates/memory/managed-block.md"
 origin = "written"
-sha256 = "70afe81bd5c96d9e6c9b8c75ccaf2b53e83e68c8d40b39fd9d7feb7b025ee28c"
+sha256 = "06127f0b4dc7f288f8bb64031d8466c1daa65faded739c7eeebe935fa7d271ca"
 
 [[source]]
 path = "templates/memory/projects/README.md"
@@ -288,7 +288,7 @@ sha256 = "13e919d546af826d90bb03e8a4fdc4392ad09f3f6791beaeb53458223b575db0"
 [[source]]
 path = "templates/memory/rules/README.md"
 origin = "written"
-sha256 = "a22d3bea34c7dd463ff5924e42f0afaec64b7580342d4f583674af6c5cae3db3"
+sha256 = "907379f2935492c2bacbdec007977cf5562f58a14b061aa61157c80ffd7fa09c"
 
 [[source]]
 path = "templates/memory/rules/debate-big-decisions.md"
@@ -353,7 +353,7 @@ sha256 = "fb0a2a1e1be623d148b160545f45840b5bb904cea4f18fea976c7b0a17322c51"
 [[source]]
 path = "templates/memory/rules/showing-results.md"
 origin = "written"
-sha256 = "a751a57f2d438ce8f402ee523eca5aada420c59c0a833d77308f749e157f23ba"
+sha256 = "38340a99d7598fec80c947ac1f6b4c1dd36c0bd40650ef01283ee11ff279bf32"
 
 [[source]]
 path = "templates/memory/rules/times-from-the-clock.md"

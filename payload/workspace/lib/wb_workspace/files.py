@@ -9,6 +9,7 @@ import re
 import shlex
 import subprocess
 import tempfile
+from urllib.parse import unquote_to_bytes
 
 from .system import option, run, SELF, spawn, STATE, tmux
 from .panes import new_pane, pane, panes
@@ -125,26 +126,116 @@ def _stretches(text, click, folder):
     return found
 
 
+# A local file:// address (decision: wrapped-path-open, the v4.0.7 update): the destination of a Markdown link an agent
+# wrote, shown unrendered in a relay tab or a printed file, or a bare address.
+ADDRESS_AFTER = ' \t\'"`(<[{'
+CLOSER = {'(': ')', '[': ']', '{': '}', '<': '>', '"': '"', "'": "'", '`': '`'}
+OPENER = {')': '(', ']': '[', '}': '{', '>': '<'}
+
+
+def _addresses(text):
+    """The file:// addresses in text, as (start, end, stop, file). One starts at the f of file://, at the text's start
+    or after a space, a quote or an opening bracket (so never inside profile:// or inside another address), and runs to
+    the first whitespace or to what closes the quote or bracket in front of it (stop). The sentence's punctuation and
+    an unmatched closing bracket after it are left out (end). file is what it names, decoded once, or None."""
+    found = []
+    for match in re.finditer('file://', text):
+        start = match.start()
+        if start and text[start - 1] not in ADDRESS_AFTER:
+            continue
+        closer = CLOSER.get(text[start - 1]) if start else None
+        stop = match.end()
+        while stop < len(text) and not text[stop].isspace() and text[stop] != closer:
+            stop += 1
+        end = stop
+        while end > match.end() and _trailing(text, start, end):
+            end -= 1
+        found.append((start, end, stop, _address_file(text[match.end():end])))
+    return found
+
+
+def _trailing(text, start, end):
+    """Whether the last character of text[start:end] belongs to the sentence, not the address: punctuation, a quote, or
+    a closing bracket the address did not open."""
+    last = text[end - 1]
+    if last in '.,;:!?"\'`':
+        return True
+    return last in OPENER and text.count(OPENER[last], start, end) < text.count(last, start, end)
+
+
+def _address_file(rest):
+    """The file an address names, from what follows file://: its path with each %XX decoded once (a + stays a +, and
+    no :line:column is read from it), or None for a host (file://server/...), an invalid escape or a control character."""
+    if not rest.startswith('/') or re.search('%(?![0-9A-Fa-f]{2})', rest):
+        return None
+    try:
+        name = unquote_to_bytes(rest).decode()
+    except UnicodeDecodeError:
+        return None
+    return None if any(ord(c) < 32 or ord(c) == 127 for c in name) else Path(name)
+
+
+def _existing(path):
+    try:
+        return path.resolve() if path.exists() else None
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def _address_target(lines, row, x, first, last):
+    """For a click inside a file:// address: [(file, None, None)] when the file it names exists, else [None]; nothing
+    else is tried for that click, since an address names exactly one file. [] for a click outside every address.
+    Rows joined with the clicked one are read with nothing between them first (an address holds no space, so a
+    complete joined address beats a fragment), then with a space (a row that ended at a word before an address); a
+    piece of an address that stops at such a joining space is a fragment and is left out."""
+    if first == last:
+        readings = [(lines[row], x, set())]
+    else:
+        parts = [_content(line)[1] for line in lines[first:last + 1]]
+        start = _content(lines[row])[0]
+        if not start <= x < start + len(parts[row - first]):
+            return []
+        readings = []
+        for glue in ('', ' '):
+            ends = [sum(len(t) + len(glue) for t in parts[:k + 1]) - len(glue) for k in range(len(parts))]
+            joints = set(ends[:-1]) if glue else set()
+            before = ends[row - first] - len(parts[row - first])
+            readings.append((glue.join(parts), before + x - start, joints))
+    covered = False
+    for text, click, joints in readings:
+        for begin, end, stop, file in _addresses(text):
+            if begin <= click < end and not (stop == end and stop in joints):
+                covered = True
+                found = _existing(file) if file else None
+                if found:
+                    return [(found, None, None)]
+    return [None] if covered else []
+
+
 def clicked_target(word, lines, row, x, width, folder):
     """The file a right-click points at, from the pane's lines around the clicked one (lines[row] is it, x its column):
     the clicked word alone, any stretch of the clicked line that covers the click (a path with spaces), or the same in
     the clicked line joined with up to JOIN_LINES lines above and below, across lines that reach the pane's right edge
     (an agent wraps a long path itself; tmux gives only the clicked line). Indents and gutters are left out. The longest
     reference that exists wins, so a wrapped path beats a folder that is only its beginning and a bare name that also
-    exists in the pane's folder. (path, line, column), or None when nothing there exists."""
+    exists in the pane's folder. The exception: a click inside a local file:// address gives the file it names or
+    nothing (decision: wrapped-path-open, the v4.0.7 update). (path, line, column), or None when nothing there exists."""
+    first = last = row
+    if 0 <= row < len(lines):
+        while first > max(0, row - JOIN_LINES) and _reaches_edge(lines[first - 1], width):
+            first -= 1
+        while last < min(len(lines) - 1, row + JOIN_LINES) and _reaches_edge(lines[last], width):
+            last += 1
+        address = _address_target(lines, row, x, first, last)
+        if address:
+            return address[0]
     found = []
     if word:
         path, line, column = parse_reference(word, folder)
         if path.exists():
             found.append((len(word.strip()), (path, line, column)))
     if 0 <= row < len(lines):
-        raw = lines[row]
-        found += _stretches(raw, x, folder)
-        first = last = row
-        while first > max(0, row - JOIN_LINES) and _reaches_edge(lines[first - 1], width):
-            first -= 1
-        while last < min(len(lines) - 1, row + JOIN_LINES) and _reaches_edge(lines[last], width):
-            last += 1
+        found += _stretches(lines[row], x, folder)
         if first != last:
             parts = [_content(line) for line in lines[first:last + 1]]
             start, text, _ = parts[row - first]

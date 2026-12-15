@@ -17,7 +17,7 @@
 - Agents stay visible and talkable; in a relay never start another agent, a terminal or a hidden helper. [rule](rules/visible-agents.md)
 - Every folder is private unless [repo-visibility.md](repo-visibility.md) lists it; add a folder there only after an explicit yes, never one that is private or undecided. Private work never goes to free or third-party model gateways or public places. The list limits those services, not the agents the person already uses for private work. [rule](rules/private-by-default.md)
 - Run `date` before writing a time; show times on the 24-hour clock (17:35). [rule](rules/times-from-the-clock.md)
-- Results: plain words first, every number with what it counts. A file made for the person: open it for them when it is ready, and give its full absolute path on its own line. [rule](rules/showing-results.md)
+- Results: plain words first, every number with what it counts. A file made for the person: open it when ready and, in your reply, give its full absolute path on its own line as a link: `[/full/path](file:///full/path)`. [rule](rules/showing-results.md)
 - A project's files stay inside its folder; big scratch goes there, not in `/tmp` or the top of the home. [rule](rules/project-files-stay-in-project.md)
 - Menus and dialogs: list every action first, one decision per step, a way back, nothing cut off. [rule](rules/menu-and-dialog-design.md)
 - Live relay tests use the smallest models at the lowest effort. [rule](rules/live-tests-smallest-models.md)

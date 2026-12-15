@@ -141,6 +141,24 @@ class Rules(unittest.TestCase):
         self.assertEqual((meta['name'], meta['metadata.type']), ('repo-visibility', 'feedback'))
 
 
+class ResultLinks(unittest.TestCase):
+    """A result's path, in a reply, is a Markdown link whose text is the full path (decision: result-paths-as-links):
+    the block line carries the whole example, since an agent reads that line alone, and the note carries its own."""
+    EXAMPLE = '`[/full/path](file:///full/path)`'
+
+    def test_the_block_line_holds_the_whole_example_and_links_the_rule(self):
+        line = next(line for line in block().splitlines() if line.startswith('- Results:'))
+        self.assertIn(self.EXAMPLE, line)
+        self.assertIn('in your reply', line)
+        self.assertTrue(line.endswith('[rule](rules/showing-results.md)'), line)
+
+    def test_the_note_holds_its_example_and_the_plain_path_where_nothing_renders(self):
+        note = (TEMPLATES / 'rules/showing-results.md').read_text()
+        self.assertIn('`[/srv/reports/summary.md](file:///srv/reports/summary.md)`', note)
+        self.assertIn('write the plain path', note)
+        self.assertIn('`%20`', note)
+
+
 class WithTheHelper(unittest.TestCase):
     """ai-memory link, run on the fresh index, adds its project line below the list and leaves the block whole."""
 

@@ -1,6 +1,23 @@
 # Verification record
 
-## Latest run — 2026-12-14, "Official release v4.0.6"
+## Latest run — 2026-12-16, "Official release v4.0.7"
+
+A result's path, in a reply, is a link, and right-click Open reads a local `file://` address (plan `.scratch/v4.0.7-plan-2.md`; decisions: result-paths-as-links, and wrapped-path-open, its v4.0.7 update). No relay file or text changed, so no paid trial. Offline tests only.
+
+**Offline.**
+- **The failing cases first, on the released code:** the new class `FileAddress` in `tests/workspace/test_open_path.py` was written first and run against v4.0.6's `files.py`: all 11 of its tests failed, 10 on an assertion and 1 with an error (28 failures counted by sub-case). A click on the address half of an unrendered link, a bare address, every wrapped address, every decoding case and the stored target gave no file; for a missing file the address opened a relative `file:/…` tree in the pane's folder; `file:///…/a.md today`, a wrapped `longname` and a link whose halves name two files gave no file for the address. Already right on the old code: the link's text half, an ordinary path beside a link, and the other "no target" cases (a missing file with a shorter folder or its name in the pane's folder, `profile://`, an address inside another, a host, an invalid escape, a control character).
+- **Checks:** `tools/ci/checks.py` four checks passed (boundaries 0 failures, ruff no findings); `scripts/check-colours.py` and `scripts/check-clock.py`: 502 files, clean.
+- **The narrow run** (`tests/run.py --changed`, through `agent-budget`): 9 suites, 25 suite scripts, 25 PASS; 625 passed, 0 failed, 2 skipped. The live wrapped-path test passed.
+- **The wide run, once** (`tests/run.py --changed --wide`): 22 suites, 74 suite scripts, 74 PASS; 1,944 passed, 0 failed, 0 errors, 13 failed as expected (the legacy four's known faults), 4 skipped. No safety problem.
+- **Two required skips**, both network checks that need `WORKBENCH_ONLINE=1`: `installer/test_installer.py` `AgentCLIs.test_the_official_installers_still_fit` and `agents/test_opencode.py` `Proxy.test_the_allow_list_is_read_again_for_every_connection`.
+- **The scans:** `scripts/check-public.py --history` with the private patterns: 512 files, 1,420 file versions, 44 commits, the 3 known problems of the old merge commit `3b113f3` and nothing else; `tests/memory/starter/starter_checks.py` with the same patterns: 0 findings.
+- **The memory starter:** the rules block is 4,091 bytes of 4,096; exactly the four edited templates' digests changed.
+- **The views deck:** the two diagrams' source lines moved to where the code is at `9b0dea5`, each span read against its label (one trimmed to its own function), pinned to `9b0dea5`, rendered again with the pinned Archify, then the deck rebuilt: 47 slides, 998,677 bytes (limit 1,000,000).
+- **A corrected count:** the v4.0.5 record said "four paid pair runs"; there were three, as its own lines say.
+
+**Installation:** the owner's machine is installed from this release before the commit, with no relay running.
+
+## Offline and live run — 2026-12-14, "Official release v4.0.6"
 
 A relay ends in one reply when it can, and never on silence; revision 2 of version 4's rules for new relays (plan `.scratch/v4.0.5-plan-2.md`, the v4.0.6 part; decision: relay-finish-v4-0-6). Offline tests, then three paid runs.
 
@@ -25,7 +42,7 @@ A relay ends in one reply when it can, and never on silence; revision 2 of versi
 
 ## Offline and live run — 2026-12-14, "Official release v4.0.5"
 
-The trial tool made honest about the pair's task and the relay's ending, and right-click Open freed from an old binding (plan `.scratch/v4.0.5-plan-2.md`, the v4.0.5 part; decisions: trials-haiku-only and wrapped-path-open, their v4.0.5 updates). Offline tests, then four paid pair runs.
+The trial tool made honest about the pair's task and the relay's ending, and right-click Open freed from an old binding (plan `.scratch/v4.0.5-plan-2.md`, the v4.0.5 part; decisions: trials-haiku-only and wrapped-path-open, their v4.0.5 updates). Offline tests, then three paid pair runs.
 
 **Offline.**
 - **The failing cases first, on the old code:** the checker passed `trial-pair-v4-153720` and `trial-pair-v4-001057` though no coder wrote the note; a stored "no file" stayed on a pane under the older binding.

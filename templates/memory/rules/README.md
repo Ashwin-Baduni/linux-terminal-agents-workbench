@@ -15,7 +15,7 @@ The rules every agent follows on this machine, whatever folder it starts in. `..
 | [visible-agents](visible-agents.md) | Every agent visible and talkable; a relay only copies messages between visible agents |
 | [private-by-default](private-by-default.md) | Private unless listed in `../repo-visibility.md`, which takes a folder only after an explicit yes; nothing private to third-party gateways or public places |
 | [times-from-the-clock](times-from-the-clock.md) | Run `date` before writing a time; the 24-hour clock everywhere |
-| [showing-results](showing-results.md) | Plain words first, numbers with what they count; a finished result is opened for the person and named by its full absolute path |
+| [showing-results](showing-results.md) | Plain words first, numbers with what they count; a finished result is opened for the person and named by its full absolute path, as a Markdown link in your reply |
 | [project-files-stay-in-project](project-files-stay-in-project.md) | A project's files stay in its folder; big scratch never in `/tmp` or the top of the home |
 | [menu-and-dialog-design](menu-and-dialog-design.md) | Any menu or dialog: every action listed first, one decision per step, a way back, nothing cut off |
 | [live-tests-smallest-models](live-tests-smallest-models.md) | Live relay tests use the smallest models at the lowest effort |

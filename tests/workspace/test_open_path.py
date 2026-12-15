@@ -4,6 +4,7 @@
 Run:  tests/run.py workspace          (under a second for this file; or run it directly)
       WORKSPACE_PY=<copy> to test another copy.
 """
+import json
 import os
 from pathlib import Path
 import shutil
@@ -264,6 +265,202 @@ class NewClick(unittest.TestCase):
                     mock.patch.object(self.cli, 'forget_click', forgot.append):
                 self.assertEqual(self.cli.main(None, lambda: Menu), 0)
             self.assertEqual(forgot, expect, argv)
+
+
+SEPARATORS = ' "\'()[]{}<>,;|`'   # the Workspace's word-separators (payload/workspace/tmux/workspace.conf)
+
+
+def mouse_word(line, x):
+    """The word tmux hands over for a click at column x: the text between the Workspace's separators."""
+    if not 0 <= x < len(line) or line[x] in SEPARATORS:
+        return ''
+    start, end = x, x + 1
+    while start > 0 and line[start - 1] not in SEPARATORS:
+        start -= 1
+    while end < len(line) and line[end] not in SEPARATORS:
+        end += 1
+    return line[start:end]
+
+
+class FileAddress(unittest.TestCase):
+    """A local file:// address, in a link shown unrendered (`[/p](file:///p)` in a relay tab or a printed file) or
+    bare: a right-click anywhere on it, its scheme included, opens the file it names, decoded once, or nothing; the
+    longest existing reference does not apply inside it (decision: wrapped-path-open, the v4.0.7 update). Through
+    clicked_target only, with the word tmux would really hand over."""
+    WIDE = 1000   # a pane wide enough that a one-line case never reaches the edge
+
+    def setUp(self):
+        self.w = load()
+        self.tmp = Path(tempfile.mkdtemp(prefix='open-address-'))   # no space: the basic cases need none
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.pane = self.tmp / 'pane'   # the pane's own folder: empty, so only an address can name the files here
+        self.pane.mkdir()
+        self.report = self.make('report-' + 'k' * 40 + '.md')
+
+    def make(self, name, text='x\n'):
+        path = self.tmp / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def at(self, lines, row, x, width=None):
+        lines = [lines] if isinstance(lines, str) else lines
+        return self.w.clicked_target(mouse_word(lines[row], x), lines, row, x, width or self.WIDE, str(self.pane))
+
+    def file(self, lines, row, x, width=None):
+        found = self.at(lines, row, x, width)
+        return found and found[0]
+
+    def address(self, path):
+        return 'file://' + str(path)
+
+    def test_a_an_unrendered_link_opens_from_either_half(self):
+        link = f'[{self.report}]({self.address(self.report)})'
+        line = 'Ready: ' + link
+        start = line.index('file://')
+        end = line.index(')', start)
+        for x in (start, (start + end) // 2, end - 1):        # the f of file, the middle, the last character
+            self.assertEqual(self.file(line, 0, x), self.report, x)
+        self.assertEqual(self.file(line, 0, line.index('[') + 3), self.report)   # the text half, as before
+
+    def test_b_a_bare_address(self):
+        for line in (self.address(self.report), f'See {self.address(self.report)}.', f'(see {self.address(self.report)})',
+                     f'({self.address(self.report)})'):
+            start = line.index('file://')
+            for x in (start, start + 12, start + len(self.address(self.report)) - 1):
+                self.assertEqual(self.file(line, 0, x), self.report, (line, x))
+
+    ROOM = 80   # a wrapped case's pane: 80 columns of text after a two-column indent
+
+    def wrap(self, text, room=ROOM, indent='  '):
+        """text as a pane of len(indent) + room columns shows it: cut at the edge, each row after the indent."""
+        return [indent + text[i:i + room] for i in range(0, len(text), room)], len(indent) + room
+
+    def sized(self, length):
+        """A file whose full path is length characters long, so a split falls where a case needs it whatever the
+        scratch folder's own length."""
+        name = length - len(str(self.tmp)) - 1 - len('.md')
+        self.assertGreater(name, 8, 'the scratch folder is too long for this case')
+        return self.make('w' * name + '.md')
+
+    def test_c_a_link_wrapped_over_three_rows(self):
+        path = self.sized(95)
+        text = f'[{path}]({self.address(path)})'
+        rows, width = self.wrap(text)
+        self.assertEqual(len(rows), 3)
+        address = text.index('file://')
+        self.assertLess(self.ROOM, address)                  # the first break falls in the text half,
+        self.assertLess(address + 7, 2 * self.ROOM)          # the second inside the address's path
+        clicks = [(r, x) for r in range(3) for x in (2, 3, len(rows[r]) - 2, len(rows[r]) - 1)]
+        clicks += [(1, 2 + address - self.ROOM), (1, 2 + address - self.ROOM + 4)]    # the f of file, its ://
+        for row, x in clicks:
+            if rows[row][x] in '[]()':
+                continue
+            with self.subTest(row=row, x=x):
+                self.assertEqual(self.file(rows + ['', '  Anything else?'], row, x, width), path)
+
+    def test_c_a_bare_address_wrapped_over_three_rows_on_both_sides_of_each_break(self):
+        path = self.sized(2 * self.ROOM - 10)
+        text = 'Saved as ' + ' ' * (self.ROOM - 9 - 3) + self.address(path)   # the first break: fil|e://
+        rows, width = self.wrap(text)
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(rows[0].endswith(' fil'), rows[0])
+        for row, x in ((0, width - 3), (0, width - 1), (1, 2), (1, width - 1), (2, 2), (2, len(rows[2]) - 1)):
+            with self.subTest(row=row, x=x):
+                self.assertEqual(self.file(rows, row, x, width), path)
+
+    def test_c_a_break_inside_an_escape(self):
+        spaced = self.make('space ' + 'q' * 30 + '.md')
+        text = 'file://' + str(self.tmp) + '/space%20' + 'q' * 30 + '.md'
+        cut = text.index('%20') + 2
+        rows, width = self.wrap(text, room=cut)
+        self.assertTrue(rows[0].endswith('%2'), rows)
+        for row in (0, 1):
+            self.assertEqual(self.file(rows, row, len(rows[row]) - 1, width), spaced, row)
+            self.assertEqual(self.file(rows, row, 2, width), spaced, row)
+
+    def test_d_decoded_exactly_once(self):
+        literal, spaced = self.make('a%20b'), self.make('a b')
+        plus, colon = self.make('a+b'), self.make('a:12')
+        self.make('a')
+        for name, expect in (('a%20b', spaced), ('a%2520b', literal), ('a+b', plus), ('a%3A12', colon)):
+            line = f'see file://{self.tmp}/{name} now'
+            with self.subTest(name=name):
+                self.assertEqual(self.at(line, 0, line.index('file://') + 2), (expect, None, None))
+
+    def test_e_no_target_and_no_exception(self):
+        (self.tmp / 'sub').mkdir()
+        self.make('pane/notes.md')
+        self.make('pane/file:/nowhere-at-all/notes.md')     # a relative file:/... tree in the pane's folder
+        self.make('a.md')
+        self.make('a%zz.md')
+        cases = [f'file://{self.tmp}/missing.md',
+                 f'file://{self.tmp}/sub/missing.md',        # a shorter folder exists
+                 'file:///nowhere-at-all/notes.md',          # its last name exists in the pane's folder; so does the tree
+                 f'profile://{self.tmp}/a.md',
+                 f'https://example.invalid/?next=file://{self.tmp}/a.md',
+                 f'file://server{self.tmp}/a.md',            # a host
+                 f'file://{self.tmp}/a%zz.md',               # an invalid escape
+                 f'file://{self.tmp}/a%0A.md']               # an escape that decodes to a control character
+        for address in cases:
+            for line in (address, f'[x]({address})'):
+                at = line.index(address)
+                for x in (at, at + len(address) - 1):
+                    with self.subTest(line=line, x=x):
+                        self.assertIsNone(self.at(line, 0, x))
+
+    def test_f_its_own_end(self):
+        a = self.make('a.md')
+        self.make('a.md today')
+        line = f'see file://{self.tmp}/a.md today'
+        self.assertEqual(self.file(line, 0, line.index('file://')), a)
+
+    def test_f_a_wrapped_address_is_joined_with_nothing_between(self):
+        joined = self.make('longname')
+        self.make('long name')
+        text = f'file://{self.tmp}/longname'
+        rows, width = self.wrap(text, room=text.index('name'))
+        for row in (0, 1):
+            self.assertEqual(self.file(rows, row, len(rows[row]) - 1, width), joined, row)
+
+    def test_f_each_half_opens_its_own_file_and_an_ordinary_path_beside_it_still_opens(self):
+        other = self.make('other.md')
+        third = self.make('third.md')
+        line = f'[{self.report}]({self.address(other)}) and {third}'
+        for x, expect in ((line.index('[') + 2, self.report), (line.index('file://') + 9, other),
+                          (line.rindex('third') + 1, third)):
+            with self.subTest(expect=expect.name):
+                self.assertEqual(self.file(line, 0, x), expect)
+
+    def test_g_the_stored_target_for_an_address(self):
+        files = sys.modules['wb_workspace.files']
+        line = f'  [{self.report}]({self.address(self.report)})'
+        x = line.index('file://') + 3
+        lines = ['  earlier'] + [line] + ['  later']
+        asked, stored = [], {}
+        values = {'@clicked': mouse_word(line, x), '@clicked_line': line, '@clicked_x': str(x), '@clicked_y': '1',
+                  'pane_width': str(self.WIDE), 'scroll_position': '0', 'history_size': '0',
+                  'pane_current_path': str(self.pane), '@clicked_target': ''}
+
+        class Done:
+            def __init__(self, stdout):
+                self.stdout, self.returncode = stdout, 0
+
+        def tmux(*args, check=True, **kwargs):
+            if args[0] == 'display-message':
+                return Done('\x1f'.join(values[f[2:-1]] for f in args[-1].split('\x1f')) + '\n')
+            asked.append(args)
+            return Done('\n'.join(lines))
+        saved = files.tmux, files.option
+        files.tmux, files.option = tmux, lambda target, name, value: stored.update({name: value})
+        self.addCleanup(lambda: (setattr(files, 'tmux', saved[0]), setattr(files, 'option', saved[1])))
+        self.assertEqual(files.read_click('%1')[0], self.report)
+        self.assertEqual(json.loads(stored['@clicked_target']), [str(self.report), None, None])
+        values['@clicked_target'] = stored['@clicked_target']        # the action reads what the menu stored
+        asked.clear()
+        self.assertEqual(files.read_click('%1')[0], self.report)
+        self.assertEqual(asked, [])
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
