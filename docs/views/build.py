@@ -2429,10 +2429,10 @@ class Deck:
                    ['step-agents-hover-main', 'workspaces-hover-new', 'answer-hover-main',
                     'live-step-agents', 'live-workspaces', 'live-answer'])
         self.slide('select', 'Chapter 4 · Dialogs and their colours',
-                   'The selected row is rose; a row under the pointer only greys',
-                   'The selected row is the one Enter picks: rose words and a rose bar. Down moves it. The pointer alone '
-                   'only lights a row faint grey, so it is never in doubt what Enter does. Click a live dialog, then '
-                   'press Up and Down.',
+                   'The selected row is lighter, with rose words; a row under the pointer only greys',
+                   'The selected row is the one Enter picks. The lighter fill marks it, and its plain words turn rose. '
+                   'Role names, times and ages keep their colours. Down moves it. Pointing at another row shades it '
+                   'faint grey, so it is never in doubt what Enter does. Click a live dialog, then press Up and Down.',
                    f'<div class="cols2">{self.live_shot("step-pairing-down", "Down pressed: the second row is selected")}'
                    f'{self.live_shot("step-agents-hover-row", "the pointer on a row")}</div>',
                    'Photo: Down pressed in a real step (menu.py pairing_menu), and the pointer on a row of another.'
@@ -3757,7 +3757,6 @@ def replica_look():
         found = re.match(r"set -g (menu-style|menu-selected-style|menu-border-style) '([^']*)'", line)
         if found:
             styles[found[1]] = dict(part.split('=', 1) for part in found[2].split(',') if '=' in part)
-    selected = prop('columnview > listview > row:selected', 'box-shadow')
     return {
         'bg': palette.BACKGROUND,
         'menu': {'bg': tmux_colour(styles['menu-style']['bg']), 'fg': tmux_colour(styles['menu-style']['fg']),
@@ -3771,7 +3770,6 @@ def replica_look():
                    'row_hover': prop('columnview > listview > row:hover', 'background-color'),
                    'row_sel_bg': prop('columnview > listview > row:selected', 'background-color'),
                    'row_sel_fg': prop('columnview > listview > row:selected', 'color'),
-                   'row_sel_bar': selected.split()[-1],
                    'button_bg': prop(button, 'background-color'),
                    'edges': {kind: css_colour(prop(f'{button}.tint-{kind}', 'border-color'))
                              for kind in palette.BUTTON_COLOURS},

@@ -3,10 +3,10 @@
 virtual display (an Xvfb of its own from support.virtual_display(), never the live screen; needs xvfb and xdotool,
 and skips without them).
 Run: tests/run.py palette (or run this file directly)."""
-import collections
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,6 +24,16 @@ SCREEN = (900, 600)
 _spec = importlib.util.spec_from_file_location('palette_for_listbox', HOME / '.local/share/workspace/palette.py')
 palette = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(palette)
+
+
+def pinned_chosen_fill():
+    """The chosen row's fill as manifests/standards-allowlist.toml pins the stylesheet's rule: the independent value
+    the photograph is checked against, so no colour is written in this test (decision: chosen-row-fill)."""
+    import tomllib
+    allow = tomllib.loads((support.REPO / 'manifests/standards-allowlist.toml').read_text())
+    entry = next(e for e in allow['colour'] if e['path'] == 'payload/workspace/dialog-theme/gtk-4.0/gtk.css')
+    line = next(l for l in entry['allow'] if l.startswith('columnview > listview > row:selected'))
+    return re.search(r'background-color:\s*([^;\s]+)', line)[1]
 
 
 def themed_env():
@@ -132,7 +142,7 @@ class Listbox(unittest.TestCase):
         self.assertEqual(found, {'Cancel': 'hold', 'Choose': 'go', 'Back': 'plain'})
 
     def test_the_chosen_row_reads_in_rose_and_the_others_in_white(self):
-        # The plain words of the chosen row are rose like its bar, as the standard and the README demos show. The
+        # The plain words of the chosen row are rose on its clearer fill, as the standard and the README demos show. The
         # stylesheet's rule for the message area's labels once outranked the row's colour and left them white
         # (photographs of the real dialogs, 2026-12-12); GTK's computed colour shows which rule won.
         spec = {'title': 'Pick', 'rows': [['a', 'First row'], ['b', 'Second row'], ['c', 'Third row']], 'ok': 'Choose'}
@@ -141,22 +151,39 @@ class Listbox(unittest.TestCase):
         self.assertEqual({colour for selected, colour in rows if not selected}, {palette.TEXT}, rows)
 
     @unittest.skipUnless(shutil.which('ffmpeg'), 'needs ffmpeg to photograph the virtual display')
-    def test_a_photograph_shows_the_chosen_rows_words_in_rose(self):
-        # The same on the screen itself: right of the chosen row's rose bar, its words are rose too.
-        spec = {'title': 'Pick', 'rows': [['a', 'Chosen words here'], ['b', 'Other']], 'ok': 'Choose'}
+    def test_a_photograph_shows_the_chosen_row_by_its_fill_and_rose_words_with_no_bar(self):
+        # The same on the screen itself (decision: chosen-row-fill): the chosen row is a broad band of the pinned fill,
+        # its plain words rose and its role word in the role's colour; no rose column stands at either inner margin
+        # of the band, where the bar was; the other row has no fill. The pointer stays parked off the dialog.
+        fill = palette.rgb(pinned_chosen_fill())
+        rose, role = palette.rgb(palette.ROLES['you']), palette.rgb(palette.ROLES['orchestrator'])
+        spec = {'title': 'Pick', 'ok': 'Choose',
+                'rows': [['a', palette.pango('Chosen words here · orchestrator')], ['b', 'Other plain words']]}
         _, frame = self.reported(spec, 'rows', photograph=True)
-        pixels = [tuple(frame[i:i + 3]) for i in range(0, len(frame), 3)]
-        rose = palette.rgb(palette.ROLES['you'])
-        points = [(n % SCREEN[0], n // SCREEN[0]) for n, pixel in enumerate(pixels)
-                  if sum(abs(a - b) for a, b in zip(pixel, rose)) <= 30]
-        self.assertTrue(points, 'no rose on the screen: the chosen row has no bar')
-        left = min(x for x, _ in points)
-        bar = [y for x, y in points if x <= left + 2]
-        words = [(x, y) for x, y in points if x > left + 5 and min(bar) <= y <= max(bar)]
-        ink = collections.Counter(pixels[y * SCREEN[0] + x] for x in range(left + 6, left + 240)
-                                  for y in range(min(bar), max(bar) + 1) if sum(pixels[y * SCREEN[0] + x]) > 450)
-        shown = '#%02x%02x%02x' % ink.most_common(1)[0][0] if ink else 'nothing'
-        self.assertGreater(len(words), 30, f'the chosen row\'s words are drawn mostly in {shown}, not rose')
+        width = SCREEN[0]
+
+        def at(x, y):
+            return tuple(frame[(y * width + x) * 3:(y * width + x) * 3 + 3])
+
+        def near(pixel, colour, tolerance):
+            return sum(abs(a - b) for a, b in zip(pixel, colour)) <= tolerance
+
+        band = [y for y in range(SCREEN[1]) if sum(near(at(x, y), fill, 3) for x in range(width)) >= 200]
+        self.assertTrue(band, 'no broad band of the pinned fill: the chosen row does not have the clearer fill')
+        top, bottom = min(band), max(band)
+        self.assertEqual(band, list(range(top, bottom + 1)), 'the fill is not one band')
+        self.assertTrue(20 <= bottom - top + 1 <= 64, f'a band {bottom - top + 1} pixels high is not one row')
+        xs = [x for x in range(width) if near(at(x, top + (bottom - top) // 2), fill, 3)]
+        left, right = min(xs), max(xs)
+        margins = [(x, y) for y in band for x in [*range(left - 4, left + 5), *range(right - 4, right + 5)]
+                   if near(at(x, y), rose, 60)]
+        self.assertEqual(margins, [], 'a rose column at an inner margin of the chosen row: the bar is back')
+        inside = [at(x, y) for y in band for x in range(left + 6, right - 5)]
+        self.assertGreater(sum(near(pixel, rose, 30) for pixel in inside), 30, "the chosen row's words are not rose")
+        self.assertGreater(sum(near(pixel, role, 30) for pixel in inside), 10, 'the role word lost its colour')
+        below = range(bottom + 1, min(SCREEN[1], bottom + 41))
+        self.assertLess(max(sum(near(at(x, y), fill, 3) for x in range(width)) for y in below), 50,
+                        'the other row has the fill too')
 
     def test_a_question_answers_with_its_two_buttons(self):
         spec = {'title': '', 'text': 'End this relay?', 'ok': 'Unpair', 'cancel': 'Keep the relay'}

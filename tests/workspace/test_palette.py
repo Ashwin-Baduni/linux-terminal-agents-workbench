@@ -9,6 +9,7 @@ import re
 import stat
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -160,6 +161,15 @@ def css_rules(text):
     return rules
 
 
+def pinned_chosen_row():
+    """The chosen row's rule as manifests/standards-allowlist.toml pins it: the value the stylesheet's fill is checked
+    against, kept apart from the stylesheet so a test never carries a colour of its own (decision: chosen-row-fill)."""
+    allow = tomllib.loads((support.REPO / 'manifests/standards-allowlist.toml').read_text())
+    entry = next(e for e in allow['colour'] if e['path'] == 'payload/workspace/dialog-theme/gtk-4.0/gtk.css')
+    line = next(l for l in entry['allow'] if l.startswith('columnview > listview > row:selected'))
+    return css_rules(line)['columnview > listview > row:selected']
+
+
 def tmux_style(value):
     return dict(part.split('=', 1) for part in value.split(',') if '=' in part)
 
@@ -201,9 +211,20 @@ class CopiesMeanTheSame(unittest.TestCase):
                          (palette.ROLES['you'], palette.ROLES['you'], palette.PROBLEM, palette.EDGE, palette.BACKGROUND,
                           palette.TEXT))
         self.assertEqual((window['background-color'], window['color']), (palette.BACKGROUND, palette.TEXT))
+        # The chosen row (decision: chosen-row-fill): the pinned clearer fill and rose words; no bar, and box-shadow
+        # written out as none so no shadow of the theme underneath comes through. Outlines, the keyboard's own focus
+        # ring, are left alone.
         chosen = rules['columnview > listview > row:selected']
         self.assertEqual(chosen['color'], palette.ROLES['you'])
-        self.assertIn(palette.ROLES['you'], chosen['box-shadow'])   # The chosen row's bar.
+        self.assertEqual(chosen.get('box-shadow'), 'none')
+        self.assertEqual(chosen['background-color'], pinned_chosen_row()['background-color'])
+        self.assertEqual(chosen, pinned_chosen_row())
+        self.assertNotIn('outline', chosen)
+        self.assertNotEqual(chosen['background-color'].lower(),
+                            rules['columnview > listview > row:hover']['background-color'].lower())
+        rows = {selector: rule for selector, rule in rules.items() if 'columnview > listview > row' in selector}
+        self.assertEqual({selector: rule['box-shadow'] for selector, rule in rows.items()
+                          if rule.get('box-shadow', 'none') != 'none'}, {})   # no bar on any dialog list row
         self.assertEqual(rules['columnview > listview > row']['color'], palette.TEXT)
         self.assertEqual(rules['window.messagedialog .message-area box > label']['color'], palette.SIDE)  # Explanations.
 

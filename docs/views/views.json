@@ -5,8 +5,8 @@
  "seconds": {
   "texts": 0.5,
   "tmux": 15.8,
-  "dialogs": 44.0,
-  "total": 61.9
+  "dialogs": 45.4,
+  "total": 63.2
  },
  "slides": [
   {
@@ -131,7 +131,7 @@
    "number": 12,
    "id": "select",
    "kicker": "Chapter 4 · Dialogs and their colours",
-   "headline": "The selected row is rose; a row under the pointer only greys",
+   "headline": "The selected row is lighter, with rose words; a row under the pointer only greys",
    "views": [
     "step-pairing-down",
     "step-agents-hover-row",
@@ -1298,9 +1298,9 @@
  },
  "inputs": {
   "builder": {
-   "docs/views/build.py": "3b59fce039c35ad7",
+   "docs/views/build.py": "3cb3d5244962ffb6",
    "docs/views/deck_arch.py": "a5d90c4dd1d8848c",
-   "docs/views/deck_explorer.py": "8bfb3d4e69e9075e",
+   "docs/views/deck_explorer.py": "b189573d4aa248bb",
    "docs/views/deck_v4.py": "39a00e42a490dbd7"
   },
   "palette": {
@@ -1339,7 +1339,7 @@
   },
   "dialogs": {
    "payload/workspace/listbox.py": "0969723f5c4af65b",
-   "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "052e9fe6783611f7",
+   "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "d41c2916339bea14",
    "tests/support.py": "0d7f70f32fe0776c"
   },
   "relay": {
@@ -1352,7 +1352,7 @@
    "payload/agents/lib/wb_relay/models.py": "f6e0f9760d3c7e85",
    "payload/agents/lib/wb_relay/panes.py": "4481c05853d443c8",
    "payload/agents/lib/wb_relay/pickers.py": "a00ec0c23e89f054",
-   "payload/agents/lib/wb_relay/release.py": "fb62a301a01f1182",
+   "payload/agents/lib/wb_relay/release.py": "5d3070917db1d277",
    "payload/agents/lib/wb_relay/selection.py": "78e4671e544b639c",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
    "payload/agents/lib/wb_relay/shutdown.py": "e79081cd0d1c4bfb",
@@ -4949,9 +4949,8 @@
      "side": "#9698a8",
      "edge": "#2f2f2f",
      "row_hover": "#121212",
-     "row_sel_bg": "#1c1c1c",
+     "row_sel_bg": "#2a2a2a",
      "row_sel_fg": "#ff91c8",
-     "row_sel_bar": "#ff91c8",
      "button_bg": "#0e0e0e",
      "edges": {
       "go": "rgba(137,180,250,0.42)",
@@ -5342,6 +5341,6 @@
    ]
   }
  },
- "bytes": 995763,
- "html_sha256": "38f97e3f205702275dbec834ce842669ae6a900b7c1f82d832b14bfa35a89ef1"
+ "bytes": 994467,
+ "html_sha256": "b87bf529ad6220119eebbeba1f6268145701efb140837795a65a84c24d924647"
 }

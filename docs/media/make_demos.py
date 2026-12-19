@@ -196,8 +196,8 @@ def dialog(title, trail, rows, chosen):
     for number, text in enumerate(rows):
         row = top + 2 + 36 * number
         if text == chosen:
-            out.append(f'<rect x="{x + 26}" y="{row}" width="{w - 52}" height="32" fill="#1c1c1c"/>'
-                       f'<rect x="{x + 26}" y="{row}" width="3" height="32" fill="{ROSE}"/>')
+            # The chosen row: the stylesheet's clearer fill, no bar (decision: chosen-row-fill).
+            out.append(f'<rect x="{x + 26}" y="{row}" width="{w - 52}" height="32" fill="#2a2a2a"/>')
         out.append(sans(x + 40, row + 21, text, colour=ROSE if text == chosen else WHITE, size=14))
     out.append(buttons(x + 24, top + 18 + list_h, w - 48, ('Cancel', 'Choose', 'Back')))
     return '\n'.join(out)
@@ -267,8 +267,8 @@ def workspaces_frame(selected):
         top = 100 + 36 * number
         lit = number == selected
         if lit:
-            out.append(f'<rect x="26" y="{top}" width="708" height="32" fill="#1c1c1c"/>'
-                       f'<rect x="26" y="{top}" width="3" height="32" fill="{ROSE}"/>')
+            # The chosen row: the stylesheet's clearer fill, no bar (decision: chosen-row-fill).
+            out.append(f'<rect x="26" y="{top}" width="708" height="32" fill="#2a2a2a"/>')
         plain = ROSE if lit else WHITE  # A selected row's plain words turn rose; coloured cells keep their colour.
         out.append(sans(40, top + 21, name, colour=plain, size=14))
         out.append(sans_spans(330, top + 21, [(t, plain if c == WHITE else c) for t, c in last], size=14))

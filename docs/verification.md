@@ -1,5 +1,52 @@
 # Verification record
 
+## Offline run — 2026-12-20, "Official release v4.1.4"
+
+The chosen row of a list dialog: a clearer fill and no bar (decision: chosen-row-fill). No agent-facing text and no protocol changed, so no small Haiku trials were due.
+
+**Failing first.** The new tests were run with the stylesheet swapped for v4.1.3's (the bar) and for one with the bar gone and the old fill:
+- the stylesheet test, the photograph test and the drawings test each failed on both and passed on the candidate;
+- with the new fill and the bar put back, the photograph test found rose at the row's inner margin;
+- the replica test's three checks (the chosen row's rule, no outline on a guided dialog row, no recorded bar) each fail on v4.1.3's deck.
+
+**The look is the picture chosen.** The shipped dialogs were photographed the way the choices had been, on the views build's private virtual screen. Three photographs (the agents list with the pointer on a row, a step after Down, the Workspaces list) equal the chosen picture pixel for pixel, at the original sizes: 0 differing pixels each. The renderer had not changed, so no second comparison was needed.
+
+**States the pictures did not cover**, read from the screen on a private virtual display:
+- the chosen row keeps its fill under the pointer;
+- with the pointer on another row, that row greys and the chosen row keeps its fill;
+- Tab moves GTK's focus through the rows and then to each button. Each button shows its own mark, and Enter does that button's action: Cancel cancels, Choose returns the chosen row, Back returns Back.
+- a real zenity list, from the Workspace's own list with the own dialog out of reach, shows the same fill, rose words and no rose at either inner margin.
+
+**Contrast against the new fill:**
+
+| Colour | Contrast |
+|---|---|
+| rose | 6.93 to 1 |
+| orchestrator | 7.07 to 1 |
+| researcher | 10.59 to 1 |
+| auditor | 8.82 to 1 |
+| coder and older ages | 7.70 to 1 |
+| recent ages | 9.65 to 1 |
+| times | 6.82 to 1 |
+| the grey of particulars | 5.03 to 1 |
+
+The fill against the hover grey is 1.31 to 1, where the old fill was 1.10 to 1.
+
+**The wide selection, once** (`tests/run.py --changed --wide`, against `996b975`: 22 changed files, 22 suites), through `agent-budget run`, with no display: 76 suite scripts, 75 passed and 1 skipped (`agent-budget`'s own, while other jobs ran); 1,873 tests passed, 0 failed, 0 errors, 13 known relay faults failed as expected, 4 skipped. The records were written afterwards, and the suites that read them were rerun.
+
+**Checks:** `tools/ci/checks.py` passed (map, manifests, boundaries, lint); the colour and clock checks found nothing in 537 files; `scripts/check-public.py --history` with the private patterns: 547 files, 1,726 file versions, 51 commits, the 3 known problems of the old merge commit `3b113f3` and nothing else; the memory starter check: 0 findings.
+
+**The deck** is 994,467 bytes, 48 slides: 5,533 bytes under its limit. The README's two drawings with dialog frames changed in their 4 and 5 frames only.
+
+**Browsers** (`tests/views/browser_check.py`, Playwright 1.63.0, headless): Firefox 155.0 and Chromium 153 each passed all 231 checks, with 0 failures and nothing skipped. The new checks look inside each guided step's hold, three of them on a row already chosen. They also check the clicked row's fill under the pointer and after a key.
+
+**The install beside two running relays** (2026-12-20, 02:41): the owner's relay of four on v4.1.1 and a relay of three on v4.1.3.
+- **Before:** `./install.sh --check` listed 82 changes: a new library generation `gen-44c1ed4eb421f07f` (74 files, 1 changed: the release label) with `lib/current` switching to it, and the shared `gtk.css`. It named `gen-72179a18f3cb73dd` as held by the relay of four and `gen-2394eacaf33c2a04` as held by the relay of three, and said: "2 relay(s) running, each on its own release; this installation changes only the library's new generation and the default for new relays, so it goes ahead." Nothing was forced.
+- **After:** `--check` found everything in place, with six generations: the new one in use for new relays, the two held ones, and three older ones kept.
+- **The two relays:** each kept the same relay process and its pin, and each answered `agent-pair status` "running" on its own release (v4.1.1 and v4.1.3). The stylesheet is shared, so a dialog opened from now on shows the new row in every relay.
+
+**Not shown live:** the new row was seen only on virtual screens, not on the real desktop.
+
 ## Offline run — 2026-12-20, "Official release v4.1.3"
 
 What a newcomer sees is true, readable and plain (plan `.scratch/v4.1.3-plan-2.md`; decision: plain-and-true-views). No agent-facing text and no protocol changed, so no small Haiku trials were due.
@@ -28,6 +75,8 @@ The deck was rebuilt, and the failed suites were rerun by name (`selection legac
 - **The two relays:** each kept the same relay process, each answered `agent-pair status` "running … on release v4.1.1", and each config was still pinned to `gen-72179a18f3cb73dd`. The Workspace's menu and answer box are shared, so both relays now get the new answer box from the strip.
 
 **Not shown live:** the new answer box, the dialogs' words and the release line were seen only on a virtual screen, not on the real desktop. A relay pinned to an older release keeps its old `agent-pair action` box.
+
+**Correction (added with v4.1.4).** The first wide run's four failed scripts were two scripts that met trapped `zenity --error` calls (one call in `relay/selection/test_selection.py`, four in `relay/selection/test_views.py`), the legacy test in `relay/legacy_split/test_legacy_fixes.py`, and the deck's check in `views/test_views.py`. The line above says three scripts met the trapped calls; it was two.
 
 ## Offline and live run — 2026-12-19, "Official release v4.1.2"
 

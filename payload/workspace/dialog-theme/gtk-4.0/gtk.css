@@ -42,7 +42,8 @@ window.messagedialog .message-area box > label.field-name { color: #e4e4e4; }
 /* A message's sentence in the own dialog (a note, an error, a yes/no question): white, like zenity's beside its icon. */
 window.messagedialog .message-area box > label.message-words { color: #e4e4e4; }
 
-/* Lists: no grey slab, roomy bold rows; the chosen row in rose with a 3px rose bar, as in the clipboard list. */
+/* Lists: no grey slab, roomy bold rows; the chosen row in a clearer fill with rose words, no bar
+   (decision: chosen-row-fill). */
 columnview, columnview > listview, scrolledwindow { background-color: #000000; }
 columnview { border: 1px solid #2f2f2f; border-radius: 10px; }
 /* No column titles: zenity's --hide-header leaves an empty title row (zenity 4.2), and these lists read fine
@@ -55,13 +56,16 @@ columnview > header > button sort-indicator {
 columnview > header > button > box > label { font-size: 1px; line-height: 0.1; color: transparent; }
 columnview > header > button > box > sort-indicator, columnview > header > button sort-indicator { -gtk-icon-size: 1px; }
 columnview > listview > row { color: #e4e4e4; border-radius: 0; }
-/* A row's words take the row's colour, so the chosen row's words turn rose with its bar. The list sits inside the
+/* A row's words take the row's colour, so the chosen row's words turn rose on its fill. The list sits inside the
    message area, whose label rule above is more specific than a plain "columnview label": this rule must outrank it.
    Rows only: the folded title row keeps its transparent label. */
 window.messagedialog .message-area columnview > listview > row label { color: inherit; }
 columnview > listview > row > cell { padding: 7px 12px; }
 columnview > listview > row:hover { background-color: #121212; }
-columnview > listview > row:selected { background-color: #1c1c1c; color: #ff91c8; box-shadow: inset 3px 0 #ff91c8; }
+/* The chosen row: the clearer fill and rose words mark it. box-shadow is written out as none, so no shadow of the theme
+   underneath comes through; outlines are left alone, so GTK's own keyboard focus ring still shows (decision:
+   chosen-row-fill). Coming last, it wins over the hover on a row that is both. */
+columnview > listview > row:selected { background-color: #2a2a2a; color: #ff91c8; box-shadow: none; }
 columnview:focus:focus-visible { outline: none; }
 scrolledwindow undershoot { background: none; box-shadow: none; }
 

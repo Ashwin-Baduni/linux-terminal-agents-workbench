@@ -575,8 +575,14 @@ class Deck(unittest.TestCase):
         css = re.search(r'<style>(.*?)</style>', self.page, re.S)[1]
         self.assertRegex(css, r'\.xm \.row:not\(\.dim\):hover,\.xm \.row\.pulse\{background:[^;]+;color:'
                          + re.escape(rose) + ';')
-        self.assertRegex(css, r'\.xd \.xl \.row\.sel\{background:[^;]+;color:' + re.escape(rose)
-                         + r';box-shadow:inset 3px 0 ' + re.escape(rose) + r'\}')
+        # The chosen row of a dialog (decision: chosen-row-fill): the stylesheet's own fill and rose, no bar; a guided
+        # click on a dialog row draws no mark (the row is already the chosen one, and the note says it).
+        sheet = (REPO / 'payload/workspace/dialog-theme/gtk-4.0/gtk.css').read_text()
+        fill = re.search(r'columnview > listview > row:selected \{[^}]*background-color:\s*([^;\s]+)', sheet)[1]
+        self.assertRegex(css, r'\.xd \.xl \.row\.sel\{background:' + re.escape(fill) + ';color:' + re.escape(rose)
+                         + r'\}')
+        self.assertNotRegex(css, r'\.xd[^{}]*\.row\.pulse')
+        self.assertNotRegex(css, r'\.xd \.xl \.row[^{}]*\{[^}]*(box-shadow|outline)')
         self.assertRegex(css, r'\.xd \.xb button:hover\{background:[^;]+;border-color:' + re.escape(rose) + ';color:'
                          + re.escape(rose) + r'\}')
         hover = re.search(r'\.xd \.xl \.row:hover\{background:([^;}]+)\}', css)[1]
@@ -584,6 +590,8 @@ class Deck(unittest.TestCase):
         look = self.record['facts']['explorer']['look']
         self.assertEqual(look['menu']['sel_fg'], rose)
         self.assertEqual(look['dialog']['row_sel_fg'], rose)
+        self.assertEqual(look['dialog']['row_sel_bg'], fill)
+        self.assertNotIn('row_sel_bar', look['dialog'])
         self.assertEqual(look['dialog']['hover'], rose)
 
     def test_handoff_and_result_appear_only_in_the_four(self):

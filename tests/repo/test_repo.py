@@ -305,6 +305,47 @@ class Publication(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+
+class ChosenRowDrawings(unittest.TestCase):
+    """The README's drawn dialogs show the chosen row as the stylesheet draws it (decision: chosen-row-fill): the
+    stylesheet's fill behind the row, no rose bar beside it, its plain words rose and its role, time and age words in
+    their own colours. Here, in the suite that always runs, because a change to the drawings alone selects no other."""
+
+    @staticmethod
+    def frames(name):
+        import re
+        text = (REPO / 'docs/media' / name).read_text()
+        return [body for _, body in re.findall(r'<g class="f(\d+)">(.*?)</g>', text, re.S)
+                if re.search(r'<rect [^>]*rx="10" fill="none"', body)]   # a dialog frame: its list's outline
+
+    def test_every_drawn_dialog_frame_shows_the_stylesheets_chosen_row(self):
+        import re
+        sys.path.insert(0, str(REPO / 'payload/workspace'))
+        import palette
+        sheet = (REPO / 'payload/workspace/dialog-theme/gtk-4.0/gtk.css').read_text()
+        fill = re.search(r'columnview > listview > row:selected \{[^}]*background-color:\s*([^;\s]+)', sheet)[1]
+        rose, plain = palette.ROLES['you'].lower(), palette.TEXT.lower()
+        counted, others = {}, set()
+        for name in ('workspace.svg', 'workspaces.svg'):
+            frames = self.frames(name)
+            counted[name] = len(frames)
+            for number, body in enumerate(frames):
+                with self.subTest(drawing=name, frame=number):
+                    rows = re.findall(r'<rect x="([\d.]+)" y="(\d+)" width="([\d.]+)" height="32"[^>]*fill="([^"]+)"', body)
+                    self.assertEqual(len(rows), 1, 'one chosen row per dialog frame')
+                    x, top, width, colour = rows[0]
+                    self.assertEqual(colour.lower(), fill.lower(), "the chosen row's fill is not the stylesheet's")
+                    self.assertNotRegex(body, r'<rect [^>]*width="3"[^>]*/>', 'a bar beside the chosen row')
+                    self.assertNotRegex(body, r'<rect [^>]*fill="' + re.escape(palette.ROLES['you']) + '"',
+                                        'a rose rectangle in a dialog frame')
+                    words = re.findall(r'<text [^>]*y="' + str(int(top) + 21) + r'"[^>]*>.*?</text>', body, re.S)
+                    colours = {c.lower() for w in words for c in re.findall(r'fill="([^"]+)"', w)}
+                    self.assertIn(rose, colours, "the chosen row's plain words are not rose")
+                    self.assertNotIn(plain, colours, 'a plain word of the chosen row stayed white')
+                    others |= colours - {rose}
+        self.assertEqual(counted, {'workspace.svg': 4, 'workspaces.svg': 5})
+        self.assertTrue(others, 'no role, time or age colour kept in a chosen row')
+
 MANIFEST_TARGETS = {entry.target: entry.component for entry in MANIFEST.entries}
 
 if __name__ == '__main__':

@@ -8,12 +8,13 @@ run it by hand after a build, with no screen:
 
 It checks Back, Next, the arrow keys and the slide number in the address; the menu explorer's places, rows, keys,
 Back and path; both pairing walks; each live dialog of chapter 4 (a button rose under the pointer, a row grey under it,
-a click and Up and Down moving the rose row, Enter and Choose opening the explorer, the Live / Photo switch, a
-drop-down); each live menu (a row rose under the pointer or the keys, a click opening the explorer or saying what it
+a click and Up and Down moving the rose row, the chosen fill under the pointer and after a key, Enter and Choose
+opening the explorer, the Live / Photo switch, a drop-down); each live menu (a row rose under the pointer or the keys, a click opening the explorer or saying what it
 runs); the relay's tab strip (a click, Left and Right); Space on a button; Read closer on a terminal picture at 390, 759
 and 761 pixels; Read messages in each animation, with motion and reduced; a swipe, and a touch inside a picture, with a
 second finger or after a cancel that does not turn the slide; the layout at 1440x900 and 390x844 (nothing wider than
-the screen) and print. The four-agent walk is checked step by step against its own photographs and team, and a detour
+the screen) and print. The four-agent walk is checked step by step against its own photographs and team, inside each
+guided step's hold (the guided dialog row is the chosen one, named in the note, with no line around it), and a detour
 by hand to three agents shows none of them. Colours are the ones views.json recorded from the menu and dialog styles, and rose is
 palette.py's. Prints one line per check, PASS, FAIL or SKIP (with why), and exits 1 on any FAIL."""
 import argparse
@@ -168,13 +169,35 @@ FOUR_TEAM = ('Orchestrator: Agent 1 · Claude', 'Researcher: Agent 2 · Codex', 
              'Coder: Agent 4 · Codex')
 
 
+def hold(page, xp, n, run):
+    """Inside a guided step's 650 ms hold (decision: chosen-row-fill). The first list, a tmux menu, lights its row; in
+    a dialog the guided row is the chosen one, drawn with the stylesheet's fill and no line around it, and the note
+    names it in words. The four walk picks the second row once and then rows already chosen; Next keeps the focus."""
+    on_next = xp.locator('.xnext').evaluate('e => document.activeElement === e')
+    if xp.locator('.xstage .xm').count():
+        run.check(f'the four walk, Next {n + 1}: inside the hold the first list lights the guided row',
+                  xp.locator('.xstage .xm .row.pulse').count() == 1 and on_next)
+        return
+    chosen = xp.locator('.xstage .xl .row.sel')
+    words = chosen.inner_text() if chosen.count() == 1 else ''
+    note = xp.locator('.xnote').inner_text()
+    plain = chosen.count() == 1 and same(style(chosen, 'backgroundColor'), LOOK['dialog']['row_sel_bg']) and \
+        style(chosen, 'outlineStyle') == 'none' and style(chosen, 'boxShadow') == 'none'
+    run.check(f'the four walk, Next {n + 1}: inside the hold the guided row is the chosen one, said in the note, '
+              'with no line around it', plain and note == f'Choosing {words}' and on_next
+              and xp.locator('.xstage .xl .row.pulse').count() == 0, f'{note!r} / {words!r}')
+
+
 def walks(page, url, run):
     for sid, picks in (('pair-path', 4), ('four-path', 5)):
         go(page, url, sid)
         xp = page.locator(f'#{sid} .xp')
         for n in range(picks):
             xp.locator('.xnext').click()
-            page.wait_for_timeout(800)
+            page.wait_for_timeout(200)
+            if sid == 'four-path':
+                hold(page, xp, n, run)
+            page.wait_for_timeout(600)
             if sid == 'four-path' and n < len(FOUR_WALK):
                 title, photo = FOUR_WALK[n]
                 run.check(f'the four walk, Next {n + 1}: {title} beside its own photograph',
@@ -243,10 +266,17 @@ def live_dialogs(page, url, run):
                 other.click()
                 run.check(f'{name}: a click makes that row the rose one', 'sel' in other.get_attribute('class')
                           and same(style(other, 'color'), rose) and box.locator('.xl .row.sel').count() == 1)
+                run.check(f'{name}: the clicked row keeps the chosen fill while the pointer rests on it',
+                          same(style(other, 'backgroundColor'), LOOK['dialog']['row_sel_bg']))
                 box.focus()
                 first = box.locator('.xl .row.sel').inner_text()
                 page.keyboard.press('ArrowDown')
                 moved = box.locator('.xl .row.sel').inner_text()
+                if moved != first:
+                    run.check(f'{name}: after a key moves it, the chosen row has the fill and the row under the '
+                              'pointer greys', same(style(box.locator('.xl .row.sel'), 'backgroundColor'),
+                                                    LOOK['dialog']['row_sel_bg'])
+                              and same(style(other, 'backgroundColor'), grey))
                 page.keyboard.press('ArrowUp')
                 back = box.locator('.xl .row.sel').inner_text()
                 run.check(f'{name}: Down and Up move the rose row and not the slide',

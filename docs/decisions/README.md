@@ -74,6 +74,7 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 | [no-palette-fallback-copies](no-palette-fallback-copies.md) | Code that can import the palette keeps no fallback copy of it; a tool that runs without it prints plain text. | accepted |
 | [role-catalogue](role-catalogue.md) | One role catalogue (`payload/shared/roles.toml`) names every role; the palette builds its role words from it. | accepted |
 | [views-deck-generated](views-deck-generated.md) | The views deck (`docs/views`) is captured or rendered from the code, never drawn; `build.py --check` fails when it differs. | accepted |
+| [chosen-row-fill](chosen-row-fill.md) | The chosen row of a list dialog is marked by a clearer fill and rose words, with no bar; GTK's own keyboard focus ring stays; only the dialogs' list rows change. | accepted |
 
 ### The Workspace
 

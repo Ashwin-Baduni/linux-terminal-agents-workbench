@@ -19,7 +19,7 @@ text{font-weight:700;white-space:pre}
 <text x="24" y="62" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13"><tspan fill="#9698a8">Open brings a workspace back as </tspan><tspan fill="#ff91c8">you</tspan><tspan fill="#9698a8"> left it: the same panes, agents and conversations.</tspan></text>
 <text x="24" y="80" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13"><tspan fill="#9698a8">Closing its window saves it.</tspan></text>
 <rect x="24.5" y="98.5" width="711" height="180" rx="10" fill="none" stroke="#2f2f2f"/>
-<rect x="26" y="100" width="708" height="32" fill="#1c1c1c"/><rect x="26" y="100" width="3" height="32" fill="#ff91c8"/>
+<rect x="26" y="100" width="708" height="32" fill="#2a2a2a"/>
 <text x="40" y="121" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#ff91c8">demo-site</text>
 <text x="330" y="121" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14"><tspan fill="#89b4fa">Active</tspan><tspan fill="#ff91c8"> · Workspace 2</tspan></text>
 <text x="560" y="121" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#ff91c8">~/projects</text>
@@ -43,7 +43,7 @@ text{font-weight:700;white-space:pre}
 <text x="40" y="121" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#e4e4e4">demo-site</text>
 <text x="330" y="121" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14"><tspan fill="#89b4fa">Active</tspan><tspan fill="#e4e4e4"> · Workspace 2</tspan></text>
 <text x="560" y="121" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#e4e4e4">~/projects</text>
-<rect x="26" y="136" width="708" height="32" fill="#1c1c1c"/><rect x="26" y="136" width="3" height="32" fill="#ff91c8"/>
+<rect x="26" y="136" width="708" height="32" fill="#2a2a2a"/>
 <text x="40" y="157" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#ff91c8">notes</text>
 <text x="330" y="157" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14"><tspan fill="#89b4fa">Active</tspan><tspan fill="#ff91c8"> · Workspace 1</tspan></text>
 <text x="560" y="157" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#ff91c8">~/projects</text>
@@ -67,7 +67,7 @@ text{font-weight:700;white-space:pre}
 <text x="40" y="157" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#e4e4e4">notes</text>
 <text x="330" y="157" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14"><tspan fill="#89b4fa">Active</tspan><tspan fill="#e4e4e4"> · Workspace 1</tspan></text>
 <text x="560" y="157" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#e4e4e4">~/projects</text>
-<rect x="26" y="172" width="708" height="32" fill="#1c1c1c"/><rect x="26" y="172" width="3" height="32" fill="#ff91c8"/>
+<rect x="26" y="172" width="708" height="32" fill="#2a2a2a"/>
 <text x="40" y="193" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#ff91c8">demo-site</text>
 <text x="330" y="193" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14"><tspan fill="#a6e3a1">2 hours ago</tspan></text>
 <text x="560" y="193" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#ff91c8">~/projects</text>
@@ -91,7 +91,7 @@ text{font-weight:700;white-space:pre}
 <text x="40" y="193" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#e4e4e4">demo-site</text>
 <text x="330" y="193" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14"><tspan fill="#a6e3a1">2 hours ago</tspan></text>
 <text x="560" y="193" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#e4e4e4">~/projects</text>
-<rect x="26" y="208" width="708" height="32" fill="#1c1c1c"/><rect x="26" y="208" width="3" height="32" fill="#ff91c8"/>
+<rect x="26" y="208" width="708" height="32" fill="#2a2a2a"/>
 <text x="40" y="229" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#ff91c8">dotfiles</text>
 <text x="330" y="229" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14"><tspan fill="#ffa891">1 day ago</tspan></text>
 <text x="560" y="229" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#ff91c8">~</text>
@@ -115,7 +115,7 @@ text{font-weight:700;white-space:pre}
 <text x="40" y="229" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#e4e4e4">dotfiles</text>
 <text x="330" y="229" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14"><tspan fill="#ffa891">1 day ago</tspan></text>
 <text x="560" y="229" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#e4e4e4">~</text>
-<rect x="26" y="244" width="708" height="32" fill="#1c1c1c"/><rect x="26" y="244" width="3" height="32" fill="#ff91c8"/>
+<rect x="26" y="244" width="708" height="32" fill="#2a2a2a"/>
 <text x="40" y="265" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#ff91c8">recipes-app</text>
 <text x="330" y="265" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14"><tspan fill="#ffa891">25 October</tspan></text>
 <text x="560" y="265" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="14" fill="#ff91c8">~/projects</text>

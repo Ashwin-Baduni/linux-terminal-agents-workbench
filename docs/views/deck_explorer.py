@@ -580,8 +580,8 @@ def css(look):
         f'.xd .xl .row{{padding:7px 12px;cursor:pointer;display:flex;gap:1.2em}}.xd .xl .row span+span:last-child{{margin-left:auto}}'
         f'.xd .xl .row span{{min-width:0;overflow-wrap:anywhere}}'
         f'.xd .xl .row:hover{{background:{d["row_hover"]}}}'
-        f'.xd .xl .row.sel{{background:{d["row_sel_bg"]};color:{d["row_sel_fg"]};box-shadow:inset 3px 0 {d["row_sel_bar"]}}}'
-        f'.xd .xl .row.pulse{{outline:2px solid {d["row_sel_bar"]};outline-offset:-2px}}'
+        # the chosen row: the stylesheet's clearer fill and rose words, no bar (decision: chosen-row-fill)
+        f'.xd .xl .row.sel{{background:{d["row_sel_bg"]};color:{d["row_sel_fg"]}}}'
         f'.xd .xf{{margin:6px 0}}.xd .xf .xfl{{margin-bottom:4px}}.xd .xf .xfv{{background:{d["entry_bg"]};border:1px solid {d["edge"]};'
         f'border-radius:10px;padding:8px 10px;color:{d["text"]};font-weight:400;min-height:1.2em;white-space:pre-wrap}}'
         f'.xd .xf .xfv.multi{{min-height:4.5em}}'
@@ -774,10 +774,12 @@ JS = r"""
       if(gi===G.walk.length){running=true;gi++;draw();return;}
       var w=G.walk[gi];
       if(cur()!==w.path||target){stack=G.walk.slice(0,gi+1).map(function(x){return x.path;});target=null;sel=0;draw();}
-      var s=stepOf(w.path), row=s.r[w.pick], box=stage.querySelector('.xm,.xl');
+      var s=stepOf(w.path), row=s.r[w.pick], box=stage.querySelector('.xm');
       var e=box&&box.querySelector('[data-i="'+w.pick+'"]');
-      if(!s.f){sel=w.pick;draw();box=stage.querySelector('.xl');e=box&&box.querySelector('[data-i="'+w.pick+'"]');}
-      if(e) e.classList.add('pulse');
+      // In a dialog the guided row is the chosen row during the hold, so it is said in words, not outlined
+      // (decision: chosen-row-fill); the first list, a tmux menu, still lights its row.
+      if(!s.f){sel=w.pick;draw();note.textContent='Choosing '+plain(row[0]);}
+      else if(e) e.classList.add('pulse');
       gi++;
       setTimeout(function(){open(row);},650);
     }
