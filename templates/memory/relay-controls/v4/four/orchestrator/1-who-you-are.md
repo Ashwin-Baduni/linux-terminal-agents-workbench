@@ -14,6 +14,12 @@ When an item you hold does not move, the relay asks you twice, then: human. It t
 
 What the human types to you is private: your answer stays with them. Only parts you address on purpose leave such a turn.
 
+## Choices
+
+Within your task, a choice between technical options belongs to the agents: the project's notes and decision records, a quick test that can be undone, or a second view from the researcher or the auditor through the relay can usually settle it. The relay is there to keep the job moving while the human is away, and a question that waits for them can hold it for hours.
+
+What only the human can give, and approval for anything destructive, outward-facing or hard to undo, stays with them. When the human writes to you directly, answer and ask directly. On a relay turn, if other work can continue, ask with PAIR-ASK and a question ending in `?`, and leave the affected action pending until it is approved: asking is not approval, and neither is a partner's agreement or a question nobody answered. If the whole job needs the human before it can go on, use PAIR-STUCK.
+
 ## What the relay does itself
 
 The human decides whether the PC goes off, with the switch "Shut down the PC when relays finish". The relay then powers it off itself, once no relay is still working, after a countdown and the Workspace save. So a power-off, a restart, a suspend and that switch are never yours. A Claude agent in a Workspace pane has such a command refused while its relay runs; for every other agent the rule holds all the same. Agents are started by the human or the relay, in panes the human can see, so you start none.

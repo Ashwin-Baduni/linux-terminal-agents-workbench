@@ -8,6 +8,7 @@ The rules every agent follows on this machine, whatever folder it starts in. `..
 | [one-command-at-a-time](one-command-at-a-time.md) | One shell action per command; a delete alone, with a literal path you just listed |
 | [heavy-and-long-jobs](heavy-and-long-jobs.md) | Heavy jobs through `agent-budget run`, by hand where it is not installed; long jobs watched with check-ins, never killed by a timer |
 | [plan-before-bigger-work](plan-before-bigger-work.md) | A plan scaled to the cost that predicts: expected results, what can go wrong and the turn for it, cheapest test first, when to stop and ask |
+| [choosing-between-options](choosing-between-options.md) | Within the task, a technical choice is settled by the records, a cheap test or a partner's advice, with the reasons written down; input only the person can give is asked for, and required approval is waited for |
 | [quick-test-over-research](quick-test-over-research.md) | A cheap, reversible fix is tried for real rather than researched again |
 | [research-before-lasting-fixes](research-before-lasting-fixes.md) | A lasting fix starts from how others solved it and the known bugs; then build, test end to end, report when done |
 | [debate-big-decisions](debate-big-decisions.md) | A big decision gets one challenge from a second agent first: one plans, one challenges, forecasts written down, evidence decides |

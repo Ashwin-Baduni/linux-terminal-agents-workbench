@@ -1,6 +1,12 @@
 # Verification record
 
-## Latest run — 2026-12-16, "Official release v4.0.7"
+## Built in the batch — 2026-12-19, "Official release v4.0.8"
+
+Technical choices within the task belong to the agents, and risky steps wait for the person's approval (plan `.scratch/v4.0.8-plan-2.md`; decisions: relay-texts-v4-0-8, batch-of-four-releases). Built as the first of four releases tested together: tested with the batch, see v4.1.1.
+
+**While building**, run alone at their step: the new tests `ChoosingBetweenOptions` and `FrontmatterIsYaml` (`tests/memory/starter/test_starter_content.py`, 27 tests, passed) and `TextsForV408` with the recounted limits (`tests/relay/protocol/test_controls.py`, 30 tests, passed). The rules block is 4,424 bytes of 4,608; the longest brief 380 words and the longest sandboxed brief 549 (limits 394 and 554). Five reviewed digests changed: the four edited templates and the new note.
+
+## Offline run — 2026-12-16, "Official release v4.0.7"
 
 A result's path, in a reply, is a link, and right-click Open reads a local `file://` address (plan `.scratch/v4.0.7-plan-2.md`; decisions: result-paths-as-links, and wrapped-path-open, its v4.0.7 update). No relay file or text changed, so no paid trial. Offline tests only.
 

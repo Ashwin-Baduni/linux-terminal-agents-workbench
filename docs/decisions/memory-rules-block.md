@@ -33,3 +33,7 @@ The index loads into every session of both agents, so rules that matter in every
 ## How to check
 
 `tests/installer/test_memory_rules_merge.py` covers insertion, replacement, every byte outside the markers, damaged markers, hand edits, the region rollback and the rule notes. `tests/memory/starter/` covers the sizes, the block byte for byte in the starter index and the privacy gate. A reviewer checks that a changed rule edits `managed-block.md` and `MEMORY.md` together and updates `tests/memory/starter/public-sources.toml`.
+
+## The v4.0.8 update: the budget is 4.5 KiB
+
+The block grows to 4,424 bytes with the line of the new rule `choosing-between-options`, and its budget from 4 KiB to 4.5 KiB (4,608 bytes, `BLOCK_BUDGET` in `tests/memory/starter/test_starter_content.py`). The 4 KiB mark was a guard against drift, not a measured limit, and this line changes how most answers end; trimming other rules' lines to make room was rejected. The starter index stays inside its own 6 KiB (decision: relay-texts-v4-0-8).

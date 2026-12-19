@@ -1100,7 +1100,7 @@ class Crop(unittest.TestCase):
         bold, reset = '\x1b[1m', '\x1b[0m'  # a style, not a colour: the colours belong to the palette
         out = build.term_html(f'abc{bold}DEF{reset}ghi\nxxxxxxxxx\nzzzzzzzzz', 'sample', crop=(0, 2, 2, 6))
         self.assertEqual(html.unescape(re.sub(r'<[^>]+>', '', out)), 'cDEF\nxxxx')
-        self.assertRegex(out, r'>c<span class="[^"]+">DEF</span>\n', 'the bold run lost its style, or the plain c took one')
+        self.assertRegex(out, r'>c<span class=s\d+>DEF</span>\n', 'the bold run lost its style, or the plain c took one')
 
 
 def support_palette_rose():

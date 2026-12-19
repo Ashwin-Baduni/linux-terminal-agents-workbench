@@ -11,11 +11,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import protocol_harness as h  # noqa: E402
 
 h.stage_or_rerun()
-BRIEF_WORDS = 360  # the legacy four-agent briefs are 620 to 775 words; a short core is the design. 320 until the
-# planner's plan example and the two-part example, which small models copy, were added (decision: v4-default)
-
-
-SANDBOXED_WORDS = 520  # the core and the sandbox note together (480 before the examples above)
+# A brief is the one text every member is sure to read, so it stays a short core: the legacy four-agent briefs ran to
+# 620-775 words and buried the rules. Each limit is the longest brief, counted with these fixtures over every shape,
+# role and sandbox combination, plus the headroom it had (14 and 5 words), raised only on purpose (decision:
+# relay-texts-v4-0-8).
+BRIEF_WORDS = 394
+SANDBOXED_WORDS = 554  # the core and the sandbox note together
 
 
 def brief(shape, role, **options):
@@ -304,6 +305,48 @@ class TextsForV403(unittest.TestCase):
                 self.assertIn('A Claude agent in a Workspace pane has such a command refused while its relay runs', text)
                 self.assertIn('so you start none', text)
 
+
+
+class TextsForV408(unittest.TestCase):
+    """Release v4.0.8: within its task a member settles technical choices itself; what is destructive, outward-facing
+    or hard to undo waits for the human's approval, and asking is not approval (decision: relay-texts-v4-0-8)."""
+    LINE = ('Within your task, technical choices are yours to settle: use the notes, a quick reversible test or advice '
+            'from {partners}. Destructive, outward-facing or hard-to-undo actions wait for the human\'s approval.')
+
+    def partners(self, topo, role):
+        return ' or '.join(f'the {p}' for p in topo.partners(role))
+
+    def test_every_brief_holds_the_line_once_with_its_own_partners_on_a_line_of_its_own(self):
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            for options in ({}, {'sandboxed': frozenset({role})}):
+                _, text = brief(shape, role, **options)
+                line = self.LINE.format(partners=self.partners(topo, role))
+                with self.subTest(shape=shape, role=role, **options):
+                    self.assertEqual(text.split('\n').count(line), 1)
+                    self.assertNotIn('{', text)
+                    self.assertNotIn("('", text)          # a tuple printed as it is
+                    self.assertLessEqual(len(text.split()), SANDBOXED_WORDS if options else BRIEF_WORDS)
+
+    def test_every_roles_first_file_has_the_choices_section(self):
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            text = h.controls.files(topo)[f'{role}/1-who-you-are.md']
+            usable = {w.name for w in h.registry.usable(topo, role)}
+            with self.subTest(shape=shape, role=role):
+                self.assertEqual(text.count('## Choices'), 1)
+                self.assertLess(text.index('## The human'), text.index('## Choices'))
+                self.assertIn(f'a second view from {self.partners(topo, role)} through the relay', text)
+                self.assertIn('asking is not approval', text)
+                self.assertNotIn('{', text)
+                self.assertLessEqual(set(re.findall(r'PAIR-([A-Z]+)', text)), usable)
+                if role == topo.top:
+                    self.assertIn('If the whole job needs the human before it can go on, use PAIR-STUCK.', text)
+                else:
+                    lead = topo.lead(role)
+                    self.assertIn(f'If you are blocked, ask the {lead} for help with PAIR-REQUEST {lead}.', text)
+                    self.assertNotIn('PAIR-STUCK', text)
+                    self.assertIn(lead, topo.partners(role))
 
 
 class TextsForV404(unittest.TestCase):

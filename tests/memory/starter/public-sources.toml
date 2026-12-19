@@ -23,12 +23,12 @@ sha256 = "1eebd0846962d3f6cd07097d2c3fb95cd275b3210e9d8a21aaa3fd6bba642966"
 [[source]]
 path = "templates/memory/MEMORY.md"
 origin = "written"
-sha256 = "1d5dbaa1a61866b204a328261783a3fd1ce07ac0c008cb553dddf2f0ff522cc7"
+sha256 = "7c28d1565c01aef9bb28c85a8d3602f8126042b522235992f8394abe0efaec01"
 
 [[source]]
 path = "templates/memory/README.md"
 origin = "written"
-sha256 = "9abfaf2133d54ac2dfd5c8e09b82f32a03b104be806ff95e4f86a08fd1adac49"
+sha256 = "78c314f42379a803a500fcbe5d0b9d9a94c7986e6e79650d5f77f672a82deccb"
 
 [[source]]
 path = "templates/memory/global/README.md"
@@ -38,7 +38,7 @@ sha256 = "aacb7b1f33de26c99e1170102d2ec68dbdc6293cd14543406565a86e6927c9e9"
 [[source]]
 path = "templates/memory/managed-block.md"
 origin = "written"
-sha256 = "06127f0b4dc7f288f8bb64031d8466c1daa65faded739c7eeebe935fa7d271ca"
+sha256 = "6e0912aec1d75d5d284ec76d710cf1a39184f155c4ffd726f0195ef2402945ef"
 
 [[source]]
 path = "templates/memory/projects/README.md"
@@ -288,7 +288,12 @@ sha256 = "13e919d546af826d90bb03e8a4fdc4392ad09f3f6791beaeb53458223b575db0"
 [[source]]
 path = "templates/memory/rules/README.md"
 origin = "written"
-sha256 = "907379f2935492c2bacbdec007977cf5562f58a14b061aa61157c80ffd7fa09c"
+sha256 = "82e09eaa8bce2b875824e3d16f793bc7b0636cf8a3aebff87ec9768c81c04266"
+
+[[source]]
+path = "templates/memory/rules/choosing-between-options.md"
+origin = "written"
+sha256 = "8c53ac5e3c862bd804b4e8d316106afdaf725bed52f14c0df496e22c7ff7bdf6"
 
 [[source]]
 path = "templates/memory/rules/debate-big-decisions.md"

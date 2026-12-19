@@ -381,7 +381,9 @@ def runs_html(runs):
                        'font-weight:700;' if bold else '', 'opacity:.5;' if faint else ''])
         body = BOX.sub(lambda m: f'<i>{m[1]}</i>', html.escape(part))
         name = STYLES.name(css)
-        out.append(f'<span class="{name}">{body}</span>' if name else body)
+        # The style's class unquoted (s0, s1, ...: letters and digits need none in HTML): about 3,800 bytes of the
+        # page's size limit, with nothing lost (decision: relay-texts-v4-0-8).
+        out.append(f'<span class={name}>{body}</span>' if name else body)
     return ''.join(out)
 
 

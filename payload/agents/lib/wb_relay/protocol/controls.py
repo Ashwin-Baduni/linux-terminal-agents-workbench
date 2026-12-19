@@ -131,6 +131,29 @@ def sandbox_note(topo, role, members, folder, sandboxed):
                                 else 'their', it='it' if one else 'them', Its='Its' if one else 'Their', folder=folder)
 
 
+# Which choices a member settles itself and which wait for the human: the one line on how to work a brief carries,
+# since it decides what reaches the human through the relay (rule 9's exception; decision: relay-texts-v4-0-8).
+CHOICES = ('Within your task, technical choices are yours to settle: use the notes, a quick reversible test or advice '
+           'from {partners}. Destructive, outward-facing or hard-to-undo actions wait for the human\'s approval.')
+CHOICES_FILE = (
+    'Within your task, a choice between technical options belongs to the agents: the project\'s notes and decision '
+    'records, a quick test that can be undone, or a second view from {partners} through the relay can usually settle '
+    'it. The relay is there to keep the job moving while the human is away, and a question that waits for them can '
+    'hold it for hours.\n\n'
+    'What only the human can give, and approval for anything destructive, outward-facing or hard to undo, stays with '
+    'them. When the human writes to you directly, answer and ask directly. On a relay turn, if other work can '
+    'continue, ask with PAIR-ASK and a question ending in `?`, and leave the affected action pending until it is '
+    'approved: asking is not approval, and neither is a partner\'s agreement or a question nobody answered.')
+CHOICES_TOP = ' If the whole job needs the human before it can go on, use PAIR-STUCK.'
+CHOICES_WORKER = ' If you are blocked, ask the {lead} for help with PAIR-REQUEST {lead}.'
+
+
+def choices(topo, role):
+    """The reference file's section on choices, for this role: the top stops the relay with PAIR-STUCK, every other
+    role asks its one lead."""
+    return fill(CHOICES_FILE + (CHOICES_TOP if role == topo.top else CHOICES_WORKER), topo, role)
+
+
 def brief(topo, role, members, folder, status_command, controls, agents=None, sandboxed=frozenset()):
     """The text typed to a member when it joins. members: {role: pane name}; agents: {role: 'Claude'} or None;
     controls: the shape's reference folder, as the relay pinned it at start (<root>/v4/<shape>, the folder files()
@@ -152,6 +175,7 @@ def brief(topo, role, members, folder, status_command, controls, agents=None, sa
             'Each relay message starts with a sender bracket. A delivery can end with an action hint. When the human '
             f'types to you, your answer stays with them. To share a part, use PAIR-FYI {partners[0]}. In prose, put '
             'control words in backticks.\n'
+            f'{fill(CHOICES, topo, role)}\n'
             f'Every word, with examples: {controls}/{role}/2-your-words.md. `{status_command}` shows who '
             'holds what.\nUse PAIR-WAIT only for a job you started. Plan a check-in, avoid kill timeouts and make sure '
             'failures reach you. Never shut down the computer (others may be working) or start another agent (every '
@@ -177,7 +201,7 @@ def who_you_are(topo, role):
              'time and what it saw, never your words to anyone else. Once it has told the human, the relay stops.', '',
              '## The human', '',
              'What the human types to you is private: your answer stays with them. Only parts you address on purpose '
-             'leave such a turn.', '', '## What the relay does itself', '',
+             'leave such a turn.', '', '## Choices', '', choices(topo, role), '', '## What the relay does itself', '',
              # Every clause as the code behaves: the switch is the Workspace menu's row, the power-off waits for every
              # relay, a countdown and the save; the refusal is the Workspace's hook (decision: relay-power-off-guard).
              'The human decides whether the PC goes off, with the switch "Shut down the PC when relays finish". The '

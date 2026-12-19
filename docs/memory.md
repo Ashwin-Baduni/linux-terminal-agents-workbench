@@ -11,7 +11,7 @@ Claude Code and Codex share one memory in `~/ai-memory`. The installer creates i
   projects/                   empty; ai-memory link adds one folder per project
   rules/
     README.md                 the list of working rules
-    memory-scopes.md          one note per rule, sixteen in all
+    memory-scopes.md          one note per rule
     one-command-at-a-time.md
     ...
   relay-controls/             each relay role's rules and words (with the agents component)
@@ -135,10 +135,11 @@ Outside ~/ai-memory nothing was changed: a path to one of these notes written in
 
 ## The working rules
 
-The sixteen rules cover:
+The rules cover:
 - where a fact goes;
 - one shell action per command;
 - heavy and long jobs;
+- settling technical choices yourself, and what waits for the person's approval;
 - planning before bigger work, a quick test before more research, research before a lasting fix, and two agents debating a big decision;
 - keeping earlier work;
 - visible agents;
@@ -164,7 +165,7 @@ The installer keeps one block between these two lines:
 - A new memory starts from the starter index, which already holds the block.
 - An existing `MEMORY.md` without the block gets it after its first heading and the paragraph under it. A file that does not start with a heading gets it at the very top.
 - When the block is there, a later install replaces only the text between the markers. No byte outside them changes, and a second install changes nothing.
-- The block is at most 4 KiB, because it loads into every session.
+- The block is at most 4.5 KiB (4,608 bytes), because it loads into every session.
 - Text you edit inside the markers does not stay. `./install.sh --check` says the block was changed by hand, and `--install` puts the repository's text back and keeps your version in the backup. Put your own rules outside the markers.
 - Damaged markers stop the installer: a second block, one marker without the other, the END line before the BEGIN line, or a marker that shares its line with other text. `--check` and `--install` both name the file and change nothing. Leave one BEGIN line and one END line, in that order, and run the installer again.
 - A `MEMORY.md` that is a symlink is refused too. Put the file it points to in its place.

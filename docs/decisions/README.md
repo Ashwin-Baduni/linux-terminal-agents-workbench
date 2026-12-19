@@ -25,6 +25,7 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 | Record | Decision | Status |
 |---|---|---|
 | [single-source](single-source.md) | This repository is the only source; machines are installed from it. | accepted |
+| [batch-of-four-releases](batch-of-four-releases.md) | v4.0.8, v4.0.9, v4.1 and v4.1.1 were built in order, one local commit each, and tested, tried live and installed once at the end, on the owner's word. | accepted |
 
 ### The installer and the memory
 
@@ -53,6 +54,7 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 | [relay-power-off-guard](relay-power-off-guard.md) | While its relay runs, a Claude member in a Workspace pane has a command to power the PC off, restart, suspend, log out or switch the PC shutdown on refused in code; the strip says so in fixed words; fails open before the decision, firm after it. | accepted |
 | [relay-texts-v4-0-3](relay-texts-v4-0-3.md) | The brief gives the reason for its one prohibition once, inside the limits; the plan holder hands on the plan's work in as few requests as it allows and checks the finished work (four only); a PASS counts only for the wording it ran on. | accepted |
 | [relay-texts-v4-0-4](relay-texts-v4-0-4.md) | The relay's texts say what the program does: a held reply is resent or given up only on purpose (an ID alone cannot mark it resent), a relay line names only moves the relay accepts, an unanswered question gives no permission, and agents read no other process's command line; no word or limit changes; release needs a pass of both shapes on the final wording, with a named exception for two narrowing sentences no scripted task reaches. | accepted |
+| [relay-texts-v4-0-8](relay-texts-v4-0-8.md) | Within its task an agent settles technical choices itself (a new shared rule, a line in the rules block, two sentences in every version 4 brief); input only the person can give is asked for, and destructive, outward-facing or hard-to-undo steps wait for their approval: asking is not approval. | accepted |
 | [relay-finish-v4-0-6](relay-finish-v4-0-6.md) | PAIR-DONE is judged after the rest of its reply, which is applied once; a relay started since v4.0.6 runs revision 2 of version 4's rules (saved as `v4_rules`), where mail from the human and a blocking question are never given up, a pending ending returns once, and a quiet relay with the shutdown on reminds its top once; silence never ends a relay. | accepted |
 | [opencode-sealed-session](opencode-sealed-session.md) | An OpenCode member of a version 4 relay gets the session's read-only reference files and a role-fixed hook socket, never the relay folder. | accepted |
 

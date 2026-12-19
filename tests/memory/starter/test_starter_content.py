@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The memory starter's shape: the managed block and the fresh index within their size budgets, the block identical in
-both files between the agreed markers, the sixteen rule notes well formed and all reachable from the block, global
+both files between the agreed markers, the rule notes well formed and all reachable from the block, global
 notes in global/ wherever the starter says where a note goes, a fresh install with its empty global/ folder, and the
 index still usable by the staged ai-memory helper."""
 import os
@@ -25,9 +25,9 @@ REPO = support.REPO
 TEMPLATES = REPO / 'templates/memory'
 BEGIN = '<!-- BEGIN LINUX TERMINAL AGENTS WORKBENCH: memory rules -->'
 END = '<!-- END LINUX TERMINAL AGENTS WORKBENCH: memory rules -->'
-BLOCK_BUDGET = 4 * 1024
+BLOCK_BUDGET = 4608   # 4.5 KiB: it loads into every session (decision: memory-rules-block, the v4.0.8 update)
 INDEX_BUDGET = 6 * 1024
-RULES = ['debate-big-decisions', 'heavy-and-long-jobs', 'keep-earlier-work', 'live-tests-smallest-models',
+RULES = ['choosing-between-options', 'debate-big-decisions', 'heavy-and-long-jobs', 'keep-earlier-work', 'live-tests-smallest-models',
          'memory-scopes', 'menu-and-dialog-design', 'one-command-at-a-time', 'plan-before-bigger-work',
          'private-by-default', 'project-files-stay-in-project', 'quick-test-over-research',
          'research-before-lasting-fixes', 'showing-results', 'times-from-the-clock', 'visible-agents',
@@ -100,7 +100,7 @@ class Block(unittest.TestCase):
 
 
 class Rules(unittest.TestCase):
-    def test_there_are_sixteen_rules_and_a_readme(self):
+    def test_the_rules_folder_holds_every_rule_and_a_readme(self):
         names = sorted(p.name for p in (TEMPLATES / 'rules').iterdir())
         self.assertEqual(names, sorted([f'{rule}.md' for rule in RULES] + ['README.md']))
 
@@ -139,6 +139,72 @@ class Rules(unittest.TestCase):
     def test_the_visibility_seed_is_a_well_formed_note(self):
         meta = checks.frontmatter((TEMPLATES / 'repo-visibility.md').read_text())
         self.assertEqual((meta['name'], meta['metadata.type']), ('repo-visibility', 'feedback'))
+
+
+YAML_INDICATORS = tuple('[]{}&*!|>%@`\'#,?-')
+
+
+def yaml_problem(value):
+    """Why a frontmatter value is not a valid YAML scalar the way the notes write them (plain or double-quoted), or ''.
+    The memory's own reader (starter_checks.frontmatter) splits at the first colon and would accept it."""
+    if value.startswith('"'):
+        inner = value[1:-1] if value.endswith('"') and len(value) > 1 else None
+        if inner is None or '"' in inner.replace('\\"', ''):
+            return 'a double-quoted value that is not closed once'
+        return ''
+    if value.startswith(YAML_INDICATORS):
+        return f'a plain value that starts with {value[0]!r}'
+    if ': ' in value or value.endswith(':') or ' #' in value:
+        return 'a plain value holding ": " or " #" (quote it)'
+    return ''
+
+
+class FrontmatterIsYaml(unittest.TestCase):
+    """Every rule note's frontmatter is valid YAML: agents and other tools read it as such, and an unquoted colon in a
+    description broke it once (decision: relay-texts-v4-0-8)."""
+
+    def test_every_rule_notes_frontmatter_values_are_valid_yaml(self):
+        for rule in RULES:
+            block = (TEMPLATES / 'rules' / f'{rule}.md').read_text().split('---\n')[1]
+            for line in block.splitlines():
+                key, _, value = line.strip().partition(':')
+                problem = yaml_problem(value.strip()) if value.strip() else ''
+                self.assertEqual(problem, '', f'{rule}: {key}')
+            try:
+                import yaml
+            except ImportError:
+                continue
+            self.assertIsInstance(yaml.safe_load(block), dict, rule)
+
+    def test_the_check_refuses_an_unquoted_colon(self):
+        self.assertTrue(yaml_problem('How to choose: list the options'))
+        self.assertEqual(yaml_problem('"How to choose: list the options"'), '')
+
+
+class ChoosingBetweenOptions(unittest.TestCase):
+    """Within the task a technical choice is the agents' to settle; what only the person can give, and approval for
+    what is destructive, outward-facing or hard to undo, stays with them (decision: relay-texts-v4-0-8)."""
+
+    def note(self):
+        return (TEMPLATES / 'rules/choosing-between-options.md').read_text()
+
+    def test_the_block_line_names_whose_choice_and_what_waits(self):
+        line = next(line for line in block().splitlines() if 'choosing-between-options' in line)
+        self.assertIn('within your task', line)
+        self.assertIn('Wait for required approval', line)
+        self.assertTrue(line.endswith('[rule](rules/choosing-between-options.md)'), line)
+
+    def test_the_note_names_the_stops_what_stays_with_the_person_and_that_asking_is_not_approval(self):
+        note = self.note()
+        for text in ('"A or B?"', '"shall I run it?"', 'input only they can give', 'a decision they or the project\'s '
+                     'rules reserved', 'approval for anything destructive, outward-facing or hard to undo',
+                     'Asking is not approval'):
+            self.assertIn(text, note)
+
+    def test_the_note_holds_no_pressure_words(self):
+        body = self.note().split('---\n', 2)[2]
+        for word in ('must', 'never', 'always', 'important', 'MUST', 'NEVER'):
+            self.assertNotRegex(body, rf'\b{word}\b')
 
 
 class ResultLinks(unittest.TestCase):
