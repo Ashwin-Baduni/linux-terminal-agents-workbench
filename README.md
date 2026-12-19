@@ -59,6 +59,8 @@ cd linux-terminal-agents-workbench
 
 The first line shows what would change. The second installs it and keeps a backup, so `./install.sh --rollback last` can undo it. Log out and back in once, then sign in to your agents.
 
+**Updating.** In the clone, `git pull`, then `./install.sh --check` and `./install.sh --install`. Relays started under v4.1.1 or later keep running on their release while you update; new relays start on the newest. End running relays first only for the update to v4.1.1 itself, a relay on the older (legacy) rules, or a release whose notes say it changes what relays share. More in [install.md](docs/install.md#updating-a-machine-installed-from-a-clone).
+
 ## Just the clipboard
 
 Works with GNOME 50 on Wayland, on any distribution: its metadata declares GNOME Shell 50 only, so another release refuses it until the list names that release.
@@ -77,7 +79,7 @@ The last line moves GNOME's notification list to Super+M. Log out and back in, t
 
 ## More
 
-- [Every view, in one deck](docs/views/index.html): the terminal, the Workspace with one to four agents, every menu and dialog, the relay of two and of four, the memory folder, the clipboard and the colours, each captured or rendered from this code; its menus, dialogs and tabs answer a click (download it and open it in a browser).
+- [Every view, in one deck](docs/views/index.html): the terminal, the Workspace with one to four agents, every menu and dialog, the relay of two, of three and of four, the memory folder, the clipboard and the colours, each captured or rendered from this code; its menus, dialogs and tabs answer a click (download it and open it in a browser).
 - [Installing](docs/install.md): every option, what happens to your existing files and what a rollback covers.
 - [Using the workspace](docs/workspace.md): menus, agent pairs and saved workspaces.
 - [Shared memory](docs/memory.md): one place for both agents, and the rules it starts with.

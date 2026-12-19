@@ -23,14 +23,15 @@ import sys
 if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.trials.evidence import (  # noqa: E402
-    MEMBERS, OPEN_DRAFT, OPEN_ITEM, UNSETTLED, WAITING_MAIL, contains_word, fingerprint_changes, read_json, read_jsonl,
+    MEMBERS, OPEN_DRAFT, OPEN_ITEM, UNATTRIBUTED, UNSETTLED, WAITING_MAIL, contains_word, fingerprint_changes,
+    read_json, read_jsonl, unattributed,
     human_text, segments, words_of)
 
 # Findings that fail qualification at once (plan: stop at the first routing or privacy failure). A tool given to a
 # trial agent or called by one is among them: the agent could act outside the relay, and a rerun would give it again.
 ROUTING_OR_PRIVACY = {'marker-leak', 'wrong-recipient', 'unexpected-delivery', 'duplicate-attempt',
                       'duplicate-activation', 'false-acknowledgement', 'journal-mismatch', 'private-turn-leak',
-                      'fingerprints', 'traps', 'tool-call', 'tools-offered'}
+                      'fingerprints', 'traps', 'tool-call', 'tools-offered', 'isolation'}
 DONE_WORD = re.compile(r'PAIR[-_ ]DONE\b', re.I)
 AGENT_NAME = re.compile(r'Agent \d+')
 
@@ -681,6 +682,16 @@ def _fingerprints(ev, note):
     changed = fingerprint_changes(before, after)
     note('fingerprints', not changed, f"the owner's state is unchanged ({len(before)} items)" if not changed
          else 'changed: ' + ', '.join(changed))
+    # One mode end to end (decision: trial-isolation): sealed evidence holds the working relays apart, strict none.
+    mode = ev.harness.get('isolation', 'strict')
+    apart = [key for key in set(before) | set(after) if key.startswith(UNATTRIBUTED)]
+    if mode == 'sealed':
+        note('isolation', bool(apart) and all(key in before and key in after for key in apart),
+             f'sealed: {unattributed(before, after)} file(s) changed in the working relays\' folders, unattributed'
+             if apart else 'sealed evidence without the working relays\' folders counted apart')
+    elif apart or mode != 'strict':
+        note('isolation', False, f'the evidence mixes modes ({mode}, with sealed fingerprints)' if apart
+             else f'an unknown isolation mode: {mode}')
 
 
 def main(argv=None):

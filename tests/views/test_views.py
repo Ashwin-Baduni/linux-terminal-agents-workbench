@@ -236,18 +236,20 @@ class Deck(unittest.TestCase):
 
     def test_the_owners_list_is_covered(self):
         """The views asked for: the terminal with one agent, the Workspace with 1 to 4 agents, the menus and dialogs, the
-        relay of two and four (animated), the briefs, the chain and its words, the relay tabs, the memory folder, the
-        clipboard and the colours."""
+        relay of two, three and four (animated), the briefs, the chain and its words, the relay tabs, the memory folder,
+        the clipboard and the colours."""
         slides = {slide['id'] for slide in self.record['slides']}
         for wanted in ('plain-terminal', 'workspace-1', 'workspace-2', 'workspace-3', 'workspace-4', 'right-click',
                        'explorer', 'pair-path', 'four-path', 'buttons', 'hover', 'select', 'relay-architecture',
                        'relay-sequence', 'default-protocol', 'pair-animated', 'four-animated', 'briefs-pair',
-                       'briefs-four', 'chain', 'words', 'v4-pair-animated', 'v4-four-animated', 'v4-briefs',
+                       'briefs-four', 'chain', 'words', 'v4-pair-animated', 'v4-four-animated', 'v4-three-animated',
+                       'v4-briefs',
                        'v4-briefs-four', 'v4-relay-line', 'v4-again', 'v4-start', 'v4-end', 'v4-chain-pair',
                        'v4-chain-four', 'v4-words', 'relay-folder', 'installed', 'relay-tabs', 'memory', 'clipboard',
                        'colours'):
             self.assertIn(wanted, slides)
-        self.assertEqual(self.page.count('class="anim '), 4, 'the relay of two and of four, legacy and version 4, animated')
+        self.assertEqual(self.page.count('class="anim '), 5,
+                         'the relay of two and of four, legacy and version 4, and the three of version 4, animated')
         for word in ('PAIR-REQUEST', 'PAIR-REPLY', 'PAIR-FYI', 'PAIR-WAIT', 'PAIR-NOTHING', 'PAIR-ACCEPT',
                      'PAIR-HANDOFF', 'PAIR-RESULT'):
             self.assertRegex(self.page, rf'<code>[^<]*{word}', f'{word} is not shown in use')
@@ -483,7 +485,32 @@ class Deck(unittest.TestCase):
     def explorer(self):
         found = re.search(r'<script type="application/json" id="xdata">(.*?)</script>', self.page, re.S)
         self.assertIsNotNone(found, 'the explorer data is not in the page')
-        return json.loads(found[1].replace('<\\/', '</'))
+        packed = json.loads(found[1].replace('<\\/', '</'))
+        shared, mark = packed['S'], '\u00a4'
+
+        def back(value):   # the page's own unpacking (decision: views-deck-packing), written again here
+            if isinstance(value, str):
+                if value.startswith(mark):
+                    cut = value.index(';')
+                    return shared[int(value[1:cut])] + value[cut + 1:]
+                return value
+            if isinstance(value, list):
+                return [back(item) for item in value]
+            if isinstance(value, dict):
+                return {key: back(item) for key, item in value.items()}
+            return value
+        return back(packed['D'])
+
+    def test_the_explorer_data_holds_each_repeated_text_once(self):
+        """Packing is lossless and earns its place: every shared text is used at least twice, and no text of the
+        unpacked data still carries the mark."""
+        found = re.search(r'<script type="application/json" id="xdata">(.*?)</script>', self.page, re.S)
+        raw = found[1].replace('<\\/', '</')
+        packed = json.loads(raw)
+        for number, text in enumerate(packed['S']):
+            with self.subTest(shared=text[:40]):
+                self.assertGreaterEqual(raw.count(f'\u00a4{number};'), 2)
+        self.assertNotIn('\u00a4', json.dumps(self.explorer(), ensure_ascii=False))
 
     def test_every_explorer_path_has_a_target(self):
         """Every row of every step leads somewhere the page holds: a row that goes on names a step of its context, a

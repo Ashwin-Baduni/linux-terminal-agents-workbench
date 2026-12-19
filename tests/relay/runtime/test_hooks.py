@@ -498,7 +498,8 @@ class RefusalLine(unittest.TestCase):
                     sessions = dict(team.relay.status['sessions'])
                     team.report('coder', action)
                     team.events()
-                    self.assertEqual(self.lines(team), [f"{team.strip().splitlines()[0][:8]}  A command in the coder's pane "
+                    first = next(line for line in team.strip().splitlines() if not line.startswith('──'))   # not a date line
+                    self.assertEqual(self.lines(team), [f"{first[:8]}  A command in the coder's pane "
                                                         f"to {words} was refused · {pair_text.REFUSED_DETAIL}"])
                     self.assertEqual(sum('was refused' in s for s in team.said), 1)
                     self.assertTrue(all('\x1b[' in s for s in team.said if 'was refused' in s))   # painted (S4)

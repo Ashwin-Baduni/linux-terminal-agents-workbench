@@ -155,6 +155,8 @@ def forward_to_pair(target, event):
     name = event.get('hook_event_name')
     if os.environ.get('AGENT_PAIR_DIR') or name not in PAIR_EVENTS + ('PreToolUse',):
         return  # Agents launched by agent-pair report through their own hook.
+    if os.environ.get('WB_RELAY_PIN_PROBLEM'):
+        return  # its relay's release is not installed: nothing is written for it (decision: relays-keep-their-release)
     if event.get('agent_id') and name != 'PreToolUse':
         return  # A background helper's turn is not the agent's own; its tool calls still count as signs of life.
     values = tmux('display-message', '-p', '-t', target, '#{@pair_dir}' + SEP + '#{@pair_role}',

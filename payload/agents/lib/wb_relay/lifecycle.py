@@ -186,6 +186,7 @@ def start_pair_window(directory, folder, specs, task, session, shutdown, undo):
     for role in ROLES:
         config['roles'][role] = {**specs[role], 'label': describe(specs[role]), 'attached': False,
                                  'token': identifier + ':' + role, 'handshake': False}
+    selection.freeze(directory, config, 'pair')   # its release and reference files, before anything runs
     atomic_json(directory / 'config.json', config)
     if task:
         conversation(directory, 'You → Orchestrator (task)', task)
@@ -317,6 +318,8 @@ def join_four_locked(panes, task, shutdown=None, protocol=None, shape='four'):
                                      'old_name': infos[role]['@name'], 'handshake': False,
                                      'hooked': bool(tmux('show-option', '-p', '-v', '-t', panes[role], '@pair_launched',
                                                          check=False).stdout.strip())}
+        if chosen == V4:
+            selection.freeze(directory, config, shape)   # its release and reference files, before anything runs
         for role in order:
             config['setup'][role] = selection.v4_setup_text(config, role) if chosen == V4 else setup_text(config, role)
         config['panes'] = dict(panes)
@@ -497,6 +500,7 @@ def pair_v4(directory, sides, task, shutdown, attached, infos, undo):
             spec = sides[role]['spec']
             config['roles'][role] = {**spec, 'label': describe(spec), 'attached': False,
                                      'token': identifier + ':' + role, 'handshake': False}
+    selection.freeze(directory, config, 'pair')   # its release and reference files, before anything runs
     atomic_json(directory / 'config.json', config)
 
     def command(*args):

@@ -117,7 +117,7 @@ class FailedTurn(unittest.TestCase):
             self.assertEqual(team.state.failures, {}, shape)
 
     def test_no_item_gets_the_generic_note(self):
-        for shape, lead, leaf in EDGES:
+        for shape, _lead, leaf in EDGES:
             team = h.Team(shape)
             team.say(leaf, 'PAIR-NOTHING')
             mail.queue(team.state, leaf, 'relay', 'notice', 'A word from the relay.', team.now)

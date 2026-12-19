@@ -66,6 +66,17 @@ fi
 '''
 
 
+GENERATIONS = '.local/share/workbench/lib'
+
+
+def published_kept(found, before):
+    """A home snapshot without the library generations a rollback keeps because an install published them, and the
+    folders made to hold them (decision: relays-keep-their-release); lib/current itself is still compared."""
+    made = {'.local/share', '.local/share/workbench', GENERATIONS}
+    return {k: v for k, v in found.items()
+            if k in before or not (k.startswith(GENERATIONS + '/gen-') or k in made)}
+
+
 def snapshot(home):
     """Everything in a home except the installer's own records: path -> (kind, mode, bytes or link)."""
     found = {}
@@ -459,7 +470,7 @@ class Preservation(Scratch):
         before = snapshot(self.home)
         self.cli('--install')
         self.cli('--rollback', 'last')
-        self.assertEqual(snapshot(self.home), before)
+        self.assertEqual(published_kept(snapshot(self.home), before), before)
 
     def test_rollback_refuses_after_a_later_edit(self):
         self.populate()
@@ -517,7 +528,7 @@ class Recovery(Scratch):
         with mock.patch.object(transaction.Transaction, '_do', failing), \
                 contextlib.redirect_stdout(io.StringIO()), self.assertRaises(OSError):
             Run(Options(home=self.home, real=False)).install()
-        self.assertEqual(snapshot(self.home), before)
+        self.assertEqual(published_kept(snapshot(self.home), before), before)
         journal = json.loads((self.backups()[-1] / 'journal.json').read_text())
         self.assertEqual(journal['status'], 'rolled-back')
         self.assertIn('disk full', journal['error'])
@@ -547,7 +558,7 @@ Run(Options(home=Path({str(self.home)!r}), real=False), log=lambda *a: None).ins
         refused = self.cli('--install', ok=False)
         self.assertIn('did not finish', refused.stderr)
         self.cli('--rollback', 'last')
-        self.assertEqual(snapshot(self.home), before)
+        self.assertEqual(published_kept(snapshot(self.home), before), before)
         self.cli('--install')
 
     def test_a_conflict_during_automatic_undo_is_reported_as_failed(self):
@@ -581,7 +592,7 @@ Run(Options(home=Path({str(self.home)!r}), real=False), log=lambda *a: None).ins
         now = snapshot(self.home)
         self.assertEqual(now[edited['path']][2], b'edited during the installation\n')
         kept = {edited['path'], *(str(p) for p in Path(edited['path']).parents if str(p) != '.')}
-        self.assertEqual({k: v for k, v in now.items() if k not in kept},
+        self.assertEqual({k: v for k, v in published_kept(now, before).items() if k not in kept},
                          {k: v for k, v in before.items() if k not in kept})
         self.cli('--install')
 
@@ -632,7 +643,7 @@ rollback(Options(home=Path({str(self.home)!r}), real=False), 'last', log=lambda 
         self.assertEqual((journal['status'], len(journal['rollbacks'][-1]['restored'])), ('rolling-back', 20))
         self.assertIn('installation or rollback did not finish', self.cli('--install', ok=False).stderr)
         self.cli('--rollback', 'last')
-        self.assertEqual(snapshot(self.home), before)
+        self.assertEqual(published_kept(snapshot(self.home), before), before)
         self.assertEqual(json.loads((self.backups()[-1] / 'journal.json').read_text())['status'], 'rolled-back')
 
     def test_corrupt_backup_is_refused(self):

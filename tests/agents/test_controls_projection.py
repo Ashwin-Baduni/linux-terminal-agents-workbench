@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The public relay reference files (templates/memory/relay-controls/, installed under ~/ai-memory/relay-controls/) are
 exactly what the relay's own code produces: the four-agent version 3 files byte for byte what controls.py writes,
-the pair's legacy brief what agent-pair's setup_text() types, and, for version 4, both shapes' files byte for byte what
+the pair's legacy brief what agent-pair's setup_text() types, and, for version 4, every shape's files byte for byte what
 the protocol's controls.files() gives. A change to any generator fails here until scripts/build-relay-controls.py is
 run and the new files are checked in, so every text change is deliberate. Version 4 adds the per-session copy that
-render_session() writes for the OpenCode sandbox, and the installed references: each of the six role positions gets its
+render_session() writes for the OpenCode sandbox, and the installed references: each of the nine role positions gets its
 files, an owner's edit stays, a reinstall changes nothing.
 
 Runs this checkout's code only. The relay's writer is called with a scratch folder, never with its default."""
@@ -35,7 +35,7 @@ from wb_relay.protocol import controls as protocol_controls, topology as protoco
 
 if not Path(protocol_controls.__file__).resolve().is_relative_to(LIB.resolve()):
     raise RuntimeError(f'the protocol came from {protocol_controls.__file__}, not this checkout')
-SHAPES = ('pair', 'four')   # the production shapes of version 4; the protocol's synthetic test topology has no files
+SHAPES = ('pair', 'three', 'four')   # the production shapes of version 4 (decision: relay-of-three); the protocol's synthetic test topology has no files
 
 
 def load(name, path):
@@ -69,8 +69,8 @@ class Projection(unittest.TestCase):
     def test_a_fresh_render_equals_the_checked_in_files(self):
         rendered = build.render()
         # v3: an index, the relay's README and 16 role files; legacy: 2 briefs; v4: an index, then for the pair its
-        # README and 8 role files, for the four agents theirs and 16.
-        self.assertEqual(len(rendered), 20 + 1 + 9 + 17)
+        # README and 8 role files, for the three theirs and 12, for the four agents theirs and 16.
+        self.assertEqual(len(rendered), 20 + 1 + 9 + 13 + 17)
         self.assertEqual({name: text.encode() for name, text in rendered.items()}, tree(OUT))
         out = scratch(self) / 'out'
         result = run_script('--out', str(out))
@@ -94,7 +94,8 @@ class Projection(unittest.TestCase):
         # it names). A bare file name in the relay's README is a file every role folder holds.
         readmes = sorted(OUT.rglob('README.md'))
         self.assertEqual([str(p.relative_to(OUT)) for p in readmes],
-                         ['v3/README.md', 'v3/four/README.md', 'v4/README.md', 'v4/four/README.md', 'v4/pair/README.md'])
+                         ['v3/README.md', 'v3/four/README.md', 'v4/README.md', 'v4/four/README.md', 'v4/pair/README.md',
+                          'v4/three/README.md'])
         for readme in [p for p in readmes if 'v4' not in p.parts]:     # version 4's are checked in Version4
             named = re.findall(r'`([\w./-]+)`', readme.read_text())
             folders = [name for name in named if name.endswith('/')]
@@ -168,7 +169,7 @@ class Projection(unittest.TestCase):
         self.assertEqual((missing, extra), ([], []))
         self.assertEqual(len(differ), 17)
 
-    def test_a_changed_protocol_text_is_caught_in_both_shapes(self):
+    def test_a_changed_protocol_text_is_caught_in_every_shape(self):
         lib = scratch(self) / 'lib'
         shutil.copytree(LIB, lib, ignore=shutil.ignore_patterns('__pycache__'))
         source = lib / 'wb_relay/protocol/controls.py'
@@ -214,7 +215,7 @@ class Version4(unittest.TestCase):
 
     def test_each_shape_folder_is_what_the_protocol_gives_for_its_topology(self):
         published = v4_tree()
-        counts = {'pair': 9, 'four': 17}     # a README, then four files for each role
+        counts = {'pair': 9, 'three': 13, 'four': 17}     # a README, then four files for each role
         for shape in SHAPES:
             expected = {f'{shape}/{name}': text.encode()
                         for name, text in protocol_controls.files(protocol_topology.get(shape)).items()}
@@ -223,11 +224,11 @@ class Version4(unittest.TestCase):
                 self.assertEqual(found, expected)
                 self.assertEqual(len(found), counts[shape])
         self.assertEqual(sorted(published), sorted(
-            ['README.md', *[name for name in published if name.startswith(('pair/', 'four/'))]]))
+            ['README.md', *[name for name in published if name.startswith(tuple(f'{shape}/' for shape in SHAPES))]]))
 
-    def test_the_six_role_positions_each_have_the_four_files(self):
+    def test_the_nine_role_positions_each_have_the_four_files(self):
         positions = [(shape, role) for shape in SHAPES for role in protocol_topology.get(shape).order]
-        self.assertEqual(len(positions), 6)
+        self.assertEqual(len(positions), 9)
         for shape, role in positions:
             folder = OUT / 'v4' / shape / role
             with self.subTest(shape=shape, role=role):
@@ -242,7 +243,7 @@ class Version4(unittest.TestCase):
         self.assertEqual(sorted(build.V4_SHAPES), sorted(SHAPES))
         for shape in SHAPES:
             self.assertEqual(tuple(pair.SHAPE_ORDER[shape]), protocol_topology.get(shape).order, shape)
-        self.assertEqual(sorted(p.name for p in (OUT / 'v4').iterdir()), ['README.md', 'four', 'pair'])
+        self.assertEqual(sorted(p.name for p in (OUT / 'v4').iterdir()), ['README.md', 'four', 'pair', 'three'])
         self.assertNotIn('lead-worker-checker', ' '.join(v4_tree()))
 
     def test_the_index_names_both_shapes_their_roles_and_where_they_are(self):
@@ -374,7 +375,7 @@ component = "agents"
 kind = "seed-or-managed"
 source = "templates/memory/relay-controls"
 target = "ai-memory/relay-controls"
-include = ["v4/README.md", "v4/pair/*.md", "v4/four/*.md"]
+include = ["v4/README.md", "v4/pair/*.md", "v4/three/*.md", "v4/four/*.md"]
 live = false
 '''
 V4_NAMES = {f'v4/{name}' for name in v4_tree()}
@@ -428,11 +429,11 @@ class InstalledReferences(unittest.TestCase):
         self.assertEqual({e.target.removeprefix('ai-memory/relay-controls/') for e in manifest.entries}, V4_NAMES)
         self.assertEqual([p for p in manifest_problems(manifest) if '/v4/' in p], [])
 
-    def test_all_six_role_positions_get_their_reference_and_the_brief_finds_it(self):
+    def test_all_nine_role_positions_get_their_reference_and_the_brief_finds_it(self):
         self.install()
         found = self.installed()
         self.assertEqual(set(found), V4_NAMES)
-        self.assertEqual(len(found), 27)
+        self.assertEqual(len(found), 40)
         for shape in SHAPES:
             topo = protocol_topology.get(shape)
             for name, text in protocol_controls.files(topo).items():
@@ -458,7 +459,7 @@ class InstalledReferences(unittest.TestCase):
         self.assertEqual(edited.read_bytes(), 'my own words for the coder\r\n'.encode())
         self.assertEqual(stat.S_IMODE(edited.stat().st_mode), 0o600)
         self.assertEqual({p: p.read_bytes() for p in notes}, notes)
-        self.assertEqual(set(self.installed()), V4_NAMES)        # the other 26 are there
+        self.assertEqual(set(self.installed()), V4_NAMES)        # the other 39 are there
         path = '~/ai-memory/relay-controls/v4/pair/coder/2-your-words.md'
         self.assertIn(f'kept           {path} (not installed by the workbench; it stays yours', log)
         self.assertIn(f'kept           {path}', self.check())            # --check says so too
@@ -490,7 +491,7 @@ class InstalledReferences(unittest.TestCase):
         edited.parent.mkdir(parents=True)
         edited.write_text('mine\n')
         self.install()
-        self.assertEqual(len(self.installed()), 27)
+        self.assertEqual(len(self.installed()), 40)
         rollback(Options(home=self.home, real=False), 'last', log=lambda *_: None)
         self.assertEqual(self.installed(), {'v4/pair/orchestrator/1-who-you-are.md': b'mine\n'})
 

@@ -1,6 +1,6 @@
 # The relay's and the Workspace's packages are installed as whole generations, switched in through one link
 
-- Status: accepted
+- Status: accepted; amended by relays-keep-their-release (every published generation is kept, and a library-only install goes ahead past relays pinned to their generation)
 - Date: 2026-12-12
 - Applies to: `installer/generation.py`, `installer/plan.py`, `installer/engine.py`, `installer/stage.py`; the `library = true` entries in `manifests/files.toml`; the bootstrap at the top of `agent-pair` and `workspace.py`; `restart-on` and `relay-guard` in `manifests/components.toml` (`installer/relays.py`)
 - Enforced by: `tests/installer/test_generations.py`; `tests/workspace/package_api/test_api.py` (`EntryBootstrap`); review

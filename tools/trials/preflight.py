@@ -169,7 +169,7 @@ class Preflight(Session):
         self.note('fingerprints', before is not None and not changed, "the owner's state is unchanged" if not changed
                   else 'changed: ' + ', '.join(changed))
         write_json(self.layout.evidence / 'preflight.json', {
-            'shape': self.shape, 'relay': self.relay_kind, 'stage': self.stage,
+            'shape': self.shape, 'relay': self.relay_kind, 'stage': self.stage, 'isolation': self.isolation,
             'candidate': candidate_identity(self.args.candidate), 'checks': self.checks})
         return all(c['ok'] for c in self.checks)
 
@@ -209,7 +209,7 @@ class SessionStartProbe(Session):
             'probe': 'claude-sessionstart', 'relay': self.relay_kind, 'stage': self.stage,
             'candidate': candidate_identity(self.args.candidate), 'claude': executable_identity(self.claude),
             'options': launch_options(SETTINGS), 'owner': account_identity(self.args.owner_home),
-            'project': self.snapshot, 'checks': self.checks})
+            'project': self.snapshot, 'isolation': self.isolation, 'checks': self.checks})
         for c in self.checks:
             print(f"{'ok  ' if c['ok'] else 'FAIL'}  {c['check']:14} {c['detail']}", flush=True)
         return all(c['ok'] for c in self.checks)
@@ -308,9 +308,11 @@ def write_ticket(probe, standins, probe_passed):
     it ran for, and the project settings its agents' folder would load (a paid run must find the same, and no hooks)."""
     candidate = candidate_identity(probe.args.candidate)
     same = all(s['stage'] == probe.stage for s in standins) and all(
-        (read_json(s['evidence'], {}) or {}).get('candidate') == candidate for s in standins)
+        (read_json(s['evidence'], {}) or {}).get('candidate') == candidate for s in standins) and all(
+        (read_json(s['evidence'], {}) or {}).get('isolation', 'strict') == probe.isolation for s in standins)
     ticket = {'format': 1, 'verdict': 'PASS' if probe_passed and same and all(s['ok'] for s in standins) else 'FAIL',
               'written': time.strftime('%Y-%m-%d %H:%M:%S'), 'relay': probe.relay_kind, 'candidate': candidate,
+              'isolation': probe.isolation,   # one mode end to end (decision: trial-isolation)
               'claude': executable_identity(probe.claude), 'options': launch_options(SETTINGS), 'stage': probe.stage,
               'owner': account_identity(probe.args.owner_home),
               'project': probe.snapshot,   # validated immediately before the probe opened

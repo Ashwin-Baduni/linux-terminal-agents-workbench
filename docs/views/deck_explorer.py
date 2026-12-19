@@ -272,6 +272,7 @@ DOES = {
     'power': 'Sets what the PC does once every relay has finished.',
     'pair-start': 'Asks for the task (it may stay empty), then joins the two agents into a relay.',
     'four-start': 'Asks for the task (it may stay empty), then joins the four agents into a relay.',
+    'three-start': 'Asks for the task (it may stay empty), then joins the three agents into a relay of three.',
     'relay/status': "Shows the relay's status in a message box.",
     'relay/pause': 'Pauses the relay: nothing is typed until you resume.',
     'relay/resume': 'Resumes the relay.',
@@ -417,6 +418,109 @@ def page_data(data, kind_of, paint, guides, forms=None):
             'words': tables['words'], 'shots': SHOTS, 'guides': guides, 'forms': named}
 
 
+
+# The explorer's data written with each repeated text once (decision: views-deck-packing). A string, or its start up
+# to a space, used more than once goes into 'S'; each use becomes MARK, its index, ';' and the rest of the string.
+# Nothing is lost (unpack() gives the data back, and the build checks that), every text stays plain in the page, and
+# the build's publication scan reads the unpacked data as well, so a name split at a space is still seen.
+MARK = '\u00a4'
+SHORTEST = 10   # a shorter start saves nothing once its reference is written
+
+
+def _strings(value, out):
+    if isinstance(value, str):
+        out.append(value)
+    elif isinstance(value, list):
+        for item in value:
+            _strings(item, out)
+    elif isinstance(value, dict):
+        for item in value.values():
+            _strings(item, out)
+    return out
+
+
+def _starts(text):
+    """The whole text and each of its starts that ends at a space."""
+    return [text] + [text[:i + 1] for i, ch in enumerate(text) if ch == ' ' and i + 1 < len(text)]
+
+
+def pack(data):
+    """{'S': shared texts, 'D': data with references}; see MARK. Dict keys stay as they are."""
+    every = _strings(data, [])
+    if any(text.startswith(MARK) for text in every):
+        raise RuntimeError(f'a text of the explorer starts with {MARK!r}, the packing mark')
+    counted, uses = {}, {}
+    for text in every:
+        counted[text] = counted.get(text, 0) + 1
+    for text, count in counted.items():
+        for start in _starts(text):
+            uses[start] = uses.get(start, 0) + count
+
+    def best(text):
+        good = [start for start in _starts(text) if uses[start] > 1 and len(start) >= SHORTEST]
+        return max(good, key=len) if good else None
+
+    def pick(allowed):
+        chosen = {}
+        for text, count in counted.items():
+            start = best(text)
+            if start in allowed:
+                chosen[start] = chosen.get(start, 0) + count
+        shared = sorted((start for start, count in chosen.items() if count > 1), key=lambda start: (-chosen[start], start))
+        return shared, {start: number for number, start in enumerate(shared)}
+
+    def swap(value, index):
+        if isinstance(value, str):
+            start = best(value)
+            if start in index:
+                reference = f'{MARK}{index[start]};{value[len(start):]}'
+                if len(reference) < len(value):
+                    return reference
+            return value
+        if isinstance(value, list):
+            return [swap(item, index) for item in value]
+        if isinstance(value, dict):
+            return {key: swap(item, index) for key, item in value.items()}
+        return value
+
+    # A shared text whose references would not be shorter where it is used is dropped, until each one left is used
+    # at least twice.
+    allowed = set(uses)
+    while True:
+        shared, index = pick(allowed)
+        out = swap(data, index)
+        used = {}
+        for text in _strings(out, []):
+            if text.startswith(MARK):
+                number = int(text[1:text.index(';')])
+                used[number] = used.get(number, 0) + 1
+        dropped = {start for start, number in index.items() if used.get(number, 0) < 2}
+        if not dropped:
+            break
+        allowed -= dropped
+    packed = {'S': shared, 'D': out}
+    if unpack(packed) != data:
+        raise RuntimeError('the packed explorer data does not give the data back')
+    return packed
+
+
+def unpack(packed):
+    """The data pack() was given (the page's script does the same)."""
+    shared = packed['S']
+
+    def back(value):
+        if isinstance(value, str):
+            if value.startswith(MARK):
+                cut = value.index(';')
+                return shared[int(value[1:cut])] + value[cut + 1:]
+            return value
+        if isinstance(value, list):
+            return [back(item) for item in value]
+        if isinstance(value, dict):
+            return {key: back(item) for key, item in value.items()}
+        return value
+    return back(packed['D'])
+
 def click_paths(data):
     """Every reachable menu step of every context with the rows clicked to reach it from the right-click: the inventory
     views.json keeps (one entry per menu or submenu)."""
@@ -511,7 +615,11 @@ def css(look):
 JS = r"""
 (function(){
   var node=document.getElementById('xdata'); if(!node) return;
-  var D=JSON.parse(node.textContent), byId={};
+  var P=JSON.parse(node.textContent), byId={};
+  // the data with each repeated text once (deck_explorer.pack): MARK, the shared text's index, ';', the rest
+  function back(v){if(typeof v==='string'){if(v.charAt(0)==='\u00a4'){var k=v.indexOf(';');return P.S[+v.slice(1,k)]+v.slice(k+1);}return v;}
+    if(Array.isArray(v))return v.map(back);if(v&&typeof v==='object'){var o={};for(var key in v)o[key]=back(v[key]);return o;}return v;}
+  var D=back(P.D);
   D.contexts.forEach(function(c){byId[c.id]=c;});
   function plain(h){var t=document.createElement('div');t.innerHTML=h;return t.textContent;}
   function figure(label){var p=document.querySelector('pre[aria-label="'+label+'"]');if(!p)return null;

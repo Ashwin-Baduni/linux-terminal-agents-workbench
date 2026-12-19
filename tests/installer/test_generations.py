@@ -218,17 +218,23 @@ class Layout(Fixture):
         self.assertEqual(self.files_of(self.current()), LIBRARY_FILES)
         self.assertResolves([2, 1, 1, 1])
 
-    def test_older_generations_are_pruned(self):
+    def test_every_published_generation_is_kept_and_listed(self):
+        """decision: relays-keep-their-release: a relay pinned to any of them keeps running it; nothing prunes."""
         self.install()
+        first = self.current()
         self.bump('workspace/lib/wb_workspace/api.py', 2)
         self.install()
         second = self.current()
         self.probe(bytecode=True)               # a launcher leaves bytecode in the generation it used
         self.bump('workspace/lib/wb_workspace/api.py', 3)
         out = self.install()
-        self.assertEqual(self.generations(), sorted([second, self.current()]))
-        self.assertIn('older library generation', out)
+        self.assertEqual(self.generations(), sorted([first, second, self.current()]))
+        self.assertNotIn('older library generation', out)
         self.assertResolves([3, 1, 1, 1])
+        listed = self.check()
+        for name in (first, second):
+            self.assertIn(f'~/{LIB}/{name} (kept)', listed)
+        self.assertIn(f'~/{LIB}/{self.current()} (in use for new relays)', listed)
 
 
 INTERRUPT = '''
@@ -276,6 +282,11 @@ print(json.dumps({'files': [m.__file__ for m in modules], 'versions': [m.VERSION
 '''
 
 
+def without(found, names):
+    """A home snapshot without these generation folders."""
+    return {k: v for k, v in found.items() if not any(k == f'{LIB}/{n}' or k.startswith(f'{LIB}/{n}/') for n in names)}
+
+
 class Recovery(Fixture):
     def script(self, text):
         result = subprocess.run([sys.executable, '-c', text.format(repo=str(REPO), current=CURRENT, home=str(self.home),
@@ -294,12 +305,17 @@ class Recovery(Fixture):
         self.before_switch = before
         self.script(INTERRUPT)
 
-    def recover(self):
+    def recover(self, published):
+        """The rollback of the killed upgrade puts back everything but a generation it published: a switch that
+        happened, even one the journal had not yet recorded, keeps its generation (decision: relays-keep-their-release);
+        a generation written but never switched to goes."""
+        new = [name for name in self.generations() if name != self.first]
         with self.assertRaises(Refused) as refused:
             self.install()
         self.assertIn('did not finish', str(refused.exception))
         self.rollback()
-        self.assertEqual(snapshot(self.home), self.installed)
+        self.assertEqual(self.generations(), sorted([self.first] + (new if published else [])))
+        self.assertEqual(without(snapshot(self.home), new), self.installed)
         self.assertResolves([1, 1, 1, 1], self.first)
         self.install()
         self.assertResolves([2, 1, 1, 1])
@@ -308,14 +324,14 @@ class Recovery(Fixture):
         self.upgrade_killed(before=True)
         self.assertEqual(self.current(), self.first)
         self.assertResolves([1, 1, 1, 1])
-        self.recover()
+        self.recover(published=False)
 
     def test_killed_after_the_switch_leaves_the_new_complete_generation_in_use(self):
         self.upgrade_killed(before=False)
         self.assertNotEqual(self.current(), self.first)
         self.assertResolves([2, 1, 1, 1])
         self.assertIn('ENTRY = 1', (self.home / '.local/share/workspace/workspace.py').read_text())   # entries after
-        self.recover()
+        self.recover(published=True)
 
     def test_a_generation_damaged_before_the_switch_is_never_used(self):
         self.install()
@@ -361,8 +377,8 @@ class Recovery(Fixture):
         self.probe(bytecode=True)       # bytecode in the new generation, which the rollback must take with it
         self.rollback()
         self.assertEqual(self.current(), first)
-        self.assertNotIn(second, self.generations())
-        self.assertEqual(snapshot(self.home), installed)
+        self.assertIn(second, self.generations())       # published, so kept (decision: relays-keep-their-release)
+        self.assertEqual(without(snapshot(self.home), [second]), installed)
         self.assertResolves([1, 1, 1, 1])
 
     def test_a_rollback_killed_after_switching_back_leaves_the_previous_generation_in_use(self):
@@ -374,18 +390,18 @@ class Recovery(Fixture):
         self.assertEqual(self.current(), first)
         self.assertResolves([1, 1, 1, 1])
         self.rollback()
-        self.assertEqual(self.generations(), [first])
+        self.assertEqual(len(self.generations()), 2)    # the second, published, is kept
+        self.assertIn(first, self.generations())
+        self.assertEqual(self.current(), first)
         self.assertEqual(self.journal()['status'], 'rolled-back')
 
-    def test_rollback_refuses_to_switch_back_to_a_pruned_generation(self):
+    def test_rollback_refuses_to_switch_back_to_a_generation_removed_by_hand(self):
         self.install()
+        first = self.current()
         self.bump('workspace/lib/wb_workspace/api.py', 2)
         self.install()
         second = self.current()
-        self.bump('workspace/lib/wb_workspace/api.py', 3)
-        self.install()
-        self.rollback()
-        self.assertEqual(self.current(), second)
+        shutil.rmtree(self.home / LIB / first)          # nothing prunes now; only a person removes one
         with self.assertRaises(transaction.RollbackRefused) as refused:
             self.rollback()
         self.assertIn('no longer kept', str(refused.exception))
@@ -687,6 +703,49 @@ class Guard(Fixture):
         self.bump('workspace/lib/wb_workspace/api.py', 3)
         self.install()
         self.assertResolves([3, 1, 1, 1])
+
+    def pin(self, folder, name):
+        config = json.loads((folder / 'config.json').read_text())
+        config['release'] = {'pin': 1, 'label': 'vA', 'generation': name, 'shared': 1}
+        (folder / 'config.json').write_text(json.dumps(config))
+
+    def test_a_relay_pinned_to_its_generation_lets_a_library_only_install_go_ahead(self):
+        """decision: relays-keep-their-release: only a new generation and the default link change; the relay's own
+        generation stays whole."""
+        self.install()
+        held = self.current()
+        self.bump('workspace/lib/wb_workspace/api.py', 2)
+        folder, _ = self.fake_relay()
+        self.pin(folder, held)
+        out = self.install()
+        self.assertIn('each on its own release', out)
+        self.assertNotEqual(self.current(), held)
+        self.assertEqual(self.files_of(held), LIBRARY_FILES)   # the relay's own release, whole
+        self.assertResolves([2, 1, 1, 1])
+
+    def test_a_pinned_relay_still_stops_a_change_beyond_the_library_or_to_its_own_generation(self):
+        self.upgrade()
+        held = self.current()
+        folder, _ = self.fake_relay()
+        self.pin(folder, held)
+        self.bump('workspace/workspace.py', 2)               # an entry program every relay shares
+        with self.assertRaises(Refused):
+            self.install()
+        self.bump('workspace/workspace.py', 1)
+        self.pin(folder, 'gen-0000000000000000')             # pinned to a generation that is not there: unpinned
+        with self.assertRaises(Refused):
+            self.install()
+
+    def test_a_rollback_keeps_the_generation_it_published(self):
+        self.install()
+        first = self.current()
+        self.bump('workspace/lib/wb_workspace/api.py', 2)
+        self.install()
+        second = self.current()
+        self.rollback()
+        self.assertEqual(self.current(), first)
+        self.assertEqual(self.files_of(second), LIBRARY_FILES)   # a relay may have started on it
+        self.assertResolves([1, 1, 1, 1])
 
     def test_an_install_of_notes_only_goes_ahead(self):
         self.install()

@@ -145,7 +145,7 @@ class Strategy(unittest.TestCase):
         for body in (f'rule\n{END}\nmore\n', f'{BEGIN}\n', 'x' * (memory_rules.MAX_BODY + 1)):
             with self.subTest(body=body[:40]), self.assertRaises(memory_rules.MarkerError):
                 memory_rules.merge(POPULATED, body)
-        self.assertEqual(memory_rules.MAX_BODY, 4096)
+        self.assertEqual(memory_rules.MAX_BODY, 4608)   # the starter test keeps it equal to BLOCK_BUDGET
 
     def test_undo_takes_an_inserted_block_out_and_keeps_later_edits(self):
         merged = memory_rules.apply(POPULATED, self.body)

@@ -105,6 +105,15 @@ def relay_guard(patterns, paths, home, options, log, doing):
                       '--force-while-relay-runs to go ahead anyway.') from error
     if not found:
         return []
+    library = all(PurePosixPath(path).is_relative_to(generation.LIB) for path in touched)
+    held = {relays.pinned(relay, home) for relay in found}
+    rewrites = any(PurePosixPath(path).is_relative_to(generation.LIB / name) for path in touched for name in held if name)
+    if library and None not in held and not rewrites:
+        # Only a new generation and the default link change, and every running relay is pinned to a generation that
+        # stays: each keeps running its own release (decision: relays-keep-their-release).
+        log(f"{len(found)} relay(s) running, each on its own release; this {doing} changes only the library's new "
+            'generation and the default for new relays, so it goes ahead.')
+        return []
     running = '\n'.join(relays.described(found, home))
     if options.force_relay:
         log(f'Warning: {doing} goes ahead while a relay runs (--force-while-relay-runs), changing {shown}:\n{running}\n'
@@ -113,6 +122,28 @@ def relay_guard(patterns, paths, home, options, log, doing):
     raise Refused(f'A relay is running, and this {doing} changes files it, its hooks or the Workspace monitor read '
                   f'({shown}):\n{running}\nEnd it first, then run this again. To go ahead anyway, add '
                   '--force-while-relay-runs; the relay may then fail at its next hook or reply.')
+
+
+def kept_generations(home):
+    """One line per library generation on disk, with the one in use and the running relays that hold each: the list
+    informs; nothing is deleted from it (decision: relays-keep-their-release)."""
+    try:
+        names, current = generation.generations(Home(home)), generation.active(Home(home))
+    except (generation.LibraryError, OSError):
+        return []
+    try:
+        found = relays.running(home)
+    except relays.Uncertain:
+        found = []
+    holders = {}
+    for relay in found:
+        holders.setdefault(relays.pinned(relay, home), []).append(relay)
+    lines = []
+    for name in names:
+        notes = (['in use for new relays'] if name == current else []) + [
+            f'held by the relay in {relay.project or relay.folder}' for relay in holders.get(name, [])]
+        lines.append(f'  generation     ~/{generation.LIB}/{name}' + (f' ({"; ".join(notes)})' if notes else ' (kept)'))
+    return lines
 
 
 def installed(manifest, home, name):
@@ -271,6 +302,8 @@ class Run:
             log('\nFiles: everything is already in place.')
         for path, reason in plan.kept:
             log(f'  kept           ~/{path} ({reason})')
+        for line in kept_generations(self.home.root):
+            log(line)
         for step in settings:
             log(f'  GNOME          {step["schema"]} {step["key"]}: {step["before"]} → {step["after"]}')
         for name in skipped:
@@ -362,12 +395,8 @@ class Run:
         if self.options.desktop:
             for cache in refresh_caches(self.home.root, None, {c.path for c in plan.changes}):
                 log(f'Refreshed the {cache}.')
-        switched = plan.libraries and plan.libraries['previous'] != plan.libraries['generation']
-        if switched:
-            removed = generation.prune(self.home, {plan.libraries['generation'], plan.libraries['previous']})
-            if removed:
-                log(f'Removed {len(removed)} older library generation(s), keeping the one in use and the one '
-                    'before it: ' + ', '.join(removed))
+        # Every published generation stays: a relay started on one keeps running it (decision:
+        # relays-keep-their-release). --check lists them with the relays that hold each.
         log(f'\nInstalled. Backup and journal: {folder}')
         self.final_notes(plan, folder, versions)
         return 0

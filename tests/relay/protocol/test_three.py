@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import protocol_harness as h  # noqa: E402
 
 h.stage_or_rerun()
-from wb_relay.protocol import Relay, controls, registry, state_io, topology  # noqa: E402
+from wb_relay.protocol import ProtocolError, Relay, controls, registry, state_io, topology  # noqa: E402
 
 # (shape, lead, leaf): one edge per real shape, the three's two edges both
 EDGES = (('pair', 'orchestrator', 'coder'), ('three', 'orchestrator', 'researcher'),
@@ -229,7 +229,7 @@ class SavedRevisions(unittest.TestCase):
             self.assertEqual(saved['v4_rules'] if 'v4_rules' in saved else saved.get('rules'), 3, shape)
             self.assertEqual(saved['format'], 3, shape)
             older = dict(saved, format=99)
-            with self.assertRaises(Exception):
+            with self.assertRaisesRegex(ProtocolError, 'format 99 is not known'):
                 state_io.load(older)
 
     def test_relays_saved_under_1_and_2_keep_their_rules_after_reopening(self):

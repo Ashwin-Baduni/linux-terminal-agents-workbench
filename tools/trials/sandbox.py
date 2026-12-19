@@ -559,7 +559,7 @@ def _record_digest(relative, data):
     return 'record:' + hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
 
 
-def _tree(root):
+def _tree(root, skip=()):
     """{path digest: [size, mtime_ns, content digest or None]} for every regular file under root, ['folder'] for every
     folder (a new empty relay folder counts), links not followed (['link', digest of its target]), and any other entry
     by its type only (['fifo'], ['socket'], ['device']): a FIFO is never opened, as opening one with no writer blocks
@@ -569,6 +569,8 @@ def _tree(root):
         return 'absent' if not root.exists() else 'not a folder'
     found = {}
     for folder, folders, files in os.walk(root, followlinks=False):
+        if Path(folder) == root:
+            folders[:] = [name for name in folders if name not in skip]   # counted on their own (fingerprint)
         folders.sort()
         for name in folders:
             if not Path(folder, name).is_symlink():
@@ -629,13 +631,15 @@ def _listing(path):
         return f'unreadable: {error.strerror}'
 
 
-def fingerprint(owner_home, desktop_tmux=DESKTOP_TMUX, since=None):
+def fingerprint(owner_home, desktop_tmux=DESKTOP_TMUX, since=None, sealed=False):
     """The owner's state as stat and hash only (read only, nothing printed): the installed relay and Workspace entry
     points, the library generation, Claude's user settings, the relay and Workspace state folders file by file (TREES:
     the PC-wide shutdown choice is in there), and the desktop's tmux sockets. A relay of the owner's that runs during a
     trial rewrites its status, so it changes them: run a trial with none running. With since (a time), 'review' holds the
     path digests of the files under ~/ai-memory changed after it: other agents write there too, so they are for a person
-    to read, never compared."""
+    to read, never compared. sealed (decision: trial-isolation): the owner's working relays run beside the trial, so
+    their folders (~/.local/state/agent-pair/pairs) are an item of their own, 'unattributed …': its changes are counted,
+    never called unchanged and never called the owner's or the trial's; everything else is compared as in strict."""
     home = Path(owner_home)
     items = {}
     for rel in FILES:
@@ -646,7 +650,10 @@ def fingerprint(owner_home, desktop_tmux=DESKTOP_TMUX, since=None):
     for rel in LISTINGS:
         items['listing ~/' + rel] = _listing(home / rel)
     for rel in TREES:
-        items['tree ~/' + rel] = _tree(home / rel)
+        skip = ('pairs',) if sealed and rel == '.local/state/agent-pair' else ()
+        items['tree ~/' + rel] = _tree(home / rel, skip)
+    if sealed:
+        items['unattributed ~/.local/state/agent-pair/pairs'] = _tree(home / '.local/state/agent-pair/pairs')
     items['listing desktop tmux folder'] = _listing(desktop_tmux)
     data = {'taken': time.time(), 'items': items}
     if since is not None:

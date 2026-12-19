@@ -19,9 +19,9 @@ EDGES = (('pair', 'orchestrator', 'coder'), ('four', 'auditor', 'coder'), ('lead
 WORDS_100 = ' '.join(f'word{n}' for n in range(100))
 
 
-def team_at(shape, lead, leaf):
+def team_at(shape, lead, leaf, rules=None):
     """A team whose lead has just given the leaf one request (MARK-R) and the leaf has it."""
-    team = h.Team(shape)
+    team = h.Team(shape, rules=rules)
     team.say(lead, f'PAIR-REQUEST {leaf}\nRun the export. MARK-R')
     team.got(leaf)
     return team
@@ -522,8 +522,10 @@ class RuntimeMoves(unittest.TestCase):
         return relay.brief_again(role, now)
 
     def test_a_brief_missed_after_its_one_repeat_pauses_typing_to_the_member(self):
+        # Revision 2's promise that a later READY rejoins; revision 3 joins only the brief's own turn (decision:
+        # rules-revision-3; test_three.py ReadyJoinsOnlyItsOwnTurn).
         for shape, lead, leaf in EDGES:
-            team = team_at(shape, lead, leaf)
+            team = team_at(shape, lead, leaf, rules=2)
             team.say(leaf, 'Done. MARK-DONE')
             team.relay.compacted(leaf, team.now, mid_turn=False)  # the brief comes again
             self.assertEqual(self.missed(team.relay, leaf, team.now), [], shape)  # the one repeat
@@ -570,8 +572,8 @@ class RuntimeMoves(unittest.TestCase):
             self.assertEqual(self.missed(fresh.relay, leaf, fresh.now), [], shape)
 
     def test_a_member_paused_before_ready_joins_with_its_own_ready(self):
-        for shape in h.SHAPES:
-            relay = h.Relay(shape, folder=f'{h.FOLDER}/v4/{shape}')
+        for shape in h.SHAPES:   # revision 2, as above (decision: rules-revision-3)
+            relay = h.Relay(shape, folder=f'{h.FOLDER}/v4/{shape}', rules=2)
             relay.setup({role: f'brief for the {role}' for role in relay.topo.order}, 'Task. MARK-T', 0.0)
             first = relay.topo.order[0]
             self.missed(relay, first, 1.0)
@@ -839,8 +841,8 @@ class FinishV406(unittest.TestCase):
             return subprocess.run([sys.executable, '-I', '-c', reader, str(old / 'payload/agents/lib')], input=json.dumps(data),
                                   capture_output=True, text=True)
         for shape in BOTH:
-            fresh = h.Relay(shape, folder='/x')                                     # no setup at all
-            team, _, _ = self.started(shape)
+            fresh = h.Relay(shape, folder='/x', rules=2)                            # no setup at all
+            team, _, _ = self.started(shape, 2)          # revision 2: new relays save revision 3 since v4.1
             for state in (fresh.state, team.state):
                 data = json.loads(json.dumps(state_io.dump(state)))
                 self.assertEqual((data['format'], data['rules']), (2, 2), shape)
@@ -852,8 +854,9 @@ class FinishV406(unittest.TestCase):
             read = old_load(one)
             self.assertEqual((read.returncode, json.loads(read.stdout or 'null')), (0, one), shape)   # revision 1 as before
         from wb_relay.protocol import ProtocolError
-        data = state_io.dump(h.Team('pair').state)
-        for change in ({'rules': 1}, {'rules': 3, 'format': 3}, {'format': 1}):
+        data = state_io.dump(h.Team('pair', rules=2).state)
+        # A revision that does not match its format, or one this program does not run (revision 3 is known since v4.1).
+        for change in ({'rules': 1}, {'rules': 3}, {'rules': 4, 'format': 4}, {'format': 1}):
             with self.assertRaises(ProtocolError, msg=change):
                 state_io.load({**data, **change})
 

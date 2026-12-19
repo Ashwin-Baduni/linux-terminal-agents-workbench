@@ -6,24 +6,30 @@ three's coder holds plans with nobody under it, and its researcher investigates 
 relay-of-three). Every other role of every shape gets the shared line, written from the tree. The three's lines are
 measured with the rest of the brief against the limits in tests/relay/protocol/test_controls.py."""
 
+from .topology import ASKED
+
 
 # Duty lines as data beside the tree, for a shape whose roles differ from what the shared rules below say (decision:
-# relay-of-three). A role not listed gets the shared line.
-DUTIES = {'three': {
-    'orchestrator': 'You own the job. Ask the researcher for evidence and the coder for changes. Work that should stay '
-                    'open until checked goes to the coder as a plan, under PAIR-HANDOFF. End the relay with PAIR-DONE '
-                    'once the whole job is done and checked against the task.',
-    'researcher': 'Investigate what the orchestrator asks. Report the evidence, what is uncertain and what you '
-                  'recommend. Anything the coder needs goes through the orchestrator.',
-    'coder': 'Implement and test the work the orchestrator gives you, and report what you changed and how you checked '
-             'it. For a request, reply with PAIR-REPLY #41. For a plan, check the work and return PAIR-RESULT #42. '
-             'Progress leaves the plan open.'}}
+# relay-of-three), one per role in the shape's order. A shape not listed gets the shared lines. Only topology.py names
+# a role (test_only_the_topology_names_a_role), so these follow its order instead.
+DUTIES = {'three': (
+    # the orchestrator
+    'You own the job. Ask the researcher for evidence and the coder for changes. Work that should stay open until '
+    'checked goes to the coder as a plan, under PAIR-HANDOFF. End the relay with PAIR-DONE once the whole job is done '
+    'and checked against the task.',
+    # the researcher
+    'Investigate what the orchestrator asks. Report the evidence, what is uncertain and what you recommend. Anything '
+    'the coder needs goes through the orchestrator.',
+    # the coder
+    'Implement and test the work the orchestrator gives you, and report what you changed and how you checked it. For a '
+    'request, reply with PAIR-REPLY #41. For a plan, check the work and return PAIR-RESULT #42. Progress leaves the '
+    'plan open.')}
 
 
 def duty(topo, role):
     children, lead = topo.children(role), topo.lead(role)
-    if role in DUTIES.get(topo.name, {}):
-        return DUTIES[topo.name][role]
+    if topo.name in DUTIES:
+        return DUTIES[topo.name][topo.order.index(role)]
     them = ' and the '.join(children)
     if role == topo.top:
         text = (f'You own the job: you plan it, give work to the {them}, check what comes back, and end the relay with '
@@ -42,8 +48,7 @@ def duty(topo, role):
     return f'You do the work the {lead} gives you and report what you did and how you checked it.'
 
 
-# What a member is asked in the examples, by role: a researcher counts on a sample, it creates no file (relay-of-three).
-ASKED = {'researcher': ('Count the rows in the sample.', '1,204 rows; counted with wc -l on sample.csv.')}
+# What a member is asked to create in the examples when topology.ASKED holds nothing for its role.
 MADE = ('Create alpha.txt and show its content.', 'Created alpha.txt; cat shows hello.')
 
 

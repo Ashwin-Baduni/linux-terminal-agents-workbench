@@ -129,7 +129,7 @@ LEAD 'orchestrator'
 LIST_ITEM re.compile('\\s*(?:[-*+•]|\\d+[.)])\\s+\\S', 32)
 LOG_FOR_YOU re.compile('Note for you|asks you|cannot go on without you|needs you', 32)
 LOG_STAMP re.compile('(\\d\\d:\\d\\d)(?::\\d\\d)?  (.*)', 32)
-LOG_TONES (('problem', re.compile('asks you|cannot go on|did not take|stalled|stuck|Parked|problem|failed|crash', 34)), ('done', re.compile('^✓', 32)), ('paused', re.compile('^Paused|Paused by', 32)), ('shutdown', re.compile('shuts? down|PC ', 32)))
+LOG_TONES (('problem', re.compile('asks you|cannot go on|did not take|stalled|stuck|Parked|problem|failed|crash', 34)), ('done', re.compile('^✓|^Resumed', 32)), ('paused', re.compile('^Paused|Paused by', 32)), ('shutdown', re.compile('shuts? down|PC ', 32)))
 LONG 20000
 LOOP_NOTE '(Relay note: the last few messages between you and the coder look almost the same. If the work is complete, end with PAIR-DONE; otherwise try a different approach.)'
 LOOP_REPEATS 2
@@ -180,7 +180,7 @@ ROLES ('orchestrator', 'coder')
 ROLE_COLOURS {'orchestrator': (203, 166, 247), 'researcher': (108, 243, 220), 'auditor': (245, 196, 81), 'coder': (255, 168, 145), 'you': (255, 145, 200)}
 ROLE_HEX {'orchestrator': '#cba6f7', 'researcher': '#6cf3dc', 'auditor': '#f5c451', 'coder': '#ffa891', 'you': '#ff91c8'}
 RULES 2
-Relay class Relay(object) 02fcc9ab807afa8f
+Relay class Relay(object) 99b5fc418239771d
 RelayView class RelayView(object) 139a972d5c97b16b
 SANDBOX_HELP {True: 'Your partner ({other}) is sandboxed too, so put the NEED: in a PAIR-NOTE: line for the human.', False: 'Your partner ({other}) has full access and will answer.'}
 SANDBOX_OTHER "\nThe {role} ({other}) runs inside a sandbox: it sees only {folder}, with no sudo, drives, keys or browser, and its only network is its model gateway. A report line starting `NEED:` asks for something only you can do. Do it yourself (download, install, run a command) and put the result in {folder}, then tell it where. A file kept outside the folder may be there on purpose, because it is private or too big: do not copy it in just because it was asked for. Do the step that needs it yourself, or give a small harmless excerpt, or ask the human with PAIR-ASK. Never copy in anything private (keys, tokens, browser data, the memory folder): the folder's content goes to a third-party model. Never widen its network (`~/.config/opencode-sandbox/allowed-hosts`) unless the human said so; fetch things yourself instead. Its blocked requests are logged in `~/.local/state/opencode-sandbox/proxy.log`."
@@ -193,7 +193,7 @@ SESSION_ITEM {'type': 'item'}
 SESSION_MARKS (b'"task_started"', b'"item_completed"', b'"task_complete"', b'"turn_aborted"')
 SETUP_AGAIN {'orchestrator': '\n\nYour conversation was compacted, so this is the brief again. Carry on where you were. A reply of only READY is not passed on.', 'coder': '\n\nYour conversation was compacted, so this is the brief again. Carry on where you were and report to the orchestrator as before. A reply of only READY is not passed on.'}
 SETUP_END {'orchestrator': '\n\nReply READY. The task comes next.', 'orchestrator-task': '\n\nThe task: {task}', 'coder': '\n\nReply READY. Instructions come next.'}
-SHAPE_ORDER {'pair': ('orchestrator', 'coder'), 'four': ('orchestrator', 'researcher', 'auditor', 'coder')}
+SHAPE_ORDER {'pair': ('orchestrator', 'coder'), 'three': ('orchestrator', 'researcher', 'coder'), 'four': ('orchestrator', 'researcher', 'auditor', 'coder')}
 SHELLS {'bash', 'dash', 'fish', 'sh', 'zsh'}
 SHUTDOWN_DELAY 900
 SIGN_OFF 2
@@ -256,8 +256,8 @@ codex_models def 7046dc38ddcd4cff
 codex_server def a13735cb7704f375
 colour def 2ff7e5136a907211
 control_line def 3dfa798a74097689
-controls def ad3cd6a0ea945dce
-conversation def 68908c9273eca0c4
+controls def aa6b0eba6319e756
+conversation def 1c71a3a088458572
 create def a3d609f8ab4e2f7d
 describe def ffa9c6e8f401381a
 dialog def 2e60dd20f5f0dd2c
@@ -292,13 +292,13 @@ human_context def d21dae6b5f8b6aa8
 human_prompt_place def a3be48dd2e8591ce
 job_line def acd1cf3d0b52ffce
 join def e3cb5c2c56f3c3ba
-join_four def ae7671c1a9e37cb5
-join_four_locked def f3148c5a7adf5c42
+join_four def 2abb349f2770e39a
+join_four_locked def a4b746337ce7c5b3
 join_locked def d7cfb3261c6126c8
 label_pair def def0ed631ea2f721
 last_line def 8fa49b27ce97f99a
 log_row def 08d037f897e44dbd
-main def 04c9753c4d0fe522
+main def bccfe506207ca32d
 marker def eeb8e778eedd3f68
 markup def 6206209aeaa3930b
 memory_available def 0f7954aa90206749
@@ -319,7 +319,7 @@ parse_spec def 73342cb5f62ec979
 partner_dialog def 7c2c42c316d55981
 place_relay def 0d156eb93f491ce0
 plain_title def f8a05d454f913f1b
-policy_for def 38e366a6ef1b3dae
+policy_for def 00e849e1b9d8f50d
 process_table def d340c9cd64c653bb
 public_data_folders def 12218a247af3fe25
 public_entries def b80a6662b1b5929f
@@ -362,10 +362,10 @@ split_notes def b4aeb40d59a05af6
 split_sends def 4f62ea46b473acc5
 start_dialog def 43793dcb6ca708da
 start_from_pane def 2fb8bd25a6b8ae1d
-status_text def 688492ab5e2ab688
-strip_lines def f7695a8f7bb86110
+status_text def 182e3217a236850d
+strip_lines def 29b16d6ebbcd8a69
 take_urgent def 012bb8bc499392f6
-talk_row def c2d9ecf5ef8ea90a
+talk_row def 49c6fb27c2d41154
 task_label def e486b8b435358ba0
 themed def f64cc0e36e5e1f7d
 time module time

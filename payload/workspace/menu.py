@@ -355,6 +355,8 @@ def relay_menu(path, rest, facts):
     parts = rest.split('/') if rest else []
     if not parts:
         rows = [Row('Status', do='relay/status')]
+        if status.get('release'):   # the release it keeps running on (decision: relays-keep-their-release)
+            rows.append(Row(f"On release {status['release']}"))
         if resumable(status):
             rows.append(Row('Resume relay', do='relay/resume'))
         elif mode in ('running', 'waiting'):

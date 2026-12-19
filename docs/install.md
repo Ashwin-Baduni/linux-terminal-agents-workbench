@@ -151,19 +151,33 @@ It enables and starts the selected user services: `workspace-monitor.service`, `
 - A new generation is written beside the one in use and checked right before `lib/current` switches to it: every file is there as written and every module compiles. The switch renames a new link over the old one, so `current` always names a complete generation, even after a killed installation or rollback. A module that does not compile stops the plan.
 - Libraries and the switch come first in the plan, the program files after, so a rollback, going backwards, puts the program files back before it switches back.
 - A program reads `lib/current` once, when it starts. A hook, the relay or the Workspace monitor started before an installation keeps its generation to the end.
-- The generation in use before stays, for a rollback and for programs still running on it. Older ones are removed after the next switch, and a rollback removes the generation it emptied. A rollback that would need a generation no longer kept refuses.
-- `--check` shows one line for the generation.
+- Every generation an install published stays, for a rollback and for relays still running on it: no install, undo or rollback removes or rewrites one (decision: relays-keep-their-release). A rollback removes only a generation it emptied that no install published, and one that would need a generation removed by hand refuses.
+- `--check` shows one line per generation on disk: the one in use for new relays, one held by a running relay (named by its folder), or kept. One that no relay holds can be removed by hand.
 
 **Services restart on what they read.** `components.toml` names, for each service, the files its running program reads (`restart-on`). The Workspace monitor restarts once when `workspace.py`, `workspace-control`, `palette.py`, `roles.toml` or any `wb_workspace` file changes, and not for anything else.
 
 **Rolling back and saved relays.** A newer release reads the relays an older one saved, but not always the other way round: release v4 cannot reopen a version 4 relay saved by v4.0.1 (its state has fields v4 does not know, and it refuses them rather than guess). Roll back from v4.0.1 to v4 only when no version 4 relay is running or saved that you still want to reopen.
+
+**A relay keeps its release.** From v4.1.1 on, a version 4 relay is pinned to the generation it started on (its `config.json` records it). Every program of that relay, the relay process, its hooks, `agent-pair status` and the controls, reads the pin before it imports anything and runs that generation, so an install that adds a new generation changes nothing for it. Its reference files are copied into its own folder at its start, so an updated `~/ai-memory/relay-controls/` does not change them either. New relays start on the newest release. The strip, `agent-pair status` and the relay controls name a relay's release ("v4.1.1"). To move a relay to the newest release, end it (or unpair it) and pair again. A pin that cannot be honoured (its generation was removed) is refused: hooks forward nothing, and other commands say to install that release again or end the relay by closing its strip pane.
 
 **A running relay.** An installation or a rollback that changes a file a running relay, its agents' hooks or the Workspace monitor read stops before it changes anything. Those files are listed in `components.toml` (`relay-guard`): `agent-pair` and its rules, `workspace-control` and `workspace.py`, `palette.py` and `roles.toml`, every library generation and `lib/current`, and Claude Code's settings with their hooks. The message names each relay: the folder its agents work in, its process, and the command that ends it, `agent-pair end <folder>`. Notes, memory and documents are not on the list, so an installation of the memory alone goes ahead.
 - **How a relay is found:** from the running processes. A process of yours counts when it is `agent-pair relay <folder>`: the launcher as the program, or right after a Python interpreter, with `relay` right after it. It counts wherever its folder is, including a relay started with another `AGENT_PAIR_STATE`. A file viewer or editor given those words as operands is not a relay.
 - **Which relays count:** a relay belongs to the home being installed when its folder lies in that home or its process runs with that `HOME`. It counts as running when its `status.json` does not say stopped. How long ago it saved its status does not count.
 - **When it cannot tell:** if `/proc`, one of your processes or a relay's status cannot be read, the answer is "cannot tell" rather than "none". The installation or rollback stops and names what it could not read, unless `--force-while-relay-runs` is given.
 - An installation checks before any package, agent CLI or file is touched, and again under its locks right before the changes. A rollback checks before it restores anything, against what the installation recorded. `--check` names a running relay and says that `--install` would stop.
+- **Past relays that keep their release:** when every running relay is pinned to a generation on disk, and the installation changes only the library (a new generation and `lib/current`) and nothing inside a held generation, it goes ahead: "N relay(s) running, each on its own release …". A legacy relay, a relay started before v4.1.1, or a change to anything else on the `relay-guard` list (an entry program, the rules, Claude Code's hook settings) still stops it.
 - End the relay, or unpair it from its strip, then run it again. `--force-while-relay-runs` goes ahead with a warning; the relay may then fail at its next hook or reply, and starting it again fixes that.
+
+## Updating a machine installed from a clone
+
+```bash
+cd linux-terminal-agents-workbench
+git pull
+./install.sh --check      # what would change, and which relays it would meet
+./install.sh --install
+```
+
+Relays started under v4.1.1 or later keep running on their release while the update installs; new relays start on the newest one. End running relays first in one case: the update to v4.1.1 itself, a relay started with the older (legacy) rules, or a release whose notes say it changes what relays share or an entry program. `--check` says when an install would stop for a relay. This is the same on every machine: the installer and the relay program do it, not a local setting.
 
 ## Rollback
 

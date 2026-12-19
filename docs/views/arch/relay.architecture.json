@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/Ashwin-Baduni/linux-terminal-agents-workbench.git",
       "link_mode": "local-only",
-      "revision": "9b0dea5ab9504223f84f7b05819db93912abe147"
+      "revision": "031d4a764a663f50c285a3583b8f8166843995c9"
     }
   },
   "components": [
@@ -51,8 +51,8 @@
       "sources": [
         {
           "path": "payload/workspace/menu.py",
-          "line": 996,
-          "end_line": 1052,
+          "line": 1014,
+          "end_line": 1070,
           "label": "relay_action"
         },
         {
@@ -85,8 +85,8 @@
         },
         {
           "path": "payload/agents/lib/wb_relay/runtime/adapter.py",
-          "line": 100,
-          "end_line": 121,
+          "line": 101,
+          "end_line": 122,
           "label": "apply: one transaction"
         }
       ]
@@ -169,8 +169,8 @@
         },
         {
           "path": "payload/agents/lib/wb_relay/runtime/delivery.py",
-          "line": 116,
-          "end_line": 126,
+          "line": 165,
+          "end_line": 175,
           "label": "paste"
         }
       ]
@@ -197,8 +197,8 @@
         },
         {
           "path": "payload/agents/lib/wb_relay/protocol/policy.py",
-          "line": 89,
-          "end_line": 103,
+          "line": 90,
+          "end_line": 104,
           "label": "turn_ended"
         }
       ]
@@ -275,14 +275,14 @@
       "sources": [
         {
           "path": "payload/agents/lib/wb_relay/runtime/strip.py",
-          "line": 122,
-          "end_line": 134,
+          "line": 127,
+          "end_line": 139,
           "label": "effects to lines"
         },
         {
           "path": "payload/agents/lib/wb_relay/legacy/runtime.py",
           "line": 143,
-          "end_line": 150,
+          "end_line": 154,
           "label": "say"
         }
       ]
@@ -303,14 +303,14 @@
       "sources": [
         {
           "path": "payload/agents/lib/wb_relay/legacy/runtime.py",
-          "line": 249,
-          "end_line": 254,
+          "line": 253,
+          "end_line": 258,
           "label": "notes.md"
         },
         {
           "path": "payload/agents/lib/wb_relay/system.py",
-          "line": 164,
-          "end_line": 166,
+          "line": 202,
+          "end_line": 205,
           "label": "conversation.md"
         }
       ]

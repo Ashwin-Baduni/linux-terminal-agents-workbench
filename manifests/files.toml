@@ -423,7 +423,7 @@ target = "ai-memory/relay-controls"
 include = ["v3/README.md", "v3/four/*.md", "legacy/pair/*.md"]
 live = false
 
-# Version 4's reference files, both shapes, from the same renderer. A file the owner edited stays
+# Version 4's reference files, every shape (decision: relay-of-three), from the same renderer. A file the owner edited stays
 # theirs and is listed as kept (seed-or-managed), unlike the v3 files above.
 # decision: relay-controls-in-memory
 [[tree]]
@@ -431,7 +431,7 @@ component = "agents"
 kind = "seed-or-managed"
 source = "templates/memory/relay-controls"
 target = "ai-memory/relay-controls"
-include = ["v4/README.md", "v4/pair/*.md", "v4/four/*.md"]
+include = ["v4/README.md", "v4/pair/*.md", "v4/three/*.md", "v4/four/*.md"]
 live = false
 
 [[file]]

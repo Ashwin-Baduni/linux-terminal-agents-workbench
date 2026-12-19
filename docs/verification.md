@@ -1,5 +1,41 @@
 # Verification record
 
+## Offline and live run for the batch — 2026-12-19, "Official release v4.1.1"
+
+A running relay keeps its release (plan `.scratch/v4.1.1-plan-2.md`; decisions: relays-keep-their-release, trial-isolation, views-deck-packing, batch-of-four-releases). The last of four releases built in one go; this is the one test of all four (v4.0.8, v4.0.9, v4.1 and v4.1.1), on the v4.1.1 candidate.
+
+**While building v4.1.1**, run alone, first against v4.1's code (`031d4a7`) in a separate worktree, then against the change:
+- `tests/installer/test_relay_pins.py`, 12 tests: 11 failed before (8 with an error, 3 on an assertion); the one that passed checks that a relay with no pin runs the current release, which did not change. All 12 pass after.
+- The 9 new or changed tests of `tests/installer/test_generations.py`: 6 failed before (the guard's pass for pinned relays, the kept generations, the rollbacks); the 3 that passed check refusals that were already there. All 43 of the file pass after.
+- The sealed mode's first stage (19:46): a SessionStart hook fired inside the namespace (6 seconds), and one Claude Haiku 5.5 call with no tools answered READY.
+
+**The selection for everything the four touched**, against v4.0.7 (`38be2ea`): every suite (23), because `tests/run.py` changed; through `agent-budget run`, with no display.
+- First run: 80 suite scripts, 68 passed and 12 failed; 2,020 tests passed, 59 failed, 1 error, 13 failed as expected, 4 skipped.
+- The fixes, each with the release whose code it touches, are in `.agent_log.md` under v4.1.1: the three's reference files missing from the install manifest (v4.1); role names in `teaching.py` (v4.1); tests not yet taught the three or revision 3 (v4.1); a strip test reading a date line (v4.0.9); the legacy traces re-recorded for `join --shape`, the colour sample and changed digests (v4.0.9, v4.1); a generation written but never switched to, kept by a rollback (v4.1.1); two lint findings (v4.0.9, v4.1).
+- Second run, after the fixes: 80 suite scripts, all passed; 2,052 tests passed, 0 failed, 13 known relay faults failed as expected, 4 skipped. Two of the skips count against a release-mode run: the official CLI installers and the OpenCode proxy, which need `WORKBENCH_ONLINE=1`.
+- After the sealed fix below, `tests/run.py qualification` again: 4 suite scripts, 124 tests passed (one more: the new sealed-server test).
+
+**Checks on the staged candidate:** `tools/ci/checks.py` passed (map, manifests, boundaries, lint); the colour and clock checks found nothing in 534 files; `scripts/check-public.py --history` with the private patterns: 544 files, 1,569 file versions, 48 commits, the 3 known problems of the old merge commit `3b113f3` and nothing else; `tests/memory/starter/starter_checks.py` with the same patterns: 0 findings; the role files (60) and `docs/relay-texts.md` are up to date. The staged diff was read: one comment named a test file that does not exist, and was corrected.
+
+**The limits:** the rules block is 4,424 bytes of 4,608. Briefs, the most of any role (plain, sandboxed, handshake, in words): the pair's orchestrator 322, 486, 34; the three's orchestrator 383, 552, 34; the four's orchestrator 383, 552, 34; the limits are 394 and 554. The views deck is 995,820 bytes, 48 slides: 4,180 bytes under its 1,000,000-byte limit (it came to 1,037,797 before the explorer's data was packed).
+
+**The sealed mode's second stage** (22:01 to 22:07): a stand-in relay folder in the real relay state, status "stopped", its counter changing every 0.3 seconds.
+- The first sealed probe failed before any model turn: Claude showed its first-run screen, because the sealed server wrote Claude's state into the run's home and not the owner's home spelling the agent runs with. Fixed in `tools/trials/sealed.py`, with a test that fails on the old line.
+- Then the pre-flight and probe passed, and the pair script ran sealed on Claude Haiku 5.5 at low effort: PASS, all 30 checks, 7 responses, `PAIR-DONE`; the owner's 10 fingerprinted items unchanged; the stand-in's changes counted as 1 unattributed file. The stand-in folder held nothing from the trial and was removed.
+- So the sealed mode ships switched on (`sealed.PROVED = True`).
+
+**Small Haiku trials** (strict mode, a quiet machine: no relay process running), Claude Haiku 5.5 at low effort in every role, one ticket per Claude program:
+- Claude Code updated itself from 2.1.346 to 2.1.353 during the pair's trial; the three's run then refused the old ticket before starting (not counted as an attempt), and a fresh pre-flight and probe gave a new ticket. The pair ran on 2.1.346, the other three on 2.1.353.
+- **Pair:** PASS on the first attempt, 29 checks, 7 responses. The coder replied `PAIR-REPLY #2` with 34 and a `PAIR-NOTE` with the code word; the orchestrator checked it and ended with `PAIR-DONE`.
+- **Three:** PASS on the first attempt, 38 checks, 13 responses. The orchestrator answered the private question to the person alone, asked the researcher (6 sides), handed the coder a plan under `PAIR-HANDOFF`, got `PAIR-RESULT #2` (6 × 7 = 42) and ended with `PAIR-DONE` naming 42.
+- **Four:** PASS on the first attempt, 43 checks, 17 responses. Research (8 legs) up, a plan down to the auditor, the auditor's request to the coder (24), `PAIR-RESULT #2` back, `PAIR-DONE`.
+- **Pair, the ending left to the orchestrator:** PASS on the first attempt, 28 checks, 8 responses: `PAIR-REQUEST`, `PAIR-REPLY #1` 42, `PAIR-DONE`.
+- No agent wrote `PAIR-ASK` or `PAIR-STUCK` in any run, so none was accepted. No wording was changed during the runs.
+
+**The install** (22:21), no relay running: `./install.sh --check` listed 113 changes: a new library generation `gen-72179a18f3cb73dd` (74 files) with `lib/current` switching to it, `agent-pair`, `workspace.py` and `menu.py`, the three's 13 reference files and 8 updated version 4 files, the new rule note and the rules block, and a restart of the Workspace monitor. `--install` did that; `--check` then found everything in place and listed three generations: the new one in use for new relays and the two before it, kept. In place: `agent-pair` byte for byte the checkout's, with the pin block in it and in `workspace.py`; the release label v4.1.1; `agent-pair join --shape {pair,three,four}`; the three's reference files; the monitor active; the stopped relay of four from 2026-12-16 (no pin) read by the new code as before.
+
+**Not shown live:** a relay pinned to one release running while a newer one installs (the offline fixture covers it; the machine had no relay running); the guard letting an install past a pinned relay; the PC's shutdown with relays of two releases; a sealed trial beside a relay that is really working rather than a stand-in.
+
 ## Built in the batch — 2026-12-19, "Official release v4.1"
 
 A relay of three and rules revision 3 (plan `.scratch/v4.1-plan-2.md`; decisions: relay-of-three, rules-revision-3, batch-of-four-releases). Built as the third of four releases tested together: tested with the batch, see v4.1.1.

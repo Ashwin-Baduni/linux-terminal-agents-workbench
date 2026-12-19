@@ -36,6 +36,7 @@ import time
 
 if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.trials import sealed  # noqa: E402
 from tools.trials import check, scripts  # noqa: E402
 from tools.trials.evidence import (  # noqa: E402
     hooks_from_relay, journal_for, notes_from_markdown, read_json, received_from_fake_log,
@@ -102,6 +103,15 @@ class Session:
         self.tmux = Tmux(self.layout, self.env)
         self.panes, self.relay, self.stop, self.stage = {}, None, None, None
         self.started = time.time()
+        self.isolation, self.server = getattr(args, 'isolation', 'strict'), None
+        if self.isolation == 'sealed':
+            if not sealed.available():
+                raise Refused('the sealed mode needs bubblewrap (bwrap); run with --isolation strict on a quiet machine')
+            if args.agent == 'claude' and not (sealed.PROVED or os.environ.get('WORKBENCH_SEALED_STAGE_2')):
+                raise Refused('the sealed mode is not switched on for real Claude: its second stage has not passed')
+            problem = sealed.token_problem(args.owner_home) if args.agent == 'claude' else ''
+            if problem:
+                raise Refused(problem)
 
     # --- small helpers ---------------------------------------------------------------------------------------------
     def say(self, text):
@@ -137,7 +147,8 @@ class Session:
     def prepare(self, expected=None):
         layout = self.layout
         self.say(f'run folder {layout.run}')
-        write_json(layout.evidence / 'fingerprints' / 'before.json', fingerprint(self.args.owner_home, self.args.desktop_tmux))
+        write_json(layout.evidence / 'fingerprints' / 'before.json',
+                   fingerprint(self.args.owner_home, self.args.desktop_tmux, sealed=self.isolation == 'sealed'))
         write_traps(layout)
         stage(self.args.candidate, layout, self.env, self.say)
         trial_settings(self.args.candidate, layout)
@@ -169,6 +180,11 @@ class Session:
         """One pane per role in one window, named Agent N; True once each agent's own SessionStart hook reached the run's
         socket (the Workspace hook marks the pane as Claude's)."""
         tmux, layout = self.tmux, self.layout
+        if self.isolation == 'sealed' and self.server is None:   # every process of the run starts inside the namespace
+            shown = sealed.program_folders(self.env.get('PATH', ''), layout.run, self.args.owner_home)
+            self.server = sealed.Server(layout, self.args.owner_home, self.claude if self.agent == 'claude' else None,
+                                        self.env, shown=shown + (() if self.agent == 'claude' else (REPO,)))
+            self.server.start(layout.run / 'tmux.conf')
         first = tmux('-f', str(layout.run / 'tmux.conf'), 'new-session', '-d', '-P', '-F', '#{pane_id}', '-s', 'trial',
                      '-n', 'Trial', '-x', '240', '-y', '60', '-c', str(layout.project), self.launch_line(self.roles[0]))
         self.panes[self.roles[0]] = first
@@ -267,10 +283,13 @@ class Session:
     def close(self):
         """The server and everything the run started end; then the owner's state is fingerprinted again."""
         self.tmux.kill()
+        if self.server:
+            self.server.stop()
         left = stop_leftovers(self.layout.run)
         if left:
             self.say(f'stopped {len(left)} process(es) the run left behind')
-        after = fingerprint(self.args.owner_home, self.args.desktop_tmux, since=self.started)
+        after = fingerprint(self.args.owner_home, self.args.desktop_tmux, since=self.started,
+                            sealed=self.isolation == 'sealed')
         write_json(self.layout.evidence / 'fingerprints' / 'after.json', after)
         return after
 
@@ -337,7 +356,11 @@ class Trial(Session):
                 problems.append('the SessionStart probe ran another claude program or other launch options')
             if what == 'SessionStart probe' and (data.get('owner') != owner or data.get('project') != project):
                 problems.append('the SessionStart probe ran for another owner or with other project settings')
-        problems += self.owner_relays()
+        if ticket.get('isolation', 'strict') != self.isolation:
+            problems.append(f"the ticket was written in the {ticket.get('isolation', 'strict')} mode, not the "
+                            f'{self.isolation} one')
+        if self.isolation == 'strict':   # sealed: the owner's working relays run beside it (decision: trial-isolation)
+            problems += self.owner_relays()
         if problems:
             raise Refused('a paid run needs both pre-flights passed on this candidate, claude program, launch options and '
                           'stage: ' + '; '.join(problems))
@@ -445,7 +468,10 @@ class Trial(Session):
             return [], f'the transcript is not named for the session {session}'
         if str(path) != (pane_transcript or ''):
             return [], "the transcript is not the one the Workspace hook recorded on the pane"
-        # One read of a regular file (never through a link); those same bytes are checked and copied.
+        # One read of a regular file (never through a link); those same bytes are checked and copied. Sealed: the
+        # file is read from the run's private folder, never from a host file of the same name.
+        if self.isolation == 'sealed':
+            path = sealed.private_transcript(path, self.layout.run, self.args.owner_home)
         try:
             data = read_regular(path)
         except OSError:
@@ -497,6 +523,7 @@ class Trial(Session):
         visible = set(self.tmux('list-panes', '-a', '-F', '#{pane_id}', check=False).split())
         write_json(ev / 'harness.json', {
             'format': 1, 'script': self.script, 'relay': self.relay_kind, 'agent': self.agent, 'run': str(self.layout.run),
+            'isolation': self.isolation,
             'candidate': str(self.args.candidate), 'revision': _revision(self.args.candidate),
             'attach': shlex.join(['tmux', '-S', str(self.layout.socket), 'attach']),
             'launch': ('' if self.agent == 'claude' else 'stand-in: ') + self.launch_line(self.roles[0]),
@@ -544,6 +571,9 @@ def common_options(parser):
     parser.add_argument('--desktop-tmux', type=Path, default=DESKTOP_TMUX, help='the desktop tmux folder to fingerprint')
     parser.add_argument('--claude', help='the claude program (default: the one on your PATH)')
     parser.add_argument('--up-seconds', type=float, default=None, help='how long the agents may take to start')
+    parser.add_argument('--isolation', choices=sealed.ISOLATIONS, default='strict',
+                        help='strict: a quiet machine, no relay of the owner\'s running (the default); sealed: the run in '
+                             'its own namespace, beside the owner\'s working relays (decision: trial-isolation)')
 
 
 def finish_options(parser, args, what):

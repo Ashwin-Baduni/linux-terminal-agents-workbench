@@ -5,6 +5,7 @@ end_reason, check_ins, phase, owes and each member's <role>_ready. Questions hav
 both shapes."""
 from __future__ import annotations
 
+from .. import release
 from ..legacy.grammar import clock, question_line
 from ..legacy.settings import LEAD
 from ..protocol import grammar, notes as protocol_notes, topology
@@ -32,13 +33,14 @@ class Status:
         shown.update(shape=self.shape, protocol=4, order=list(self.order), life=st.life, end_reason=st.end_reason,
                      holds=view['holds'], open=view['open'], questions=questions, question=(questions or [None])[0],
                      paused=st.pause, check_ins=timers, drafts=view['drafts'], retry=view['retry'],
-                     waiting_for=self.waiting_for(),
+                     waiting_for=self.waiting_for(), release=release.label(self.config),
                      resumable=bool(view['resumable'] or (self.rec.get('held') and st.life != 'stopped')),
                      phase={'setup': 'setup', 'stopped': 'done'}.get(st.life, 'running'),
                      owes=next((role for role in self.order if view['holds'].get(role)), None),
                      **{role + '_ready': role in st.ready for role in self.order})
         if shown['mode'] == 'running' and any(q['blocking'] for q in questions):
             shown['mode'], shown['reason'] = 'waiting', 'needs you'
+        shown['holds_pc'] = holds_pc(shown)
         return shown
 
     def held_count(self):
@@ -103,3 +105,17 @@ class Status:
         if grammar.pause_reason(text) is not None and not status.get('paused'):
             return PAUSE_LINE
         return protocol_notes.human_line(topology.get(status.get('shape') or 'pair'), role)
+
+
+def holds_pc(status):
+    """Whether this relay keeps the PC on when the shutdown is chosen, and why: the one field every release writes and
+    every release reads (decision: relays-keep-their-release, its "shared" version 1). Running, or waiting for the
+    person's answer (a version 4 relay goes on by itself once its question expires), holds it; a pause the person
+    made, a setup or a delivery that failed, and an ended relay do not."""
+    mode, reason = status.get('mode'), status.get('reason') or ''
+    if mode == 'running':
+        return {'on': True, 'why': 'running'}
+    if mode == 'waiting' and reason == 'needs you':
+        return {'on': True, 'why': 'waiting for your answer; it goes on by itself'}
+    return {'on': False, 'why': f'{mode or "unknown"}' + (f' ({reason})' if reason else '')}
+

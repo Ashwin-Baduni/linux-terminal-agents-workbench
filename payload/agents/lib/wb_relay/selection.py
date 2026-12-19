@@ -149,7 +149,9 @@ def v4_brief(config, role):
     agents = {r: AGENT_NAMES.get(roles[r]['agent'], str(roles[r]['agent']).title()) for r in topo.order}
     # An OpenCode member runs in its sandbox: it and the roles linked to it are told about NEED: lines.
     sandboxed = frozenset(r for r in topo.order if str(roles[r]['agent']).split(':')[0] == 'opencode')
-    return controls.brief(topo, role, members, config['folder'], STATUS_COMMAND, config['controls'], agents, sandboxed)
+    # A relay's own frozen copy, when it has one (freeze); else the folder its start pinned (relays-keep-their-release)
+    folder = config.get('reference') or config['controls']
+    return controls.brief(topo, role, members, config['folder'], STATUS_COMMAND, folder, agents, sandboxed)
 
 
 def v4_launch_brief(config, role):
@@ -163,6 +165,30 @@ def v4_handshake(config, role):
     """What the relay types first to a member it started, whose whole brief is already its system prompt."""
     controls, topology = _protocol()
     return controls.handshake(topology.get(config['shape']), role)
+
+
+def freeze(directory, config, shape):
+    """A version 4 relay's release and reference files, settled once, before any member, hook or strip runs (decision:
+    relays-keep-their-release): config gains the release pin, and, when every member reads plain files from the host,
+    its own copy of the reference files in <relay>/reference/, read once from the shared folder (the owner's edits
+    kept, a missing file filled from this release), named by every brief, retry, reminder, restart and reopen. A
+    later install changes the shared folder, never this copy. Returns config."""
+    from . import release
+    config['release'] = release.pin()
+    if not release.keep_reference(config):
+        return config
+    controls, topology = _protocol()
+    shared, texts = Path(config['controls']), {}
+    for name, text in controls.files(topology.get(shape)).items():
+        source = shared / name
+        try:
+            texts[name] = source.read_text() if source.is_file() and not source.is_symlink() else text
+        except (OSError, UnicodeDecodeError):
+            texts[name] = text
+    folder = Path(directory) / 'reference'
+    write_session_files(texts, folder)
+    config['reference'] = str(folder)
+    return config
 
 
 def project_controls(directory, shape):

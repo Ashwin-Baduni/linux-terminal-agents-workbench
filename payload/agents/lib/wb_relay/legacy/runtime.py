@@ -1169,9 +1169,14 @@ class Relay:
             going = status.get('mode') == 'running' or ((four or status.get('protocol') == 4)
                                                         and status.get('mode') == 'waiting'
                                                         and status.get('reason') == 'needs you')
-            if (going and relay and fresh and tmux('display-message', '-p', '-t', relay,
-                                                   '#{@pair_dir}', check=False).stdout.strip() == str(folder)):
-                found.append(('the relay of four agents in ' if four else 'the pair in ')
+            holds = status.get('holds_pc')
+            if isinstance(holds, dict):   # every release since v4.1.1 says it (decision: relays-keep-their-release)
+                going = bool(holds.get('on'))
+            unknown = not status and (folder / 'status.json').exists()   # a state this release cannot read
+            if ((going and fresh) or unknown) and relay and tmux('display-message', '-p', '-t', relay, '#{@pair_dir}',
+                                                                 check=False).stdout.strip() == str(folder):
+                # A live strip whose state cannot be read holds the PC on; a dead folder from the past does not.
+                found.append((f'the relay of {relay_shape(config)} agents in ' if four else 'the pair in ')
                              + str(config.get('folder', '?')).replace(str(HOME), '~'))
         found += running_chains(exclude=self.dir)
         result = tmux('list-panes', '-a', '-F', SEP.join('#{' + f + '}' for f in PANE_FIELDS), check=False)

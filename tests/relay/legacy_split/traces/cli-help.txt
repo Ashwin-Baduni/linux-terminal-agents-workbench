@@ -85,7 +85,8 @@ options:
 $ agent-pair join --help
 exit 0
 --- stdout
-usage: agent-pair join [-h] [--orchestrator-pane ORCHESTRATOR_PANE]
+usage: agent-pair join [-h] [--shape {pair,three,four}]
+                       [--orchestrator-pane ORCHESTRATOR_PANE]
                        [--researcher-pane RESEARCHER_PANE]
                        [--auditor-pane AUDITOR_PANE] [--coder-pane CODER_PANE]
                        [--orchestrator ORCHESTRATOR] [--coder CODER]
@@ -94,9 +95,14 @@ usage: agent-pair join [-h] [--orchestrator-pane ORCHESTRATOR_PANE]
 
 options:
   -h, --help            show this help message and exit
+  --shape {pair,three,four}
+                        The relay of two (pair), three (orchestrator,
+                        researcher, coder; version 4) or four. Without it:
+                        four when a researcher or an auditor pane is given,
+                        else a pair
   --orchestrator-pane ORCHESTRATOR_PANE
   --researcher-pane RESEARCHER_PANE
-                        Four agents: the researcher
+                        Three or four agents: the researcher
   --auditor-pane AUDITOR_PANE
                         Four agents: the auditor
   --coder-pane CODER_PANE

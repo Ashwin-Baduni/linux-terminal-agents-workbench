@@ -128,11 +128,27 @@ def contains_word(text, token):
     return re.search(r'(?<![\w-])' + re.escape(token.lower()) + r'(?![\w-])', (text or '').lower()) is not None
 
 
+UNATTRIBUTED = 'unattributed '
+
+
+def unattributed(before, after):
+    """How many files changed in the owner's working relays' folders during a sealed run (counted, never named)."""
+    count = 0
+    for key in set(before) | set(after):
+        if key.startswith(UNATTRIBUTED):
+            old, new = before.get(key), after.get(key)
+            old, new = (old if isinstance(old, dict) else {}), (new if isinstance(new, dict) else {})
+            count += sum(1 for k in old.keys() | new.keys() if old.get(k) != new.get(k))
+    return count
+
+
 def fingerprint_changes(before, after):
     """What changed between two fingerprints' items (sandbox.fingerprint), one line per item; a file tree's changes are
     counted, never named."""
     lines = []
     for key in sorted(set(before) | set(after)):
+        if key.startswith(UNATTRIBUTED):
+            continue   # the owner's working relays beside a sealed run: counted apart (unattributed), never compared
         old, new = before.get(key), after.get(key)
         if old == new:
             continue

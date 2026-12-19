@@ -16,7 +16,7 @@ opencode:opencode/deepseek-v4-pro OpenCode · DeepSeek V4 Pro
 $ agent-pair colours
 exit 0
 --- stdout
-(colours bea3ff41f1f71fbf)
+(colours e73be287b43992e3)
 HH:MM  Coder is ready.
 HH:MM  You messaged the orchestrator.
 HH:MM  The PC shuts down once every pair is done
@@ -43,6 +43,10 @@ HH:MM  The orchestrator asks you a question
       · Should the reel keep the price card at the end?
 HH:MM  Relay → Coder
       · note · (Relay note: your last turn ended without a report. Carry on…
+HH:MM  Paused
+      · checkpoint queued for the coder
+HH:MM  Resumed
+      · recovery queued for the auditor
 HH:MM  ✓ Finished: the orchestrator ended the relay with PAIR-DONE.
 HH:MM  The PC shuts down at HH:MM
       · to keep it on: Keep the PC on in the notification, or right-click →…

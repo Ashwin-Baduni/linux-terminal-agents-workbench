@@ -136,8 +136,10 @@ class Version4Starts(Starts):
                 self.assert_v4(config, 'four')
                 self.assertEqual(config['task'], task.strip())
                 legacy = json.loads(LegacyStarts.GOLDEN['four, with a task'])
-                self.assertEqual([k for k in config if k != 'v4_rules'], list(legacy))   # the same keys, in order;
-                # v4_rules: the revision of version 4's rules, saved by version 4 only (relay-finish-v4-0-6)
+                v4_only = ('v4_rules', 'release', 'reference')
+                self.assertEqual([k for k in config if k not in v4_only], list(legacy))   # the same keys, in order;
+                # v4_rules: the revision of version 4's rules, saved by version 4 only (relay-finish-v4-0-6); release
+                # and reference: its pin and frozen reference files (relays-keep-their-release)
                 self.assertEqual(config['roles']['orchestrator'], {**legacy['roles']['orchestrator'],
                                                                    'token': config['id'] + ':orchestrator'})
 
@@ -228,10 +230,13 @@ class Version4Starts(Starts):
                             (('join_four', harness.TASK), 'four'), (('create', 'claude', 'codex', ''), 'pair')):
             with self.subTest(case=case[0]):
                 config = self.start(case, protocol='4')
+                # The relay's own frozen copy of the shared files (decision: relays-keep-their-release).
+                self.assertEqual(config['reference'], str(self.directory / 'reference'))
                 for role in config['order']:
-                    path = f"{config['controls']}/{role}/2-your-words.md"
+                    path = f"{config['reference']}/{role}/2-your-words.md"
                     self.assertIn(path, self.selection.v4_launch_brief(config, role))
-                    self.assertEqual(path.count('/v4/'), 1)
+                    self.assertTrue(Path(path).is_file(), path)
+                    self.assertEqual(Path(path).read_text(), Path(f"{config['controls']}/{role}/2-your-words.md").read_text())
                     if not config['roles'][role]['attached']:
                         self.assertEqual(config['setup'][role], controls.handshake(topology.get(shape), role))
 

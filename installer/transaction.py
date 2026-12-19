@@ -412,6 +412,7 @@ def restore(home, journal, desktop, automatic=False, keep_changed=False, progres
     stopped or disabled. plan is a Recovery already worked out by preflight().
     """
     plan = plan or preflight(home, journal, desktop)
+    kept = generation.published(journal, home)   # before anything changes lib/current back
     if plan.blockers:                            # before anything changes, whatever is kept or automatic
         raise RollbackRefused(plan.blockers)
     if plan.problems and not (automatic or keep_changed):
@@ -449,6 +450,8 @@ def restore(home, journal, desktop, automatic=False, keep_changed=False, progres
             if in_use:
                 plan.left.append(f'~/{step["path"]} (part of the library generation in use, so it stays)')
                 continue
+            if generation.in_published(step['path'], kept):
+                continue   # a published generation stays whole: a relay may run on it (relays-keep-their-release)
             index = None if 'block' in step else _linked_from(home, indexes, step['path'])
             if index:
                 plan.left.append(f'~/{step["path"]} (~/{index} still links to it, so it stays)')

@@ -8,9 +8,67 @@ from __future__ import annotations
 
 import os as _os
 import sys as _sys
-_LIB = _os.path.expanduser('~/.local/share/workbench/lib')
-_CURRENT = _os.path.join(_LIB, 'current')
-_sys.path.insert(0, _os.path.realpath(_CURRENT) if _os.path.lexists(_CURRENT) else _LIB)
+
+
+# --- The relay pin (decision: relays-keep-their-release). This block is the same in payload/agents/bin/agent-pair and
+# payload/workspace/workspace.py (tests/installer/test_relay_pins.py keeps it so): standard library only, run before
+# any import of the library, so a relay started under one release keeps running that release's code. ---
+def _library(argv, environ, scan):
+    """(the library folder to import from, a problem or ''). The generation a version 4 relay's config pins, when the
+    command is about that relay; else lib/current. scan: any argument that is a relay folder names the relay (agent-pair);
+    otherwise only a hook's pane does (the Workspace). A pin that cannot be honoured gives the problem, never the
+    current release in its place: the caller refuses, or writes nothing for that relay."""
+    import json as _json
+    import re as _re
+    import subprocess as _subprocess
+    lib = _os.path.expanduser('~/.local/share/workbench/lib')
+    current = _os.path.join(lib, 'current')
+    default = _os.path.realpath(current) if _os.path.lexists(current) else lib
+    command, folder = (argv[1] if len(argv) > 1 else ''), ''
+    # agent-pair's commands about one relay folder, named on the command line (cli.py; the test checks the parser)
+    named = ('relay', 'run-agent', 'revive', 'human-context', 'status', 'control', 'move-relay', 'view', 'pause',
+             'resume', 'skip', 'stop', 'end', 'cancel-shutdown')
+    for arg in (argv[2:] if scan and command in named else ()):
+        if not arg.startswith('-') and _os.path.isfile(_os.path.join(arg, 'config.json')):
+            folder = arg
+            break
+    if not folder and command in (('hook', 'status', 'action') if scan else ('hook',)):
+        socket, pane = environ.get('TMUX', '').split(',')[0], environ.get('TMUX_PANE', '')
+        if socket and pane:   # the pane's relay first, then the launch environment
+            try:
+                folder = _subprocess.run(['tmux', '-S', socket, 'display-message', '-p', '-t', pane, '#{@pair_dir}'],
+                                         capture_output=True, text=True, timeout=5).stdout.strip()
+            except (OSError, _subprocess.SubprocessError):
+                folder = ''
+        folder = folder or environ.get('AGENT_PAIR_DIR', '')
+    if not folder:
+        return default, ''
+    try:
+        with open(_os.path.join(folder, 'config.json'), encoding='utf-8') as file:
+            record = _json.load(file).get('release')
+    except (OSError, ValueError, AttributeError):
+        return default, ''
+    if not isinstance(record, dict):
+        return default, ''   # a relay saved before pins, or a legacy one: the current release, as before
+    if not isinstance(record.get('pin'), int) or record['pin'] > 1:
+        return default, f'the relay in {folder} has a release record this program cannot read'
+    name = record.get('generation') or ''
+    if not name:
+        return default, ''   # started from a checkout (a test or a scripted run): it follows lib/current
+    path = _os.path.join(lib, str(name))
+    if _re.fullmatch(r'gen-[0-9a-f]{16}', str(name)) and _os.path.isdir(path) and not _os.path.islink(path):
+        return path, ''
+    return default, (f"the relay in {folder} runs on release {record.get('label') or '?'} (library {name}), which "
+                     'is not installed here')
+# --- end of the relay pin block ---
+
+
+# A hook of a pane in a relay runs that relay's release (a joined Claude's second entrance); every other command, and a
+# hook whose relay's release is missing, the current one. The problem tells hooks.forward_to_pair to write nothing.
+_FOLDER, _PROBLEM = _library(_sys.argv, _os.environ, scan=False)
+if _PROBLEM:
+    _os.environ['WB_RELAY_PIN_PROBLEM'] = _PROBLEM
+_sys.path.insert(0, _FOLDER)
 
 import argparse
 import base64

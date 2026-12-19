@@ -2549,6 +2549,13 @@ class Deck:
                    'gives the coder its step, and PAIR-RESULT brings the checked plan back. The human answers one question.',
                    self.legend() + animation(v4_frames(four), FOUR, pair=False, name='b4'),
                    self.V4_FOOT, rendered=[('v4-four-animated', 'deck_v4 four run: what the runtime typed; relay.ansi', ['relay'])])
+        three = self.v4['three']['log']
+        self.slide('v4-three-animated', k, 'Three agents of version 4: the coder holds the plan and hands back the result',
+                   'The relay of three has no auditor. The researcher answers the orchestrator, the plan goes to the coder '
+                   'under PAIR-HANDOFF, and the coder\'s PAIR-RESULT closes it. Researcher and coder cannot message each '
+                   'other (decision: relay-of-three).',
+                   self.legend() + animation(v4_frames(three), ('orchestrator', 'researcher', 'coder'), pair=False, name='b3'),
+                   self.V4_FOOT, rendered=[('v4-three-animated', 'deck_v4 three run: what the runtime typed; relay.ansi', ['relay'])])
         joined = first_paste(pair, 'orchestrator')
         launched = first_paste(self.v4['launched']['log'], 'coder')
         system = self.v4['launched']['system_prompt']
@@ -2751,7 +2758,8 @@ class Deck:
                          f'docs/views/build.py from this checkout.</p><p class="meta">Sample folders under ~/projects; '
                          f'agent screens are stand-ins; no real agent, relay or desktop was used.</p></section>')
         body = '\n'.join(slide['html'] for slide in self.slides)
-        data = json.dumps(self.explorer['page'], ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
+        data = json.dumps(deck_explorer.pack(self.explorer['page']), ensure_ascii=False,
+                          separators=(',', ':')).replace('</', '<\\/')
         body += f'\n<script type="application/json" id="xdata">{data}</script>'
         css = STYLES.css() + ANIMATION_CSS + deck_explorer.css(self.look) + ARCH_CSS
         return TEMPLATE.replace('/*TERMINAL*/', css).replace('<!--SLIDES-->', body)
@@ -2805,6 +2813,9 @@ def describe(path):
     return ''
 
 
+STAGES = {2: 'two', 3: 'three', 4: 'four'}   # the stage's grid class by the number of agents
+
+
 def animation(events, roles, pair, name=None):
     """A relay at work as CSS frames: the agents (role colour, state), the message being typed (its own text) and the
     strip under them (its own lines). An event may instead be a reply that sends nothing ('reply', with a 'note' on
@@ -2831,7 +2842,7 @@ def animation(events, roles, pair, name=None):
             head, _, rest = text.partition('\n\n')
             shown = rest if len(rest) < 420 else rest[:420] + '…'
             message = f'<div class="msg"><div class="mh">{esc(head)}</div><pre>{esc(shown)}</pre></div>'
-        frames.append(f'<div class="stage {"two" if pair else "four"}">{cards}</div>{message}'
+        frames.append(f'<div class="stage {STAGES[len(roles)]}">{cards}</div>{message}'
                       f'<figure class="screen sm">{term_html(chr(10).join(shown_lines), "the relay strip")}</figure>')
     seconds = 4.0
     total = seconds * len(frames)
@@ -3057,7 +3068,7 @@ EXTRA_JS = """
 
 ANIMATION_CSS = (f'.anim{{position:relative;min-height:22em}}.anim .frame{{position:absolute;inset:0;opacity:0}}'
                  f'.anim .frame.last{{opacity:1}}.anim.run .frame.last{{opacity:0}}'
-                 f'.stage{{display:grid;gap:.6em}}.stage.two{{grid-template-columns:1fr 1fr}}.stage.four{{grid-template-columns:repeat(4,1fr)}}'
+                 f'.stage{{display:grid;gap:.6em}}.stage.two{{grid-template-columns:1fr 1fr}}.stage.four{{grid-template-columns:repeat(4,1fr)}}.stage.three{{grid-template-columns:repeat(3,1fr)}}'
                  f'.agent{{background:{palette.BACKGROUND};color:{palette.TEXT};border:2px solid {palette.EDGE};border-radius:10px;'
                  f'padding:.4em .6em;font:600 .8em "JetBrains Mono",monospace;display:flex;gap:.6em;align-items:baseline}}'
                  f'.agent b{{color:var(--c)}}.agent em{{font-style:normal;color:{palette.SIDE};margin-left:auto}}'
@@ -3247,7 +3258,8 @@ INVENTORY = [
     {'id': 'strip-title', 'surface': 'Relay strip title', 'slides': ['pair', 'four']},
     {'id': 'strip-state', 'surface': 'Relay strip state word and PC-off flag', 'slides': ['four']},
     {'id': 'strip-lines', 'surface': 'Relay strip lines', 'slides': ['pair', 'four', 'pair-animated', 'four-animated',
-                                                                   'v4-pair-animated', 'v4-four-animated']},
+                                                                   'v4-pair-animated', 'v4-four-animated',
+                                                                   'v4-three-animated']},
     {'id': 'tab-strip', 'surface': 'Tab strip', 'slides': ['four', 'relay-tabs']},
     {'id': 'window-title', 'surface': 'Window title with coloured dots', 'slides': ['workspace-1']},
     {'id': 'first-list', 'surface': 'Right-click first list on an agent', 'slides': ['right-click']},
@@ -3795,7 +3807,9 @@ def main():
             # names, secrets, emails, ids), before the page is written.
             sys.path.insert(0, str(REPO / 'scripts'))
             import public_scan
-            refused = public_scan.scan_text('index.html', 'docs/views/index.html', page, public_scan.patterns(),
+            # The explorer's data unpacked as well: packing may split a text at a space (deck_explorer.pack).
+            whole = page + '\n' + json.dumps(explorer['page'], ensure_ascii=False)
+            refused = public_scan.scan_text('index.html', 'docs/views/index.html', whole, public_scan.patterns(),
                                             public_scan.load_allowlist(REPO))
             if refused:
                 (stage.scratch / 'refused.html').write_text(page)   # for --keep: the page as it would have been

@@ -1,4 +1,4 @@
-"""Relays of version 4, both shapes, run through the real runtime for the views deck (build.py --inside v4).
+"""Relays of version 4, every shape, run through the real runtime for the views deck (build.py --inside v4).
 
 Each run is the relay process's own Relay with Route4 and its journal, on a relay folder in the build's stage: joined
 members in panes %1..%n, the tmux stand-in of tests/relay/runtime/runtime_harness.py recording what is typed into each
@@ -13,6 +13,7 @@ Runs:
              and the relay-off notes
   four       four agents: research up, a plan down (PAIR-HANDOFF), the auditor driving the coder, a compaction in the
              middle of a turn, PAIR-ACCEPT, PAIR-RESULT, a question the human answers, PAIR-DONE
+  three      the relay of three: a question to the researcher, a plan to the coder, its PAIR-RESULT, PAIR-DONE
   launched   a pair whose coder the relay started: the handshake against the joined orchestrator's whole brief
   activation a pair started without a task: what the orchestrator hears once every member is READY"""
 from contextlib import suppress
@@ -27,8 +28,10 @@ RELAY_ID = '20260101-000000-sample'
 EVENING = 1767301200.0   # 2026-01-01 21:00:00 UTC: the clock of every run (the strip shows UTC)
 PAIR_TASK = 'Add a CSV export to the reports page, with a test for each column.'
 FOUR_TASK = 'Add a CSV and a PDF export to the reports page.'
+THREE_TASK = 'Add a PDF export to the reports page.'
 ANSWER = 'Yes, keep the header on every page.'
-ROLES = {'pair': ('orchestrator', 'coder'), 'four': ('orchestrator', 'researcher', 'auditor', 'coder')}
+ROLES = {'pair': ('orchestrator', 'coder'), 'three': ('orchestrator', 'researcher', 'coder'),
+         'four': ('orchestrator', 'researcher', 'auditor', 'coder')}
 
 # The pair at work: (minute after 21:00, what happens, the member, its words). A member takes what is typed to it at
 # once (its turn starts); 'reply' ends that turn with these words. 'human': the human types into the member's pane and
@@ -76,6 +79,17 @@ FOUR_SCRIPT = [
     (52, 'reply', 'orchestrator', 'PAIR-ASK\nShould the PDF export keep the page header on every page?'),
     (54, 'answer', None, ANSWER),
     (55, 'reply', 'orchestrator', 'PAIR-DONE\nThe CSV export is in and checked; the PDF export follows in the next relay.'),
+]
+
+THREE_SCRIPT = [   # the relay of three (decision: relay-of-three): the coder holds the plan and returns it with PAIR-RESULT
+    *[(0, 'reply', role, 'READY') for role in ROLES['three']],
+    (3, 'reply', 'orchestrator', 'PAIR-REQUEST researcher\nWhich PDF library does the project already load?'),
+    (7, 'reply', 'researcher', 'PAIR-REPLY #2\nThe one in package.json draws tables and page breaks; nothing new is needed.'),
+    (9, 'reply', 'orchestrator', 'PAIR-HANDOFF\nPlan: PDF export with the library already in the project, a test for the '
+                                 'page breaks, checked against the reports page.'),
+    (20, 'reply', 'coder', 'PAIR-RESULT #3\nThe PDF export is in; the page-break test passes and the pages match the '
+                           'reports page.'),
+    (22, 'reply', 'orchestrator', 'PAIR-DONE\nThe PDF export is in and checked.'),
 ]
 
 
@@ -259,6 +273,14 @@ def runs(repo, scratch):
         run.farewell()
         out['four'] = {'log': run.log, 'tree': run.tree(), 'files': run.files('notes.md', 'status.json', 'config.json'),
                        'controls': run.plain(run.controls)}
+    finally:
+        run.close()
+
+    run = Run(h, pair, base / 'three', 'three', THREE_TASK)
+    try:
+        run.play(THREE_SCRIPT)
+        run.farewell()
+        out['three'] = {'log': run.log}
     finally:
         run.close()
 

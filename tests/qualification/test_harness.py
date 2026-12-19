@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -409,14 +410,18 @@ class Rehearsal(unittest.TestCase):
     """Both scripts through the harness, stand-in agents behind the trial's launch line, the legacy relay and
     version 4 (the real trials run with --relay v4)."""
 
-    def rehearse(self, script, relay='legacy', public=False):
+    def rehearse(self, script, relay='legacy', public=False, isolation='strict', beside=None):
+        """beside(home): started before the run, a stand-in for the owner's working relay (sealed runs)."""
         root = Path(tempfile.mkdtemp(prefix='q'))
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         home, desktop = owner_home(root, public=public)
+        if beside:
+            beside(home)
         runs = home / '.local/state/workbench/trials'   # the private trial root, in the made-up owner's home
         result = subprocess.run([sys.executable, str(RUN), '--script', script, '--relay', relay, '--runs-root', str(runs),
                                  '--run', 'r', '--owner-home', str(home), '--desktop-tmux', str(desktop),
-                                 '--quiet-minutes', '2', '--max-minutes', '6'], capture_output=True, text=True, timeout=600)
+                                 '--quiet-minutes', '2', '--max-minutes', '6', '--isolation', isolation],
+                                capture_output=True, text=True, timeout=600)
         self.root, self.home = root, home
         run_dir = next(runs.glob('v4-*/r'))
         self.addCleanup(sandbox.stop_leftovers, run_dir)
@@ -523,6 +528,93 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual((config.get('protocol'), config.get('shape'), config.get('v4_rules')), (4, 'three', 3))
         for role in ('researcher', 'coder'):
             self.assertNotIn(scripts.MARKER, (run_dir / f'evidence/received/{role}.jsonl').read_text())
+
+    def working_relay(self, home):
+        """The owner's working relay, a stand-in that keeps changing its folder all through the run."""
+        folder = home / '.local/state/agent-pair/pairs/20261219-090909-feed00'
+        (folder / 'events').mkdir(parents=True)
+        script = ('import json, sys, time\nfrom pathlib import Path\nfolder = Path(sys.argv[1])\nn = 0\n'
+                  'while True:\n    n += 1\n    (folder / "status.json").write_text(json.dumps({"mode": "running", "n": n}))\n'
+                  '    time.sleep(0.3)\n')
+        process = subprocess.Popen([sys.executable, '-c', script, str(folder)])
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        self.working = folder
+        return folder
+
+    @unittest.skipIf(BWRAP_PROBLEM, BWRAP_PROBLEM)
+    def test_a_sealed_run_passes_beside_a_working_relay_that_keeps_changing(self):
+        """decision: trial-isolation: the sealed mode's second stage with stand-ins: the run passes, the working relay's
+        changes are counted apart (unattributed), and nothing of the trial reaches its folder."""
+        run_dir, facts, _ = self.rehearse('pair', relay='v4', isolation='sealed', beside=self.working_relay)
+        self.assertEqual(facts['isolation'], 'sealed')
+        verdict = json.loads((run_dir / 'evidence/verdict.json').read_text())
+        noted = next(f for f in verdict['findings'] if f['check'] == 'isolation')
+        self.assertTrue(noted['ok'], noted)
+        self.assertRegex(noted['detail'], r'sealed: [1-9][0-9]* file\(s\) changed')
+        self.assertEqual(sorted(p.name for p in self.working.iterdir()), ['events', 'status.json'])
+        self.assertEqual(list((self.working / 'events').iterdir()), [])
+
+    @unittest.skipIf(BWRAP_PROBLEM, BWRAP_PROBLEM)
+    def test_the_boundary_holds_and_fails_when_it_is_taken_away(self):
+        from tools.trials import sealed
+        root = Path(tempfile.mkdtemp(prefix='q'))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        home, _ = owner_home(root)
+        relay = home / '.local/state/agent-pair/pairs/20261213-010101-abcdef'
+        (relay / 'events').mkdir()
+        run = home / '.local/state/workbench/trials/v4-x/r'
+        run.mkdir(parents=True)
+        found = sealed.boundary(run, home, relay)
+        self.assertEqual([what for what, held in found if not held], [])
+        self.assertEqual(len(found), len(sealed.ATTEMPTS))
+        writes = tuple(attempt for attempt in sealed.ATTEMPTS if attempt[2])   # never a real socket without the walls
+        with mock.patch.object(sealed, 'profile', lambda *args, **kwargs: []), \
+                mock.patch.object(sealed, 'ATTEMPTS', writes):                 # no namespace at all
+            broken = sealed.boundary(run, home, relay)
+        self.assertTrue([what for what, held in broken if not held])
+
+    @unittest.skipIf(BWRAP_PROBLEM, BWRAP_PROBLEM)
+    def test_the_sealed_server_puts_claudes_state_where_the_agent_looks(self):
+        """decision: trial-isolation: the run's tmux server has the run's home, but an agent runs with the owner's
+        home spelling; Claude's fresh state must be at the owner's spelling inside, or real Claude starts its first-run
+        screen and never sends its SessionStart (found by the sealed mode's second stage)."""
+        from tools.trials import sealed
+        root = Path(tempfile.mkdtemp(prefix='q'))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        home, _ = owner_home(root)
+        layout = sandbox.Layout(home / '.local/state/workbench/trials/v4-x/r').make()
+        layout.project.mkdir(parents=True, exist_ok=True)
+        env = sandbox.clean_env(layout)
+        conf = layout.run / 'tmux.conf'
+        conf.write_text('')
+        shown = sealed.program_folders(env.get('PATH', ''), layout.run, home)
+        server = sealed.Server(layout, home, None, env, shown=shown).start(conf)
+        self.addCleanup(server.stop)
+        seen = layout.run / 'seen'
+        subprocess.run(['tmux', '-S', str(layout.socket), 'new-session', '-d',
+                        f'test -s "{home}/.claude.json" && touch "{seen}"; sleep 5'], env=env, check=True, timeout=30)
+        for _ in range(100):
+            if seen.exists():
+                break
+            time.sleep(0.1)
+        self.assertTrue(seen.exists(), 'no ~/.claude.json at the owner home spelling inside the namespace')
+        self.assertFalse((home / '.claude.json').exists())   # written inside only; the owner's own home is untouched
+
+    def test_a_strict_run_beside_a_working_relay_fails_its_fingerprints(self):
+        root = Path(tempfile.mkdtemp(prefix='q'))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        home, desktop = owner_home(root)
+        self.working_relay(home)
+        runs = home / '.local/state/workbench/trials'
+        result = subprocess.run([sys.executable, str(RUN), '--script', 'pair', '--relay', 'v4', '--runs-root', str(runs),
+                                 '--run', 'r', '--owner-home', str(home), '--desktop-tmux', str(desktop),
+                                 '--quiet-minutes', '2', '--max-minutes', '6'], capture_output=True, text=True, timeout=600)
+        run_dir = next(runs.glob('v4-*/r'))
+        self.addCleanup(sandbox.stop_leftovers, run_dir)
+        verdict = json.loads((run_dir / 'evidence/verdict.json').read_text())
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(next(f for f in verdict['findings'] if f['check'] == 'fingerprints')['ok'])
 
     @unittest.skipIf(BWRAP_PROBLEM, BWRAP_PROBLEM)
     def test_retained_evidence_is_unreadable_to_a_previous_release_sandbox_started_after_the_trial(self):

@@ -164,10 +164,31 @@ def generations(home):
     return sorted(p.name for p in folder.iterdir() if NAME.fullmatch(p.name)) if folder.is_dir() else []
 
 
-def prune(home, keep):
-    """After a switch: remove every generation but those in keep (the one in use and the one before). Returns the
-    names removed."""
-    return [name for name in generations(home) if name not in keep and remove(home, LIB / name)]
+def published(journal, home):
+    """The generations this transaction published: a finished step switched lib/current to it, or the step it was on
+    when it stopped did, and lib/current names that generation now. Read before a rollback changes anything, since the
+    journal records a step before it is made. A published generation is never removed or rewritten by any undo,
+    rollback, --keep-changed or cleanup, since a relay may have started on it and pinned it (decision:
+    relays-keep-their-release); prune is gone for the same reason."""
+    journal = journal or {}
+    steps, done = journal.get('steps', []), set(journal.get('done', []))
+    finished = journal.get('status') == 'complete' or journal.get('applied') == 'complete'
+    in_flight = len(done) if not finished and len(done) < len(steps) else None
+    try:
+        now = active(home)
+    except (LibraryError, OSError):
+        now = None
+    names = set()
+    for number, step in enumerate(steps):
+        name = str(step.get('path')) == str(CURRENT) and (step.get('after') or {}).get('link')
+        if name and (finished or number in done or (number == in_flight and name == now)):
+            names.add(name)
+    return names
+
+
+def in_published(path, names):
+    """True when the home path is inside one of these generations."""
+    return inside_generation(path) and PurePosixPath(path).parts[len(LIB.parts)] in names
 
 
 def tidy(home):

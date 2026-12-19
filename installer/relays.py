@@ -151,3 +151,19 @@ def described(found, home):
 
     return [f'  the relay in {tilde(relay.project) if relay.project else "a folder it does not name"} '
             f'(process {relay.pid}); end it with: agent-pair end {tilde(relay.folder)}' for relay in found]
+
+
+def pinned(relay, home):
+    """The library generation a running relay is pinned to (its config's release record), when that generation is a
+    whole folder under the home's library; else None (a legacy relay, one saved before pins, or one started from a
+    checkout). decision: relays-keep-their-release"""
+    try:
+        record = json.loads(Path(relay.folder, 'config.json').read_text()).get('release')
+    except (OSError, ValueError, AttributeError):
+        return None
+    name = record.get('generation') if isinstance(record, dict) else None
+    folder = Path(home, '.local/share/workbench/lib', str(name or ''))
+    if not name or not re.fullmatch(r'gen-[0-9a-f]{16}', str(name)) or folder.is_symlink() or not folder.is_dir():
+        return None
+    return str(name)
+

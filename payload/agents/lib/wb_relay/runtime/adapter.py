@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import uuid
 
-from .. import selection, system
+from .. import release, selection, system
 from ..legacy.four_common import FOUR_FAREWELL
 from ..legacy.view import RelayView
 from ..protocol import controls as reference, notes as protocol_notes, topology
@@ -63,7 +63,9 @@ class Route4(Inbox, Deliveries, Timers, Status, RelayView):
         self.topo = topology.get(self.shape)
         self.order = self.topo.order
         # The folder the briefs name: pinned in the config when the relay started (selection), else the default one.
-        self.reference = Path(self.config.get('controls') or selection.v4_controls(self.shape))
+        # Its own frozen copy when its start made one (selection.freeze; relays-keep-their-release).
+        self.reference = Path(self.config.get('reference') or self.config.get('controls')
+                              or selection.v4_controls(self.shape))
         self.journal = Journal(self.dir, api.CODEC)
         self.fresh = self.journal.last() is None
         self.reload()
@@ -232,7 +234,8 @@ class Route4(Inbox, Deliveries, Timers, Status, RelayView):
     # --- the runtime's words ---------------------------------------------------------------------------------------------
     def title_line(self):
         roles = self.config.get('roles') or {}
-        return f'Relay of {self.topo.count_word} · ' + ' · '.join(
+        label = release.label(self.config)   # the release it runs on (relays-keep-their-release)
+        return f'Relay of {self.topo.count_word} · ' + (f'{label} · ' if label else '') + ' · '.join(
             f"{role} {(roles.get(role) or {}).get('label', '')}" for role in self.order)
 
     def introduce(self):

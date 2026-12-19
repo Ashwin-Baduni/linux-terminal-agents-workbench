@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/Ashwin-Baduni/linux-terminal-agents-workbench.git",
       "link_mode": "local-only",
-      "revision": "9b0dea5ab9504223f84f7b05819db93912abe147"
+      "revision": "031d4a764a663f50c285a3583b8f8166843995c9"
     }
   },
   "participants": [
@@ -20,9 +20,9 @@
       "sublabel": "Agent 1",
       "sources": [
         {
-          "path": "payload/agents/lib/wb_relay/protocol/controls.py",
-          "line": 57,
-          "end_line": 73,
+          "path": "payload/agents/lib/wb_relay/protocol/teaching.py",
+          "line": 50,
+          "end_line": 71,
           "label": "a worked request"
         }
       ]
@@ -61,8 +61,8 @@
         },
         {
           "path": "payload/agents/lib/wb_relay/runtime/delivery.py",
-          "line": 128,
-          "end_line": 149,
+          "line": 177,
+          "end_line": 198,
           "label": "intent, then typing"
         }
       ]
@@ -75,14 +75,14 @@
       "sources": [
         {
           "path": "payload/agents/lib/wb_relay/protocol/policy.py",
-          "line": 89,
-          "end_line": 103,
+          "line": 90,
+          "end_line": 104,
           "label": "turn_ended"
         },
         {
           "path": "payload/agents/lib/wb_relay/protocol/mail.py",
-          "line": 102,
-          "end_line": 139,
+          "line": 105,
+          "end_line": 145,
           "label": "the next delivery"
         }
       ]

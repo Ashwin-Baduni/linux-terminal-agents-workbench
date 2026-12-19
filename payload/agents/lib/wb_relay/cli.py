@@ -16,6 +16,7 @@ import sys
 
 from . import lifecycle
 from . import pickers
+from . import release
 from . import shutdown
 from . import system
 from .dispatch import policy_for
@@ -78,6 +79,8 @@ def status_text(directory, me=None):
     else:
         lines = [f"Agent pair {config.get('id', directory.name)} in {folder}" + (f'; you are the {me}.' if me else '.'),
                  f"Relay: {mode}{' (' + reason + ')' if reason else ''}, round {round_}."]
+    if release.label(config):   # the release it runs on, kept while newer ones are installed (relays-keep-their-release)
+        lines[1] = lines[1][:-1] + f', on release {release.label(config)}.'
     for role in relay_members(config):  # Each member's line, in the relay's order, as its policy reads its state.
         name = role.title() + (' (you)' if role == me else '')
         lines.append(f'{name}: {policy.member_state(role, status)}.')
