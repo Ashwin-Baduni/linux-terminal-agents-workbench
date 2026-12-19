@@ -256,7 +256,7 @@ codex_models def 7046dc38ddcd4cff
 codex_server def a13735cb7704f375
 colour def 2ff7e5136a907211
 control_line def 3dfa798a74097689
-controls def aa6b0eba6319e756
+controls def ea21d7a6ea0cc659
 conversation def 1c71a3a088458572
 create def a3d609f8ab4e2f7d
 describe def ffa9c6e8f401381a
@@ -311,7 +311,7 @@ notify def 2ed9ec58dc054816
 on_screen_question def 5490b4cf285820ab
 opencode_command def 23702f5602e3925b
 option def b3aaf7db4c0ce223
-own_dialog def 24ecf806d8e3d0c0
+own_dialog def 4a6a229be417e90c
 paint def 749dcec31fe45243
 pair_of def c92cecdaf4dac4e3
 pane_info def 1547dc364d57b077

@@ -162,24 +162,44 @@ def first_list(hover):
             + mono(x + w / 2, y + 20, [('Agent 1', WHITE)], anchor='middle') + ''.join(rows))
 
 
+SANS_CHAR = 7.0   # Ubuntu at 13 px: a generous width of one character, so a wrapped line never runs past the box
+
+
+def trail_lines(trail, width):
+    """The steps so far, wrapped at their own ' / ' so each line fits width pixels."""
+    lines = []
+    for part in trail.split(' / ') if trail else []:
+        joined = f'{lines[-1]} / {part}' if lines else part
+        if lines and len(joined) * SANS_CHAR <= width:
+            lines[-1] = joined
+        else:
+            if lines:
+                lines[-1] += ' /'
+            lines.append(part)
+    return lines
+
+
 def dialog(title, trail, rows, chosen):
-    """One step in the middle of the screen: the steps so far on top, the choices, Cancel, Back and Choose."""
+    """One step in the middle of the screen, as menu.dialogs() shows it: the steps so far on top (none at the first
+    step, whose title says it), wrapped inside the box; the choices; Cancel, Choose and Back."""
     x, y, w = 250, 78, 500
+    lines = trail_lines(trail, w - 48)
+    top = y + 50 + (22 * len(lines) + 6 if lines else 0)   # the list, below the title and the lines of the path
     list_h = 36 * len(rows)
-    h = 150 + list_h
+    h = top - y + list_h + 72
     out = ['<rect x="0" y="37" width="1000" height="432" fill="#000000" fill-opacity="0.55"/>',
            f'<rect x="{x}.5" y="{y}.5" width="{w}" height="{h}" rx="16" fill="#000000" stroke="{EDGE}"/>',
-           sans_spans(x + w / 2, y + 34, paint(title, WHITE), size=15, anchor='middle'),
-           sans_spans(x + 24, y + 62, paint(trail, GREY)),
-           f'<rect x="{x + 24}.5" y="{y + 78}.5" width="{w - 48}" height="{list_h}" rx="10" fill="none" '
-           f'stroke="{EDGE}"/>']
+           sans_spans(x + w / 2, y + 34, paint(title, WHITE), size=15, anchor='middle')]
+    out += [sans_spans(x + 24, y + 62 + 22 * n, paint(line, GREY)) for n, line in enumerate(lines)]
+    out.append(f'<rect x="{x + 24}.5" y="{top}.5" width="{w - 48}" height="{list_h}" rx="10" fill="none" '
+               f'stroke="{EDGE}"/>')
     for number, text in enumerate(rows):
-        top = y + 80 + 36 * number
+        row = top + 2 + 36 * number
         if text == chosen:
-            out.append(f'<rect x="{x + 26}" y="{top}" width="{w - 52}" height="32" fill="#1c1c1c"/>'
-                       f'<rect x="{x + 26}" y="{top}" width="3" height="32" fill="{ROSE}"/>')
-        out.append(sans(x + 40, top + 21, text, colour=ROSE if text == chosen else WHITE, size=14))
-    out.append(buttons(x + 24, y + 96 + list_h, w - 48, ('Cancel', 'Choose', 'Back')))
+            out.append(f'<rect x="{x + 26}" y="{row}" width="{w - 52}" height="32" fill="#1c1c1c"/>'
+                       f'<rect x="{x + 26}" y="{row}" width="3" height="32" fill="{ROSE}"/>')
+        out.append(sans(x + 40, row + 21, text, colour=ROSE if text == chosen else WHITE, size=14))
+    out.append(buttons(x + 24, top + 18 + list_h, w - 48, ('Cancel', 'Choose', 'Back')))
     return '\n'.join(out)
 
 
@@ -208,20 +228,18 @@ def workspace_svg():
     labels = {1: [(' — ', WHITE), ('Working', BLUE)], **ready}
     base = workspace_base(labels)
     agents = ['Agent 1 · Claude', 'Agent 2 · Codex', 'Agent 3 · Claude', 'Agent 4 · Codex']
-    four = 'Pairing agents / Four agents · '
+    # The rows and paths of the real menu (menu.pairing_menu(), role_menu(), dialogs()) in the same situation.
+    steps = ['Pairing agents', 'Four agents · Orchestrator', 'Four agents · Researcher', 'Four agents · Auditor']
     frames = [
         (2.4, ''),
         (1.3, first_list('Open src/app.js')),
         (1.0, first_list('Agents')),
         (1.6, first_list('Pairing agents')),
-        (2.4, dialog('Pairing agents', 'Pairing agents',
-                     ['Pair two agents', 'Pair four agents', 'New pair window', 'When all relays finish'],
-                     'Pair four agents')),
-        (2.4, dialog('Four agents · Orchestrator', four + 'Orchestrator', agents, 'Agent 1 · Claude')),
-        (2.4, dialog('Four agents · Researcher', four + 'Orchestrator / Four agents · Researcher', agents[1:],
-                     'Agent 2 · Codex')),
-        (3.2, dialog('Four agents · Auditor', four + 'Researcher / Four agents · Auditor', agents[2:],
-                     'Agent 3 · Claude')),
+        (2.4, dialog(steps[0], '', ['Pair two agents', 'Pair three agents', 'Pair four agents', 'New pair window',
+                                    'When all relays finish'], 'Pair four agents')),
+        (2.4, dialog(steps[1], ' / '.join(steps[:2]), agents, 'Agent 1 · Claude')),
+        (2.4, dialog(steps[2], ' / '.join(steps[:3]), agents[1:], 'Agent 2 · Codex')),
+        (3.2, dialog(steps[3], ' / '.join(steps[:4]), agents[2:], 'Agent 3 · Claude')),
     ]
     title = 'The workspace: right-click for the first list, then one choice per step in a dialog'
     svg = animate(frames, 1000, 470, title, poster=3)
@@ -367,10 +385,11 @@ def relay_svg():
 # --- colours.svg: the colour key -----------------------------------------------------------------------------------
 KEY = [('Orchestrator', ROLE['orchestrator'], 'the orchestrating agent, wherever it is named'),
        ('Coder', ROLE['coder'], 'the coding agent, and copies older than an hour'),
-       ('Researcher', ROLE['researcher'], 'the researcher, in a relay of four'),
+       ('Researcher', ROLE['researcher'], 'the researcher, in a relay of three or four'),
        ('Auditor', ROLE['auditor'], 'the auditor, in a relay of four'),
-       ('You', ROSE, 'you, the selected row and the main button'),
-       ('Working · time', BLUE, 'running with nothing needed, and every time'),
+       ('You', ROSE, 'you, the chosen row, and a button under the pointer'),
+       ('Working · time', BLUE, 'running with nothing needed, every time, and a blue edge on Open, Choose and Send '
+                                'at rest'),
        ('Finished', GREEN, 'done, and copies from the last 15 minutes'),
        ('Needs you', RED, 'says what it waits on you for'),
        ('Shutdown · Paused', AMBER, 'turning the PC off, and a paused relay'),
@@ -386,7 +405,15 @@ def colours_svg():
         out.append(f'<rect x="{x}" y="{y}" width="34" height="34" rx="6" fill="{colour}"/>')
         out.append(f'<text x="{x + 48}" y="{y + 15}" font-family="{MONO}" font-size="14" fill="{colour}">'
                    f'{escape(name)}<tspan fill="{DARK}" font-weight="400" font-size="12">  {colour}</tspan></text>')
-        out.append(sans(x + 48, y + 32, meaning, colour=GREY, weight=400))
+        lines = ['']
+        for word in meaning.split():   # a meaning longer than its column wraps to a second line
+            joined = f'{lines[-1]} {word}'.strip()
+            if lines[-1] and len(joined) * SANS_CHAR > 400:
+                lines.append(word)
+            else:
+                lines[-1] = joined
+        for n, line in enumerate(lines):
+            out.append(sans(x + 48, y + 32 + 14 * n, line, colour=GREY, weight=400))
     rows = (len(KEY) + 1) // 2
     return frame_svg(900, 30 + 58 * rows, 'The colour key: one meaning for each colour', '', '\n'.join(out))
 

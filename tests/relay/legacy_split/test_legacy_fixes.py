@@ -405,6 +405,7 @@ class AnswerTheQuestionShown(Journal):
         directory = folder_with(self, config('four', 3), status=status)
         replies = iter(['answer', 'The archive.'])
         self.pair.dialog = lambda *args: next(replies)
+        self.pair.run_listbox = lambda *args: False     # the zenity path, whose replies are scripted above
         self.pair.controls('%1', directory)
         self.assertEqual(self.control_files(directory), [{'command': 'answer', 'text': 'The archive.', 'question': 7}])
 

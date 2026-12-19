@@ -425,6 +425,60 @@ class RelayFolders(unittest.TestCase):
             self.assertEqual(self.calls(legacy, what), [[c, what, legacy['dir']]], what)
         self.assertEqual(self.calls(legacy, 'answer'), [[c, 'answer', legacy['dir'], 'Use the 3090']])
 
+    def long_question_folder(self, name):
+        question = 'Context. ' * 300 + '\nLAST LINE: keep the archived rows?'
+        directory = self.folder('pairs', name, {'shape': 'four', 'number': 2},
+                                {'mode': 'running', 'question': {'text': question, 'by': 'auditor', 'id': 4}})
+        return question, menu.relay_facts(directory)
+
+    def answering(self, relay, read_code=0, own=None):
+        """relay_action('answer') with zenity stand-ins (and the own dialog, when given): [(args, input)], answers."""
+        seen, made = [], []
+
+        class Ws:
+            @staticmethod
+            def run(args, **kwargs):
+                seen.append((args, kwargs.get('input')))
+                code = read_code if '--text-info' in args else 0
+                return mock.Mock(returncode=code, stdout='' if '--text-info' in args else 'Keep them\n')
+
+            markup = staticmethod(lambda text: re.sub(r'[\x00-\x1f\x7f]', ' ', str(text)))
+            themed = staticmethod(lambda: {})
+        if own:
+            Ws.own_dialog = staticmethod(own)
+
+        def tool(args, **kwargs):
+            args = [str(a) for a in args]
+            made.append(Path(args[args.index('--text-file') + 1]).read_text())
+            return ''
+        with mock.patch.object(menu, 'run_tool', tool):
+            menu.relay_action(Ws, {'relay': relay}, 'answer')
+        return seen, made
+
+    def test_the_own_dialog_gets_the_whole_question_never_cut(self):
+        question, relay = self.long_question_folder('own')
+        specs = []
+        _, made = self.answering(relay, own=lambda spec: (specs.append(spec), (0, 'Keep them'))[1])
+        self.assertEqual(specs[0]['question'], question)
+        self.assertNotIn('…', json.dumps(specs[0]))
+        self.assertNotIn('LAST LINE', specs[0]['text'])       # the question is a part of its own, not the label
+        self.assertEqual(made, ['Keep them'])
+
+    def test_without_the_own_dialog_a_long_question_is_read_whole_before_the_answer(self):
+        question, relay = self.long_question_folder('fallback')
+        seen, made = self.answering(relay)
+        self.assertIn('--text-info', seen[0][0])
+        self.assertEqual(seen[0][1], question)                # the whole question, as text that scrolls
+        self.assertIn('--forms', seen[1][0])
+        self.assertNotIn('LAST LINE', ' '.join(seen[1][0]))   # no cut copy in the label
+        self.assertEqual(made, ['Keep them'])
+
+    def test_no_answer_is_collected_when_the_long_question_was_not_shown(self):
+        _, relay = self.long_question_folder('declined')
+        seen, made = self.answering(relay, read_code=1)        # the reading window closed, or zenity could not run
+        self.assertEqual([args for args, _ in seen if '--forms' in args], [])
+        self.assertEqual(made, [])
+
     def test_the_answer_box_names_who_asked_and_wraps_the_question(self):
         # The box used to say not who asked, and one long paragraph made it as wide as the screen.
         long = ('I cannot send to the coder directly. ' * 12).strip() + '\n\nResult so far:\n- Round 1 and round 2: ' \
@@ -541,6 +595,80 @@ class RelayFolders(unittest.TestCase):
         self.assertEqual(made[4], ['Three agents · Task', False])
         self.assertEqual(made[5], [str(menu.PAIR_BIN), 'join', '--task', 'Do the thing', '--shape', 'three',
                                    '--orchestrator-pane', '%2', '--researcher-pane', '%3', '--coder-pane', '%1'])
+
+
+class StepWords(unittest.TestCase):
+    """The lines above a step's rows (decision: plain-and-true-views). New in v4.1.3: the first step said its own title a
+    second time, and a relay's release was a row that could not be chosen, listed among the absent choices."""
+
+    def walk(self, path, given, answers):
+        """menu.dialogs() from path with these facts; each step's (title, text) as the dialog was given them."""
+        shown, answers = [], list(answers)
+
+        class Ws:
+            markup = staticmethod(lambda text: str(text))
+            grey = staticmethod(lambda text: str(text))
+
+            @staticmethod
+            def choose(title, rows, **kwargs):
+                shown.append((title, kwargs.get('text', ''), [label for _, label in rows]))
+                return answers.pop(0) if answers else None
+        with mock.patch.object(menu, 'gather', lambda ws, pane, models=False: dict(given)):
+            menu.dialogs(Ws, '%1', 'c,1,1', path)
+        return shown
+
+    def test_the_first_step_does_not_say_its_title_again(self):
+        for path in ('pairing', 'pairing/four', 'agents'):
+            with self.subTest(path=path):
+                title, text, _ = self.walk(path, facts(4), [])[0]
+                self.assertNotIn(title, text.split('\n'))
+                self.assertFalse(text.startswith('\n'))
+
+    def test_a_deeper_step_shows_the_path_from_the_menus_own_trail(self):
+        shown = self.walk('pairing', facts(4), ['2'])   # Pair four agents
+        self.assertEqual(shown[0][2][2], 'Pair four agents')
+        title, text, _ = shown[1]
+        self.assertEqual(title, 'Four agents · Orchestrator')
+        self.assertEqual(text.split('\n')[0], 'Pairing agents / Four agents · Orchestrator')
+
+    def test_a_relays_release_is_information_not_an_absent_choice(self):
+        relay = {'shape': 'four', 'legacy': False, 'number': 2, 'dir': '/x', 'config': {}, 'joined': True,
+                 'position': 'bottom', 'notes': False, 'status': {'mode': 'running', 'release': 'v4.1.1'}}
+        given = facts(4, relay=relay)
+        built = menu.build('relay', given)
+        self.assertNotIn('On release v4.1.1', labels(built))
+        self.assertEqual(built.info, 'On release v4.1.1')
+        title, text, rows = self.walk('relay', given, [])[0]
+        self.assertIn('On release v4.1.1', text.split('\n'))
+        self.assertFalse(any('release' in line for line in text.split('\n') if line.startswith('Not here')))
+        self.assertNotIn('On release v4.1.1', rows)
+
+    def test_a_relay_with_no_release_says_nothing_of_one(self):
+        relay = {'shape': 'four', 'legacy': False, 'number': 2, 'dir': '/x', 'config': {}, 'joined': True,
+                 'position': 'bottom', 'notes': False, 'status': {'mode': 'running'}}
+        built = menu.build('relay', facts(4, relay=relay))
+        self.assertIsNone(built.info)
+        self.assertNotIn('release', self.walk('relay', facts(4, relay=relay), [])[0][1])
+
+
+class DrawnMenu(unittest.TestCase):
+    """The README's drawing of the pairing walk (docs/media/workspace.svg, drawn by make_demos.py) shows the rows the
+    real menu offers in the same situation, and the path of each step as menu.dialogs() writes it. Corrected in v4.1.3:
+    the drawing had no Pair three agents, said the first heading twice and dropped the orchestrator from the auditor's
+    path (decision: plain-and-true-views)."""
+    SVG = Path(__file__).resolve().parents[2] / 'docs/media/workspace.svg'
+
+    def test_the_drawn_pairing_rows_are_the_real_ones(self):
+        drawn = re.sub(r'<[^>]+>', '\n', self.SVG.read_text())
+        real = [label for label in labels(menu.build('pairing', facts(4))) if label != 'Back']
+        order = [drawn.index(label) for label in real]
+        self.assertEqual(order, sorted(order), real)
+
+    def test_each_step_after_the_first_shows_its_whole_path_once(self):
+        text = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', self.SVG.read_text()))
+        self.assertNotIn('Pairing agents Pairing agents', text)
+        self.assertIn('Pairing agents / Four agents · Orchestrator / Four agents · Researcher / Four agents · Auditor',
+                      text)
 
 
 class RelayStripFirstList(unittest.TestCase):

@@ -225,6 +225,9 @@ def zenity_form(args):
 PANGO_TAG = re.compile(r'<(/?)(span|b|i|small|tt)((?:\s+[a-z_]+="[^"]*")*)\s*>')
 
 
+CLASS_OF = {}   # {colour: class}: build.py's palette classes, so a painted word costs a class, not an inline style
+
+
 def pango_html(markup):
     """Pango markup (what the real dialog renders) as HTML: a span's foreground becomes its colour, bold and italic
     stay; any other tag is shown as text. Entities are already HTML's."""
@@ -237,7 +240,8 @@ def pango_html(markup):
                 out.append('</span>')
             else:
                 colour = re.search(r'foreground="(#[0-9a-fA-F]{6})"', attrs or '')
-                out.append(f'<span style="color:{colour[1]}">' if colour else '<span>')
+                cls = colour and CLASS_OF.get(colour[1].lower())
+                out.append(f'<span class="{cls}">' if cls else f'<span style="color:{colour[1]}">' if colour else '<span>')
         else:
             out.append(f'<{closing}{tag}>')
         at = match.end()
@@ -400,8 +404,9 @@ def page_data(data, kind_of, paint, guides, forms=None):
                 cells = [pango_html(str(r[1])) for r in spec['rows']]
                 if len(cells) != len(usable):
                     raise RuntimeError(f'menu step {path}: {len(cells)} rows shown, {len(usable)} rows built')
-                head, _, rest = (spec.get('text') or '').partition('\n')
-                shown = {'t': pango_html(spec.get('title') or ''), 'p': pango_html(head), 'n': pango_html(rest),
+                # The whole explanation stays explanation; the path so far is built in the page from the step titles,
+                # as the menu builds it from its trail (decision: plain-and-true-views).
+                shown = {'t': pango_html(spec.get('title') or ''), 'n': pango_html(spec.get('text') or ''),
                          'r': [[cell, row['go'], row['do']] for cell, row in zip(cells, usable)],
                          'b': button_list(spec, kind_of), 'k': step['back']}
             paths[path] = keep('steps', shown)
@@ -548,7 +553,7 @@ def css(look):
     return (
         f'.xp{{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;align-items:start}}'
         f'.xp .xtop{{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:.84em}}'
-        f'.xp .xtabs button,.xp .xctl button,.xp .xsidebtn{{font:inherit;font-size:.92em;padding:.25em .8em;border-radius:999px;'
+        f'.xp .xtabs button,.xp .xctl button,.xp .xsidebtn{{font:inherit;font-size:.92em;padding:.25em .8em;border-radius:6px;'
         f'border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}}'
         f'.xp .xtabs button.on{{background:var(--ink);color:var(--card)}}.xp .xctl button.go{{background:var(--ink);color:var(--card)}}'
         f'.xp .xcrumbs{{grid-column:1/-1;font-size:.82em;color:var(--ink2);overflow-wrap:anywhere}}'
@@ -598,7 +603,7 @@ def css(look):
         f'.term.live{{outline:none}}.term.live:focus-visible{{box-shadow:0 0 0 2px {m["sel_fg"]}}}'
         # the live dialogs of chapter 4: the replica, and the photograph one click away
         f'.dlg.live .lp{{display:none;gap:4px;justify-content:flex-end;margin:0 0 4px}}.js .dlg.live .lp{{display:flex}}'
-        f'.dlg.live .lp button{{font:inherit;font-size:.72em;padding:.15em .8em;border-radius:999px;border:1px solid var(--line);'
+        f'.dlg.live .lp button{{font:inherit;font-size:.72em;padding:.15em .8em;border-radius:6px;border:1px solid var(--line);'
         f'background:var(--card);color:var(--ink);cursor:pointer}}.dlg.live .lp button.on{{background:var(--ink);color:var(--card)}}'
         f'.js .dlg.live>img{{display:none}}.js .dlg.live.photo>img{{display:block}}'
         f'.dlg.live .lv{{display:none;outline:none;border-radius:16px}}.js .dlg.live .lv{{display:block}}'
@@ -634,7 +639,8 @@ JS = r"""
   function prefixes(ctx,path){var out=['.'];if(path==='.')return out;var parts=path.split('/');
     for(var i=1;i<parts.length;i++){var p=parts.slice(0,i).join('/');if(ctx.paths[p]!==undefined)out.push(p);}
     out.push(path);return out;}
-  function whereOf(ctx,stack){return stack.slice(1).map(function(p){return D.steps[ctx.paths[p]].p;}).join(' / ');}
+  // the path so far, from the step titles: none at the first step, whose title says it already
+  function whereOf(ctx,stack){var t=stack.slice(1).map(function(p){return D.steps[ctx.paths[p]].t;});return t.length>1?t.join(' / '):'';}
   // --- the renderer: one tmux first list, one later step, one dialog; the explorer and the live views share it
   function buttons(list,handlers){
     var box=document.createElement('div');box.className='xb';
@@ -654,7 +660,8 @@ JS = r"""
   }
   function stepBox(s,where,sel,onRow,handlers){
     var d=document.createElement('div');d.className='xd';
-    d.innerHTML='<div class="xh">'+s.t+'</div><div class="xx">'+where+(s.n?'<br>'+s.n:'')+'</div>';
+    var said=[where,s.n].filter(Boolean).join('<br>');
+    d.innerHTML='<div class="xh">'+s.t+'</div>'+(said?'<div class="xx">'+said+'</div>':'');
     var l=document.createElement('div');l.className='xl';
     s.r.forEach(function(r,i){var e=document.createElement('div');e.className='row'+(i===sel?' sel':'');e.setAttribute('data-i',i);
       e.innerHTML='<span>'+r[0]+'</span>';e.addEventListener('click',function(){onRow(i);});l.appendChild(e);});
@@ -729,8 +736,12 @@ JS = r"""
     function compare(kind, first){
       side.innerHTML='';
       var cap=document.createElement('p');
-      var k=target?(G?G.walk.length:-1):stack.length-1, given=G&&G.shots&&G.shots[k];
+      // a walk's photograph only on its own path, and at its end only for its own last row (decision: plain-and-true-views)
+      var given=null, on=G&&G.shots&&stack.every(function(p,i){return G.walk[i]&&G.walk[i].path===p;});
+      if(on&&!target)given=G.shots[stack.length-1];
+      else if(on&&target===G.final&&stack.length===G.walk.length)given=G.shots[G.walk.length];
       if(given) first=null;
+      if(kind==='task'&&target!==D.shots.taskFor)kind='';   // the task photographed is the four-agent walk's team
       var real=first?figure(first):shot(kind,given);
       if(real){side.appendChild(real);cap.textContent=first?'The real first list, captured from tmux.':'The real dialog of this kind, photographed on a virtual screen.';}
       else{cap.textContent='No photograph of this kind: the replica is drawn from the recorded data alone.';}

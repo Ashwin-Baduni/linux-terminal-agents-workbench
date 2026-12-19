@@ -94,8 +94,10 @@ SEP = None
 
 
 class Menu:
-    def __init__(self, title, rows, back=None):
-        self.title, self.rows, self.back = title, list(rows), back
+    """A step: its title, rows and Back; info is a line about the step that is not a choice (a relay's release)."""
+
+    def __init__(self, title, rows, back=None, info=None):
+        self.title, self.rows, self.back, self.info = title, list(rows), back, info
 
     def all_rows(self):
         """The rows as drawn: Back (below a line) on every menu but the first."""
@@ -355,8 +357,9 @@ def relay_menu(path, rest, facts):
     parts = rest.split('/') if rest else []
     if not parts:
         rows = [Row('Status', do='relay/status')]
-        if status.get('release'):   # the release it keeps running on (decision: relays-keep-their-release)
-            rows.append(Row(f"On release {status['release']}"))
+        # The release it keeps running on (decision: relays-keep-their-release) is said about the step, never offered
+        # as a row that cannot be chosen (decision: plain-and-true-views).
+        info = f"On release {status['release']}" if status.get('release') else None
         if resumable(status):
             rows.append(Row('Resume relay', do='relay/resume'))
         elif mode in ('running', 'waiting'):
@@ -372,7 +375,7 @@ def relay_menu(path, rest, facts):
             rows.append(Row('Close relay strip', do='relay/close-strip'))
         else:
             rows.append(Row(more('End'), go='relay/end'))
-        return Menu(title, rows, back='pairing')
+        return Menu(title, rows, back='pairing', info=info)
     what = parts[0]
     if what == 'read':
         return Menu(title + ' · Read', [Row('Conversation', do='relay/read/conversation'),
@@ -424,16 +427,33 @@ def tmux_label(text):
     return PALETTE.tmux(text) if PALETTE else tmux_text(text)
 
 
-def form(ws, title, text, fields, ok, width=640, height=420):
+# A question a zenity label can show whole: its label cannot scroll (decision: plain-and-true-views).
+LABEL_CHARS, LABEL_LINES = 1500, 24
+
+
+def form(ws, title, text, fields, ok, width=640, height=420, question=None):
     """A form (a task, an answer) in the Workspace's own dialog, its heading in colour; zenity --forms if that cannot
-    run. Returns the typed text, or None when cancelled."""
+    run. question: plain text shown whole above the fields (an agent's question), never cut. Returns the typed text,
+    or None when cancelled, or when the question could not be shown whole: no answer is collected to a question that
+    was not read."""
     own = getattr(ws, 'own_dialog', None)
     if own and PALETTE:
         found = own({'title': PALETTE.pango(title), 'window_title': title, 'text': text,
                      'fields': [{'label': PALETTE.pango(label), 'multiline': True} for label in fields],
-                     'ok': ok, 'width': width, 'height': height})
+                     'ok': ok, 'width': width, 'height': height, **({'question': question} if question else {})})
         if found is not None:
             return found[1] if found[0] == 0 else None
+    if question:
+        shown = wrapped(question)
+        if len(question) <= LABEL_CHARS and shown.count('\n') < LABEL_LINES:
+            text += '\n\n' + words(ws, shown)
+        else:
+            # Too long for zenity's label: the whole question first, as text that scrolls, then the answer box.
+            read = ws.run(['zenity', '--text-info', '--title=' + title, f'--width={width}', '--height=520',
+                           '--ok-label=Answer it'], check=False, env=ws.themed(), input=question)
+            if read.returncode != 0:
+                return None
+            text += '\n\n' + words(ws, 'Your answer to the question you just read.')
     args = ['zenity', '--forms', '--title=' + title, f'--width={width}', '--text=' + text]
     args += ['--add-multiline-entry=' + label for label in fields] + ['--ok-label=' + ok]
     result = ws.run(args, check=False, env=ws.themed())
@@ -831,8 +851,11 @@ def dialogs(ws, pane_id, ctx, path):
         rows = [r for r in menu.rows if r is not SEP]
         usable = {str(i): r for i, r in enumerate(rows) if not r.dim}
         unavailable = [r.label for r in rows if r.dim]
-        where = ' / '.join(trail + [menu.title])  # Like a folder path.
-        text = ws.markup(where) if path != '.' else ''
+        # The steps so far, like a folder path, from the menu's own trail: none at the first step, whose title says it
+        # already (decision: plain-and-true-views).
+        text = ws.markup(' / '.join(trail + [menu.title])) if trail else ''
+        if menu.info:
+            text += ('\n' if text else '') + ws.markup(menu.info)
         if unavailable:
             text += ('\n' if text else '') + ws.grey('Not here: ' + ', '.join(unavailable))
         if facts['models'].get('error'):
@@ -1034,14 +1057,14 @@ def relay_action(ws, facts, what):
         # The question shown, by its id: if it expires while the box is open, the answer still goes to the agent that
         # asked it, never to another asker or the orchestrator.
         asked = question_id(relay['status'])
-        shown = question if len(question) <= 1500 else question[:1500] + '…'
         role, name, when = question_from(relay)
         who = role_name(role) + (' · ' + name if name else '')
         # The same heading as a note: time, who, then what it did. A relay that waits for the human says so.
         stuck = relay['status'].get('mode') == 'waiting' and 'need' in str(relay['status'].get('reason') or '')
         head = headed(ws, when, role, who, 'cannot go on without you' if stuck else 'asks you')
         title = relay_label(relay) + (f' · The {role} needs you' if stuck else f' · The {role} asks')
-        answer = (form(ws, title, head + '\n\n' + words(ws, wrapped(shown)), ['Your answer'], 'Send answer') or '').strip()
+        # The whole question, never cut: a part that scrolls in the own dialog, or read first in zenity's fallback.
+        answer = (form(ws, title, head, ['Your answer'], 'Send answer', question=question) or '').strip()
         if answer:
             if legacy:
                 run_tool([CHAIN_BIN, 'answer', directory, answer])

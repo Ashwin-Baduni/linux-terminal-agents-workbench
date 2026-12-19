@@ -13,6 +13,10 @@ Input: one JSON object on stdin:
    "extra": ["Back"], "width": 520, "height": 300}
 A form instead of a list (zenity --forms): "fields": [{"label": markup, "multiline": true, "text": ""}, ...] and
 "separator"; it prints the values joined by the separator and exits 0 on the main button.
+"question": plain text above the fields, shown whole: read-only, in a part of its own that scrolls inside a bounded
+height ("question_height", 260 by default), as tall as it needs when short, wrapped by word and by character, its
+lines and indentation kept and markup never read. The heading and the buttons stay in view, and the focus and the
+printed value stay with the fields (decision: plain-and-true-views).
 A message (zenity --info, --error, --question): neither "rows" nor "fields"; the main button exits 0, Cancel 1.
 "cancel": null leaves out the Cancel button (a message with only OK).
 
@@ -36,7 +40,8 @@ try:
     import gi
     gi.require_version('Gtk', '4.0')
     gi.require_version('Adw', '1')
-    from gi.repository import Adw, Gio, GLib, GObject, Gtk
+    gi.require_version('Gdk', '4.0')
+    from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk
 except (ImportError, ValueError) as exc:  # No GTK 4 for Python: exit 3, and the caller shows zenity instead.
     print(f'listbox: {exc}', file=sys.stderr)
     sys.exit(3)
@@ -90,6 +95,19 @@ def row_colours(view):
     return found
 
 
+def question_report(dialog, asked, fields):
+    """For the tests (LISTBOX_REPORT), when the dialog closes: the question's whole text, whether its part scrolls,
+    whether its last line is in view now, where the focus is, and the window's height."""
+    buffer = asked.get_buffer()
+    adjustment = asked.get_parent().get_vadjustment() if asked.get_parent() else None
+    end = buffer.get_end_iter()
+    last, seen = asked.get_iter_location(end), asked.get_visible_rect()
+    return {'text': buffer.get_text(buffer.get_start_iter(), end, False),
+            'scrolls': bool(adjustment and adjustment.get_upper() > adjustment.get_page_size() + 1),
+            'last_line_in_view': seen.y <= last.y and last.y + last.height <= seen.y + seen.height + 1,
+            'focus_on_answer': bool(fields) and fields[0].has_focus(), 'height': dialog.get_height()}
+
+
 def run(spec):
     outcome = {'code': 1, 'printed': ''}
     app = Adw.Application(application_id=None, flags=Gio.ApplicationFlags.NON_UNIQUE)
@@ -111,6 +129,17 @@ def run(spec):
             if message:
                 words.add_css_class('message-words')  # The sentence itself, white (above a list: grey explanation).
             box.append(words)
+        asked = None
+        if spec.get('question'):
+            # The whole question an agent asked, never cut: a label cannot scroll, so a long one pushed the answer and
+            # the buttons off the screen or had to be cut (decision: plain-and-true-views).
+            asked = Gtk.TextView(editable=False, cursor_visible=False, focusable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR,
+                                 top_margin=2, bottom_margin=2)
+            asked.add_css_class('question')
+            asked.get_buffer().set_text(str(spec['question']))   # plain text: no markup is read
+            box.append(Gtk.ScrolledWindow(child=asked, hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                          propagate_natural_height=True,
+                                          max_content_height=int(spec.get('question_height', 260))))
         fields, selection, view = [], None, None
         if 'fields' in spec:
             # A form: zenity --forms with typing boxes (a task, an answer), its heading and text in colour too.
@@ -179,6 +208,8 @@ def run(spec):
             print('buttons: ' + json.dumps({label: tinted.get(label, '-') for label in labels}), file=sys.stderr, flush=True)
 
         def finish(response):
+            if os.environ.get('LISTBOX_REPORT') and asked is not None:  # For the tests: what of the question was shown.
+                print('question: ' + json.dumps(question_report(dialog, asked, fields)), file=sys.stderr, flush=True)
             if response == 'ok' and fields:
                 values = []
                 for widget in fields:
@@ -216,7 +247,17 @@ def run(spec):
                 return GLib.SOURCE_CONTINUE  # The rows are drawn a frame or two after the window maps.
             GLib.timeout_add(50, report)
 
-    app.connect('activate', activate)
+    def start(app):
+        # A failure while building the window would otherwise end as exit 1, which callers read as Cancel; exit 3
+        # instead, so the caller shows zenity and an answer is not lost to a dialog that never appeared.
+        try:
+            activate(app)
+        except Exception as exc:  # noqa: BLE001
+            print(f'listbox: {type(exc).__name__}: {exc}', file=sys.stderr)
+            outcome.update(code=3, printed='', always=False)
+            app.quit()
+
+    app.connect('activate', start)
     app.run([sys.argv[0]])
     return outcome
 
@@ -229,6 +270,12 @@ def main():
         # there. Exit 3 at once instead; the caller then uses zenity (or a test's stand-in).
         print('listbox: no display named', file=sys.stderr)
         sys.exit(3)
+    if Gdk.Display.get_default() is None:
+        # A screen named that cannot be reached (init_check() can still say yes): zenity could not show anything there
+        # either, so nothing is shown and nothing is collected, as Cancel. A failure while building the window on a
+        # screen that answers exits 3 instead (start() in run()), so the caller falls back to zenity.
+        print('listbox: the display named cannot be reached', file=sys.stderr)
+        sys.exit(1)
     try:
         outcome = run(spec)
     except Exception as exc:  # noqa: BLE001 - any failure: exit 3, and the caller shows zenity instead.

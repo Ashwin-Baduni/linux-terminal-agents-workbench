@@ -1,5 +1,34 @@
 # Verification record
 
+## Offline run — 2026-12-20, "Official release v4.1.3"
+
+What a newcomer sees is true, readable and plain (plan `.scratch/v4.1.3-plan-2.md`; decision: plain-and-true-views). No agent-facing text and no protocol changed, so no small Haiku trials were due.
+
+**Failing first.** The new and changed tests against v4.1.2's code (`0a0a2c7`), in a separate worktree:
+- `tests/workspace/test_menu.py`: 8 of the 9 new tests failed (the drawn rows and path, the whole question on the menu's path, the first step's title, the release as information); the one that passed checks that a relay with no release says nothing of one.
+- `tests/workspace/test_listbox.py`: all 5 new tests failed. Four failed because the dialog had no question part and a failure while building it ended as Cancel. The test for a screen that cannot be reached failed only on its new message, since that case was already Cancel.
+- `tests/relay/selection/test_views.py`: the 4 new tests of the whole question and the 3 relay-controls tests changed with the answer box failed.
+- `tests/views/test_views.py`: the walk (3) and plain (8) tests failed on the v4.1.2 deck.
+
+**The wide selection, once** (`tests/run.py --changed --wide`, against `0a0a2c7`: 29 changed files, 20 suites), through `agent-budget run`, with no display: 72 suite scripts, 68 passed. Four failed, all on the answer box and the deck:
+- three scripts found trapped `zenity --error` calls (5 in all) and one legacy test failed. `listbox.py` had come to exit 3 on a named screen it cannot reach, which sends the caller to zenity. It now exits 1 there, as before, because zenity could not show anything there either; a failure while building the window on a screen that answers still exits 3. The relay-controls tests now choose the zenity path they check.
+- the deck's `--check` differed from the deck, which had been built before a last change to "Read closer".
+
+The deck was rebuilt, and the failed suites were rerun by name (`selection legacy-split views workspace`, then `menu palette` for the listbox tests): 22 suite scripts, all passed, 409 tests. Together: 72 suite scripts, all passed; 1,728 tests passed, 0 failed, 0 errors, 13 known relay faults failed as expected, 3 skipped.
+
+**Checks:** `tools/ci/checks.py` passed (map, manifests, boundaries, lint); the colour and clock checks found nothing in 536 files; `scripts/check-public.py --history` with the private patterns: 546 files, 1,694 file versions, 50 commits, the 3 known problems of the old merge commit `3b113f3` and nothing else; the memory starter check: 0 findings.
+
+**The deck** is 995,763 bytes, 48 slides: 4,237 bytes under its 1,000,000-byte limit and 353 bytes smaller than v4.1.2's 996,116, though it now holds every message whole. Its pictures read one sample day, so `--check` no longer changes after midnight.
+
+**Browsers** (`tests/views/browser_check.py`, Playwright 1.63.0, headless): Firefox 155.0 and Chromium 153 each passed all 208 checks, with 0 failures and nothing skipped. The checks cover the four-agent walk step by step with its photographs, the pair and a detour, "Read closer" at 390, 759 and 761 pixels, "Read messages" with motion and reduced, and the swipe, the touch inside a picture, the second finger and the cancel. The touches are synthetic touch events on a 390x844 touch screen, not a real phone.
+
+**The install beside two running relays** (2026-12-20, 01:29), both started under v4.1.1:
+- **Before:** `./install.sh --check` listed 84 changes: a new library generation `gen-2394eacaf33c2a04` (74 files, 2 of them changed) with `lib/current` switching to it, and three Workspace files that every relay shares (`menu.py`, `listbox.py` and the dialogs' `gtk.css`). It named `gen-72179a18f3cb73dd` as held by each relay, and said: "2 relay(s) running, each on its own release; this installation changes only the library's new generation and the default for new relays, so it goes ahead." Nothing was forced.
+- **After:** `--check` found everything in place, with five generations: the new one in use for new relays, `gen-72179a18f3cb73dd` held by the two relays, and three older ones kept.
+- **The two relays:** each kept the same relay process, each answered `agent-pair status` "running … on release v4.1.1", and each config was still pinned to `gen-72179a18f3cb73dd`. The Workspace's menu and answer box are shared, so both relays now get the new answer box from the strip.
+
+**Not shown live:** the new answer box, the dialogs' words and the release line were seen only on a virtual screen, not on the real desktop. A relay pinned to an older release keeps its old `agent-pair action` box.
+
 ## Offline and live run — 2026-12-19, "Official release v4.1.2"
 
 Each relay size says what it is for (plan `.scratch/v4.1.2-plan-2.md`; decision: relay-sizes-and-purpose). Texts and documents only: no word, rule, route or shape changed.

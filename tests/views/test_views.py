@@ -1084,6 +1084,145 @@ def load_build():
     return module
 
 
+class Walk(unittest.TestCase):
+    """The four-agent walk's photographs show the route and the team the guide chooses, checked apart from the guide:
+    the build's witness wrote down each spec the dialog program was given and what came back, and the task step's
+    summary names the team the running example shows (decision: plain-and-true-views). New in v4.1.3: before it, one
+    Down from the first row chose Pair three agents and four of the five photographs showed the three-agent route."""
+    TITLES = ['Pairing agents', 'Four agents · Orchestrator', 'Four agents · Researcher', 'Four agents · Auditor',
+              'Four agents · Task']
+    CHOSEN = ['Pair four agents', 'Agent 1 · Claude', 'Agent 2 · Codex', 'Agent 3 · Claude']
+    TEAM = ['Orchestrator: Agent 1 · Claude', 'Researcher: Agent 2 · Codex', 'Auditor: Agent 3 · Claude',
+            'Coder: Agent 4 · Codex']
+    setUpClass = classmethod(Deck.setUpClass.__func__)
+    explorer = Deck.explorer
+
+    def test_each_photograph_is_the_window_its_step_names_and_the_row_the_guide_picks(self):
+        captured = self.record.get('walks', {}).get('captured', {}).get('walk-four')
+        self.assertIsNotNone(captured, 'the record holds no evidence of the walk')
+        self.assertEqual([c['shot'] for c in captured], [f'walk-four-{n}' for n in range(1, 6)])
+        self.assertEqual([c['title'] for c in captured], self.TITLES)
+        self.assertEqual([c['window'] for c in captured], self.TITLES)
+        self.assertEqual([c.get('chosen') for c in captured[:4]], self.CHOSEN)
+        self.assertEqual([c['keys'] for c in captured[:4]],
+                         [['Down', 'Down', 'Return'], ['Return'], ['Return'], ['Return']])
+
+    def test_the_task_step_names_the_team_of_the_running_example(self):
+        captured = self.record['walks']['captured']['walk-four']
+        self.assertEqual(captured[-1]['summary'], self.TEAM)
+        expected = self.record['walks']['expected']
+        self.assertEqual(expected['four'][-1]['summary'], self.TEAM)
+        self.assertEqual(expected['pair'][-1]['summary'], ['Orchestrator: Agent 1 · Claude', 'Coder: Agent 2 · Codex'])
+
+    def test_a_photograph_is_shown_only_on_its_own_path_and_for_its_own_team(self):
+        data = self.explorer()
+        four, pair = data['guides']['four'], data['guides']['pair']
+        self.assertTrue(four['final'].startswith('four-start/') and pair['final'].startswith('pair-start/'))
+        self.assertEqual(data['shots']['taskFor'], four['final'])
+        self.assertEqual(four['shots'], [None] + [f'walk-four-{n}' for n in range(1, 6)])
+        self.assertEqual([entry['pick'] for entry in four['walk'][1:]], [2, 0, 0, 0])
+        script = self.page[self.page.index('function compare(kind, first)'):]
+        script = script[:script.index('function draw()')]
+        self.assertIn('G.walk[i].path===p', script)            # the stack must be the walk's own path
+        self.assertIn('target===G.final', script)               # and its end the walk's own last row
+        self.assertIn("kind==='task'&&target!==D.shots.taskFor", script)
+        self.assertNotIn('stack.length-1, given', script)     # never by depth alone
+
+
+def contrast(a, b):
+    """The WCAG contrast ratio of two #rrggbb colours."""
+    def lum(colour):
+        rgb = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        rgb = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+        return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+class Plain(unittest.TestCase):
+    """The deck readable first, then plain (decision: plain-and-true-views). New in v4.1.3: role captions and table
+    words were pale terminal colours on near-white, replies and deliveries were cut with no way to read them whole,
+    quotes had a blue left edge, every slide rose into view, the chapter stood in capitals twice, and controls were
+    fully round."""
+    setUpClass = classmethod(Deck.setUpClass.__func__)
+
+    def css(self):
+        return '\n'.join(re.findall(r'<style>(.*?)</style>', self.page, re.S))
+
+    def rule(self, selector):
+        found = re.search(re.escape(selector) + r'\{([^}]*)\}', self.css())
+        self.assertIsNotNone(found, selector)
+        return found[1]
+
+    def test_a_quoted_block_has_no_coloured_left_edge(self):
+        self.assertNotIn('border-left', self.rule('.quote'))
+        self.assertIn('background:none', self.rule('.card .quote'))   # one frame less inside a card
+
+    def test_a_shown_slide_does_not_rise_into_view(self):
+        self.assertNotIn('@keyframes rise', self.css())
+        self.assertNotRegex(self.css(), r'\.slide\.on>\*\{animation')
+
+    def test_the_chapter_is_said_once_in_ordinary_case(self):
+        self.assertNotIn('uppercase', self.rule('.kicker'))
+        self.assertNotIn('id="where"', self.page)
+        for slide in re.findall(r'<section class="slide[^"]*".*?</section>', self.page, re.S):
+            self.assertEqual(slide.count('class="kicker"'), 1)
+
+    def test_controls_have_a_short_radius(self):
+        for selector in ('.bar button', '.rtabs .tabs button', '.archsteps button',
+                         '.xp .xtabs button,.xp .xctl button,.xp .xsidebtn', '.dlg.live .lp button'):
+            with self.subTest(selector=selector):
+                self.assertIn('border-radius:6px', self.rule(selector))
+
+    def test_role_captions_and_table_words_reach_4_5_to_1(self):
+        sys.path.insert(0, str(REPO / 'payload/workspace'))
+        import palette
+        ink = re.search(r'--ink:(#[0-9a-fA-F]{6})', self.page)[1]
+        for name in ('card', 'paper'):   # captions and table words in ink on the light page
+            self.assertGreaterEqual(contrast(ink, re.search(f'--{name}:(#[0-9a-fA-F]{{6}})', self.page)[1]), 4.5)
+        painted = re.findall(r'\.(w-[a-z]+)\{color:(#[0-9a-fA-F]{6})\}', self.css())
+        self.assertTrue(painted)
+        for cls, colour in painted:
+            with self.subTest(cls=cls):   # every painted colour is read on the terminal's black
+                self.assertGreaterEqual(contrast(colour, palette.BACKGROUND), 4.5)
+        self.assertGreaterEqual(contrast(palette.TEXT, palette.BACKGROUND), 4.5)
+        self.assertIn(f'background:{palette.BACKGROUND}', self.rule('.rw'))
+        self.assertIn(f'background:{palette.BACKGROUND}', self.rule('.dk'))
+        captions = re.findall(r'<div class="who"[^>]*>(.*?)</div>', self.page)
+        self.assertGreaterEqual(len(captions), 20)
+        for caption in captions:
+            with self.subTest(caption=caption[:60]):
+                self.assertNotIn('style=', caption)
+                bare = re.sub(r'<b class="rw w-[a-z]+">[^<]*</b>', '', caption)
+                self.assertNotRegex(bare, r'class="w-', 'a coloured word on the light card')
+        for table in re.findall(r'<table class="t[^"]*">.*?</table>', self.page, re.S):
+            bare = re.sub(r'<span class="dk">.*?</span></td>', '</td>', table)
+            bare = re.sub(r'<b class="rw w-[a-z]+">[^<]*</b>', '', bare)
+            self.assertNotRegex(bare, r'class="w-|style="color', 'a coloured word on a light table')
+
+    def test_every_message_can_be_read_to_its_last_line(self):
+        anims = re.findall(r'(<details class="readall">.*?</details>)(<div class="anim [^"]*"[^>]*>)', self.page)
+        self.assertEqual(len(anims), 5)
+        self.assertEqual(len(anims), self.page.count('<div class="anim '))
+        for pre in re.findall(r'<div class="msg">.*?<pre>(.*?)</pre>', self.page, re.S):
+            self.assertFalse(pre.endswith('…'), pre[-80:])
+        self.assertIn('max-height:none', self.rule('.readall[open]+.anim .msg pre'))
+        self.assertIn('position:static', self.rule('.readall[open]+.anim .frame'))
+
+    def test_a_terminal_picture_offers_readable_detail(self):
+        self.assertIn("b.textContent='Read closer'", self.page)
+        self.assertIn('font-size:11px!important', self.rule('.screen.near .term'))
+
+    def test_a_touch_inside_a_picture_does_not_turn_the_slide(self):
+        script = self.page[self.page.index("var x0=null"):]
+        script = script[:script.index("window.addEventListener('hashchange'")]
+        own = re.search(r"OWN='([^']*)'", script)[1].split(',')
+        for kind in ('figure', 'img', 'svg', '.anim', '.arch', '.xp', '.screen'):
+            self.assertIn(kind, own)
+        self.assertIn("'touchcancel'", script)
+        self.assertIn('e.touches.length>1', script)
+
+
 class Crop(unittest.TestCase):
     def test_the_menu_box_is_found_by_its_rounded_corners(self):
         build = load_build()
@@ -1133,6 +1272,77 @@ class Crop(unittest.TestCase):
 def support_palette_rose():
     return load_build().palette.ROLES['you']
 
+
+
+# A probe run in its own Python: it first makes "now" follow time.time() (a stand-in for the real clock, which a test
+# cannot move), then loads the build's sample-day shim when given one, with the menu code on its path. The fixture
+# writes a note's day and a question's time at one moment and the menu reads them at another, as in a build that
+# crosses midnight or a check run a day or a month after the build. Prints what the menu shows for each case.
+SAMPLE_DAY_PROBE = """import json, os, sys, time
+local, form = time.localtime, time.strftime
+time.localtime = lambda secs=None: local(time.time() if secs is None else secs)
+time.strftime = lambda fmt, t=None: form(fmt, local(time.time()) if t is None else t)
+if len(sys.argv) > 2:
+    exec(open(sys.argv[2]).read())
+sys.path[:0] = [sys.argv[1], sys.argv[1] + '/lib']
+import menu
+real = time.time
+base = time.mktime(local(real())[:3] + (23, 59, 30, 0, 0, -1))   # today 23:59:30
+out = []
+for write, read in ((0, 0), (0, 60), (0, 86400), (0, 31 * 86400), (86400, 86400 + 3600)):
+    time.time = lambda: base + write
+    day = time.strftime('%Y-%m-%d')
+    asked = time.mktime(time.strptime(day + ' 21:42', '%Y-%m-%d %H:%M'))
+    time.time = lambda: base + read
+    _, _, when = menu.question_from({'status': {'question': {'asked': asked, 'by': 'auditor'}}, 'config': {}})
+    out.append({'write': write, 'read': read, 'day': day, 'when': when})
+print(json.dumps(out))
+"""
+
+
+class SampleDay(unittest.TestCase):
+    """The deck is the same on any day it is built or checked (decision: plain-and-true-views): every Python program in
+    the build's stage reads "today" as the build's sample day, at the real time of day, while time.time() stays real."""
+
+    def probe(self, build, shim):
+        with tempfile.TemporaryDirectory() as scratch:
+            args = [sys.executable, '-c', SAMPLE_DAY_PROBE, str(REPO / 'payload/workspace')]
+            if shim:
+                (Path(scratch) / 'shim.py').write_text(build.SAMPLE_TODAY_SITE)
+                args.append(str(Path(scratch) / 'shim.py'))
+            env = {key: value for key, value in os.environ.items() if key not in ('DISPLAY', 'TMUX', 'TMUX_PANE')}
+            env['VIEWS_SAMPLE_DAY'] = build.SAMPLE_DAY
+            done = subprocess.run(args, env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_a_date_written_and_read_on_different_days_shows_the_same_a_minute_a_day_and_a_month_later(self):
+        build = load_build()
+        without = self.probe(build, shim=False)
+        # The probe sees the fault: without the shim, a date read on another day than it was written shows that date.
+        self.assertNotEqual({case['when'] for case in without}, {'21:42'}, without)
+        for case in self.probe(build, shim=True):
+            with self.subTest(case=case):
+                self.assertEqual(case['day'], build.SAMPLE_DAY)
+                self.assertEqual(case['when'], '21:42')        # never a date: written and read on the same sample day
+
+    def test_the_shim_keeps_the_real_clock_for_waits_and_an_explicit_time(self):
+        build = load_build()
+        code = ('import time\nbefore = time.time()\nexec(open(__import__("sys").argv[1]).read())\n'
+                'assert abs(time.time() - before) < 5\n'
+                'assert time.strftime("%Y", time.localtime(0)) in ("1969", "1970")\n'
+                'print(time.strftime("%Y-%m-%d"))')
+        with tempfile.TemporaryDirectory() as scratch:
+            (Path(scratch) / 'shim.py').write_text(build.SAMPLE_TODAY_SITE)
+            env = dict(os.environ, VIEWS_SAMPLE_DAY=build.SAMPLE_DAY)
+            done = subprocess.run([sys.executable, '-c', code, str(Path(scratch) / 'shim.py')], env=env,
+                                  capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, build.SAMPLE_DAY), done.stderr)
+
+    def test_the_stage_gives_every_python_program_the_sample_day(self):
+        source = (VIEWS / 'build.py').read_text()
+        self.assertIn("(site / 'sitecustomize.py').write_text(SAMPLE_TODAY_SITE)", source)
+        self.assertIn('PYTHONPATH=str(site), VIEWS_SAMPLE_DAY=SAMPLE_DAY', source)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="920" height="470" viewBox="0 0 920 470" xml:space="preserve" role="img" aria-label="Clipboard list: recent copies on the left, the selected one in full on the right">
-<title>Clipboard list: recent copies on the left, the selected one in full on the right</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="470" viewBox="0 0 920 470" xml:space="preserve" role="img" aria-label="Clipboard list: recent copies on the left, a preview of the chosen copy on the right">
+<title>Clipboard list: recent copies on the left, a preview of the chosen copy on the right</title>
 <style>
 text{font-weight:700;white-space:pre}
 @keyframes walk{0%{transform:translateY(0px)}14.286%{transform:translateY(50px)}28.571%{transform:translateY(100px)}42.857%{transform:translateY(150px)}57.143%{transform:translateY(200px)}71.429%{transform:translateY(250px)}85.714%{transform:translateY(300px)}100%{transform:translateY(300px)}}

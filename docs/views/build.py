@@ -666,6 +666,10 @@ class Stage:
         self.bin = self.scratch / 'views-bin'
         self.bin.mkdir()
         self.env['PATH'] = f'{self.bin}:{self.env["PATH"]}'
+        site = self.scratch / 'views-site'
+        site.mkdir()
+        (site / 'sitecustomize.py').write_text(SAMPLE_TODAY_SITE)
+        self.env.update(PYTHONPATH=str(site), VIEWS_SAMPLE_DAY=SAMPLE_DAY)   # one sample day for the whole stage
         self.demo = self.home / 'projects/demo-site'
         self.sandbox = sandbox_stand_ins(self)
 
@@ -953,6 +957,26 @@ time.localtime = lambda t=None: local(fixed if t is None else t)
 time.strftime = lambda fmt, t=None: strftime(fmt, local(fixed) if t is None else t)
 sys.argv = sys.argv[2:]
 runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+# The build's one sample day, for every Python program in its stage (sitecustomize on the stage's PYTHONPATH): with
+# VIEWS_SAMPLE_DAY set, localtime() and strftime() asked for "now" answer that day at the real time of day, so a date
+# the fixture writes and the date the menu reads it against are the same day on any day the deck is built, across
+# midnight too. time.time() stays real: waits, timeouts and the age of a relay's files still use the real clock.
+# decision: plain-and-true-views (a deck built at 23:03 failed its own check at 00:00).
+SAMPLE_TODAY_SITE = """import os
+import time
+
+_day = os.environ.get('VIEWS_SAMPLE_DAY')
+if _day:
+    _localtime, _strftime, _mktime = time.localtime, time.strftime, time.mktime
+    _ymd = tuple(int(part) for part in _day.split('-'))
+
+    def _today():
+        real = _localtime(time.time())
+        return _localtime(_mktime(_ymd + (real.tm_hour, real.tm_min, real.tm_sec, 0, 0, -1)))
+
+    time.localtime = lambda secs=None: _today() if secs is None else _localtime(secs)
+    time.strftime = lambda fmt, t=None: _strftime(fmt, _today() if t is None else t)
 """
 # watch's title line (left: the interval and command; right: host name and clock), drawn by a stand-in with the sample
 # clock, then the command's output once.
@@ -1507,6 +1531,7 @@ class Scenes:
         self.outer_conf = stage.scratch / 'outer.conf'
         self.outer_conf.write_text('set -g status off\nset -sg escape-time 0\n')
         self.captures, self.panes, self.titles, self.relays = {}, {}, {}, {}
+        self.agents, self.teams = {}, {}   # pane: (its name, its agent); a running relay: {role: (name, agent)}
         demo = stage.demo
         for rel in ('src', 'docs', 'tests', '.git'):
             (demo / rel).mkdir(parents=True, exist_ok=True)
@@ -1557,6 +1582,7 @@ class Scenes:
         self.tm('select-layout', '-t', name, 'tiled' if len(panes) > 2 else 'even-horizontal')
         for number, (pane, kind, state) in enumerate(zip(panes, kinds, states), 1):
             self.agent(pane, number, kind, state)
+            self.agents[pane] = (f'Agent {number}', kind)
         self.tm('select-pane', '-t', panes[0])
         return panes
 
@@ -1572,7 +1598,9 @@ class Scenes:
         self.options(directory, name='Directory')
         self.tm('select-pane', '-t', ws4[0])
         self.panes['ws4'], self.panes['directory'] = ws4, directory
-        self.relay('pair', 'Workspace 5', ('orchestrator', 'coder'), ['codex', 'claude'], ['Finished', 'Working'],
+        # The running pair and four hold the teams the guided walks choose (Agent 1 Claude, then Codex, Claude, Codex),
+        # so the end of a walk shows the team it chose (decision: plain-and-true-views).
+        self.relay('pair', 'Workspace 5', ('orchestrator', 'coder'), ['claude', 'codex'], ['Finished', 'Working'],
                    ['working', 'ready'])
         self.relay('four', 'Workspace 6', FOUR, ['claude', 'codex', 'claude', 'codex'],
                    ['Working', 'Finished', 'Finished', 'Working'], ['working', 'finished', 'finished', 'working'])
@@ -1581,6 +1609,7 @@ class Scenes:
         """A relay of two or four: its folder from the relay's own functions, the pane options it sets, and the strip
         along the bottom (showing relay.ansi, which holds the very lines the strip printed)."""
         panes = self.grid(name, label, kinds, states, screens)
+        self.teams[name] = {role: self.agents[pane] for role, pane in zip(roles, panes)}
         four = len(roles) == 4
         source = self.texts['four']['events'] if four else self.texts['pair']
         strip = [e['strip'] for e in source if e.get('strip')]
@@ -1592,7 +1621,9 @@ class Scenes:
                 'folder': str(self.s.demo), 'members': roles, 'panes': dict(zip(roles, panes)), 'relay_pane': 'pending',
                 'names': {role: f'Agent {i}' for i, role in enumerate(roles, 1)}, 'agents': dict(zip(roles, kinds)),
                 'strip': strip, 'conversation': talk,
+                # 'release': the release a running relay keeps, said in its controls as information (a sample).
                 'status': ({'shape': 'four', 'mode': 'running', 'phase': 'build', 'life': 'running', 'notes': 2,
+                            'release': 'v4.1.1',
                             'open': [{'kind': 'plan'}], 'holds': {'auditor': ['plan #5']}, 'shutdown': True,
                             'question': {'text': FOUR_QUESTION, 'by': 'auditor', 'id': 1},
                             'questions': [{'by': 'auditor', 'text': FOUR_QUESTION.split('\n')[0]}]} if four else
@@ -1798,6 +1829,22 @@ def rose_buttons(image):
     return sum(1 for i in range(0, len(raw), 3) if sum((a - b) ** 2 for a, b in zip(raw[i:i + 3], rose)) < 40 ** 2)
 
 
+# The dialog program a guided walk runs, in front of the real one: it writes down each spec it is given before the window
+# opens, then what came back, so the capture checks the window it is about to answer against evidence of its own.
+LISTBOX_WITNESS = """import json, os, subprocess, sys
+spec = sys.stdin.read()
+log = os.environ['VIEWS_WITNESS_LOG']
+with open(log, 'a') as out:
+    out.write(json.dumps({'shown': json.loads(spec)}) + '\\n')
+done = subprocess.run([sys.executable, os.environ['VIEWS_WITNESS_REAL']], input=spec, text=True, capture_output=True)
+with open(log, 'a') as out:
+    out.write(json.dumps({'code': done.returncode, 'printed': done.stdout}) + '\\n')
+sys.stdout.write(done.stdout)
+sys.stderr.write(done.stderr)
+sys.exit(done.returncode)
+"""
+
+
 class Dialogs:
     def __init__(self, stage, scenes):
         from PIL import Image
@@ -1814,7 +1861,7 @@ class Dialogs:
             '[Settings]\ngtk-font-name=Ubuntu Sans 11\ngtk-application-prefer-dark-theme=1\n')
         self.base = set()
         self.base = set(self.visible())
-        self.shots = {}
+        self.shots, self.evidence = {}, {}
 
     def xdo(self, *args):
         return self.s.run(['xdotool', *map(str, args)], env=self.xenv, check=False)
@@ -1858,6 +1905,7 @@ class Dialogs:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline and window in self.visible():
             time.sleep(0.1)
+        return window not in self.visible()
 
     def hovered(self, did, hid, box, fx, fy):
         """The dialog photographed with the pointer at (fx of its width, fy: pixels up from its bottom when negative,
@@ -1921,15 +1969,91 @@ class Dialogs:
             self.shots[name] = {'image': image, 'producer': producer}
         say('dialog', did, len(shots), f'{time.monotonic() - started:.1f}s')
 
-    def shoot(self):
+    def walk(self, did, command, producer, expected):
+        """A guided walk photographed in the real dialogs of one process: each window is checked against the spec the
+        witness wrote down for it (a new window, its title, the row the guide picks) before its photograph and before
+        any key; the guide's Downs, then Return, and what came back must be that row; the task step must summarise the
+        team; then Escape, so nothing starts. A window that surprises stops the walk before Return (decision:
+        plain-and-true-views). expected: [{'title', 'label', 'down'}..., {'title', 'summary'}]."""
+        started = time.monotonic()
+        log = self.s.scratch / f'{did}-witness.jsonl'
+        log.write_text('')
+        witness = self.s.scratch / 'listbox-witness.py'
+        witness.write_text(LISTBOX_WITNESS)
+        env = dict(self.env, WORKSPACE_LISTBOX=str(witness), VIEWS_WITNESS_LOG=str(log),
+                   VIEWS_WITNESS_REAL=str(self.s.home / '.local/share/workspace/listbox.py'))
+        proc = subprocess.Popen([str(a) for a in command], env=env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        shots, seen = [], []
+
+        def records():
+            return [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
+
+        def stop(n, why):
+            raise RuntimeError(f'walk {did} step {n}: {why}; stopped before Return')
+        try:
+            for n, want in enumerate(expected, 1):
+                found = self.window(proc)
+                if found is None:
+                    stop(n, f'no window (exit {proc.poll()})')
+                window, box = found
+                # A new process can get the closed window's X id again: the last window is known gone (below), and the
+                # witness counts the dialogs opened.
+                shown = [r['shown'] for r in records() if 'shown' in r]
+                if len(shown) != n:
+                    stop(n, f'{len(shown)} dialogs were opened, not {n}')
+                spec = shown[-1]
+                title = unmarked(spec.get('title') or spec.get('window_title'))
+                named = self.xdo('getwindowname', window).stdout.strip()
+                if title != want['title'] or named != spec.get('window_title', named):
+                    stop(n, f'the window is {named!r} titled {title!r}, not {want["title"]!r}')
+                self.xdo('mousemove', box[0] + 14, box[1] + 14)
+                self.xdo('windowfocus', window)
+                time.sleep(0.9)
+                shots.append((f'{did}-{n}', self.grab(box)))
+                note = {'shot': f'{did}-{n}', 'window': named, 'title': title}
+                if 'summary' in want:
+                    said = unmarked(spec.get('text', '')).split('\n')
+                    missing = [line for line in want['summary'] if line not in said]
+                    if missing or not spec.get('fields'):
+                        stop(n, f'the task step does not say {missing}')
+                    seen.append(dict(note, summary=want['summary']))
+                    self.xdo('key', 'Escape')
+                    break
+                rows = spec.get('rows') or []
+                if want['down'] >= len(rows) or unmarked(rows[want['down']][1]) != want['label']:
+                    stop(n, f'row {want["down"]} is not {want["label"]!r}: {[unmarked(r[1]) for r in rows]}')
+                for key in ['Down'] * want['down'] + ['Return']:
+                    self.xdo('key', key)
+                    time.sleep(0.15)
+                if not self.gone(window):
+                    stop(n, 'the window did not close after Return')
+                came = [r for r in records() if 'code' in r]
+                if len(came) != n or came[-1]['code'] != 0 or came[-1]['printed'].strip() != rows[want['down']][0]:
+                    stop(n, f'the dialog answered {came[-1:]} , not the row {rows[want["down"]][0]!r}')
+                seen.append(dict(note, chosen=want['label'], keys=['Down'] * want['down'] + ['Return']))
+            proc.wait(timeout=8)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=5)
+        if len(seen) != len(expected):
+            raise RuntimeError(f'walk {did}: {len(seen)} of {len(expected)} windows were checked')
+        for name, image in shots:
+            self.shots[name] = {'image': image, 'producer': producer}
+        self.evidence[did] = seen
+        say('dialog', did, len(shots), f'{time.monotonic() - started:.1f}s')
+
+    def shoot(self, walks):
         sc, s = self.scenes, self.s
         control = s.home / '.local/bin/workspace-control'
         ws4 = sc.panes['ws4'][0]
         ctx = sc.ctx('ws4', ws4)
         bottom = -56   # the answer buttons, in pixels up from the bottom of a 2x window
-        self.take('walk-four', [control, 'menu', ws4, ctx, 'pairing'],
-                  'menu.py dialogs() from the first list\'s row, rows picked with Down and Return',
-                  picks=[['Down', 'Return'], ['Return'], ['Down', 'Return'], ['Return']])
+        # The four-agent walk from its first dialog (the tmux first list is not a window here), with the guide's picks.
+        self.walk('walk-four', [control, 'menu', ws4, ctx, 'pairing'],
+                  "menu.py dialogs() from the first list's row; the guide's rows picked with Down and Return, each window "
+                  'checked against what the dialog program was given', walks['four'])
         self.take('step-agents', [control, 'menu', ws4, ctx, 'agents'], 'menu.py agents_menu() in listbox.py',
                   hovers=(('hover-main', (0.5, bottom)), ('hover-row', (0.5, 0.52))))
         self.take('step-pairing-down', [control, 'menu', ws4, ctx, 'pairing'], 'menu.py pairing_menu(); Down pressed',
@@ -1998,17 +2122,50 @@ def role_colour(role):
     return palette.ROLES.get(role, palette.TEXT)
 
 
+def colour_classes():
+    """{colour: class} for the palette colours the deck paints words in: a role's colour as w-<role>, the others by
+    their palette name. The page's style sheet holds one rule for each, so a painted word costs a short class, not an
+    inline style (decision: plain-and-true-views)."""
+    found = {}
+    for role, colour in palette.ROLES.items():
+        found.setdefault(colour.lower(), f'w-{role}')
+    for name in ('TIME', 'DONE', 'PROBLEM', 'PAUSED', 'READ', 'TEXT', 'SIDE'):
+        found.setdefault(getattr(palette, name).lower(), 'w-' + name.lower())
+    return found
+
+
+COLOUR_CLASS = colour_classes()
+deck_explorer.CLASS_OF = COLOUR_CLASS   # the explorer's painted dialog words use the same classes
+# One rule per painted colour; g-<role> gives an agent card of the animations its role's colour.
+COLOUR_CSS = (''.join(f'.{cls}{{color:{colour}}}' for colour, cls in COLOUR_CLASS.items())
+              + ''.join(f'.g-{role}{{--c:{colour}}}' for role, colour in palette.ROLES.items()))
+
+
+def coloured(tag, colour, inner):
+    """inner in a tag of this palette colour: its class, or an inline colour for one the palette does not name."""
+    cls = COLOUR_CLASS.get((colour or '').lower())
+    return f'<{tag} class="{cls}">{inner}</{tag}>' if cls else f'<{tag} style="color:{colour}">{inner}</{tag}>'
+
+
+def role_word(role, word=None):
+    """A role's word as the terminal shows it, its own colour on a black sample, so a pale role colour still reads on
+    the light page (decision: plain-and-true-views). A word that is no role stays in ink."""
+    if role not in palette.ROLES:
+        return f'<b>{esc(word or role)}</b>'
+    return f'<b class="rw w-{role}">{esc(word or role)}</b>'
+
+
 def painted(text, base=None, you=True):
     """HTML for words painted as the palette paints them in dialogs (role words, you, times). you=False: a text
     addressed to an agent, whose "you" is the agent, not the person."""
     out, last = [], 0
     for start, end, colour in palette.marks(text, you):
         out.append(esc(text[last:start]))
-        out.append(f'<b style="color:{colour}">{esc(text[start:end])}</b>')
+        out.append(coloured('b', colour, esc(text[start:end])))
         last = end
     out.append(esc(text[last:]))
     inner = ''.join(out)
-    return f'<span style="color:{base}">{inner}</span>' if base else inner
+    return coloured('span', base, inner) if base else inner
 
 
 def tmux_painted(text):
@@ -2017,7 +2174,7 @@ def tmux_painted(text):
     out, last = [], 0
     for start, end, colour in palette.marks(text):
         out.append(esc(text[last:start]))
-        out.append(f'<span style="color:{colour}">{esc(text[start:end])}</span>')
+        out.append(coloured('span', colour, esc(text[start:end])))
         last = end
     out.append(esc(text[last:]))
     return ''.join(out)
@@ -2328,8 +2485,9 @@ class Deck:
                        explorer_box(guide=guide) + extra,
                        'Recorded from source: the steps and the final command come from menu.dialogs() and menu.do() on '
                        'the captured four-agent workspace (agent-pair join is recorded, never run); the running relay is '
-                       'the capture of the next chapter. Photographs: one workspace-control process on a private Xvfb, '
-                       'rows picked with Down and Return, Escape at the task box.',
+                       'the capture of the next chapter, with the team the walk chose. Photographs: one workspace-control '
+                       'process on a private Xvfb, the guide\'s rows picked with Down and Return, each window checked '
+                       'against the spec the dialog program was given before a key, Escape at the task box.',
                        [f'walk-four-{n}' for n in range(1, 6)] if guide == 'four' else [],
                        rendered=[(sid, 'menu.py dialogs() and do(), recorded (deck_explorer.py)', ['workspace', 'dialogs'])])
 
@@ -2471,7 +2629,7 @@ class Deck:
                    'Rendered from source: a synthetic chain run through the real version-3 journal (Relay4: compose(), '
                    'footer()); strip lines from views.strip_lines().', rendered=[('four-animated', 'v3 policy Relay4; views.strip_lines()', ['relay'])])
         golden = t['golden']
-        boxes = ''.join(f'<div class="card"><div class="who" style="color:{palette.ROLES[r]}">{r}</div>'
+        boxes = ''.join(f'<div class="card"><div class="who">{role_word(r)}</div>'
                         f'<pre class="quote scroll">{esc(golden[f"pair-{r}-brief-task.txt"])}</pre></div>'
                         for r in ('orchestrator', 'coder'))
         self.slide('briefs-pair', k, 'At the start each agent of a legacy pair gets its brief',
@@ -2481,7 +2639,7 @@ class Deck:
                    'Rendered from source: golden_render.render() (pair-*-brief-task), sample values /home/you/project and '
                    'relay id 20260101-000000-sample; the same texts as docs/relay-texts.md.',
                    rendered=[('briefs-pair', 'golden_render.render()', ['relay'])])
-        boxes = ''.join(f'<div class="card"><div class="who" style="color:{palette.ROLES[r]}">{r}</div>'
+        boxes = ''.join(f'<div class="card"><div class="who">{role_word(r)}</div>'
                         f'<pre class="quote scroll">{esc(golden[f"four3-{r}-brief.txt"])}</pre></div>' for r in FOUR)
         self.slide('briefs-four', k, 'Four legacy agents each get a brief for their role',
                    'Each says who the agent answers to and who it may ask, then lists its words. They point to the reference '
@@ -2497,12 +2655,11 @@ class Deck:
         for e in events:
             if e.get('turn'):
                 words = ', '.join(e['words']) or '(plain text)'
-                rows.append(f'<tr><td class="tm">{e["at"]}</td><td><b style="color:{role_colour(e["role"])}">{e["role"]}</b> '
+                rows.append(f'<tr><td class="tm">{e["at"]}</td><td>{role_word(e["role"])} '
                             f'writes</td><td><code>{esc(words)}</code></td><td class="small">{esc(e["reply"].split(chr(10))[1] if chr(10) in e["reply"] else "")}</td></tr>')
             elif e.get('typed'):
                 head = e['typed'].split('\n', 1)[0]
-                rows.append(f'<tr class="del"><td class="tm">{e["delivered"]}</td><td>relay → <b style="color:{role_colour(e["to"])}">'
-                            f'{e["to"]}</b></td><td><code>{esc(head)}</code></td><td class="small">'
+                rows.append(f'<tr class="del"><td class="tm">{e["delivered"]}</td><td>relay → {role_word(e["to"])}</td><td><code>{esc(head)}</code></td><td class="small">'
                             f'{esc(("[relay → " + e["to"] + "] " + e["footer"]) if e.get("footer") else "")}</td></tr>')
         self.slide('chain', k, 'A legacy night of four: research up, a plan down, the coder driven by the auditor',
                    'Each agent\'s turn ends with a word; the relay turns it into a numbered message for the right agent and '
@@ -2521,8 +2678,8 @@ class Deck:
                 result = word_outcome(word, e['outcome'])
                 if result and (word not in found or (found[word][2] == 'held' and result[1] != 'held')):
                     found[word] = (e['role'], result[0], result[1])
-        rows = [f'<tr><td><code>{esc(word)}</code></td><td><b style="color:{role_colour(role)}">{role}</b></td>'
-                f'<td>{painted(goes)}</td></tr>' for word, (role, goes, _) in found.items()]
+        rows = [f'<tr><td><code>{esc(word)}</code></td><td>{role_word(role)}</td>'
+                f'<td><span class="dk">{painted(goes)}</span></td></tr>' for word, (role, goes, _) in found.items()]
         self.slide('words', k, 'Which word goes where, in the legacy relay of four',
                    'From the same chain: the first time each word was used, who wrote it, and what the relay sent because of '
                    'it. PAIR-NOTHING, PAIR-WAIT and PAIR-ACCEPT send nothing; PAIR-ACCEPT closes the request it names.',
@@ -2575,8 +2732,8 @@ class Deck:
                    f'<div class="cols4">{boxes}</div>', self.V4_FOOT,
                    rendered=[('v4-briefs-four', 'deck_v4 four run: the first message to each member', ['relay'])])
         lines = relay_lines(pair + four)
-        rows = ''.join(f'<tr><td><code>{esc(what)}</code></td><td><b style="color:{role_colour(role)}">{role}</b></td>'
-                       f'<td>{painted(line, you=False)}</td></tr>' for what, role, line in lines)
+        rows = ''.join(f'<tr><td><code>{esc(what)}</code></td><td>{role_word(role)}</td>'
+                       f'<td><span class="dk">{painted(line, you=False)}</span></td></tr>' for what, role, line in lines)
         self.slide('v4-relay-line', k, 'A delivery can end with one line suggesting what the receiver can do next',
                    'The line depends on what the message is: a request says how to finish it, progress says it stays open, '
                    'a reply needs no acknowledgement. It names only moves the relay accepts. Small models get the longer '
@@ -2620,8 +2777,8 @@ class Deck:
                  'plan, and the auditor returns it checked. The human answers the orchestrator\'s question from the relay controls.')):
             self.slide(sid, k, headline, lead, f'<div class="card scrollbox">{chain_table(log)}</div>', self.V4_FOOT,
                        rendered=[(sid, f'deck_v4 {sid[9:]} run: turns, deliveries and their relay lines', ['relay'])])
-        rows = ''.join(f'<tr><td><code>{esc(word)}</code></td><td><b style="color:{role_colour(role)}">{role}</b></td>'
-                       f'<td>{painted(what)}</td></tr>' for word, role, what in word_effects(pair + four))
+        rows = ''.join(f'<tr><td><code>{esc(word)}</code></td><td>{role_word(role)}</td>'
+                       f'<td><span class="dk">{painted(what)}</span></td></tr>' for word, role, what in word_effects(pair + four))
         self.slide('v4-words', k, 'Which word goes where in version 4',
                    'The first time each word was used in the two runs, who wrote it, and what the strip said happened. '
                    'PAIR-NOTHING, PAIR-WAIT, PAIR-NOTE and PAIR-ASK send nothing to an agent.',
@@ -2709,7 +2866,7 @@ class Deck:
 
     def clipboard_slide(self):
         self.slide('clipboard', 'Chapter 7 · Also', 'Super+V lists what you copied, newest first',
-                   'The copies on the left, the selected one in full on the right, a rose bar on the selection. Each copy '
+                   'The copies on the left, a preview of the chosen copy on the right, a rose bar on the selection. Each copy '
                    'says what it is and how long ago, green for the last 15 minutes, blue for the hour, coral after.',
                    self.clip,
                    'Rendered from source, not captured: the layout of extension.js with its own stylesheet.css; every '
@@ -2752,9 +2909,10 @@ class Deck:
         count = len(self.slides)
         first['html'] = (f'<section class="slide first" id="title" data-kicker="Views deck"><p class="kicker">Views deck · '
                          f'linux-terminal-agents-workbench</p><h1>{esc(first["headline"])}</h1><p class="lead">The terminal, '
-                         f'the Workspace, every menu to click through, the dialogs, the way to a relay of two or four, the '
-                         f'relay itself under its legacy rules and under version 4, its folders, the memory, the '
-                         f'clipboard and the colours, in {count} slides. Each is a capture or a rendering made by '
+                         f'the Workspace, every menu to click through, the dialogs, the relay itself under its legacy '
+                         f'rules and under version 4, its folders, the memory, the clipboard and the colours, in {count} '
+                         f'slides. Click through pairing two or four agents. The four-agent walk includes photographs. '
+                         f'See all three team sizes at work. Each slide is a capture or a rendering made by '
                          f'docs/views/build.py from this checkout.</p><p class="meta">Sample folders under ~/projects; '
                          f'agent screens are stand-ins; no real agent, relay or desktop was used.</p></section>')
         body = '\n'.join(slide['html'] for slide in self.slides)
@@ -2828,20 +2986,19 @@ def animation(events, roles, pair, name=None):
             strip.append(e['strip'])
         shown_lines = e['lines'][-3:] if e.get('lines') is not None else strip[-3:]
         text = e.get('typed') or e.get('text') or ''
-        cards = ''.join(f'<div class="agent{" from" if r == sender else ""}{" to" if r == receiver else ""}" '
-                        f'style="--c:{palette.ROLES[r]}"><b>{r.title()}</b><span>Agent {i}</span><em>'
+        cards = ''.join(f'<div class="agent g-{r}{" from" if r == sender else ""}{" to" if r == receiver else ""}">'
+                        f'<b>{r.title()}</b><span>Agent {i}</span><em>'
                         f'{"Working" if r == receiver else "Finished" if r == sender else "Ready"}</em></div>'
                         for i, r in enumerate(roles, 1))
         message = ''
         if e.get('reply') is not None:
             message = (f'<div class="msg"><div class="mh">{esc(sender.title())} writes · {esc(e["note"])}</div>'
-                       f'<pre>{esc(e["reply"][:420])}</pre></div>')
+                       f'<pre>{esc(e["reply"])}</pre></div>')
         elif sender == 'you':
             message = f'<div class="msg"><div class="mh">You type to the {esc(receiver)}</div><pre>{esc(text)}</pre></div>'
         elif text:
             head, _, rest = text.partition('\n\n')
-            shown = rest if len(rest) < 420 else rest[:420] + '…'
-            message = f'<div class="msg"><div class="mh">{esc(head)}</div><pre>{esc(shown)}</pre></div>'
+            message = f'<div class="msg"><div class="mh">{esc(head)}</div><pre>{esc(rest)}</pre></div>'
         frames.append(f'<div class="stage {STAGES[len(roles)]}">{cards}</div>{message}'
                       f'<figure class="screen sm">{term_html(chr(10).join(shown_lines), "the relay strip")}</figure>')
     seconds = 4.0
@@ -2855,7 +3012,10 @@ def animation(events, roles, pair, name=None):
                  f'0%{{opacity:0}}{a:.2f}%{{opacity:1}}{b:.2f}%{{opacity:0}}100%{{opacity:0}}')
         css.append(f'@keyframes {name}{n}{{{steps}}}.{name}.run .f{n}{{animation:{name}{n} {total:.0f}s steps(1,end) infinite}}')
         groups.append(f'<div class="frame f{n}{" last" if n == len(frames) - 1 else ""}">{body}</div>')
-    return f'<style>{"".join(css)}</style><div class="anim {name} run" aria-label="the relay at work, animated">{"".join(groups)}</div>'
+    # Each frame holds its whole message; while it moves the box shows its start. "Read messages" lays every message
+    # out in order, outside the moving frames, from the same content (decision: plain-and-true-views).
+    return (f'<style>{"".join(css)}</style><details class="readall"><summary>Read messages</summary></details>'
+            f'<div class="anim {name} run" aria-label="the relay at work, animated">{"".join(groups)}</div>')
 
 
 # --- version 4 from the runs (deck_v4.py): what the slides read from a run's log ------------------------------------------
@@ -2912,8 +3072,10 @@ def tail(text, paragraphs):
 
 
 def quote_card(role, title, text):
-    colour = palette.ROLES.get(role, palette.SIDE)
-    return (f'<div class="card"><div class="who" style="color:{colour}">{esc(title)}</div>'
+    """A quoted text in a card: its role once on a dark sample, then what the card shows in ink."""
+    said = ' '.join(part for part in (role_word(role) if role in palette.ROLES else '',
+                                      esc(title) if title != role else '') if part)
+    return (f'<div class="card"><div class="who">{said}</div>'
             f'<pre class="quote scroll">{esc(text)}</pre></div>')
 
 
@@ -2946,21 +3108,20 @@ def chain_table(log):
             head = e['text'].split('\n', 1)[0]
             line = e['text'].rsplit('\n[relay → ', 1)
             line = ('[relay → ' + line[1]) if len(line) == 2 else ''
-            rows.append(f'<tr class="del"><td class="tm">{e["at"]}</td><td>relay → <b style="color:{role_colour(e["to"])}">'
-                        f'{e["to"]}</b></td><td><code>{esc(head)}</code></td><td class="small">{esc(line[:240])}</td></tr>')
+            rows.append(f'<tr class="del"><td class="tm">{e["at"]}</td><td>relay → {role_word(e["to"])}</td><td><code>{esc(head)}</code></td><td class="small">{esc(line[:240])}</td></tr>')
         elif e['kind'] == 'turn' and started:
             words = ', '.join(e['words']) or '(plain text)'
-            who = (f'<b style="color:{role_colour(e["role"])}">{e["role"]}</b> '
+            who = (f'{role_word(e["role"])} '
                    + ('answers you' if e['origin'] == 'you' else 'writes'))
             first = e['reply'].split('\n')
             said = first[1] if len(first) > 1 and first[0].startswith('PAIR-') else first[0]
             rows.append(f'<tr><td class="tm">{e["at"]}</td><td>{who}</td><td><code>{esc(words)}</code></td>'
                         f'<td class="small">{esc(said)}</td></tr>')
         elif e['kind'] == 'human' and started:
-            rows.append(f'<tr><td class="tm">{e["at"]}</td><td><b style="color:{palette.ROLES["you"]}">you</b> type to '
+            rows.append(f'<tr><td class="tm">{e["at"]}</td><td>{role_word("you")} type to '
                         f'the {esc(e["role"])}</td><td><code>(no header)</code></td><td class="small">{esc(e["text"])}</td></tr>')
         elif e['kind'] == 'answer' and started:
-            rows.append(f'<tr><td class="tm">{e["at"]}</td><td><b style="color:{palette.ROLES["you"]}">you</b> answer '
+            rows.append(f'<tr><td class="tm">{e["at"]}</td><td>{role_word("you")} answer '
                         f'from the menu</td><td><code>Answer</code></td><td class="small">{esc(e["text"])}</td></tr>')
     return f'<table class="t chain">{"".join(rows)}</table>'
 
@@ -3007,7 +3168,7 @@ RELAY_FOLDER = {
 # fades it), its arrows moving, and a box under the pointer lit with its neighbours. Opacity only: Archify's own rules
 # (deck_arch.extract) give the diagram its colours.
 ARCH_CSS = ('.archbox{display:flex;flex-direction:column;gap:8px}.archsteps{display:flex;flex-wrap:wrap;gap:6px}'
-            '.archsteps button{font:inherit;font-size:.8em;padding:.3em .8em;border-radius:999px;border:1px solid var(--line);'
+            '.archsteps button{font:inherit;font-size:.8em;padding:.3em .8em;border-radius:6px;border:1px solid var(--line);'
             'background:var(--card);color:var(--ink);cursor:pointer}.archsteps button.on{background:var(--ink);color:var(--card)}'
             '.archtext{margin:0;font-size:.9em;color:var(--body);min-height:2.6em}'
             '.arch{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px;overflow:auto}'
@@ -3077,6 +3238,10 @@ ANIMATION_CSS = (f'.anim{{position:relative;min-height:22em}}.anim .frame{{posit
                  f'.anim .msg{{background:{palette.BACKGROUND};color:{palette.READ};border-radius:10px;margin:.6em 0;padding:.5em .8em;'
                  f'font:.72em/1.35 "JetBrains Mono",monospace}}.anim .msg .mh{{color:{palette.SIDE};font-weight:700}}'
                  f'.anim .msg pre{{margin:.3em 0 0;white-space:pre-wrap;max-height:9.5em;overflow:hidden}}'
+                 f'.readall summary{{cursor:pointer;color:var(--ink);font-size:.86em;width:fit-content}}'
+                 f'.readall[open]+.anim{{min-height:0}}.readall[open]+.anim .frame{{position:static;opacity:1!important;'
+                 f'animation:none!important}}.readall[open]+.anim .stage,.readall[open]+.anim .screen{{display:none}}'
+                 f'.readall[open]+.anim .msg pre{{max-height:none}}'
                  f'@media (prefers-reduced-motion:reduce){{.anim .frame{{animation:none!important;opacity:0}}.anim .frame.last{{opacity:1!important}}}}')
 
 
@@ -3334,7 +3499,7 @@ html,body{margin:0;background:var(--paper);color:var(--ink)}
 body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:clamp(14px,1.02vw,17px);line-height:1.45;-webkit-text-size-adjust:100%%}
 .slide{min-height:100vh;min-height:100dvh;box-sizing:border-box;padding:clamp(14px,2.2vh,32px) clamp(14px,4vw,72px) 80px;display:flex;flex-direction:column;justify-content:center;gap:clamp(6px,1.2vh,16px);border-bottom:1px solid var(--line)}
 .js .slide{display:none;border-bottom:0}.js .slide.on{display:flex}
-.kicker{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:clamp(11px,.85vw,13px);letter-spacing:.08em;text-transform:uppercase;color:var(--sky);margin:0}
+.kicker{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:clamp(11px,.85vw,13px);color:var(--sky);margin:0}
 h1,h2{font-family:Georgia,"Times New Roman",serif;font-weight:500;letter-spacing:-.01em;margin:.15em 0 .2em;text-wrap:balance}
 h1{font-size:clamp(34px,5.2vw,76px);line-height:1.04;max-width:16ch}h2{font-size:clamp(22px,2.4vw,36px);line-height:1.1}
 .lead{font-size:clamp(14px,1.1vw,18px);color:var(--ink2);max-width:100ch;margin:0}.slide.first .lead{font-size:clamp(17px,1.7vw,26px);max-width:44ch}
@@ -3347,9 +3512,10 @@ h1{font-size:clamp(34px,5.2vw,76px);line-height:1.04;max-width:16ch}h2{font-size
 .cols4{display:grid;gap:clamp(8px,1vw,14px);grid-template-columns:repeat(4,1fr);align-items:start}
 .stack{display:flex;flex-direction:column;gap:clamp(8px,1vw,14px)}.cols2>*,.cols3>*,.stack>*{min-width:0}
 .small{font-size:.86em;color:var(--ink2)}.foot{font-size:.76em;color:var(--ink2);max-width:140ch;margin:0}.cap{font-size:.78em;color:var(--ink2);margin-top:.25em}
-.quote{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.72em;background:var(--quote);border-left:3px solid var(--sky);border-radius:6px;padding:.55em .8em;margin:.35em 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.quote{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.72em;background:var(--quote);border-radius:6px;padding:.55em .8em;margin:.35em 0;white-space:pre-wrap;overflow-wrap:anywhere}.card .quote{background:none;padding:.2em 0}
 .scroll{max-height:46vh;overflow:auto}.scrollbox{max-height:56vh;overflow:auto}
-.who{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.78em;text-transform:uppercase;letter-spacing:.05em;font-weight:700;-webkit-text-stroke:.2px var(--ink)}
+.who{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.78em;font-weight:700}
+.rw{background:%(background)s;padding:0 .3em;border-radius:3px}.dk{background:%(background)s;color:%(textcolour)s;padding:.05em .35em;border-radius:3px;line-height:1.75;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .legend{display:flex;flex-wrap:wrap;gap:.3em 1.4em;font-size:.84em;color:var(--ink2)}.legend.wide{gap:.4em 1.6em}
 .legend i{display:inline-block;width:11px;height:11px;border-radius:50%%;margin-right:.45em;vertical-align:-1px;border:1px solid var(--ink2)}
 table.t{border-collapse:collapse;width:100%%;font-size:.86em}table.t td{border-bottom:1px solid var(--line);padding:.3em .5em;vertical-align:top}
@@ -3372,37 +3538,36 @@ figure{margin:0}.dlg img{display:block;max-width:100%%;height:auto;border-radius
 .sw{display:grid;grid-template-columns:28px 1fr;column-gap:8px;align-items:center}.sw i{grid-row:span 2;width:28px;height:28px;border-radius:6px;border:1px solid var(--line)}
 .sw span{grid-column:2;color:var(--ink2)}.slots{font-size:.82em;color:var(--ink2)}.slots i{display:inline-block;width:22px;height:14px;margin:0 2px;border-radius:3px;vertical-align:-2px}
 .bar{position:fixed;left:0;right:0;bottom:0;display:none;align-items:center;gap:12px;padding:10px clamp(16px,5vw,88px);background:var(--paper);border-top:1px solid var(--line)}
-.js .bar{display:flex}.bar button{font:inherit;font-weight:650;padding:.5em 1.2em;border-radius:999px;border:1px solid var(--ink);background:var(--card);color:var(--ink);cursor:pointer}
+.js .bar{display:flex}.bar button{font:inherit;font-weight:650;padding:.5em 1.2em;border-radius:6px;border:1px solid var(--ink);background:var(--card);color:var(--ink);cursor:pointer}
 .bar button#next{background:var(--ink);color:var(--card)}.bar button:disabled{opacity:.3;cursor:default}
 .bar .count{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.85em;color:var(--ink2);min-width:5.5em;text-align:center}
-.bar .where{font-size:.85em;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
 .bar .track{position:absolute;left:0;top:-2px;height:2px;background:var(--blue);width:0;transition:width .25s ease}
-@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-.js .slide.on>*{animation:rise .38s ease both}.js .slide.on>.body{animation-delay:.08s}.js .slide.on>.foot{animation-delay:.14s}
-@media (prefers-reduced-motion:reduce){.js .slide.on>*{animation:none}.bar .track{transition:none}}
+@media (prefers-reduced-motion:reduce){.bar .track{transition:none}}
 .rtabs{display:flex;flex-direction:column;gap:8px;min-width:0}.rtabs .tabs{display:flex;flex-wrap:wrap;gap:6px}
-.rtabs .tabs button{font:inherit;font-size:.86em;padding:.3em .9em;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.rtabs .tabs button{font:inherit;font-size:.86em;padding:.3em .9em;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
 .rtabs .tabs button.on{background:var(--ink);color:var(--card)}.tabp{display:flex;flex-direction:column;gap:6px;min-width:0}.js .tabp{display:none}.js .tabp.on{display:flex}
 .tabh{margin:0;font-size:.9em;color:var(--body)}.mnote{min-height:1.2em}
-@media (max-width:760px){.cols2,.cols2.wide-left,.cols3,.cols4,.walk,.swatches{grid-template-columns:1fr}.slide{justify-content:flex-start}.bar .where{display:none}.stage.four{grid-template-columns:1fr 1fr}.anim{min-height:30em}
+@media (max-width:760px){.cols2,.cols2.wide-left,.cols3,.cols4,.walk,.swatches{grid-template-columns:1fr}.slide{justify-content:flex-start}.stage.four{grid-template-columns:1fr 1fr}.anim{min-height:30em}
   .js .slide.on{height:100vh;height:100dvh;min-height:0;overflow:hidden}.js .slide.on>.body{flex:1;min-height:0;overflow:auto}
   .term,.screen.sm .term,.cols2 .screen .term,.screen.solo .term{font-size:3.4px}.anim .screen .term{font-size:8px}
   .body>.screen .term{font-size:8px}.tabp>.screen .term{font-size:8px}.screen.zoom .term,.cols2 .screen.zoom .term{font-size:max(10px,2.6vw)}
   table.t td{overflow-wrap:anywhere}.scroll{max-height:none}.agent{flex-wrap:wrap}}
 @media print{.js .slide{display:flex;min-height:auto;page-break-after:always}.bar{display:none!important}}
+.near-b{float:right;position:sticky;top:0;right:0;z-index:1;font:inherit;font-size:.72em;line-height:1.3;padding:.1em .6em;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;margin:0 0 2px 8px}
+.screen.near{max-height:72vh}.screen.near .term{font-size:11px!important;white-space:pre}
 """
 
 SCRIPT = """
 (function(){
   var root=document.documentElement; root.classList.add('js');
   var slides=[].slice.call(document.querySelectorAll('.slide'));
-  var prev=document.getElementById('prev'),next=document.getElementById('next'),count=document.getElementById('count'),where=document.getElementById('where'),track=document.getElementById('track');
+  var prev=document.getElementById('prev'),next=document.getElementById('next'),count=document.getElementById('count'),track=document.getElementById('track');
   var i=0;
   function show(n,push){
     i=Math.max(0,Math.min(slides.length-1,n));
     slides.forEach(function(s,k){s.classList.toggle('on',k===i);});
     [].forEach.call(slides[i].querySelectorAll('.anim'),function(a){a.classList.remove('run');void a.offsetWidth;a.classList.add('run');});
-    count.textContent=(i+1)+' / '+slides.length; where.textContent=slides[i].getAttribute('data-kicker')||'';
+    count.textContent=(i+1)+' / '+slides.length;
     track.style.width=(100*(i+1)/slides.length)+'%'; prev.disabled=i===0; next.disabled=i===slides.length-1;
     if(push!==false){try{history.replaceState(null,'','#'+(i+1));}catch(e){}}
     window.scrollTo(0,0);
@@ -3418,9 +3583,19 @@ SCRIPT = """
     if(e.key==='ArrowRight'||e.key==='PageDown'||e.key===' '){show(i+1);e.preventDefault();}
     else if(e.key==='ArrowLeft'||e.key==='PageUp'){show(i-1);e.preventDefault();}
     else if(e.key==='Home'){show(0);}else if(e.key==='End'){show(slides.length-1);}});
-  var x0=null;
-  document.addEventListener('touchstart',function(e){x0=e.touches[0].clientX;},{passive:true});
-  document.addEventListener('touchend',function(e){if(x0===null)return;var dx=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(dx)>70){show(i+(dx<0?1:-1));}},{passive:true});
+  // a whole terminal picture shrinks to fit; Read closer shows it at a readable size, to scroll through
+  [].forEach.call(document.querySelectorAll('figure.screen'),function(f){
+    if(f.classList.contains('zoom')||f.closest('.anim')||!f.querySelector('.term'))return;
+    var b=document.createElement('button');b.type='button';b.className='near-b';b.textContent='Read closer';
+    b.addEventListener('click',function(){var on=f.classList.toggle('near');b.textContent=on?'Whole screen':'Read closer';});
+    f.insertBefore(b,f.firstChild);});
+  // a swipe turns the slide; a touch that starts inside a picture, a diagram or a scrolled box is that box's own
+  var x0=null, OWN='figure,img,svg,.anim,.arch,.archbox,.xp,.dlg,.scroll,.scrollbox,.screen,table';
+  document.addEventListener('touchstart',function(e){var t=e.target;
+    x0=e.touches.length===1&&!(t.closest&&t.closest(OWN))?e.touches[0].clientX:null;},{passive:true});
+  document.addEventListener('touchmove',function(e){if(e.touches.length>1)x0=null;},{passive:true});
+  document.addEventListener('touchcancel',function(){x0=null;},{passive:true});
+  document.addEventListener('touchend',function(e){if(x0===null||e.touches.length)return;var dx=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(dx)>70){show(i+(dx<0?1:-1));}},{passive:true});
   window.addEventListener('hashchange',function(){show(fromHash(),false);});
   show(fromHash(),false);
   if(/[?&]check\\b/.test(location.search)){
@@ -3441,10 +3616,10 @@ TEMPLATE = ('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n
             '<title>Views deck · linux-terminal-agents-workbench</title>\n'
             '<!-- Generated by docs/views/build.py from this checkout; do not edit by hand. -->\n<style>'
             + CSS % dict(DECK, background=palette.BACKGROUND, foreground=FG, textcolour=palette.TEXT)
-            + '/*TERMINAL*/</style>\n</head>\n<body>\n'
+            + COLOUR_CSS + '/*TERMINAL*/</style>\n</head>\n<body>\n'
             '<main id="deck">\n<!--SLIDES-->\n</main>\n<nav class="bar" aria-label="Slides"><i class="track" id="track"></i>'
             '<button id="prev" type="button">Back</button><span class="count" id="count"></span>'
-            '<button id="next" type="button">Next</button><span class="where" id="where"></span></nav>\n'
+            '<button id="next" type="button">Next</button></nav>\n'
             '<script>' + SCRIPT + EXTRA_JS + deck_explorer.JS + '</script>\n</body>\n</html>\n')
 
 
@@ -3618,7 +3793,7 @@ GUIDES = [  # (name, the rows clicked from the first list, the captured relay it
     ('pair', ['Pairing agents', 'Pair two agents', 'Agent 1 · Claude', 'Agent 2 · Codex'], 'a pair and its relay strip',
      'The relay starts: each agent gets its brief, and the strip under them says what passes (a pair at work, captured).',
      []),
-    ('four', ['Pairing agents', 'Pair four agents', 'Agent 1 · Claude', 'Agent 3 · Claude', 'Agent 2 · Codex'],
+    ('four', ['Pairing agents', 'Pair four agents', 'Agent 1 · Claude', 'Agent 2 · Codex', 'Agent 3 · Claude'],
      'four agents in one relay',
      'The relay starts: four agents and one strip (a relay of four at work, captured).',
      [None, 'walk-four-1', 'walk-four-2', 'walk-four-3', 'walk-four-4', 'walk-four-5']),
@@ -3679,27 +3854,64 @@ def explorer_places(scenes):
     return found
 
 
-def explorer_model(raw, look):
-    """The explorer as the page holds it, the guided walks, and the inventory of every menu step and its click path."""
-    guides = {}
+def unmarked(text):
+    """Pango or HTML markup as the words a person reads."""
+    return html.unescape(re.sub(r'<[^>]+>', '', text or ''))
+
+
+def joined_team(target):
+    """{role: pane} from the one join command the recorder kept for a walk's last row: its --ROLE-pane flags."""
+    joins = [command for command in target['commands'] if command[1:2] == ['join']]
+    if len(joins) != 1:
+        raise RuntimeError(f'a guided walk ends on {len(joins)} join commands, not one: {target["commands"]}')
+    command = joins[0]
+    return {word[2:-len('-pane')]: command[i + 1] for i, word in enumerate(command[:-1])
+            if word.startswith('--') and word.endswith('-pane')}
+
+
+def explorer_model(raw, look, scenes=None):
+    """The explorer as the page holds it, the guided walks, and the inventory of every menu step and its click path.
+    With the scenes, each walk is also checked apart from its guide: the team its last row joins (the recorded
+    --ROLE-pane flags) and the task step's summary must be the team its running example shows (decision:
+    plain-and-true-views). 'walks' holds what the capture of a walk must meet at each window."""
+    guides, walks = {}, {}
     for name, labels, running, done, shots in GUIDES:
-        walk, _ = deck_explorer.guide(raw, 'agent4', labels)
+        walk, final = deck_explorer.guide(raw, 'agent4', labels)
         context = raw['contexts']['agent4']
+        steps = []
         for entry in walk:
             step = raw['steps'][context['paths'][entry['path']]]
+            label = entry['pick']
             if step['spec'] is None:
-                entry['pick'] = next(i for i, row in enumerate(step['rows']) if row and row['label'] == entry['pick'])
+                entry['pick'] = next(i for i, row in enumerate(step['rows']) if row and row['label'] == label)
             else:
                 built = step['rows'][:len(step['rows']) - 2] if step['back'] is not None else step['rows']
                 usable = [row for row in built if row is not None and not row['dim']]
-                entry['pick'] = next(i for i, row in enumerate(usable) if row['label'] == entry['pick'])
-        guides[name] = {'context': 'agent4', 'walk': walk, 'running': running, 'done': done, 'shots': shots}
+                entry['pick'] = next(i for i, row in enumerate(usable) if row['label'] == label)
+                steps.append({'title': step['title'], 'label': label, 'down': entry['pick']})
+        target = context['targets'][final]
+        if scenes is not None:
+            team = {role: scenes.agents.get(pane) for role, pane in joined_team(target).items()}
+            if team != scenes.teams[name]:
+                raise RuntimeError(f'guide {name}: its last row joins {team}; the running example shows '
+                                   f'{scenes.teams[name]}')
+            task = next((spec for spec in target['specs'] if spec.get('fields')), None)
+            said = unmarked(task.get('text', '')) if task else ''
+            summary = [f'{role.capitalize()}: {agent} · {kind.capitalize()}' for role, (agent, kind) in team.items()]
+            missing = [line for line in summary if line not in said.split('\n')]
+            if missing:
+                raise RuntimeError(f'guide {name}: the task step does not say {missing}; it says {said!r}')
+            steps.append({'title': unmarked(task['title']), 'summary': summary})
+        walks[name] = steps
+        guides[name] = {'context': 'agent4', 'walk': walk, 'final': final, 'running': running, 'done': done,
+                        'shots': shots}
     page = deck_explorer.page_data(raw, palette.button_kind, tmux_painted, guides, raw.get('forms'))
+    page['shots'] = dict(page['shots'], taskFor=guides['four']['final'])   # the team the task photograph shows
     firsts = {cid: first for cid, _, _, first in EXPLORER_PLACES}
     for context in page['contexts']:
         context['first'] = firsts[context['id']]
     page['live'] = live_refs(page)
-    return {'page': page, 'menus': deck_explorer.click_paths(raw)}
+    return {'page': page, 'menus': deck_explorer.click_paths(raw), 'walks': walks}
 
 
 def compare(stored, fresh, path='facts'):
@@ -3768,7 +3980,7 @@ def main():
         tree = stage.inside('menu', {'pane': scenes.panes['ws4'][0]})
         look = replica_look()
         explorer = explorer_model(stage.inside('menu', {'contexts': explorer_places(scenes),
-                                                        'forms': {'pane': scenes.panes['ws2'][0]}}), look)
+                                                        'forms': {'pane': scenes.panes['ws2'][0]}}), look, scenes)
         timings['tmux'] = round(time.monotonic() - t, 1)
         clip, memory = clipboard_model(stage), memory_model(stage)
         fresh = facts(scenes, texts, tree, clip, memory, v4, explorer, look)
@@ -3795,7 +4007,7 @@ def main():
                     raise RuntimeError('the Archify diagrams are not current: ' + '; '.join(stale))
             t = time.monotonic()
             dialogs = Dialogs(stage, scenes)
-            dialogs.shoot()
+            dialogs.shoot(explorer['walks'])
             timings['dialogs'] = round(time.monotonic() - t, 1)
             deck = Deck(texts, scenes, dialogs, tree, clipboard_view(clip), memory, v4, explorer, arch, look)
             page = deck.build()
@@ -3825,7 +4037,8 @@ def main():
                                   'headline': re.sub(r'<[^>]+>', '', s['headline']), 'views': s['views']}
                                  for n, s in enumerate(deck.slides, 1)],
                       'views': deck.views, 'inputs': input_digests(), 'inventory': INVENTORY,
-                      'menus': explorer['menus'], 'facts': fresh, 'arch': arch}
+                      'menus': explorer['menus'], 'facts': fresh, 'arch': arch,
+                      'walks': {'expected': explorer['walks'], 'captured': dialogs.evidence}}
             outcome = ('publish', page, record, len(deck.slides))
     finally:
         problems = stage.close()

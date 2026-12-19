@@ -14,7 +14,7 @@ Right-click any pane for a short first list at the pointer. Its rows say where t
 - **Agents**, **Pairing agents**, **Split**, **Window view**, **Output**, **Files**, **Resources** and **Workspace** each lead to their own steps.
 - **Close pane** sits at the bottom and asks first. On a relay member it offers that relay's controls before **Close it anyway**. While a PC shutdown countdown runs, **Cancel PC shutdown** appears above it.
 
-Every step after the first list is one dialog in the middle of the screen. It shows the steps so far on top, like a folder path, then the choices, with **Back** and **Cancel**. Each step decides one thing, choices already made drop out, and rows that do not apply here are named in grey.
+Every step after the first list is one dialog in the middle of the screen. From the second step on it shows the steps so far on top, like a folder path; the first step's title says where you are. Then come the choices, with **Back** and **Cancel**. Each step decides one thing, choices already made drop out, and rows that do not apply here are named in grey.
 
 | Menu | What it offers |
 |---|---|
@@ -109,14 +109,14 @@ What a version 4 relay does for you:
 
 **Right-click on a relay strip** for one flat list of that relay's things and nothing else:
 
-- **Question for you (1) · from the orchestrator** and **Notes for you (n)**, first, when there are some. The answer box opens with who asks and when, `Orchestrator · Agent 1 asks you · 13:47`, or says that the relay cannot go on without you, then shows the question in white, wrapped so the box stays narrow. The notes box lists the notes newest first, each with its time and writer, and one row opens the notes file itself. Once the relay has ended, no answer is offered.
+- **Question for you (1) · from the orchestrator** and **Notes for you (n)**, first, when there are some. The answer box opens with who asks and when, `Orchestrator · Agent 1 asks you · 13:47`, or says that the relay cannot go on without you, then shows the whole question, never cut, in a part that scrolls above the answer. Without the Workspace's own dialog a short question stands in the box, and a long one opens first as text to read to its end; the answer box follows only once it was shown, and Cancel there collects no answer. This box is the Workspace's, so it holds for every relay. The relay's own controls dialog (`agent-pair action`) is part of the relay's release: a relay that keeps a release before v4.1.3 still cuts a question there at 1,500 characters, so answer such a relay from the strip. The notes box lists the notes newest first, each with its time and writer, and one row opens the notes file itself. Once the relay has ended, no answer is offered.
 - **Pause relay** or **Resume relay**.
 - **Position**: Top, Bottom, Left or Right.
 - **Relay log** and **Conversation**, each as a tab of the workspace that keeps following what is added (`agent-pair view RELAY log|conversation --follow` prints the same). The tab is named for what it shows, for example `Relay 2 · Relay log` or `Relay 2 · Conversation`; an agent's pane running the view keeps its own name.
 - The PC row, always in the same place: **Shut down the PC when relays finish**, **Keep PC on when relays finish**, or **Cancel PC shutdown** with its time during the countdown.
 - **Unpair relay**, which leaves the agents running as plain chats, or **End relay**, which stops them and asks first. Once a relay has finished, **Close relay strip** takes their place.
 
-- A dim row, **On release v4.1.1**, right under the status, names the release the relay runs.
+- **On release v4.1.1**, a line above the choices, names the release the relay runs; it is not a choice.
 
 **Each relay keeps its release.** A version 4 relay runs the release it started on until it ends, even after an install; the strip's title names it beside the protocol and the rules (`Relay of four · v4.1.1 · …`), and so do `agent-pair status` and the relay controls. New relays start on the newest release. To move a running relay to the newest release, end it (or unpair it) and pair the agents again ([relays-keep-their-release](decisions/relays-keep-their-release.md)).
 
@@ -176,6 +176,6 @@ ai-memory status
 
 The monitor updates agent indicators and keeps the saved workspaces current. Blue means working (for the relay: Active). Green means finished. Red says what is needed from you: Permission required, Clarification requested, Stuck, Stalled, Unreachable or Error. Pale amber means a paused relay, with a 🟡 in the window title. Grey means ready, and dark grey stopped.
 
-**Super+V** opens the clipboard list after the extension has loaded at login. Your copies are on the left, newest first, and the selected copy's full text is on the right. Type to search every copy. Click one, or press Enter, to copy it again. Esc, the ✕ or Super+V closes the list.
+**Super+V** opens the clipboard list after the extension has loaded at login. Your copies are on the left, newest first, and a preview of the chosen copy is on the right. Type to search every copy. Click one, or press Enter, to copy it again. Esc, the ✕ or Super+V closes the list.
 
 Each copy shows whether it is text, a link or a path, how many lines it has, and how long ago you copied it: green under fifteen minutes, blue under an hour, coral after that. The list has no fixed length. It keeps everything since you logged in, until the copies reach about 32 MB of text, and then the oldest go first. The newest 200 are listed, and search finds the older ones. It keeps text only, holds it in memory, survives a screen lock and forgets everything at logout. **Super+M** still opens notifications.

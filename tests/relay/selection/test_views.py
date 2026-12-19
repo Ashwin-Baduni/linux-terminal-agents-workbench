@@ -110,6 +110,7 @@ class ControlsDialog(Views):
     def controls(self, directory, choose='answer', answer='Yes, count them.'):
         shown, answers = [], [choose, answer]
         self.pair.dialog = lambda *args: (shown.append(args), answers.pop(0))[1]
+        self.pair.run_listbox = lambda *args: False     # the zenity path: these tests read its arguments
         self.pair.controls('%1', directory)
         sent = [json.loads(p.read_text()) for p in sorted((directory / 'control').glob('*.json'))]
         return shown, sent
@@ -134,6 +135,56 @@ class ControlsDialog(Views):
         self.assertIn('· round 3', self.pair.PALETTE.plain(self.option(shown[0], 'text')))
         self.assertEqual(self.option(shown[1], 'title'), '--title=The orchestrator asks')
         self.assertEqual(sent, [{'command': 'answer', 'text': 'Yes, count them.'}])
+
+
+class WholeQuestion(Views):
+    """agent-pair's own answer box shows the whole question, never cut; without the own dialog a long question is read
+    whole first, or no answer is collected (decision: plain-and-true-views)."""
+    QUESTION = 'Context. ' * 300 + '\nLAST LINE: keep the archived rows?'
+
+    def answer(self, listbox=False, read_code=0):
+        calls = {'listbox': [], 'run': [], 'dialog': []}
+        pickers = self.pair
+        saved = (pickers.run_listbox, pickers.run, pickers.dialog)
+        pickers.run_listbox = lambda path, spec: (calls['listbox'].append(spec), 'Keep them' if listbox else False)[1]
+        pickers.run = lambda args, **kw: (calls['run'].append((args, kw.get('input'))),
+                                          type('Done', (), {'returncode': read_code, 'stdout': ''})())[1]
+        pickers.dialog = lambda *args: (calls['dialog'].append(args), 'Keep them')[1]
+        try:
+            return pickers.answer_box('The auditor asks', self.QUESTION), calls
+        finally:
+            pickers.run_listbox, pickers.run, pickers.dialog = saved
+
+    def test_the_own_dialog_gets_the_whole_question(self):
+        os.environ.setdefault('WORKSPACE_LISTBOX', str(Path(__file__)))   # any file: the stand-in never runs it
+        answer, calls = self.answer(listbox=True)
+        self.assertEqual(answer, 'Keep them')
+        self.assertEqual(calls['listbox'][0]['question'], self.QUESTION)
+        self.assertEqual(calls['dialog'], [])
+
+    def test_without_it_a_long_question_is_read_whole_first(self):
+        answer, calls = self.answer()
+        self.assertIn('--text-info', calls['run'][0][0])
+        self.assertEqual(calls['run'][0][1], self.QUESTION)
+        self.assertNotIn('LAST LINE', ' '.join(calls['dialog'][0]))
+        self.assertEqual(answer, 'Keep them')
+
+    def test_no_answer_is_collected_when_it_was_not_shown(self):
+        answer, calls = self.answer(read_code=1)
+        self.assertIsNone(answer)
+        self.assertEqual(calls['dialog'], [])
+
+    def test_a_short_question_stays_in_the_label(self):
+        pickers = self.pair
+        saved = (pickers.run_listbox, pickers.dialog)
+        shown = []
+        pickers.run_listbox = lambda path, spec: False
+        pickers.dialog = lambda *args: (shown.append(args), 'Yes')[1]
+        try:
+            self.assertEqual(pickers.answer_box('The coder asks', 'Which GPU?'), 'Yes')
+        finally:
+            pickers.run_listbox, pickers.dialog = saved
+        self.assertIn('Which GPU?', next(a for a in shown[0] if a.startswith('--text=')))
 
 
 class ResumeAndAnswer(Views):

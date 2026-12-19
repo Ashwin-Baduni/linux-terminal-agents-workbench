@@ -69,10 +69,12 @@ Decision: [buttons-by-kind](../decisions/README.md).
 5. **Nothing is cut off,** with few or many agents and in a narrow pane. Tests run each path.
 6. **Plain labels:** no trailing "…" on buttons and no `›` on rows.
 7. **Mouse first:** add no keyboard shortcut unless asked. Lead docs with the mouse path.
-8. **The Workspace's own dialog** (`payload/workspace/listbox.py`) shows lists, forms, messages and questions, because zenity cannot colour a row. Zenity is the fallback (exit code 3). The dialog refuses to start without a named display.
+8. **The Workspace's own dialog** (`payload/workspace/listbox.py`) shows lists, forms, messages and questions, because zenity cannot colour a row. Zenity is the fallback (exit code 3). The dialog refuses to start without a named display, and a named display it cannot reach is Cancel (exit code 1), because zenity could not show there either.
 9. **Agents are only "Agent N".** A new agent is asked only as Claude or Codex: no model or effort step, since `/model` in the agent does that.
 
 Decision: [menus-narrow-down](../decisions/README.md).
+
+Give the reader a clear next action. Keep the chosen item, the keyboard focus and the pointer distinguishable. Use decoration only where it helps someone read, compare or act. Compare the real view with its public picture at the size people use. Decision: [plain-and-true-views](../decisions/plain-and-true-views.md).
 
 ## Adding a surface (a menu, a dialog, a view, a tool's output)
 

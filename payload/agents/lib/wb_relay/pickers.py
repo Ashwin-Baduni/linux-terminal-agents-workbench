@@ -101,6 +101,11 @@ def own_dialog(args):
             return False
         spec['rows'] = [[values[i]] + [PALETTE.pango(clean(v)) for v in values[i + 1:i + columns]]
                         for i in range(0, len(values), columns)]
+    return run_listbox(listbox, spec)
+
+
+def run_listbox(listbox, spec):
+    """listbox.py with this spec: what it printed (None when cancelled), or False when it cannot run (then zenity)."""
     try:
         result = run([sys.executable, str(listbox)], check=False, env=themed(), input=json.dumps(spec))
     except OSError:
@@ -108,6 +113,32 @@ def own_dialog(args):
     if result.returncode not in (0, 1):
         return False
     return result.stdout.rstrip('\n') if result.returncode == 0 or result.stdout.strip() else None
+
+
+# A question a zenity label can show whole: its label cannot scroll (decision: plain-and-true-views).
+LABEL_CHARS, LABEL_LINES = 1500, 24
+
+
+def answer_box(title, question):
+    """The answer to an agent's question, the whole question shown above it and never cut: in the own dialog a part
+    that scrolls; in zenity a short question in the label, a long one first as text that scrolls. Returns the answer,
+    or None when cancelled or when the question could not be shown whole (no answer is collected then)."""
+    listbox = Path(os.environ.get('WORKSPACE_LISTBOX', Path.home() / '.local/share/workspace/listbox.py'))
+    if PALETTE and listbox.is_file():
+        shown = run_listbox(listbox, {'title': PALETTE.pango(title), 'window_title': title, 'text': '',
+                                      'question': question, 'ok': 'Send answer', 'width': 640, 'height': 420,
+                                      'fields': [{'label': PALETTE.pango('Your answer'), 'multiline': True}]})
+        if shown is not False:
+            return shown
+    text = wrapped(question)
+    if len(question) > LABEL_CHARS or text.count('\n') >= LABEL_LINES:
+        read = run(['zenity', '--text-info', '--title=' + title, '--width=640', '--height=520', '--ok-label=Answer it'],
+                   check=False, env=themed(), input=question)
+        if read.returncode != 0:
+            return None
+        text = 'Your answer to the question you just read.'
+    return dialog('--forms', '--title=' + title, '--width=640', '--text=' + markup(text, LABEL_COLOURS['white']),
+                  '--add-multiline-entry=Your answer', '--ok-label=Send answer')
 
 
 def dialog(*args):
@@ -226,12 +257,9 @@ def controls(pane_id, directory):
         # the answer still goes to its asker and to no one else (review finding 6). A pair's question has no number.
         asked = status.get('question') or {}
         question = asked.get('text', '')
-        shown = question if len(question) <= 1500 else question[:1500] + '…'
         # Under version 4 any member may ask (its status names it); a legacy pair's only asker is the orchestrator.
         asker = (asked.get('by') if is_v4(config) else None) or 'orchestrator'
-        answer = dialog('--forms', f'--title=The {asker} asks', '--width=640',
-                        '--text=' + markup(wrapped(shown), LABEL_COLOURS['white']),
-                        '--add-multiline-entry=Your answer', '--ok-label=Send answer')
+        answer = answer_box(f'The {asker} asks', question)   # the whole question, never cut
         if answer and answer.strip():
             send_control(directory, 'answer', text=answer.strip(),
                          **({'question': asked['id']} if asked.get('id') is not None else {}))

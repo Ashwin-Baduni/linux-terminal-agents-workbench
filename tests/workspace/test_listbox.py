@@ -179,6 +179,144 @@ class Listbox(unittest.TestCase):
         self.assertEqual(result.returncode, 3)
         self.assertLess(time.time() - started, 5)
 
+    def test_a_display_that_cannot_be_reached_shows_nothing_and_collects_nothing(self):
+        # A named screen GTK cannot open (init_check() still says yes): zenity could not show anything there either, so
+        # this is Cancel (exit 1) with nothing printed, as before; exit 3 would send the caller to a zenity that fails.
+        env = dict({k: v for k, v in self.env.items() if k != 'DISPLAY'}, WAYLAND_DISPLAY='no-screen')
+        spec = {'title': 'x', 'text': '', 'question': 'Which?', 'fields': [{'label': 'Your answer', 'multiline': True}]}
+        result = subprocess.run([sys.executable, str(LISTBOX)], env=env, input=json.dumps(spec),
+                                text=True, capture_output=True, timeout=10)
+        self.assertEqual((result.returncode, result.stdout), (1, ''))
+        self.assertIn('cannot be reached', result.stderr)
+
+    def test_a_window_that_fails_to_build_on_a_real_screen_exits_3_not_cancel(self):
+        # A failure inside the window's building ended as exit 1, read as Cancel, so an answer box that never appeared
+        # collected no answer and zenity was never tried; exit 3 sends the caller to zenity.
+        spec = {'title': 'x', 'text': '', 'question': 'Which?', 'width': 'not-a-number',
+                'fields': [{'label': 'Your answer', 'multiline': True}]}
+        result = subprocess.run([sys.executable, str(LISTBOX)], env=self.env, input=json.dumps(spec),
+                                text=True, capture_output=True, timeout=20)
+        self.assertEqual((result.returncode, result.stdout), (3, ''), result.stderr)
+
+
+# A question longer than any label could show (decision: plain-and-true-views): prose, an indented list, a long token
+# with no break in it, characters markup would swallow, and a last line that decides the answer.
+LONG_QUESTION = ('Before I change the import, here is what I found.\n\n'
+                 + 'The two sources disagree on the dates of the archived rows, and the totals differ by a few rows. ' * 24
+                 + '\n  - indented: keep the order of the rows as they came\n'
+                 + 'token:' + 'x' * 400 + '\n'
+                 + 'Markup must stay as written: <b>not bold</b> & <i>not italic</i> <span weight="bold">x</span>\n'
+                 + 'More context. ' * 60 + '\nLAST LINE: answer yes to keep the archived rows, or no to drop them?')
+
+
+def staged_modules():
+    """The menu and the relay's pickers as the staged home has them."""
+    for folder in (HOME / '.local/share/workspace', HOME / '.local/share/workbench/lib/current'):
+        if str(folder) not in sys.path:
+            sys.path.insert(0, str(folder))
+    import menu
+    from wb_relay import pickers
+    return menu, pickers
+
+
+@unittest.skipUnless(shutil.which('Xvfb') and shutil.which('xdotool'), 'needs Xvfb and xdotool')
+class WholeQuestion(unittest.TestCase):
+    """The question an agent asks is shown whole in the answer box, on both of its paths (the Workspace menu's answer
+    box and agent-pair's relay controls): a part that scrolls, the last line reachable, the answer keeping the focus,
+    and the window on the screen (decision: plain-and-true-views)."""
+
+    @classmethod
+    def setUpClass(cls):
+        global DISPLAY
+        DISPLAY = cls.enterClassContext(support.virtual_display(f'{SCREEN[0]}x{SCREEN[1]}x24')).name
+        cls.env = themed_env()
+
+    def spec_from_menu(self, question):
+        menu, _ = staged_modules()
+        found = []
+        ws = type('Ws', (), {'own_dialog': staticmethod(lambda spec: (found.append(spec), (1, ''))[1]),
+                             'markup': staticmethod(lambda text: text)})()
+        menu.form(ws, 'Relay 1 · The auditor asks', 'Auditor asks you', ['Your answer'], 'Send answer', question=question)
+        return found[0]
+
+    def spec_from_pickers(self, question):
+        _, pickers = staged_modules()
+        found, real = [], pickers.run_listbox
+        pickers.run_listbox = lambda listbox, spec: (found.append(spec), None)[1]
+        try:
+            os.environ.setdefault('WORKSPACE_LISTBOX', str(LISTBOX))
+            pickers.answer_box('The auditor asks', question)
+        finally:
+            pickers.run_listbox = real
+        return found[0]
+
+    def shown(self, spec, scroll=True):
+        """Show the spec in the real dialog, turn the mouse wheel over the question, then Escape: its report."""
+        proc = subprocess.Popen([sys.executable, str(LISTBOX)], env=dict(self.env, LISTBOX_REPORT='1'),
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        proc.stdin.write(json.dumps(spec))
+        proc.stdin.close()
+        xenv = dict(os.environ, DISPLAY=DISPLAY)
+        time.sleep(2.0)
+        found = subprocess.run(['xdotool', 'search', '--sync', '--name', spec['window_title'], 'getwindowgeometry',
+                                '--shell'], env=xenv, capture_output=True, text=True, timeout=10).stdout
+        geometry = dict(line.split('=') for line in found.split() if '=' in line)
+        if scroll and geometry:
+            x, y = int(geometry['X']) + int(geometry['WIDTH']) // 2, int(geometry['Y']) + 140
+            subprocess.run(['xdotool', 'mousemove', str(x), str(y)], env=xenv, check=False)
+            for _ in range(8):
+                subprocess.run(['xdotool', 'click', '--repeat', '20', '--delay', '10', '5'], env=xenv, check=False)
+            time.sleep(0.5)
+        subprocess.run(['xdotool', 'key', 'Escape'], env=xenv, check=False)
+        try:
+            _, err = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            self.fail('the dialog did not close')
+        line = next((l for l in err.splitlines() if l.startswith('question: ')), None)
+        self.assertIsNotNone(line, err)
+        return json.loads(line[len('question: '):]), geometry
+
+    def test_a_long_question_is_shown_whole_and_its_last_line_can_be_read_on_both_paths(self):
+        for path in ('menu', 'pickers'):
+            spec = getattr(self, 'spec_from_' + path)(LONG_QUESTION)
+            with self.subTest(path=path):
+                self.assertEqual(spec['question'], LONG_QUESTION)            # never cut, never escaped twice
+                self.assertNotIn('…', json.dumps(spec))
+                report, geometry = self.shown(spec)
+                self.assertEqual(report['text'], LONG_QUESTION)              # markup shown as written
+                self.assertTrue(report['scrolls'])
+                self.assertTrue(report['last_line_in_view'], 'the last line was not reached by scrolling')
+                self.assertTrue(report['focus_on_answer'])
+                self.assertLessEqual(int(geometry['HEIGHT']), SCREEN[1])     # heading and buttons on the screen
+
+    def test_a_short_question_takes_its_natural_height_and_needs_no_scrolling(self):
+        spec = self.spec_from_menu('Should archived rows count as well?')
+        report, _ = self.shown(spec, scroll=False)
+        self.assertEqual(report['text'], 'Should archived rows count as well?')
+        self.assertFalse(report['scrolls'])
+        self.assertTrue(report['last_line_in_view'])
+        self.assertTrue(report['focus_on_answer'])
+
+    def test_the_answer_typed_is_still_what_is_printed(self):
+        spec = self.spec_from_menu(LONG_QUESTION)
+        proc = subprocess.Popen([sys.executable, str(LISTBOX)], env=self.env, stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        proc.stdin.write(json.dumps(spec))
+        proc.stdin.close()
+        time.sleep(2.0)
+        xenv = dict(os.environ, DISPLAY=DISPLAY)
+        subprocess.run(['xdotool', 'type', '--delay', '30', 'yes, keep them'], env=xenv, check=False)
+        time.sleep(0.3)
+        found = subprocess.run(['xdotool', 'search', '--sync', '--name', spec['window_title'], 'getwindowgeometry',
+                                '--shell'], env=xenv, capture_output=True, text=True, timeout=10).stdout
+        g = {key: int(value) for key, value in (line.split('=') for line in found.split() if '=' in line)}
+        # Cancel | Send answer along the bottom: the main button is in the right half.
+        subprocess.run(['xdotool', 'mousemove', str(g['X'] + g['WIDTH'] * 3 // 4), str(g['Y'] + g['HEIGHT'] - 30),
+                        'click', '1'], env=xenv, check=False)
+        out, _ = proc.communicate(timeout=10)
+        self.assertEqual((proc.returncode, out.strip()), (0, 'yes, keep them'))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -10,8 +10,11 @@ It checks Back, Next, the arrow keys and the slide number in the address; the me
 Back and path; both pairing walks; each live dialog of chapter 4 (a button rose under the pointer, a row grey under it,
 a click and Up and Down moving the rose row, Enter and Choose opening the explorer, the Live / Photo switch, a
 drop-down); each live menu (a row rose under the pointer or the keys, a click opening the explorer or saying what it
-runs); the relay's tab strip (a click, Left and Right); Space on a button; the layout at 1440x900 and 390x844 (nothing
-wider than the screen) and print. Colours are the ones views.json recorded from the menu and dialog styles, and rose is
+runs); the relay's tab strip (a click, Left and Right); Space on a button; Read closer on a terminal picture at 390, 759
+and 761 pixels; Read messages in each animation, with motion and reduced; a swipe, and a touch inside a picture, with a
+second finger or after a cancel that does not turn the slide; the layout at 1440x900 and 390x844 (nothing wider than
+the screen) and print. The four-agent walk is checked step by step against its own photographs and team, and a detour
+by hand to three agents shows none of them. Colours are the ones views.json recorded from the menu and dialog styles, and rose is
 palette.py's. Prints one line per check, PASS, FAIL or SKIP (with why), and exits 1 on any FAIL."""
 import argparse
 import json
@@ -27,7 +30,8 @@ import palette  # noqa: E402  the one palette: rose is ROLES['you']
 LOOK = json.loads((REPO / 'docs/views/views.json').read_text())['facts']['explorer']['look']
 CHAPTER_FOUR = ('buttons', 'hover', 'select', 'workspaces', 'needs-you', 'zenity')
 LIVE_MENUS = ('plain-terminal', 'right-click', 'right-click-elsewhere')
-CHANGED = CHAPTER_FOUR + LIVE_MENUS + ('relay-tabs', 'explorer', 'pair-path', 'four-path')
+ANIMATED = ('pair-animated', 'four-animated', 'v4-pair-animated', 'v4-four-animated', 'v4-three-animated')
+CHANGED = CHAPTER_FOUR + LIVE_MENUS + ('relay-tabs', 'explorer', 'pair-path', 'four-path') + ANIMATED
 
 
 def rgba(value):
@@ -120,14 +124,22 @@ def explorer(page, url, run):
     xp.locator('.xstage').focus()
     page.keyboard.press('ArrowDown')
     run.check('the explorer: Down moves the rose row and not the slide',
-              xp.locator('.xstage .xl .row.sel').inner_text() == 'Pair four agents' and slide_number(page) == str(number))
+              xp.locator('.xstage .xl .row.sel').inner_text() == 'Pair three agents' and slide_number(page) == str(number))
     page.keyboard.press('ArrowUp')
     run.check('the explorer: Up moves it back', xp.locator('.xstage .xl .row.sel').inner_text() == 'Pair two agents')
     page.keyboard.press('ArrowDown')
     page.keyboard.press('Enter')
-    run.check('the explorer: Enter opens the rose row', 'Four agents' in crumbs.inner_text())
+    run.check('the explorer: Enter opens the rose row', 'Three agents' in crumbs.inner_text())
     xp.locator('.xstage .xb button', has_text='Back').click()
     run.check('the explorer: Back goes one step back', crumbs.inner_text().endswith('Pairing agents'))
+    xp.locator('.xstage').focus()
+    page.keyboard.press('ArrowDown')
+    page.keyboard.press('ArrowDown')
+    run.check('the explorer: two Downs reach Pair four agents',
+              xp.locator('.xstage .xl .row.sel').inner_text() == 'Pair four agents')
+    page.keyboard.press('Enter')
+    run.check('the explorer: Enter opens four agents', 'Four agents' in crumbs.inner_text())
+    xp.locator('.xstage .xb button', has_text='Back').click()
     button = xp.locator('.xstage .xb button', has_text='Choose')
     button.hover()
     run.check('the explorer: a button is rose under the pointer', same(style(button, 'color'), palette.ROLES['you']))
@@ -137,18 +149,59 @@ def explorer(page, url, run):
     run.check('the explorer: a row that acts shows what it does', xp.locator('.xstage .xt .xwhat').count() == 1)
 
 
+def side_photo(page, xp):
+    """Which walk photograph the explorer shows beside its step (walk-four-N), or what else it shows."""
+    img = xp.locator('.xside img')
+    if not img.count():
+        return 'none'
+    src = img.first.get_attribute('src')
+    for n in range(1, 6):
+        if page.locator(f'#img-walk-four-{n}').get_attribute('src') == src:
+            return f'walk-four-{n}'
+    return 'another photograph'
+
+
+# The four-agent walk: the step each Next reaches and the photograph beside it (decision: plain-and-true-views).
+FOUR_WALK = [('Pairing agents', 'walk-four-1'), ('Four agents · Orchestrator', 'walk-four-2'),
+             ('Four agents · Researcher', 'walk-four-3'), ('Four agents · Auditor', 'walk-four-4')]
+FOUR_TEAM = ('Orchestrator: Agent 1 · Claude', 'Researcher: Agent 2 · Codex', 'Auditor: Agent 3 · Claude',
+             'Coder: Agent 4 · Codex')
+
+
 def walks(page, url, run):
     for sid, picks in (('pair-path', 4), ('four-path', 5)):
         go(page, url, sid)
         xp = page.locator(f'#{sid} .xp')
-        for _ in range(picks):
+        for n in range(picks):
             xp.locator('.xnext').click()
             page.wait_for_timeout(800)
+            if sid == 'four-path' and n < len(FOUR_WALK):
+                title, photo = FOUR_WALK[n]
+                run.check(f'the four walk, Next {n + 1}: {title} beside its own photograph',
+                          xp.locator('.xcrumbs').inner_text().endswith(title) and side_photo(page, xp) == photo,
+                          f'{xp.locator(".xcrumbs").inner_text()} / {side_photo(page, xp)}')
         run.check(f'the {sid} walk reaches its last step by Next', xp.locator('.xstage .xt').count() == 1,
                   xp.locator('.xcrumbs').inner_text())
+        task = xp.locator('.xstage .xt').inner_text()
+        if sid == 'four-path':
+            run.check('the four walk: the task names the team it chose, beside the task photograph',
+                      all(line in task for line in FOUR_TEAM) and side_photo(page, xp) == 'walk-four-5',
+                      f'{task[:200]!r} / {side_photo(page, xp)}')
+        else:
+            run.check('the pair walk: the task names its team and shows no four-agent photograph',
+                      'Orchestrator: Agent 1 · Claude' in task and 'Coder: Agent 2 · Codex' in task
+                      and not side_photo(page, xp).startswith('walk-four'), f'{task[:200]!r} / {side_photo(page, xp)}')
         xp.locator('.xnext').click()
         page.wait_for_timeout(300)
         run.check(f'the {sid} walk ends on the running relay', xp.locator('.xstage figure.screen').count() == 1)
+    # A detour by hand in the four's walk: Pair three agents shows none of the four-agent photographs.
+    xp.locator('.xagain').click()
+    xp.locator('.xstage .xm .row', has_text='Pairing agents').click()
+    xp.locator('.xstage .xl .row', has_text='Pair three agents').click()
+    page.wait_for_timeout(300)
+    run.check('a detour to three agents shows no photograph of the four-agent walk',
+              'Three agents' in xp.locator('.xcrumbs').inner_text() and not side_photo(page, xp).startswith('walk-four'),
+              f'{xp.locator(".xcrumbs").inner_text()} / {side_photo(page, xp)}')
     number = slide_number(page)
     xp.locator('.xagain').click()
     xp.locator('.xnext').focus()
@@ -216,7 +269,7 @@ def live_dialogs(page, url, run):
     page.wait_for_timeout(200)
     crumbs = page.locator('#explorer .xcrumbs').inner_text()
     run.check('a live step: Enter opens the explorer at its rose row', page.locator('.slide.on').get_attribute('id')
-              == 'explorer' and 'Pairing agents' in crumbs and 'Four agents' in crumbs, crumbs)
+              == 'explorer' and 'Pairing agents' in crumbs and 'Three agents' in crumbs, crumbs)   # Down: the second row
     fresh(page, url, 'buttons')
     page.locator('#buttons figure.dlg.live').first.locator('.xb button', has_text='Choose').click()
     page.wait_for_timeout(200)
@@ -313,6 +366,45 @@ def layout(page, url, run, width, height):
     page.set_viewport_size({'width': 1440, 'height': 900})
 
 
+def readable(page, url, run):
+    """Read closer on a whole terminal picture gives a readable size, at a phone's width and on both sides of 760px,
+    and Whole screen gives the overview back (decision: plain-and-true-views)."""
+    for width in (390, 759, 761):
+        page.set_viewport_size({'width': width, 'height': 844})
+        for sid in ('workspace-4', 'relay-tabs', 'pair'):
+            go(page, url, sid)
+            button = page.locator(f'#{sid} .near-b').filter(visible=True).first   # a hidden tab's is not the one
+            if not button.count():
+                run.check(f'{width}px {sid}: a terminal picture offers Read closer', False, 'no visible button')
+                continue
+            term = button.locator('xpath=ancestor::figure[1]').locator('.term').first
+            before = float(style(term, 'fontSize').rstrip('px'))
+            button.click()
+            after = float(style(term, 'fontSize').rstrip('px'))
+            button.click()
+            back = float(style(term, 'fontSize').rstrip('px'))
+            run.check(f'{width}px {sid}: Read closer gives readable detail and Whole screen the overview again',
+                      after >= 10 and back == before, f'{before} -> {after} -> {back}')
+    page.set_viewport_size({'width': 1440, 'height': 900})
+
+
+def reading(page, url, run):
+    """Read messages lays out every message of an animation whole, in order, with motion and with reduced motion."""
+    for motion in ('no-preference', 'reduce'):
+        page.emulate_media(reduced_motion=motion)
+        for sid in ANIMATED:
+            go(page, url, sid)
+            page.locator(f'#{sid} .readall summary').click()
+            page.wait_for_timeout(100)
+            cut = page.evaluate("""(sid) => [].slice.call(document.querySelectorAll('#' + sid + ' .msg pre'))
+                .filter(p => !p.offsetParent || p.scrollHeight > p.clientHeight + 1).length""", sid)
+            total = page.locator(f'#{sid} .msg').count()
+            run.check(f'{sid} ({motion}): Read messages shows every message whole', total > 0 and cut == 0,
+                      f'{cut} of {total} cut or hidden')
+            page.locator(f'#{sid} .readall summary').click()
+    page.emulate_media(reduced_motion='no-preference')
+
+
 def printing(page, url, run):
     page.goto(url + '#1')
     page.emulate_media(media='print')
@@ -335,8 +427,35 @@ def swipe(browser, url, run):
         return true; } catch (e) { return String(e); } }""")
     if made is not True:
         run.skip('a swipe moves the slide', f'this browser makes no touch events here ({made})')
-    else:
-        run.check('a swipe to the left on a phone moves to the next slide', slide_number(page) == '3')
+        context.close()
+        return
+    run.check('a swipe to the left on a phone moves to the next slide', slide_number(page) == '3')
+    # A touch that starts inside a picture or a diagram is the picture's own; a second finger or a cancel ends a swipe.
+    for case, script in (
+            ('inside a picture', """const f = document.querySelector('.slide.on figure, .slide.on img, .slide.on svg');
+                if (!f) return 'no picture';
+                const t = (x) => new Touch({identifier: 1, target: f, clientX: x, clientY: 300});
+                f.dispatchEvent(new TouchEvent('touchstart', {bubbles: true, touches: [t(300)], changedTouches: [t(300)]}));
+                f.dispatchEvent(new TouchEvent('touchend', {bubbles: true, touches: [], changedTouches: [t(100)]}));"""),
+            ('with a second finger', """const t = (id, x) => new Touch({identifier: id, target: document.body, clientX: x, clientY: 300});
+                document.dispatchEvent(new TouchEvent('touchstart', {touches: [t(1, 300)], changedTouches: [t(1, 300)]}));
+                document.dispatchEvent(new TouchEvent('touchmove', {touches: [t(1, 250), t(2, 200)], changedTouches: [t(2, 200)]}));
+                document.dispatchEvent(new TouchEvent('touchend', {touches: [], changedTouches: [t(1, 100)]}));"""),
+            ('after a cancel', """const t = (x) => new Touch({identifier: 1, target: document.body, clientX: x, clientY: 300});
+                document.dispatchEvent(new TouchEvent('touchstart', {touches: [t(300)], changedTouches: [t(300)]}));
+                document.dispatchEvent(new TouchEvent('touchcancel', {touches: [], changedTouches: [t(250)]}));
+                document.dispatchEvent(new TouchEvent('touchend', {touches: [], changedTouches: [t(100)]}));""")):
+        for slide in ('#5', '#3'):
+            page.goto(url + slide)
+            page.wait_for_timeout(150)
+            before = slide_number(page)
+            said = page.evaluate('() => {' + script + ' return true; }')
+            if said is True:
+                break
+        if said is not True:
+            run.skip(f'a touch {case} does not turn the slide', str(said))
+            continue
+        run.check(f'a touch {case} does not turn the slide', slide_number(page) == before)
     context.close()
 
 
@@ -355,7 +474,7 @@ def main():
             problems = []
             page.on('pageerror', lambda error: problems.append(str(error)))
             page.on('console', lambda message: problems.append(message.text) if message.type == 'error' else None)
-            for part in (deck_navigation, explorer, walks, live_dialogs, live_menus, tabs, printing):
+            for part in (deck_navigation, explorer, walks, live_dialogs, live_menus, tabs, readable, reading, printing):
                 try:
                     part(page, url, run)
                 except Exception as problem:   # noqa: BLE001 - a step that cannot run is a failure, said as such

@@ -2,12 +2,6 @@
 
 A pure black desktop terminal for coding. It works well with multiple agents too. Every colour has one meaning, so the state of everything reads at a glance.
 
-## Clipboard history
-
-![Clipboard list: recent copies on the left, the selected one in full on the right](docs/media/clipboard.svg)
-
-Super+V opens your clipboard history. It lives in RAM, so it starts fresh each time you boot.
-
 ## The workspace
 
 ![The workspace: right-click for the first list, then one choice per step in a dialog](docs/media/workspace.svg)
@@ -18,7 +12,19 @@ Everything is a right-click away. A short first list says where each row leads, 
 
 ![Four agents in one relay: orchestrator, researcher, auditor and coder, with the relay strip below](docs/media/relay.svg)
 
-The relay carries the work between your agents, two, three or four of them. Use the smallest team that helps. With two, you work out the plan with one agent while the other builds and tests it. With three, a researcher gives the orchestrator an independent view before it settles an open choice, and one coder takes the whole plan, builds and checks it, and returns one result. With four, an auditor also divides a long build, checks it and works through fixes with the coder, so the orchestrator hears only what needs its judgement. Each agent stays separate, on the model that suits its work, and you can ask any of them anything at any time.
+The relay carries the work between your agents. Use the smallest team that helps.
+
+- With two, you work out the plan with one agent while the other builds and tests it.
+- With three, a researcher gives the orchestrator an independent view before it settles an open choice, and one coder takes the whole plan, builds and checks it, and returns one result.
+- With four, an auditor also divides a long build, checks it and works through fixes with the coder, so the orchestrator hears only what needs its judgement.
+
+Each agent stays separate, on the model that suits its work, and you can ask any of them anything at any time.
+
+## Clipboard history
+
+![Clipboard list: recent copies on the left, a preview of the chosen copy on the right](docs/media/clipboard.svg)
+
+Super+V opens your clipboard history: your copies on the left, newest first, and a preview of the chosen copy on the right. Type to search, then click a copy or press Enter to copy it again. It keeps text only, in memory, and forgets it at logout.
 
 ## Workspaces that come back
 

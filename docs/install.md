@@ -38,7 +38,7 @@ When it finishes, open a new terminal window. Log out and back in once so GNOME 
 | workspace | The mouse-driven tmux workspace and its right-click menu, the one colour palette and the Workspace's own list and form dialog (GTK 4 through `python3-gi` and `gir1.2-adw-1`; zenity is used where they are missing), the Directory sidebar, the menu-enabled agent tabs, Open Workspace Here in Files, the dock launcher and the two services that watch agents and save layouts |
 | agents | The agent relay for two or four agents, each relay role's rules and words in `~/ai-memory/relay-controls/`, Claude Code and Codex when they are missing, their theme, voice, copy and hook settings, and `agent-budget`. It brings the memory along. |
 | memory | A shared memory in `~/ai-memory` with no notes in it: the working rules (one block in `MEMORY.md` and one note each in `rules/`), an empty index, an empty `global/` for notes not tied to a project, an empty list of public folders, the `ai-memory` helper and its snapshot timer, and the links both agents read. See [memory.md](memory.md). |
-| clipboard | The Super+V clipboard history: search, a full preview of the selected copy, and how long ago each one was copied. It keeps text only and forgets it at logout. |
+| clipboard | The Super+V clipboard history: search, a preview of the chosen copy, and how long ago each one was copied. It keeps text only and forgets it at logout. |
 | gnome-look | Dark Yaru blue style and a bottom dock that hides itself |
 | opencode (optional) | OpenCode as a pair agent: the `opencode` wrapper, its bubblewrap sandbox and the relay plugin. It reads the memory's public-folder list. Install it with `--only opencode`. |
 

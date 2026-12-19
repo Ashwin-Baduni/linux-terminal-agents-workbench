@@ -13,16 +13,17 @@ text{font-weight:700;white-space:pre}
 <text x="512" y="58" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">the coding agent, and copies older than an hour</text>
 <rect x="24" y="84" width="34" height="34" rx="6" fill="#6cf3dc"/>
 <text x="72" y="99" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#6cf3dc">Researcher<tspan fill="#6c7086" font-weight="400" font-size="12">  #6cf3dc</tspan></text>
-<text x="72" y="116" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">the researcher, in a relay of four</text>
+<text x="72" y="116" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">the researcher, in a relay of three or four</text>
 <rect x="464" y="84" width="34" height="34" rx="6" fill="#f5c451"/>
 <text x="512" y="99" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#f5c451">Auditor<tspan fill="#6c7086" font-weight="400" font-size="12">  #f5c451</tspan></text>
 <text x="512" y="116" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">the auditor, in a relay of four</text>
 <rect x="24" y="142" width="34" height="34" rx="6" fill="#ff91c8"/>
 <text x="72" y="157" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#ff91c8">You<tspan fill="#6c7086" font-weight="400" font-size="12">  #ff91c8</tspan></text>
-<text x="72" y="174" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">you, the selected row and the main button</text>
+<text x="72" y="174" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">you, the chosen row, and a button under the pointer</text>
 <rect x="464" y="142" width="34" height="34" rx="6" fill="#89b4fa"/>
 <text x="512" y="157" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#89b4fa">Working · time<tspan fill="#6c7086" font-weight="400" font-size="12">  #89b4fa</tspan></text>
-<text x="512" y="174" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">running with nothing needed, and every time</text>
+<text x="512" y="174" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">running with nothing needed, every time, and a blue edge</text>
+<text x="512" y="188" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">on Open, Choose and Send at rest</text>
 <rect x="24" y="200" width="34" height="34" rx="6" fill="#a6e3a1"/>
 <text x="72" y="215" font-family="'JetBrains Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospace" font-size="14" fill="#a6e3a1">Finished<tspan fill="#6c7086" font-weight="400" font-size="12">  #a6e3a1</tspan></text>
 <text x="72" y="232" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', system-ui, sans-serif" font-size="13" fill="#9698a8" style="font-weight:400">done, and copies from the last 15 minutes</text>
