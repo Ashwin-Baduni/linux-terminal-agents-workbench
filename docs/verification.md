@@ -1,5 +1,11 @@
 # Verification record
 
+## Built in the batch — 2026-12-19, "Official release v4.0.9"
+
+A relay that comes back: a dead turn, Resume and Try again, the clocks, dates, a busy start (plan `.scratch/v4.0.9-plan-2.md`; decisions: relay-comes-back-v4-0-9, batch-of-four-releases). Built as the second of four releases tested together: tested with the batch, see v4.1.1.
+
+**While building**, run alone at their step, first against v4.0.8's code in a separate worktree, then against the change: `tests/relay/protocol/test_comeback.py` (18 tests: all 18 failed before, 9 on an assertion and 9 with an error; 18 passed after) and `tests/relay/runtime/test_comeback.py` (6 tests, 10 sub-cases: all 10 failed before; passed after); the menu's new `test_try_again_stands_beside_pause_while_a_failed_turn_waits` (passed). A state with a failure record, written by this code, loads in v4.0.8's code and its next save drops the record. The generated role files and `docs/relay-texts.md` are unchanged (`--check` up to date). The README's relay demo was rebuilt for the new Paused and Resumed lines.
+
 ## Built in the batch — 2026-12-19, "Official release v4.0.8"
 
 Technical choices within the task belong to the agents, and risky steps wait for the person's approval (plan `.scratch/v4.0.8-plan-2.md`; decisions: relay-texts-v4-0-8, batch-of-four-releases). Built as the first of four releases tested together: tested with the batch, see v4.1.1.

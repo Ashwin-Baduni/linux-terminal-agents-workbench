@@ -5,7 +5,7 @@ moves on deliveries and members (typing, failures, interruptions, urgent mail, c
 which Relay mixes in; the turns, the human's controls and time are here."""
 import re
 
-from . import effects, finish, grammar, mail, notes, recovery, requests, state_io, topology, unattended
+from . import comeback, effects, finish, grammar, mail, notes, recovery, requests, state_io, topology, unattended
 from .moves import Moves
 from .types import KNOWN_PROTOCOLS, KNOWN_RULES, PROTOCOL, RULES, Effect, ProtocolError, State
 
@@ -214,21 +214,42 @@ class Relay(Moves):
         for role in asked:
             mail.queue(st, role, 'relay', 'checkpoint', notes.checkpoint(reason), now, what='pause', pause=number)
         st.life, st.pause = 'paused', {'reason': reason, 'asked': asked, 'in': [], 'number': number}
-        return [Effect('paused', None, reason)]
+        return [Effect('paused', None, 'checkpoint queued for the ' + ', '.join(asked) if asked else 'nobody was in a turn')]
 
-    def resume(self, now):
+    def resume(self, now, mid=()):
+        """The human's Resume of a pause: the clocks start again (comeback.clocks), each member that holds work gets one
+        resume remark, and every failure waiting is recovered. mid: members in the human's own turn now; theirs waits
+        for its end (human_done). In a running relay or before it runs, Resume is Try again (retry)."""
         st = self.state
         if st.life != 'paused':
-            return []
+            return self.retry(now, mid)
+        number = (st.pause or {}).get('number')
         st.life, st.pause = 'running', None
         for message in st.messages.values():
             if message.kind == 'checkpoint' and message.state == 'queued':
                 message.state = 'dropped'
+        comeback.clocks(st, now)
         for role in self.topo.order:
-            held = requests.held(st, role)
-            if held:
-                st.prefaces.setdefault(role, []).append(notes.resumed(held))
-        return [Effect('resumed', None)]
+            if requests.held(st, role):
+                comeback.remark(st, role, number)
+        queued, waits, _ = comeback.recover_all(self, now, mid)
+        return [Effect('resumed', None, comeback.said('resumed', queued, waits))]
+
+    def retry(self, now, mid=()):
+        """Try again: each failure waiting is recovered, and before the relay runs a member whose brief was lost gets
+        its setup text once more. Only the incidents of what it recovered start their clocks again; no other hold
+        lifts. Nothing to do: no effect."""
+        st = self.state
+        if st.life not in ('running', 'setup') or not (st.failures or comeback.lost_briefs(st, self.topo)):
+            return []
+        queued, waits, items = comeback.recover_all(self, now, mid)
+        comeback.clocks(st, now, items)
+        return [Effect('retried', None, comeback.said('retried', queued, waits))]
+
+    def held_lifted(self, now):
+        """The runtime's own hold (a reopened Workspace) ended: the clocks start again as after a pause."""
+        comeback.clocks(self.state, now)
+        return []
 
     def finish(self, now):
         """The human's End: it never lets the PC power off."""
@@ -272,4 +293,5 @@ class Relay(Moves):
                 'questions': [{'id': q.id, 'by': q.role, 'text': q.text, 'blocking': q.blocking}
                               for q in st.questions.values() if q.state == 'open'],
                 'drafts': len(self.drafts()), 'brief_paused': sorted(st.brief_paused),
-                'resumable': st.life == 'paused' or bool(st.brief_paused and st.life != 'stopped')}
+                'resumable': st.life == 'paused' or bool(st.brief_paused and st.life != 'stopped'),
+                'retry': comeback.waiting(st, self.topo)}

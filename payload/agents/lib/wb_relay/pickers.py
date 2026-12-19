@@ -182,6 +182,8 @@ def controls(pane_id, directory):
         rows = [('resume', 'Resume the relay' + (f' ({waiting} waiting message{"s" if waiting != 1 else ""} go out)'
                                                  if waiting else ''))] if resumable else \
                [('pause', 'Pause the relay (talk to either agent privately)')] if mode in ('running', 'waiting') else []
+        if status.get('retry') and not resumable and mode != 'stopped':   # beside Pause (relay-comes-back-v4-0-9)
+            rows += [('resume', 'Try again: ' + ', '.join(status['retry']))]
         rows += [row for row in policy_for(config).control_rows(status)  # The shape's own: answer its question, Skip.
                  if not (mode == 'stopped' and row[0] == 'answer')]   # never an answer after the relay ended
         rows += [('read', 'Read the pair conversation in Text Editor')]

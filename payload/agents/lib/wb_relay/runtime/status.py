@@ -31,7 +31,8 @@ class Status:
             timers[timer.role] = min(timer.due, timers.get(timer.role, timer.due))
         shown.update(shape=self.shape, protocol=4, order=list(self.order), life=st.life, end_reason=st.end_reason,
                      holds=view['holds'], open=view['open'], questions=questions, question=(questions or [None])[0],
-                     paused=st.pause, check_ins=timers, drafts=view['drafts'],
+                     paused=st.pause, check_ins=timers, drafts=view['drafts'], retry=view['retry'],
+                     waiting_for=self.waiting_for(),
                      resumable=bool(view['resumable'] or (self.rec.get('held') and st.life != 'stopped')),
                      phase={'setup': 'setup', 'stopped': 'done'}.get(st.life, 'running'),
                      owes=next((role for role in self.order if view['holds'].get(role)), None),
@@ -79,6 +80,11 @@ class Status:
             lines.append(f"Paused by the human ({pause.get('reason')})" + (
                 '; checkpoints still to come from the ' + ', '.join(missing) + '.' if missing
                 else '; every checkpoint is in. Resume to carry on.'))
+        for role, reason in (status.get('waiting_for') or {}).items():
+            lines.append(f'Waiting for the {role}: {reason}.')
+        if status.get('retry'):
+            lines.append('A turn stopped on an error waiting cannot cure: Try again for the ' + ', '.join(status['retry'])
+                         + ' once its cause is fixed.')
         if status.get('drafts'):
             count = status['drafts']
             lines.append(f"{count} held repl{'ies' if count != 1 else 'y'} wait to be resent or dropped.")

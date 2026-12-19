@@ -15,7 +15,7 @@ from ..legacy.four_common import FOUR_FAREWELL
 from ..legacy.view import RelayView
 from ..protocol import controls as reference, notes as protocol_notes, topology
 from ..protocol.policy import Relay as Protocol
-from ..protocol.types import ProtocolError
+from ..protocol.types import Effect, ProtocolError
 from ..system import HOME, Late, conversation
 from . import protocol_api as api, strip
 from .delivery import Deliveries
@@ -72,6 +72,7 @@ class Route4(Inbox, Deliveries, Timers, Status, RelayView):
         self.reconciled = False
         self.next_tick, self.watched = 0.0, 0.0
         self.busy_seen, self.esc, self.idle_since, self.frozen, self.up = {}, {}, {}, {}, set()
+        self.busy_since, self.busy_said = {}, set()   # a brief waiting behind a busy pane (Deliveries.brief_waits)
 
     # --- the journal -------------------------------------------------------------------------------------------------
     def reload(self):
@@ -278,6 +279,10 @@ class Route4(Inbox, Deliveries, Timers, Status, RelayView):
             if self.status['mode'] in ('paused', 'waiting') or self.rec['held'] or self.v4.state.life == 'paused':
                 self.relay.event_id = key
                 self.relay.resume()
+            elif self.v4.status()['retry']:
+                # Try again in a running relay (or before it runs): only the members it names; no hold lifts and no
+                # unpause is announced (decision: relay-comes-back-v4-0-9).
+                self.apply(key, 'retry', None, dict(data), lambda: self.v4.retry(now, self.mid_human()))
         elif command == 'stop':
             self.apply(key, 'stop', None, dict(data), lambda: self.v4.finish(now))
             self.status.update(mode='stopped', reason='by you')
@@ -297,21 +302,39 @@ class Route4(Inbox, Deliveries, Timers, Status, RelayView):
         return []
 
     def resumed(self):
-        """Resume: what the reopen or the human's pause held goes out again, and a member whose brief was paused gets it
-        once more (the human has looked at its pane). True when the strip already said so."""
+        """Resume: what the reopen or the human's pause held goes out again, a member whose brief was paused gets it
+        once more (the human has looked at its pane), and every failure waiting is recovered (protocol comeback). The
+        strip says what it queued; True, so the runtime's bare "Resumed." never shows for a version 4 relay."""
         st = self.v4.state
-        if not self.rec['held'] and st.life != 'paused' and not st.brief_paused:
+        if not self.rec['held'] and st.life != 'paused' and not st.brief_paused and not self.v4.status()['retry']:
             return False
-        now = time.time()
+        now, mid = time.time(), self.mid_human()
 
         def change():
-            self.rec['held'] = ''
-            out = []
-            for role in sorted(self.v4.state.brief_paused):
+            held, self.rec['held'] = self.rec['held'], ''
+            out, briefed = [], sorted(self.v4.state.brief_paused)
+            for role in briefed:
                 out += api.brief_again(self.v4, role, now, human=True)
-            return out + (self.v4.resume(now) if self.v4.state.life == 'paused' else [])
-        outcome, _ = self.apply(self.event_key(), 'resume', None, {}, change)
-        return any(effect['what'] == 'resumed' for effect in outcome)
+            if self.v4.state.life == 'paused':
+                return out + self.v4.resume(now, mid)
+            if held:
+                out += self.v4.held_lifted(now)   # the reopen's hold: a real unpause, so the clocks start again
+            found = self.v4.retry(now, mid)
+            if found:
+                return out + [Effect('resumed', None, found[0].detail)]
+            return out + [Effect('resumed', None, 'brief queued again for the ' + ', '.join(briefed) if briefed
+                                 else 'no messages queued')]
+        self.apply(self.event_key(), 'resume', None, {}, change)
+        st = self.v4.state
+        if st.shutdown is not None and st.life != 'stopped' and not any(i.state == 'open' for i in st.items.values()):
+            # No open item: no ladder and no idle reminder will end this relay, and the PC waits for it.
+            self.say('The relay holds the PC shutdown up', 'shutdown',
+                     detail='nothing is open, so nothing ends it by itself: Try again once its members are free, or End it')
+        return True
+
+    def mid_human(self):
+        """The members in the human's own turn now: their recovery waits for its end."""
+        return {role for role, turn in self.rec['turns'].items() if turn.get('origin') == 'you'}
 
     # --- a crash restart (the runtime's) ----------------------------------------------------------------------------
     def restarted(self, role, was_working):

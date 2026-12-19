@@ -229,6 +229,8 @@ def main():
                       ('Note for you from the orchestrator', '', '', "The art lead's redraws are in. I picked the warmer palette."),
                       ('The orchestrator asks you a question', 'problem', '', 'Should the reel keep the price card at the end?'),
                       ('Relay → Coder', '', 'note', '(Relay note: your last turn ended without a report. Carry on…)'),
+                      ('Paused', 'paused', 'checkpoint queued for the coder', ''),
+                      ('Resumed', 'done', 'recovery queued for the auditor', ''),
                       ('✓ Finished: the orchestrator ended the relay with PAIR-DONE.', 'done', '', ''),
                       ('The PC shuts down at 05:12', 'shutdown', 'to keep it on: Keep the PC on in the notification, or right-click → Pairing agents → Relay controls', '')]
             sample[9:9] = [('Researcher → Orchestrator', '', 'reply to your request #3', 'Per site is safer; the auditor can check it.'),

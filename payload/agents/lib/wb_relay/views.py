@@ -91,11 +91,11 @@ def colour(text, base, names=True, bold=True, you=True):
     return ''.join(parts)
 
 
-def strip_lines(text, tone='', detail='', message='', columns=None, for_you=False):
+def strip_lines(text, tone='', detail='', message='', columns=None, for_you=False, moment=None):
     """A relay strip line: the clock in blue, what is happening in white (or its tone), then after a dot the
     particulars in grey (times in blue), then a passed-on message in dark grey, its words never coloured. Words
     meant for the human to read (a note, a question: for_you) are white instead."""
-    stamp = time.strftime('%H:%M')
+    stamp = time.strftime('%H:%M', moment) if moment else time.strftime('%H:%M')
     columns = columns or shutil.get_terminal_size().columns
     ordered = ((' '.join(message.split()), True), (detail, False)) if for_you else ((detail, False), (' '.join(message.split()), True))
     parts = [(part, plain) for part, plain in ordered if part]  # Words for the human come first, so they are not cut.
@@ -159,8 +159,9 @@ def plain_title(title):
 LOG_STAMP = re.compile(r'(\d\d:\d\d)(?::\d\d)?  (.*)')
 LOG_FOR_YOU = re.compile(r'Note for you|asks you|cannot go on without you|needs you')
 LOG_TONES = (('problem', re.compile(r'asks you|cannot go on|did not take|stalled|stuck|Parked|problem|failed|crash', re.I)),
-             ('done', re.compile(r'^✓')), ('paused', re.compile(r'^Paused|Paused by')),
+             ('done', re.compile(r'^✓|^Resumed')), ('paused', re.compile(r'^Paused|Paused by')),
              ('shutdown', re.compile(r'shuts? down|PC ')))
+TALK_DATE = re.compile(r'## \d{4}-\d\d-\d\d')
 TALK_HEAD = re.compile(r'### (\d\d:\d\d)(?::\d\d)? · (.*)')
 
 
@@ -181,6 +182,8 @@ def log_row(row):
 def talk_row(row):
     """A conversation.md line in the palette: a heading's clock blue and its agents in their colours, a control
     word's line bold, the words themselves white."""
+    if TALK_DATE.fullmatch(row):
+        return '\n' + paint(row[3:], GREY)   # a new day (decision: relay-comes-back-v4-0-9)
     match = TALK_HEAD.fullmatch(row)
     if match:
         return '\n' + paint(match[1], BLUE) + '  ' + colour(match[2], WHITE)

@@ -14,7 +14,7 @@ A person reads this setup by colour: who said it, when, and whether it needs the
 | Auditor | `ROLE_COLOURS['auditor']` | `#f5c451` gold |
 | Coder | `ROLE_COLOURS['coder']` | `#ffa891` light coral |
 | You, the person at the screen | `ROLE_COLOURS['you']` | `#ff91c8` rose |
-| Finished | `DONE` | `#a6e3a1` green |
+| Finished, and a relay running again (Resumed) | `DONE` | `#a6e3a1` green |
 | Needs you, a problem | `PROBLEM` | `#ff5555` red |
 | Paused, the PC shutdown | `PAUSED` | `#f9e2af` pale amber |
 | Words meant to be read | `READ` | `#ffffff` white |

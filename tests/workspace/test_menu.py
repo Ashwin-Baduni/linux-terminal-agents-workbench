@@ -268,6 +268,25 @@ class Relays(unittest.TestCase):
                     self.assertEqual(any(label.startswith(('Answer the', 'Question for you')) for label in shown), answer,
                                      where)
 
+    def test_try_again_stands_beside_pause_while_a_failed_turn_waits(self):
+        """decision: relay-comes-back-v4-0-9: both rows in a running relay; Resume alone in a paused one."""
+        for shape in ('pair', 'four'):
+            for status, rows in (({'mode': 'running', 'protocol': 4, 'resumable': False, 'retry': ['coder', 'auditor']},
+                                  ['Pause relay', 'Try again: coder, auditor']),
+                                 ({'mode': 'paused', 'protocol': 4, 'resumable': True, 'retry': ['coder']},
+                                  ['Resume relay']),
+                                 ({'mode': 'running', 'protocol': 4, 'resumable': False, 'retry': []}, ['Pause relay'])):
+                relay = {'shape': shape, 'legacy': False, 'number': 2, 'dir': '/x', 'status': status, 'config': {},
+                         'joined': True, 'position': 'bottom', 'notes': False}
+                for path in ('relay', '.'):
+                    shown = labels(menu.build(path, facts(4, kind='relay' if path == '.' else 'agent', relay=relay)))
+                    found = [label for label in shown if label.startswith(('Pause', 'Resume', 'Try again'))]
+                    self.assertEqual(found, rows, (shape, status['mode'], path))
+                    rows_do = [row.do for row in menu.build(path, facts(4, kind='relay' if path == '.' else 'agent',
+                                                                         relay=relay)).rows
+                               if getattr(row, 'label', '').startswith('Try again')]
+                    self.assertTrue(all(do == 'relay/resume' for do in rows_do), rows_do)
+
     def test_closing_a_relay_member_offers_its_controls_first(self):
         m = menu.build('close', EveryPath.SCENARIOS['pair member'])
         self.assertEqual(labels(m)[:2], ['Relay 1 controls', 'Close it anyway'])

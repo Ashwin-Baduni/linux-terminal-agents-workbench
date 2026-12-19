@@ -219,6 +219,8 @@ class State:
     finish: dict = None     # an ending the top asked for that has not happened yet (finish.py)
     reminded: int = 0       # the top's newest work item the idle reminder already answered (finish.remind)
     quiet: float = None     # since when a relay eligible for that reminder has been quiet (not saved past a restart)
+    failures: dict = field(default_factory=dict)  # role -> its failure record (comeback.py); left out while empty
+    resumes: dict = field(default_factory=dict)   # role -> the pause whose resume remark it is owed (comeback.remark)
 
     def next(self, counter):
         self.counters[counter] += 1

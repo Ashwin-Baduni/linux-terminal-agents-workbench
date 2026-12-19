@@ -145,6 +145,15 @@ def resumable(status):
     return bool(status.get('resumable', status.get('mode') in ('paused', 'waiting')))
 
 
+def retry_rows(status):
+    """Try again, beside Pause, while a turn that stopped on an error waits for it (its members in the label); Resume
+    already does it in a paused relay. The same control as Resume (decision: relay-comes-back-v4-0-9)."""
+    members = status.get('retry') or []
+    if not members or resumable(status) or status.get('mode') == 'stopped':
+        return []
+    return [Row('Try again: ' + ', '.join(members), do='relay/resume')]
+
+
 def relay_master(facts):
     """Right-click on a relay strip: only relay things, all in this one list: a question or
     notes for you when there are some (with how many), Pause or Resume, Position, Relay log, Conversation, the PC row
@@ -164,6 +173,7 @@ def relay_master(facts):
         rows.append(Row('Resume relay', do='relay/resume'))
     elif mode in ('running', 'waiting'):
         rows.append(Row('Pause relay', do='relay/pause'))
+    rows += retry_rows(status)
     rows += [Row('Position', go='relay/strip'), Row('Relay log', do='relay/read/log'),
              Row('Conversation', do='relay/read/conversation'), SEP, pc_row(facts), SEP]
     if mode == 'stopped':
@@ -342,6 +352,7 @@ def relay_menu(path, rest, facts):
             rows.append(Row('Resume relay', do='relay/resume'))
         elif mode in ('running', 'waiting'):
             rows.append(Row('Pause relay', do='relay/pause'))
+        rows += retry_rows(status)
         if question_text(status) and mode != 'stopped':
             rows.append(Row(f"Answer the {question_from(relay)[0]}'s question", do='relay/answer'))
         # Skip only for a pair's outstanding coder report (Codex's review: four agents have no rounds to skip).

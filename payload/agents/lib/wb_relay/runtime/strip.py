@@ -74,8 +74,13 @@ def line(effect):
         return f'The {role} is told about a loop', 'problem', '', detail[:300], False, None
     if what == 'paused':
         return 'Paused', 'paused', detail, '', False, None
-    if what == 'resumed':
-        return 'Resumed.', '', '', '', False, None
+    if what == 'resumed':   # green: running again (decision: relay-comes-back-v4-0-9)
+        return 'Resumed', 'done', detail, '', False, None
+    if what == 'retried':
+        return 'Trying again', '', detail, '', False, None
+    if what == 'failed':
+        return (f'The {role} needs you', 'problem', detail[:300], '', True,
+                (f'Agent relay — the {role} needs you', detail[:300]))
     if what == 'answer':
         return f'Your answer goes to the {role}.', '', '', '', False, None
     if what == 'refused':

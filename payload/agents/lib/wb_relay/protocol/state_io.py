@@ -48,7 +48,7 @@ def dump(state):
     for field in fields(State):
         value = getattr(state, field.name)
         if (field.name == 'rules' and value == 1) or (field.name in ('finish', 'quiet') and value is None) \
-                or (field.name == 'reminded' and value == 0):
+                or (field.name == 'reminded' and value == 0) or (field.name in ('failures', 'resumes') and not value):
             continue   # as data from before they existed: a revision 1 relay dumps as it always did
         if field.name in records:
             data[field.name] = [_plain(asdict(r)) for _, r in sorted(value.items(), key=lambda kv: _order(kv[0]))]
@@ -57,6 +57,8 @@ def dump(state):
         elif field.name in PAIRED:
             data[field.name] = [[list(k), _plain(asdict(v) if field.name == 'timers' else v)]
                                 for k, v in sorted(value.items(), key=lambda kv: _order(kv[0]))]
+        elif field.name == 'failures':
+            data[field.name] = {role: _plain(value[role]) for role in sorted(value)}
         elif field.name == 'told':
             data[field.name] = [list(t) for t in sorted(value, key=_order)]
         elif field.name == 'loops':

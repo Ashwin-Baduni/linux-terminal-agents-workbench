@@ -51,6 +51,9 @@ def stop(st, reason, now, text='', role=None):
     left = notes.left_open(st)
     if left:
         st.notes.append((now, 'relay', 'left open', left))
+    for failed, failure in sorted(st.failures.items()):   # never recovered (comeback.py): the human hears of it
+        st.notes.append((now, failed, 'left open', notes.failed_left(failed, failure)))
+    st.failures.clear()
     if reason == 'stuck':
         for q in sorted(st.questions.values(), key=lambda q: q.id):
             if q.blocking and q.state in ('open', 'expired'):
@@ -117,6 +120,9 @@ def dispatch(st, topo, role, now, big, folder):
             holds = tuple(i.number for i in requests.held(st, role))
             text += f'\n\n(You hold: {", ".join(f"#{n}" for n in holds) or "nothing"}.)'
     else:
+        from .comeback import rendered   # here: comeback reaches this module
+        again = rendered(st, role)
+        prefaces += (again,) if again else ()
         if prefaces:
             text += '\n\n' + '\n'.join(f'(Relay: {p})' for p in prefaces)
         if role in st.remind:
@@ -206,6 +212,8 @@ def started(st, delivery, now):
             incident.received += 1
     if delivery.prefaces:
         st.prefaces[delivery.to] = [p for p in st.prefaces.get(delivery.to, []) if p not in delivery.prefaces]
+        if any(p.startswith(notes.RESUMED) for p in delivery.prefaces):
+            st.resumes.pop(delivery.to, None)   # its one resume remark reached it (comeback.remark)
     if delivery.reminder:
         st.remind.discard(delivery.to)
 

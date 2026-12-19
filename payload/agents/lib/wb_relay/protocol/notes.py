@@ -271,5 +271,14 @@ def checkpoint(reason):
             'write a short checkpoint as plain text: what is done, what is running or stopped, how to resume.')
 
 
+RESUMED = 'The human lifted the pause: the relay runs again.'
+
+
 def resumed(held):
-    return 'The human lifted the pause: the relay runs again. You hold: ' + ', '.join(label(i) for i in held) + '.'
+    return RESUMED + ' You hold: ' + ', '.join(label(i) for i in held) + '.'
+
+
+def failed_left(role, failure):
+    """A failure nobody recovered before the relay stopped, for the human's notes (mail.stop)."""
+    on = f" on #{failure['item']}" if failure.get('item') else ''
+    return f"The {role}'s turn{on} stopped on an error ({failure.get('error')}) and was never tried again."

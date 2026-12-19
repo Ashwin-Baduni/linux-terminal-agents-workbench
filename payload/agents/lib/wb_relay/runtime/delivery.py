@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 import uuid
 
-from .. import system
+from .. import panes, system
 from ..legacy.settings import LONG
 from ..panes import SHELLS
 from ..system import AgentGone, Late, conversation
@@ -26,10 +26,14 @@ from ..protocol import mail
 from . import protocol_api as api, turns
 
 binary = Late(system, 'binary')
+on_screen_question = Late(panes, 'on_screen_question')
 run = Late(system, 'run')
 screen_busy = Late(system, 'screen_busy')
 time = Late(system, 'time')
 tmux = Late(system, 'tmux')
+
+
+BUSY_NOTICE = 20   # seconds a brief waits behind a busy pane before the strip says so
 
 
 class Deliveries:
@@ -47,13 +51,58 @@ class Deliveries:
 
     def deliver(self):
         if self.rec['held'] or self.status['mode'] == 'stopped' or self.v4.state.life == 'stopped':
+            self.busy_since.clear()   # a hold is no waiting: the busy notice counts real waiting only
             return
         for role in self.order:
-            waiting = any(m.to == role and m.state == 'queued' for m in self.v4.state.messages.values())
-            if waiting and self.free(role):
+            waiting = [m for m in self.v4.state.messages.values() if m.to == role and m.state == 'queued']
+            brief = any(m.kind == 'brief' for m in waiting)
+            if waiting and self.free(role) and not (brief and on_screen_question(self.relay.panes[role])):
+                self.busy_since.pop(role, None)
                 self.deliver_to(role)
                 if self.status['mode'] == 'stopped':
                     return
+            elif brief and self.v4.state.life == 'setup':
+                self.brief_waits(role)
+            else:
+                self.busy_since.pop(role, None)
+
+    def brief_waits(self, role):
+        """A member's brief waits because its pane is busy (a turn of its own, a question on screen): after BUSY_NOTICE
+        seconds of real waiting the strip says so, once, and the status keeps the reason (decision:
+        relay-comes-back-v4-0-9). A member still launching or restarting is not busy; its reason is its own."""
+        if self.side.get(role) in ('starting', 'gone') or role in self.relay.restarting \
+                or self.in_flight_attempt(role) is not None or mail.in_flight(self.v4.state, role):
+            self.busy_since.pop(role, None)
+            return
+        now = time.monotonic()
+        since = self.busy_since.setdefault(role, now)
+        if now - since >= BUSY_NOTICE and role not in self.busy_said:
+            self.busy_said.add(role)
+            self.say(f'Waiting for the {role}', detail='pane looks busy. Let it finish or ask it to stop at a safe '
+                     'point. Its brief is waiting.')
+
+    def waiting_for(self):
+        """Before the relay runs: why each member that has not said READY is waited for (the status and the menus)."""
+        st = self.v4.state
+        if st.life != 'setup':
+            return {}
+        reasons = {}
+        for role in self.order:
+            if role in st.ready:
+                continue
+            if role in st.brief_paused:
+                reasons[role] = 'the brief paused'
+            elif (st.failures.get(role) or {}).get('for') == 'brief':
+                reasons[role] = 'the start failed'
+            elif self.side.get(role) == 'starting':
+                reasons[role] = 'launching'
+            elif mail.in_flight(st, role) or self.in_flight_attempt(role) is not None:
+                reasons[role] = 'brief sent, READY awaited'
+            elif role in self.busy_since:
+                reasons[role] = 'busy before the brief was sent'
+            else:
+                reasons[role] = 'brief waiting'
+        return reasons
 
     def typed_text(self, delivery, brief):
         """What is typed for a delivery: its text; a brief that lacks the member's session token gets it (a joined

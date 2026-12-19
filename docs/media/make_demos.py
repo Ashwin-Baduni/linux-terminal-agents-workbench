@@ -346,10 +346,10 @@ def relay_svg():
                 'on for every pair; a 15-minute warning first, which you can cancel'),
          flag='⏻ PC off when done')
     step(3.0, {'orchestrator': 'Finished', 'researcher': 'Finished', 'auditor': 'Finished', 'coder': 'Working'},
-         said('22:40', 'Paused by you', AMBER, 'checkpoint asked from the coder'),
+         said('22:40', 'Paused', AMBER, 'checkpoint queued for the coder'),
          relay_state='Paused', flag='⏻ PC off when done')
     step(2.4, {'orchestrator': 'Finished', 'researcher': 'Finished', 'auditor': 'Finished', 'coder': 'Working'},
-         said('22:52', 'Resumed.'), flag='⏻ PC off when done')
+         said('22:52', 'Resumed', GREEN, 'no messages queued'), flag='⏻ PC off when done')
     step(2.6, {'orchestrator': 'Working', 'researcher': 'Finished', 'auditor': 'Finished', 'coder': 'Finished'},
          passed('02:10', 'Auditor', 'Orchestrator', 'result of plan #14', '2,060',
                 'All three steps pass review; both exports match the reports page.'), flag='⏻ PC off when done')

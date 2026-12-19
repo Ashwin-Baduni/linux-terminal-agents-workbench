@@ -161,9 +161,48 @@ def heartbeat(directory, role):
     (Path(directory) / f'heartbeat-{role}').touch()
 
 
+DATE_LINES = {'log': re.compile(r'^── (\d{4}-\d\d-\d\d) ──$', re.M), 'talk': re.compile(r'^## (\d{4}-\d\d-\d\d)$', re.M)}
+DATE_TAIL = 1 << 20   # how far back a file is read for its last date line
+_days = {}            # path -> (its last date, its size then): read again when another writer changed the file
+
+
+def date_line(path, kind, moment):
+    """The date line to write before an entry at moment (a struct_time) into path, or '' (decision:
+    relay-comes-back-v4-0-9): one for a relay's first entry and whenever the day changed since the file's last date line.
+    Entries already in a file without dates keep none; none is invented for them. kind: 'log' (relay.log, relay.ansi and
+    the strip) or 'talk' (conversation.md)."""
+    path, day = Path(path), time.strftime('%Y-%m-%d', moment)
+    try:
+        size = path.stat().st_size
+    except OSError:
+        size = 0
+    last, known = _days.get(str(path), (None, -1))
+    if known != size:
+        last = None
+        if size:
+            with path.open('rb') as file:
+                file.seek(max(0, size - DATE_TAIL))
+                found = DATE_LINES[kind].findall(file.read().decode('utf-8', 'replace'))
+            last = found[-1] if found else None
+    _days[str(path)] = (day, size)
+    if last == day:
+        return ''
+    return f'── {day} ──' if kind == 'log' else f'## {day}'
+
+
+def dated(path, kind, moment, text):
+    """Append text to path, after its date line when one is due (date_line); the size is remembered after the write."""
+    line = date_line(path, kind, moment)
+    with Path(path).open('a') as file:
+        file.write((line + '\n\n' if line and kind == 'talk' else line + '\n' if line else '') + text)
+    _days[str(path)] = (time.strftime('%Y-%m-%d', moment), Path(path).stat().st_size)
+    return line
+
+
 def conversation(directory, heading, text):
-    with (Path(directory) / 'conversation.md').open('a') as file:
-        file.write('### ' + time.strftime('%H:%M:%S') + ' · ' + heading + '\n\n' + text.strip() + '\n\n')
+    moment = time.localtime(time.time())
+    dated(Path(directory) / 'conversation.md', 'talk', moment,
+          '### ' + time.strftime('%H:%M:%S', moment) + ' · ' + heading + '\n\n' + text.strip() + '\n\n')
 
 
 def memory_available():

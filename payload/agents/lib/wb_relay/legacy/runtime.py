@@ -18,7 +18,7 @@ from .. import system
 from ..dispatch import policy_for, setup_text
 from ..panes import PANE_FIELDS, SHELLS, busy, release
 from ..shutdown import job_ids, job_line, running_chains
-from ..system import AgentGone, BIN, HOME, Late, SEP, STATE, atomic_json, binary, clean, conversation, read_json, screen_error
+from ..system import AgentGone, BIN, HOME, Late, SEP, STATE, atomic_json, binary, clean, conversation, dated, read_json, screen_error
 from ..views import AMBER, BLUE, GREY, TIMES, WHITE, colour, paint, relay_label, strip_lines
 from .grammar import AUTOMATIC, RELAYED, clock, error_name, failure_kind, header, human_prompt_place, minutes, question_line, retry_wait, signature, transcript_origin, words
 from .pair_text import AWAY_NOTE, BACK_NOTE, FAREWELL_JOBS, FOREIGN_NOTE, FOREIGN_WORDS, REFUSED_DETAIL, REFUSED_EVENT, REFUSED_LINE, REFUSED_OTHER, REFUSED_WORDS, RULES
@@ -141,13 +141,17 @@ class Relay:
 
     # display and bookkeeping
     def say(self, text, tone='', detail='', message='', for_you=False):
-        for row in strip_lines(text, tone, detail, message, for_you=for_you):
-            print(row, flush=True)
+        moment = time.localtime(time.time())   # read once: the date line and the clock agree
         parts = [part for part in (detail, ' '.join(message.split())) if part]
-        with (self.dir / 'relay.log').open('a') as file:
-            file.write(time.strftime('%H:%M:%S') + '  ' + text + ''.join(' · ' + part for part in parts) + '\n')
+        day = dated(self.dir / 'relay.log', 'log', moment,
+                    time.strftime('%H:%M:%S', moment) + '  ' + text + ''.join(' · ' + part for part in parts) + '\n')
+        if day:   # a new day (decision: relay-comes-back-v4-0-9): grey on the strip and in the coloured copy
+            print(paint(day, GREY), flush=True)
+        for row in strip_lines(text, tone, detail, message, for_you=for_you, moment=moment):
+            print(row, flush=True)
         with (self.dir / 'relay.ansi').open('a') as file:  # The same line in its colours: `agent-pair view … log`.
-            file.write(strip_lines(text, tone, detail, message, columns=10 ** 6, for_you=for_you)[0] + '\n')
+            file.write((paint(day, GREY) + '\n' if day else '')
+                       + strip_lines(text, tone, detail, message, columns=10 ** 6, for_you=for_you, moment=moment)[0] + '\n')
 
     def save(self):
         self.status['held'] = sum(len(q) for q in self.queue.values()) if self.status['mode'] != 'running' else 0

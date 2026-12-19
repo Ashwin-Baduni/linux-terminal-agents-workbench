@@ -113,19 +113,27 @@ def uncertain(st, topo, delivery, now):
 
 def interrupted(st, topo, role, delivery, now, error, retry_at):
     """The agent's turn stopped on an API error. A retry is cover until it is due; then the agent is asked to carry on
-    with the item that turn was about."""
+    with the item that turn was about. With no retry (an error waiting cannot cure, or the waits ran out), and for any
+    turn its brief started before the relay runs, the failure is remembered (comeback.py) until Resume, Try again or
+    the human's own turn with the member recovers it."""
     item = mail.bound(st, delivery) if delivery else None
     if delivery:
         delivery.state = 'interrupted'
         for message in mail.messages(st, delivery):
             message.state = 'interrupted'
     on = f' on {notes.label(item)}' if item else ''
-    if retry_at is None:
-        return [Effect('alert', role, f"the {role}'s turn{on} stopped on an error ({error}) that waiting cannot cure",
-                       item=item.number if item else None, tone='problem')]
-    st.timers[(role, 'retry')] = Timer(role, item.number if item else 0, retry_at, error, kind='retry')
+    number = item.number if item else None
+    if retry_at is None or st.life == 'setup':
+        from .comeback import record   # here: comeback reaches this module
+        record(st, role, delivery, item, error, now)
+        if st.life == 'setup':
+            return [Effect('failed', role, f'its turn with the relay brief stopped on an error ({error}) · fix the '
+                           'cause, then Resume, or talk to it in its pane', tone='problem')]
+        return [Effect('failed', role, f'its turn{on} stopped on an error ({error}) that waiting cannot cure · fix '
+                       'the cause, then Try again, or talk to it in its pane', item=number, tone='problem')]
+    st.timers[(role, 'retry')] = Timer(role, number or 0, retry_at, error, kind='retry')
     return [Effect('error', role, f"the {role}'s turn{on} stopped on an error ({error}); it is tried again later",
-                   item=item.number if item else None, tone='problem')]
+                   item=number, tone='problem')]
 
 
 def taken_over(st, topo, role, now, why):
@@ -155,21 +163,12 @@ def interrupt(st, topo, delivery, now, why):
 
 
 def human_done(st, topo, role, now):
-    """The human's own turn with this agent is over: a retry no longer waits, and each interrupted item it holds is
-    raised with it by number."""
-    retry = st.timers.pop((role, 'retry'), None)
-    out = []
-    for delivery in sorted(st.deliveries.values(), key=lambda d: d.id):
-        item = mail.bound(st, delivery)
-        if delivery.to == role and delivery.state == 'interrupted' and item and item.state == 'open' \
-                and ('reconcile', delivery.id) not in st.told:
-            st.told.add(('reconcile', delivery.id))
-            why = delivery.why or (f'an error: {retry.reason}' if retry else 'an error')
-            # It rides on the next message to the agent; alone, it waits a quiet minute (the human may still be there).
-            mail.queue(st, role, 'relay', 'reconcile', notes.reconcile(item, why), now, about=item.number,
-                       not_before=now + QUIET)
-            out.append(Effect('reconcile', role, f'asked about {notes.label(item)}', item=item.number))
-    return out
+    """The human's own turn with this agent is over: a retry no longer waits, its failure record is used up, and each
+    interrupted item is raised by number: with its holder as still its own, with a lead as a fresh escalation about
+    the holder (comeback.recover, the rule Resume shares). Alone, the note waits a quiet minute (the human may still be
+    there)."""
+    from .comeback import recover   # here: comeback reaches this module
+    return recover(st, topo, role, now, not_before=now + QUIET)[0]
 
 
 # --- time ---------------------------------------------------------------------------------------------------------------------
