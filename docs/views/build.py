@@ -1038,7 +1038,12 @@ def sandbox_stand_ins(stage):
         'clock-shim.py': CLOCK_SHIM, 'watch.py': WATCH_STAND_IN}
     for name, text in files.items():
         (fx / name).write_text(text)
-    stage.env.update(AGENT_BUDGET_PSI=str(fx / 'pressure'), AGENT_BUDGET_HOME=str(stage.scratch / 'budget'))
+    # agent-budget reads the pool from the control-group tree and the service manager: an empty fixture tree, so the
+    # Agent jobs picture never shows this machine's own pool (decision: jobs-in-a-measured-pool).
+    (fx / 'cgroup').mkdir()
+    stage.env.update(AGENT_BUDGET_PSI=str(fx / 'pressure'), AGENT_BUDGET_HOME=str(stage.scratch / 'budget'),
+                     AGENT_BUDGET_CGROUP_ROOT=str(fx / 'cgroup'), AGENT_BUDGET_SYSTEMD_RUN='false',
+                     AGENT_BUDGET_SYSTEMCTL='false')
     home = str(stage.home)
     q = shlex.quote
     machine = ' '.join([
@@ -1073,7 +1078,7 @@ def sandbox_stand_ins(stage):
         script.chmod(0o755)
     gpu = stage.bin / 'nvidia-smi'
     gpu.write_text('#!/bin/sh\n# A views-deck stand-in: a sample GPU, never the machine\'s own.\ncase "$1" in\n'
-                   '  --query-compute-apps*) ;;\n  --query-gpu*) echo "1210, 24576" ;;\n'
+                   '  --query-compute-apps*) ;;\n  --query-gpu*) echo "0, 24576, 1210, 23366" ;;\n'
                    '  *) printf "%s\\n" "Sample GPU (a stand-in for nvidia-smi)" "" "  GPU  Name          Memory-Usage" '
                    '"    0  Sample GPU    1210MiB / 24576MiB" "" "  No running processes found" ;;\nesac\n')
     gpu.chmod(0o755)
@@ -3643,7 +3648,7 @@ INPUT_GROUPS = {
               'payload/agents/v3/*.py', 'tests/relay/legacy_golden/golden_render.py',
               'tests/relay/conformance/conformance_engines.py', 'tests/relay/runtime/runtime_harness.py'],
     'arch': ['docs/views/arch/*.json'],
-    'tabs': ['payload/agents/bin/agent-budget'],
+    'tabs': ['payload/agents/bin/agent-budget', 'payload/agents/systemd/agentjobs.slice'],
     'clipboard': ['payload/clipboard/clipboard-list@linux-terminal-agents-workbench/extension.js',
                   'payload/clipboard/clipboard-list@linux-terminal-agents-workbench/stylesheet.css'],
     'memory': ['templates/memory/**/*', 'manifests/files.toml', 'manifests/components.toml', 'installer/*.py'],

@@ -26,15 +26,27 @@ FAKE.write_text("""#!/bin/sh
 echo x >> "$FAKE_COUNT"
 case "$1" in
   --query-compute-apps*) cat "$FAKE_APPS" ;;
-  --query-gpu*) echo "600, 24576" ;;
+  --query-gpu*) echo "0, 24576, 600, 23976" ;;
 esac
 """)
 FAKE.chmod(0o755)
+# The booking sums below need room on the host too: what is really free is a fixture (decision: jobs-in-a-measured-pool).
+MEMINFO = WORK / "meminfo"
+MEMINFO.write_text("MemTotal: 67108864 kB\nMemAvailable: 62914560 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n")
+# No pool here: a systemd-run that refuses, so every job runs the old way after one line (the pool has its own suite).
+BLOCKED = WORK / "systemd-run"
+BLOCKED.write_text("#!/bin/sh\necho x >> \"$FAKE_COUNT.sdrun\"\nexit 1\n")
+BLOCKED.chmod(0o755)
+SLICE = WORK / "agentjobs.slice"
+SLICE.write_text("[Slice]\n")
+(WORK / "cgroup").mkdir()
 GOOD_PSI = "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
 PSI.write_text(GOOD_PSI)
 APPS.write_text("")
 ENV = dict(os.environ, AGENT_BUDGET_HOME=str(WORK), AGENT_BUDGET_NVSMI=str(FAKE), AGENT_BUDGET_PSI=str(PSI),
-           AGENT_BUDGET_IGNORE=str(WORK / "no-ignore"), FAKE_APPS=str(APPS), FAKE_COUNT=str(COUNT))
+           AGENT_BUDGET_IGNORE=str(WORK / "no-ignore"), FAKE_APPS=str(APPS), FAKE_COUNT=str(COUNT),
+           AGENT_BUDGET_MEMINFO=str(MEMINFO), AGENT_BUDGET_SYSTEMD_RUN=str(BLOCKED), AGENT_BUDGET_SLICE_FILE=str(SLICE),
+           AGENT_BUDGET_CGROUP_ROOT=str(WORK / "cgroup"), AGENT_BUDGET_SYSTEMCTL="false")
 results, procs = [], []
 
 

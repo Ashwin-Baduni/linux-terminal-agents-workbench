@@ -10,11 +10,10 @@ import tempfile
 
 from . import generation, memory_rules, merges
 from .fsops import State, Unsafe, relative, sha
-from .transaction import journals
+from .transaction import UNIT_FOLDER, journals, passive_unit  # noqa: F401 (UNIT_FOLDER: engine imports it here)
 
 PRIVATE = ('claude-settings', 'codex-config')   # new agent settings files are private (0600)
 MEMORY_ROOT = memory_rules.ROOT
-UNIT_FOLDER = '.config/systemd/user/'
 # Where an administrator masks a user unit for everyone; a file in ~/.config/systemd/user would override it.
 SYSTEM_UNIT_DIRS = (Path('/etc/systemd/user'), Path('/run/systemd/user'))
 

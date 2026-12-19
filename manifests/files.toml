@@ -386,6 +386,12 @@ source = "payload/agents/bin/agent-budget"
 target = ".local/bin/agent-budget"
 mode = "755"
 
+# The pool agent-budget places each job in: a passive slice, never in a component's units (decision: jobs-in-a-measured-pool).
+[[file]]
+component = "agents"
+source = "payload/agents/systemd/agentjobs.slice"
+target = ".config/systemd/user/agentjobs.slice"
+
 [[file]]
 component = "agents"
 source = "payload/agents/v3/words.py"

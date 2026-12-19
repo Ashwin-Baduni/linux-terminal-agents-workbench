@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import stat
+import subprocess
 
 from . import generation, memory_rules
 from .fsops import Home, State, Unsafe, sha
@@ -134,6 +135,11 @@ class Transaction:
                 self._save()
                 if after_step:
                     after_step(number, step)
+            # A passive unit file (a slice) is never enabled or started: systemd only rereads it. Without a desktop
+            # session (a staging folder, --no-activate) nothing is asked of systemd.
+            if self.desktop is not None and any(step['type'] == 'path' and passive_unit(step['path'])
+                                                for step in self.journal['steps']):
+                self.desktop.reload()
         except BaseException as error:
             self.journal['error'] = f'{type(error).__name__}: {error}'
             recovery = {}
@@ -178,6 +184,13 @@ def _blob(home, step):
 
 
 RUNNING = ('active', 'activating', 'reloading')
+UNIT_FOLDER = '.config/systemd/user/'
+
+
+def passive_unit(path):
+    """A unit file the installer only places and announces to systemd with a reload: a slice, which jobs start in
+    themselves and which must never be stopped or restarted under them (decision: jobs-in-a-measured-pool)."""
+    return str(path).startswith(UNIT_FOLDER) and str(path).endswith('.slice')
 
 
 @dataclass
@@ -477,6 +490,14 @@ def restore(home, journal, desktop, automatic=False, keep_changed=False, progres
         desktop.set_value(step['schema'], step['key'], step['before'])
         plan.restored.append(f'{step["schema"]} {step["key"]}')
         progress and progress(plan.restored[-1])
+    if not plan.units and desktop is not None and any(passive_unit(item[2:]) for item in plan.restored
+                                                      if item.startswith('~/')):
+        try:                                      # a restored slice file: systemd rereads it, nothing is restarted
+            desktop.reload(force=True)
+        except (OSError, subprocess.CalledProcessError) as error:
+            message = ('systemd was not told to reread the restored slice file (' + str(error) + '); run: '
+                       'systemctl --user daemon-reload')
+            (plan.problems if automatic else plan.left).append(message)
     if plan.units:
         desktop.reload(force=True)                # read the restored unit files
         for action in plan.units:

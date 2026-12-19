@@ -82,6 +82,12 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 |---|---|---|
 | [wrapped-path-open](wrapped-path-open.md) | Right-click Open joins a path the pane wrapped, works the file out once when the menu opens, and opens that file; a local `file://` address opens the one file it names, or nothing. | accepted |
 
+### Agent jobs
+
+| Record | Decision | Status |
+|---|---|---|
+| [jobs-in-a-measured-pool](jobs-in-a-measured-pool.md) | `agent-budget run` starts each job once, in a scope of its own in a passive pool slice that measures and sets no limit; admission also counts what is really free; the ceiling waits for evidence from real jobs. | accepted |
+
 ### Testing
 
 | Record | Decision | Status |

@@ -7,7 +7,7 @@ The workbench has a sanitized source tree, a working installer and rollback, doc
 - Ghostty with JetBrains Mono at 10 pt, a pure black background and the matching shell/tool themes.
 - The tmux workspace, Directory sidebar, a right-click menu that asks one thing per step, saved workspaces that reopen with their agents resumed, and the agent relay for two, three or four agents (orchestrator and coder; orchestrator, researcher and coder; or orchestrator, researcher, auditor and coder).
 - Version 4 of the relay, the default for new relays of both shapes since release v4: one engine and one set of words for the pair and the four (the pair gains `PAIR-NOTHING`, `PAIR-FYI`, `PAIR-ACCEPT`, `PAIR-WAIT`, `PAIR-NOTE`, `PAIR-ASK` and the rest), a journal per relay so a message is never lost or typed twice, and a sealed sandbox for OpenCode members. Keep the old rules for one relay with `--protocol legacy` on `agent-pair start` or `join`, or for every new relay on the PC with `agent-pair protocol legacy` (`agent-pair protocol 4` goes back). A saved relay keeps its rules. See [using the workspace](docs/workspace.md).
-- OpenCode as an optional third pair agent (`--only opencode`), always run in a bubblewrap sandbox and only in folders listed as public, and `agent-budget`, a shared resource budget that agents can start heavy jobs through.
+- OpenCode as an optional third pair agent (`--only opencode`), always run in a bubblewrap sandbox and only in folders listed as public, and `agent-budget`, a shared resource budget that agents can start heavy jobs through. Since v4.1.5 each job runs in a scope of its own in a measuring pool (`agentjobs.slice`, no limit), starts once, is admitted against what is really free, and leaves a private numbers-only record; a ceiling waits for evidence from real jobs.
 - A shared memory for Claude Code and Codex with stable project markers and local snapshots. Folder renames retain the project memory name. It starts with no notes, only generic working rules (one marked block in `MEMORY.md` plus `rules/`), an empty `global/` for notes not tied to a project and `projects/` for those that are, and each relay role's rules under `relay-controls/`. `ai-memory tidy` moves the top-level notes of an older memory into `global/` and fixes every link to them inside the memory. A privacy gate keeps the starter free of personal content, and an existing memory keeps everything outside that one block.
 - [Every text the relay types into an agent](docs/relay-texts.md), word for word, for two, three and four agents. It is generated from the relay's code and checked by a test.
 - [A views deck](docs/views/index.html): every view in one story-deck, captured from the real programs on a private tmux server and a private virtual display, or rendered by the real code (relay texts, the menu tree, the palette). The agents' screens and the Directory are stand-ins, the usage and jobs tabs run on a sample machine (fixtures for every reading and the clock), the clipboard list is rendered from its own stylesheet and functions, and the memory slide shows what an installation leaves; each slide says which. The menus, the dialogs and the relay's tabs answer the pointer and the keys: each dialog is drawn live from the spec the code gave it, beside its photograph, and each menu row is the row the code built, laid over its capture. `docs/views/build.py --check` (suite `views`) fails when the deck no longer matches the code; `tests/views/browser_check.py` drives every click and key path in headless Firefox and Chromium, by hand.
@@ -45,14 +45,13 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest run, on 2026-12-20, tested release v4.1.4 (the chosen row of a list dialog: a clearer fill and no bar; no agent-facing text): the wide selection against v4.1.3 under the test-safety environment, which gives no route to the real screen, tmux, power-off or home, with suites inheriting only an allowlisted environment. Results:
-- 1,873 tests passed in 76 suite scripts, none failed, with no safety problem; the new tests had failed on v4.1.3's stylesheet and on one with the bar gone and the old fill;
+The latest run, on 2026-12-20, tested release v4.1.5 (agent jobs in a measuring pool; no agent-facing text): the wide selection against v4.1.4 under the test-safety environment, which gives no route to the real screen, tmux, power-off or home, with suites inheriting only an allowlisted environment. Results:
+- 2,098 tests passed in 82 suite scripts, none failed, with no safety problem; `agent-budget`'s older script skipped while other jobs ran, and its new suites passed;
 - 13 known relay faults failed as expected (the conformance suite records them in advance);
-- photographs of the shipped dialogs equal the picture the owner chose, pixel for pixel;
-- the views deck in Firefox and Chromium: 231 checks each, none failed or skipped (touches are synthetic, not a real phone);
+- a rehearsal on the real user manager passed 23 of 23 checks: a job sees what it saw before, starts once and lands in its own scope;
 - `tools/ci/checks.py`, the colour and clock checks, the memory starter check and the publication scan passed.
 
-The run before it (v4.1.3) passed 1,728 tests in 72 suite scripts.
+The run before it (v4.1.4) passed 1,873 tests in 76 suite scripts.
 
 The batch before it (v4.0.8 to v4.1.1) passed 2,052 tests in one wide run, and its trials and the sealed mode's proving run passed.
 

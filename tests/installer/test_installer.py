@@ -796,6 +796,9 @@ INITIAL_SETTINGS = {
 class DesktopIntegration(Scratch):
     def setUp(self):
         super().setUp()
+        self.desktop_fakes()
+
+    def desktop_fakes(self):
         fakes = self.root / 'fakes'
         fakes.mkdir()
         for name, body in (('gsettings', FAKE_GSETTINGS), ('systemctl', FAKE_SYSTEMCTL)):
@@ -1106,6 +1109,124 @@ class DesktopIntegration(Scratch):
         self.assertEqual(self.unit('workspace-save.timer'), {'enabled': 'masked', 'active': 'inactive'})
         self.assertEqual(self.unit('ai-memory-snapshot.timer'), {'enabled': 'disabled', 'active': 'inactive'})
         self.assertFalse((self.home / '.local/bin/workspace-control').exists())
+
+
+class PassiveSlice(Scratch):
+    """The agent-jobs pool is a passive slice file (decision: jobs-in-a-measured-pool): the installer places it and
+    lets systemd reread it, and never enables, starts, stops or restarts it, so the jobs inside are never touched."""
+    SLICE = 'agentjobs.slice'
+    PATH = '.config/systemd/user/agentjobs.slice'
+
+    def setUp(self):
+        super().setUp()
+        DesktopIntegration.desktop_fakes(self)
+
+    run_install = DesktopIntegration.run_install
+
+    def log(self):
+        return json.loads(self.units.read_text()).get('log', [])
+
+    def touched(self, lines):
+        """The commands that would change the slice; the read-only mask questions (is-enabled, is-active) are not."""
+        return [line for line in lines if self.SLICE in line and not line.startswith(('is-enabled ', 'is-active '))]
+
+    def slice_change(self, data=b'[Slice]\nMemoryAccounting=yes\n'):
+        state = Home(self.home).state(self.PATH)
+        return plan_module.Change(self.PATH, 'file', state, data=data, mode=0o644, why='create')
+
+    def test_installed_then_reread_never_started(self):
+        self.run_install()
+        installed = self.home / self.PATH
+        self.assertEqual(installed.read_bytes(), (support.REPO / 'payload/agents/systemd/agentjobs.slice').read_bytes())
+        self.assertEqual(stat.S_IMODE(installed.stat().st_mode), 0o644)
+        self.assertIn('daemon-reload', self.log())
+        self.assertEqual(self.touched(self.log()), [])
+        self.assertNotIn(self.SLICE, ' '.join(load(support.REPO).components['agents'].get('units', [])))
+
+    def test_unchanged_install_does_not_reread(self):
+        self.run_install()
+        before = len(self.log())
+        self.desktop = Desktop(env=self.fake_env)
+        self.run_install()
+        self.assertNotIn('daemon-reload', self.log()[before:])
+
+    def test_a_changed_slice_is_reread_only(self):
+        self.run_install()
+        (self.home / self.PATH).write_text('[Slice]\nMemoryAccounting=no\n')
+        before = len(self.log())
+        self.desktop = Desktop(env=self.fake_env)
+        self.run_install()
+        after = self.log()[before:]
+        self.assertEqual(after.count('daemon-reload'), 1)
+        self.assertEqual(self.touched(after), [])
+
+    def test_no_activation_asks_nothing_of_systemd(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            Run(Options(home=self.home, real=False, desktop=False)).install()
+        self.assertTrue((self.home / self.PATH).is_file())
+        self.assertEqual(self.log(), [])
+
+    def test_check_never_rereads(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            Run(Options(home=self.home, real=False, desktop=True), desktop=self.desktop).check()
+        self.assertNotIn('daemon-reload', self.log())
+        self.assertIn('agentjobs.slice: systemd rereads it; never started, stopped or restarted', out.getvalue())
+
+    def test_a_masked_slice_is_left_alone(self):
+        self.units.write_text(json.dumps({'units': {self.SLICE: {'enabled': 'masked', 'active': 'inactive'}}}))
+        out = self.run_install()
+        self.assertFalse((self.home / self.PATH).exists())
+        self.assertIn('agentjobs.slice is masked', out)
+        self.assertEqual(self.touched(self.log()), [])
+
+    def test_a_failed_reread_undoes_the_file_and_rereads_again(self):
+        class Flaky(Desktop):
+            calls = 0
+
+            def reload(self, force=False):
+                Flaky.calls += 1
+                if Flaky.calls == 1:
+                    raise subprocess.CalledProcessError(1, 'systemctl --user daemon-reload')
+                super().reload(force=True)
+
+        desktop = Flaky(env=self.fake_env)
+        plan = Plan(home=self.home, components=[])
+        plan.add(self.slice_change())
+        tx = transaction.Transaction(Home(self.home), plan, desktop)
+        tx.prepare()
+        with self.assertRaises(subprocess.CalledProcessError):
+            tx.apply()
+        self.assertFalse((self.home / self.PATH).exists())
+        self.assertEqual(tx.journal['status'], 'rolled-back')
+        self.assertEqual(Flaky.calls, 2)            # the recovery let systemd reread the restored state
+        self.assertEqual(self.touched(self.log()), [])
+
+    def test_explicit_rollback_rereads_even_alone(self):
+        (self.home / self.PATH).parent.mkdir(parents=True, exist_ok=True)
+        (self.home / self.PATH).write_text('[Slice]\n')
+        plan = Plan(home=self.home, components=[])
+        plan.add(self.slice_change(b'[Slice]\nMemoryAccounting=yes\n'))
+        tx = transaction.Transaction(Home(self.home), plan, self.desktop)
+        folder = tx.prepare()
+        tx.apply()
+        self.assertEqual(self.log().count('daemon-reload'), 1)
+        transaction.rollback(Home(self.home), folder, Desktop(env=self.fake_env))
+        self.assertEqual((self.home / self.PATH).read_text(), '[Slice]\n')
+        self.assertEqual(self.log().count('daemon-reload'), 2)
+        self.assertEqual(self.touched(self.log()), [])
+
+    def test_a_failed_reread_in_an_explicit_rollback_is_said(self):
+        plan = Plan(home=self.home, components=[])
+        plan.add(self.slice_change())
+        tx = transaction.Transaction(Home(self.home), plan, self.desktop)
+        folder = tx.prepare()
+        tx.apply()
+        state = json.loads(self.units.read_text())
+        state['fail'] = ['daemon-reload']
+        self.units.write_text(json.dumps(state))
+        outcome = transaction.rollback(Home(self.home), folder, Desktop(env=self.fake_env))
+        self.assertFalse((self.home / self.PATH).exists())
+        self.assertTrue(any('systemctl --user daemon-reload' in line for line in outcome.left), outcome.left)
 
 
 class Platform(unittest.TestCase):

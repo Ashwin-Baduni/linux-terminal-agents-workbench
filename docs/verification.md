@@ -1,5 +1,28 @@
 # Verification record
 
+## Offline run and install — 2026-12-20, "Official release v4.1.5"
+
+Agent jobs in a pool of their own, measured first (decision: jobs-in-a-measured-pool). No relay rule, word or route changed, so no small Haiku trials were due.
+
+**The new tests** (`tests/run.py budget`, with stand-ins for systemd-run, systemctl, the control-group tree, the GPU and the memory readings): 20 in the pool suite and 2 in the contract suite, all passed; 9 `PassiveSlice` tests in the installer suite, all passed.
+- **A job never starts twice:** the marker test counts one start for a job that exits 0, 1 or 3 and for each of the six placement faults (systemd-run refuses, another slice, a limited slice, a slice made on the spot, no pool installed, no report in time), and none for a command that is not there (127), a scope lost after the go (125), an admission refusal (3, nothing placed) and a signal during placement (143).
+- **The admission sums,** both worked examples of the plan: 12 GiB available, bookings of 8 (holding 6) and 2 (holding 4): 6 fits, 7 is refused; 8 GiB free on the GPU, a booking of 6 holding 4, a 1 GiB margin: 5 fits, 6 is refused. The GPU parser refuses two devices, a non-number, the old short query, a negative number and no answer; a job asking for VRAM without a reading is refused.
+- **The watcher's cost,** measured on this machine: 0.11 processor seconds per 900 at the slow pace and 0.03 seconds in the first minute, against the relay's 1 second in 900; the test's bound is 0.3.
+- **The relay's readers:** this checkout's and those of v4.1.1 and v4.1.3, taken from git, read real claims alike for the pair, the three and the four: pane and server, another relay in the same folder, a claim without a pane, a busy job kept and a sleeping one let go, completion, death by a signal and a worker left behind.
+- **Failing first:** a reader that has gone hid the job's exit code behind Python's 120 in v4.1.4 too (measured with v4.1.4's tool); the new test passes on the candidate.
+
+**The rehearsal on the real user manager,** with this checkout's tool, a disposable slice in the runtime unit folder, private claims and evidence, a private tmux socket and no display: 23 of 23 checks passed. The command line ($HOME, an empty argument, spaces), stdin through a pipe, the working folder, the environment's names (no `INVOCATION_ID`), the ignored signals and the process group equal v4.1.4's; the job is the wrapper's child in its own scope; the real slice carries no limit; sampling slows after the first stretch; two workers share the scope; a worker left behind is said and shown; a direct TERM and a HUP reach the job once; Ctrl-C in a terminal gives the job the same two interrupts as v4.1.4; a sealed trial namespace started inside a job stays in the job's scope. Afterwards the disposable slices were stopped and their files removed.
+
+**Before installing,** a read-only comparison with the running relay's claim (copied to a scratch folder, nothing claimed or started): v4.1.4 and v4.1.5 gave the same answer for six likely bookings (4, 8 and 12 GB without GPU; 4+8, 6+16 and 10+20 GB with it): all fit. At that moment the booking (16 GB left) bound before what was really free (18.3 GiB).
+
+**The wide selection, once** (`tests/run.py --changed --wide`, against `73dd16f`: the manifests changed, so every suite), through `agent-budget run`, with no display: 82 suite scripts, 81 passed and 1 skipped (`agent-budget`'s older script, while the owner's jobs ran; it skipped again when run alone); 2,098 tests passed, 0 failed, 0 errors, 13 known relay faults failed as expected, 5 skipped.
+
+**Checks:** `tools/ci/checks.py` passed (map, manifests, boundaries, lint); the colour and clock checks found nothing in 541 files; `scripts/check-public.py --history` with the private patterns: 551 files, 1,749 file versions, 52 commits, the 3 known problems of the old merge commit `3b113f3` and nothing else; the memory starter check: 0 findings.
+
+**The deck** is 994,527 bytes, 48 slides; its Agent jobs picture shows the sample machine's pool line, read from a fixture. Not opened in the browsers this time: only that text changed.
+
+**The install,** beside two running relays (v4.1.1 and v4.1.3, each keeping its generation): `--check` listed the new generation, `agent-budget`, the slice file and "systemd rereads it; never started, stopped or restarted"; after `--install`, `--check` found everything in place. systemd loads `agentjobs.slice` from the installed file with accounting on and no limit. A covered command ran in `agentjobs.slice/agentjob-….scope`, exited 0 and printed its one summary line; the job the owner's relay had started earlier through v4.1.4 kept running, shown as "older than the pool".
+
 ## Offline run — 2026-12-20, "Official release v4.1.4"
 
 The chosen row of a list dialog: a clearer fill and no bar (decision: chosen-row-fill). No agent-facing text and no protocol changed, so no small Haiku trials were due.

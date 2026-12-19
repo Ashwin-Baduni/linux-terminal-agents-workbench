@@ -5,8 +5,8 @@
  "seconds": {
   "texts": 0.5,
   "tmux": 15.8,
-  "dialogs": 45.4,
-  "total": 63.2
+  "dialogs": 44.6,
+  "total": 62.4
  },
  "slides": [
   {
@@ -1298,7 +1298,7 @@
  },
  "inputs": {
   "builder": {
-   "docs/views/build.py": "3cb3d5244962ffb6",
+   "docs/views/build.py": "4df3c66a7c7ec76f",
    "docs/views/deck_arch.py": "a5d90c4dd1d8848c",
    "docs/views/deck_explorer.py": "b189573d4aa248bb",
    "docs/views/deck_v4.py": "39a00e42a490dbd7"
@@ -1340,7 +1340,7 @@
   "dialogs": {
    "payload/workspace/listbox.py": "0969723f5c4af65b",
    "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "d41c2916339bea14",
-   "tests/support.py": "0d7f70f32fe0776c"
+   "tests/support.py": "b319095a98fe5a1c"
   },
   "relay": {
    "payload/agents/bin/agent-pair": "c14f12a6049139a0",
@@ -1352,7 +1352,7 @@
    "payload/agents/lib/wb_relay/models.py": "f6e0f9760d3c7e85",
    "payload/agents/lib/wb_relay/panes.py": "4481c05853d443c8",
    "payload/agents/lib/wb_relay/pickers.py": "a00ec0c23e89f054",
-   "payload/agents/lib/wb_relay/release.py": "5d3070917db1d277",
+   "payload/agents/lib/wb_relay/release.py": "b8a41412a19b70c3",
    "payload/agents/lib/wb_relay/selection.py": "78e4671e544b639c",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
    "payload/agents/lib/wb_relay/shutdown.py": "e79081cd0d1c4bfb",
@@ -1414,7 +1414,8 @@
    "docs/views/arch/steps.json": "5e1cfa88702d3693"
   },
   "tabs": {
-   "payload/agents/bin/agent-budget": "e3915a346e0b4648"
+   "payload/agents/bin/agent-budget": "79e00f3f91101b2e",
+   "payload/agents/systemd/agentjobs.slice": "2e3f8bbf37803df3"
   },
   "clipboard": {
    "payload/clipboard/clipboard-list@linux-terminal-agents-workbench/extension.js": "c1d99269cd0f5f5a",
@@ -1507,24 +1508,24 @@
    "templates/memory/rules/times-from-the-clock.md": "1251faddd0dec876",
    "templates/memory/rules/visible-agents.md": "e3f593f5fb1e077b",
    "templates/memory/rules/workbench-development.md": "da8db0927afcfd76",
-   "manifests/files.toml": "7f361afdf72566e9",
+   "manifests/files.toml": "8c0f5f85ebc13273",
    "manifests/components.toml": "5915faa76e0410f6",
    "installer/__init__.py": "e3b0c44298fc1c14",
    "installer/__main__.py": "13a1a5b340cdcfc1",
    "installer/cli.py": "f9ef293b1dd26126",
    "installer/desktop.py": "6dc5b073ef40cc1c",
-   "installer/engine.py": "7230f5f7ecc4a259",
+   "installer/engine.py": "94062b4e8bf05847",
    "installer/fsops.py": "226c8691a3091a4c",
    "installer/generation.py": "266708760f5be7d8",
    "installer/manifest.py": "4e6bb2eba14624fb",
    "installer/memory_rules.py": "278cd3ae3666c0b8",
    "installer/merges.py": "8618fa595f36efb2",
    "installer/packages.py": "ce34846bfe991b19",
-   "installer/plan.py": "f81d80d7f50f1230",
+   "installer/plan.py": "1f641ddc90d19d56",
    "installer/preflight.py": "c2001319c570d8cb",
    "installer/relays.py": "3df1cd83848d541f",
    "installer/stage.py": "b9c9aaf6d2b49779",
-   "installer/transaction.py": "cd913d75d9a5e0fb"
+   "installer/transaction.py": "157e647d14723a71"
   }
  },
  "inventory": [
@@ -4715,7 +4716,7 @@
     "labels": [
      "━━ watch ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     ],
-    "words": "3ea6f8c2500d2666",
+    "words": "d885738b2e848364",
     "colours": [
      "#000000",
      "#1c1c1c",
@@ -5341,6 +5342,6 @@
    ]
   }
  },
- "bytes": 994467,
- "html_sha256": "b87bf529ad6220119eebbeba1f6268145701efb140837795a65a84c24d924647"
+ "bytes": 994527,
+ "html_sha256": "3f9a30e653b47e74541494653cc99baa29e2e5c4c3f1700935f2f4f9e2516732"
 }

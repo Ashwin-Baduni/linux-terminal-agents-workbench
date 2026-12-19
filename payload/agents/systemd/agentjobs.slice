@@ -1,0 +1,8 @@
+# The pool agent jobs started through agent-budget run in, one scope per job (decision: jobs-in-a-measured-pool).
+# It measures and sets no limit. The installer only places this file and reloads the user manager; it never
+# enables, starts, stops or restarts the slice, so an installation never touches the jobs inside it.
+[Unit]
+Description=Agent jobs (measured, no limit)
+
+[Slice]
+MemoryAccounting=yes

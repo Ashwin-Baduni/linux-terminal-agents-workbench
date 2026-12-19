@@ -70,10 +70,11 @@ agreements = { palette = "tests/workspace/test_palette.py" }
 [component.budget]
 install = "agents"
 layer = 2
-paths = ["payload/agents/bin/agent-budget"]
-tests = ["tests/agents/test_agent_budget.py"]
-public = ["the agent-budget command", "the claims folder ~/.local/state/agent-claims (its format is read by the relay)"]
-state = [".local/state/agent-claims"]
+paths = ["payload/agents/bin/agent-budget", "payload/agents/systemd/agentjobs.slice"]
+tests = ["tests/agents/test_agent_budget.py", "tests/agents/test_agent_budget_pool.py", "tests/agents/test_budget_contract.py"]
+public = ["the agent-budget command", "the claims folder ~/.local/state/agent-claims (its format is read by the relay)",
+          "the agent-jobs pool agentjobs.slice (a passive user slice that measures and sets no limit)"]
+state = [".local/state/agent-claims", ".local/state/agent-budget-runs"]
 uses = { palette = "import" }
 
 [component.memory]
@@ -152,7 +153,7 @@ public = ["the agent-pair command and its subcommands",
 state = [".local/state/agent-pair", ".local/share/agent-pair/relay-controls", ".local/share/agent-pair/tests"]
 shipped_by = { "payload/opencode/plugin/agent-pair.js" = "opencode" }
 uses = { palette = "import", dialogs = "cli+files", workspace = "import+cli+files", budget = "files", opencode = "cli+files", memory = "files" }
-contracts = { workspace = "tests/workspace/test_foreign_agent.py", opencode = "tests/agents/test_opencode.py" }
+contracts = { workspace = "tests/workspace/test_foreign_agent.py", opencode = "tests/agents/test_opencode.py", budget = "tests/agents/test_budget_contract.py" }
 
 [component.clipboard]
 install = "clipboard"
@@ -322,7 +323,8 @@ palette = ["payload/workspace/palette.py", "payload/workspace/listbox.py", "payl
            "payload/workspace/yazi-sidebar/init.lua", "payload/workspace/icons/**", "payload/agents/lib/wb_relay/views.py",
            "payload/agents/v3/words.py", "payload/agents/v3/controls.py", "payload/workspace/menu.py",
            "tests/workspace/workspace_loader.py"]
-budget = ["payload/agents/bin/agent-budget", "payload/workspace/palette.py"]
+budget = ["payload/agents/bin/agent-budget", "payload/agents/systemd/agentjobs.slice", "payload/workspace/palette.py",
+          "tests/support.py"]
 memory = ["payload/memory/**", "templates/memory/**", "payload/workspace/palette.py", "scripts/build-relay-controls.py",
           "tests/memory/**"]
 opencode = ["payload/opencode/**", "payload/agents/lib/wb_relay/cli.py", "payload/agents/lib/wb_relay/models.py",
@@ -330,7 +332,7 @@ opencode = ["payload/opencode/**", "payload/agents/lib/wb_relay/cli.py", "payloa
             "payload/agents/lib/wb_relay/legacy/hooks.py", "payload/agents/lib/wb_relay/system.py",
             "templates/memory/repo-visibility.md", "scripts/build-relay-controls.py"]
 installer = ["installer/**", "install.sh", "manifests/third-party.toml", "templates/memory/**", "vendor/**", "licenses/**", "payload/gnome-look/**",
-             "payload/agents/applications/**", "payload/workspace/systemd/**", "payload/workspace/applications/**",
+             "payload/agents/applications/**", "payload/agents/systemd/**", "payload/workspace/systemd/**", "payload/workspace/applications/**",
              "payload/workspace/nautilus/**", "payload/workspace/gsettings.json", "payload/clipboard/gsettings.json",
              "payload/clipboard/**/metadata.json", "payload/clipboard/**/schemas/**", "tests/installer/**"]
 views = ["docs/views/**", "tests/views/**"]

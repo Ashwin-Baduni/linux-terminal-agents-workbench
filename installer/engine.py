@@ -21,7 +21,7 @@ from . import generation, memory_rules, packages, preflight, relays
 from .desktop import Desktop, extensions_with_schema, refresh_caches
 from .fsops import Home, Unsafe
 from .manifest import load
-from .plan import UNIT_FOLDER, Context, PlanError, build, describe, masked_note
+from .plan import UNIT_FOLDER, Context, PlanError, build, describe, masked_note, passive_unit
 from .stage import SAFE_HOME
 from .transaction import (STATE_DIR, Interrupted, RollbackRefused, Transaction, install_lock, journals, latest,
                           load_journal, rollback as undo, unfinished)
@@ -310,6 +310,10 @@ class Run:
             log(f'  GNOME          {name}: not on this desktop, skipped')
         for step in units:
             log(f'  service        {step["unit"]}: ' + ('restart' if step['after'].get('restart') else 'enable and start'))
+        for change in plan.changes:
+            if passive_unit(change.path) and self.desktop:
+                log(f'  service        {PurePosixPath(change.path).name}: systemd rereads it; never started, stopped '
+                    'or restarted')
         for note in plan.notes:
             log('  note: ' + note)
 

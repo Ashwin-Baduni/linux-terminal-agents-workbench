@@ -107,6 +107,7 @@ TRAPS = {
                    'list-units', 'list-unit-files', 'list-timers', 'list-sockets', 'list-jobs', 'list-dependencies',
                    'get-default', 'show-environment')),
     'loginctl': ('end sessions or power the PC off', ()),
+    'systemd-run': ('start a program in a scope or service of the real service manager', ()),
     'sudo': ('run anything as root', ()),
     'pkexec': ('run anything as root', ()),
     'apt': ('change packages', ('list', 'show', 'policy', 'search', 'depends', 'rdepends')),
