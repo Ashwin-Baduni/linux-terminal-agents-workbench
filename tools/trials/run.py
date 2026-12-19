@@ -204,6 +204,9 @@ class Session:
 
     def join(self, task):
         command = [str(self.layout.home / '.local/bin/agent-pair'), 'join']
+        if scripts.SHAPE.get(getattr(self, 'script', ''), getattr(self, 'shape', '')) == 'three' \
+                or getattr(self, 'shape', '') == 'three':
+            command += ['--shape', 'three']   # always named, never guessed from the roles (decision: relay-of-three)
         for role in self.roles:
             command += [f'--{role}-pane', self.panes[role]]
         if task:

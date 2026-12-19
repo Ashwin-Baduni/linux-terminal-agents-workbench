@@ -1,6 +1,6 @@
 # Relay protocol version 4: one engine and one set of words for both shapes, every input applied once
 
-- Status: accepted
+- Status: accepted; amended by [rules-revision-3](rules-revision-3.md) for new relays (READY joins only as the end of the turn the brief started)
 - Date: 2026-12-13
 - Applies to: `payload/agents/lib/wb_relay/protocol/` (the rules, words, grammar, texts and saved state), `runtime/journal.py`, `runtime/delivery.py`, `runtime/turns.py`, the urgent handover in `legacy/hooks.py` (`hand_urgent`), the Workspace hook's turn and session ids, `templates/memory/relay-controls/v4/`
 - Enforced by: `tests/run.py protocol relay-runtime conformance`; review

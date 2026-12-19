@@ -27,6 +27,7 @@ PAIR = HOME / '.local/bin/agent-pair'
 GOLDEN = HERE / 'legacy-configs.json'
 TASK = 'Build the loader: read data/input.csv and write data/output.json.'
 FOUR = ('orchestrator', 'researcher', 'auditor', 'coder')
+THREE = ('orchestrator', 'researcher', 'coder')
 # The environment a start reads: every override of a choice cleared, so the code's own defaults decide.
 CLEARED = ('AGENT_PAIR_PROTOCOL', 'AGENT_PAIR_CONTROLS', 'AGENT_PAIR_CONTROLS_ROOT', 'AGENT_PAIR_FOUR_PROTOCOL',
            'AGENT_PAIR_V3', 'TMUX', 'TMUX_PANE', 'AGENT_PAIR_DIR', 'AGENT_PAIR_ROLE')
@@ -150,6 +151,8 @@ def start(pair, scratch, case, seen=None, unnamed=(), shells=(), fail_on=(), **o
     kind = case[0]
     if kind == 'join_four':
         agents = {f'%{i}': ('claude', 'codex')[i % 2] for i in range(1, 5)}
+    elif kind == 'join_three':
+        agents = {f'%{i}': ('claude', 'codex')[i % 2] for i in range(1, 4)}
     elif kind == 'join':
         launched = case[3] if len(case) > 3 else None
         attached = {role: agent for role, agent in case[1].items() if ':' not in agent and role != launched}
@@ -169,6 +172,9 @@ def start(pair, scratch, case, seen=None, unnamed=(), shells=(), fail_on=(), **o
     if kind == 'join_four':
         panes = dict(zip(FOUR, ('%1', '%2', '%3', '%4')))
         return Path(pair.join_four_locked(panes, case[1], **options)), machine
+    if kind == 'join_three':   # decision: relay-of-three; version 4 only
+        panes = dict(zip(THREE, ('%1', '%2', '%3')))
+        return Path(pair.join_four_locked(panes, case[1], shape='three', **options)), machine
     if kind == 'join':
         panes = dict(zip(attached, (f'%{i}' for i in range(1, 9))))
         sides = {role: {'pane': panes[role]} if role in panes else {'spec': pair.parse_spec(case[1][role])}

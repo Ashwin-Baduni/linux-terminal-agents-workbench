@@ -19,7 +19,7 @@ import support  # noqa: E402
 HOME = support.home()
 sys.path.insert(0, str(HERE))
 import starter_checks as checks  # noqa: E402
-from installer import merges  # noqa: E402
+from installer import memory_rules, merges  # noqa: E402
 
 REPO = support.REPO
 TEMPLATES = REPO / 'templates/memory'
@@ -55,6 +55,8 @@ def between(text):
 class Sizes(unittest.TestCase):
     def test_the_block_fits_its_budget(self):
         self.assertLessEqual(len(block().encode()), BLOCK_BUDGET)
+        # the installer refuses a block over its own limit: the two are one number (a v4.0.8 gap, found in v4.1)
+        self.assertEqual(memory_rules.MAX_BODY, BLOCK_BUDGET)
 
     def test_the_fresh_index_fits_its_budget(self):
         self.assertLessEqual(len(index().encode()), INDEX_BUDGET)

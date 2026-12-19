@@ -1,5 +1,23 @@
 # Verification record
 
+## Built in the batch — 2026-12-19, "Official release v4.1"
+
+A relay of three and rules revision 3 (plan `.scratch/v4.1-plan-2.md`; decisions: relay-of-three, rules-revision-3, batch-of-four-releases). Built as the third of four releases tested together: tested with the batch, see v4.1.1.
+
+**While building**, run alone at their step, first against v4.0.9's code in a separate worktree, then against the change:
+- `tests/relay/protocol/test_three.py`, 17 tests: 13 failed before (5 on an assertion, 8 with an error). The 4 that passed check that revision 2 keeps its rules, and they pass on both. All 17 pass after.
+- The Workspace's three new menu tests in `tests/workspace/test_menu.py`: all 3 failed before and pass after.
+- The two join tests in `tests/relay/selection/test_configs.py`: both failed before and pass after.
+- `tests/relay/runtime/test_three.py`, 3 tests: all 3 failed before and pass after.
+- The trial rehearsal of the `three` script with stand-in agents passes (26 seconds).
+
+Other checks:
+- A format-3 state written by this code is refused by v4.0.9's reader: "relay state format 3 is not known to this program".
+- `tests/relay/protocol/test_controls.py`: its 30 tests pass. They hold every brief, in every sandbox combination, to 394 and 554 words.
+- `tests/relay/protocol/test_topology.py` passes with the three in its tables.
+- `tests/memory/starter/test_starter_content.py`: 27 tests pass.
+- The role files and `docs/relay-texts.md` were rebuilt (15,812 words).
+
 ## Built in the batch — 2026-12-19, "Official release v4.0.9"
 
 A relay that comes back: a dead turn, Resume and Try again, the clocks, dates, a busy start (plan `.scratch/v4.0.9-plan-2.md`; decisions: relay-comes-back-v4-0-9, batch-of-four-releases). Built as the second of four releases tested together: tested with the batch, see v4.1.1.

@@ -107,7 +107,7 @@ WORDS = {w.name: w for w in (
                   'PAIR-DONE to end with it unfinished. If the list says the ending waits, nothing you send gives that '
                   'up: you hear once when it clears.'),)),
     Word('HANDOFF', '', 'planner', 'handoff', 'required', True,
-         'a plan for the {holder}: it holds the plan, gives the steps out and returns the checked result.',
+         'a plan for the {holder}: it holds the plan, {steps} and returns the checked result.',
          (('planner', 'PAIR-HANDOFF\nPlan: build the loader, then check it on the sample.'),),
          (('not-planner', 'PAIR-HANDOFF\nPlan: build the loader.', 'not-your-word'), ('planner', 'PAIR-HANDOFF', 'empty-part')),
          (('any', 'A second plan while one is open needs your confirmation before it replaces it.'),)),
@@ -169,6 +169,7 @@ FAULTS = {
     'draft-empty': 'Put --- and the corrected reply under the draft ID, or give the draft up with drop.',
     'done-alone': 'Beside PAIR-DONE a reply may hold only draft drops, PAIR-ACCEPT, PAIR-CANCEL and PAIR-NOTE.',
     'one-action': 'Act on each item and draft once in a reply.',
+    'repair-number': 'Name the item the corrected answer is for, or drop the draft.',
 }
 
 

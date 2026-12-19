@@ -7,6 +7,7 @@ reach, the one rule for writing a reply, one worked request and reply, how to st
 private, and the path of the file with every word. The files hold the full vocabulary with legal and illegal
 examples. Pure: rendering returns text; writing files is the runtime's."""
 from . import notes, registry, unattended
+from .teaching import duty, two_parts, worked  # noqa: F401 (the briefs and the reference files use them)
 from .types import MINUTE
 
 FILES = ('1-who-you-are.md', '2-your-words.md', '3-examples.md', '4-when-the-relay-writes-to-you.md')
@@ -21,64 +22,18 @@ def fill(text, topo, role, number=41, draft='D3'):
     values = {'partner': partners[0], 'partners': ' or '.join(f'the {p}' for p in partners), 'lead': lead,
               'child': children[0] if children else None, 'self': role,
               'holder': topo.plan_holder, 'stranger': strangers[0] if strangers else None, 'number': number,
-              'draft': draft}
+              'draft': draft, 'steps': 'gives the steps out' if topo.plan_holder and topo.children(topo.plan_holder)
+              else 'does the work and checks it'}
     needed = [key for key in values if '{' + key + '}' in text]
     if any(values[key] is None for key in needed):
         return None
     return text.format(**{key: values[key] for key in needed})
 
 
-def duty(topo, role):
-    children, lead = topo.children(role), topo.lead(role)
-    them = ' and the '.join(children)
-    if role == topo.top:
-        text = (f'You own the job: you plan it, give work to the {them}, check what comes back, and end the relay with '
-                'PAIR-DONE when the whole job is done and checked.')
-        if topo.planner == role:
-            text += f' A plan for the {topo.plan_holder} goes under PAIR-HANDOFF.'
-        return text
-    if role == topo.plan_holder:
-        # Work in as few requests as the plan allows, the finished work checked: a check after every step cost a full
-        # turn of a second model per step. Four only: the pair has no plan holder (decision: relay-texts-v4-0-3).
-        return (f'You hold the plans the {lead} hands you: give the {them} the plan\'s work in as few requests as it '
-                'allows, splitting only where a later step depends on what an earlier one finds, check the finished '
-                'work against what the plan expects, and return the checked plan with PAIR-RESULT.')
-    if children:
-        return f'You lead the {them}: give work and check it, and report to the {lead}.'
-    return f'You do the work the {lead} gives you and report what you did and how you checked it.'
-
-
 def how(topo, role):
     if role in topo.leaves:
         return notes.leaf_rule(topo, role) + ' Put a line holding only --- before every further part.'
     return notes.hub_rule(topo, role) + ' Put a line holding only --- before every further part.'
-
-
-def worked(topo, role):
-    """One request and its reply, from this role's side. The planner also sees its plan go out under PAIR-HANDOFF and
-    come back under PAIR-RESULT: with a request as its only example, a small model sent its plan as a request
-    (decision: v4-default)."""
-    child, lead = (topo.children(role) or [None])[0], topo.lead(role)
-    if role == topo.planner:
-        asked = next((c for c in topo.children(role) if c != topo.plan_holder), None)
-        text = (f'For example, you write:\n  PAIR-REQUEST {asked}\n  Count the rows in the sample.\nIt arrives as '
-                f'request #41 and is answered with PAIR-REPLY #41. ') if asked else ''
-        return text + (f'A plan goes under PAIR-HANDOFF, never PAIR-REQUEST:\n  PAIR-HANDOFF\n  Plan: build the loader, '
-                       f'then check it on the sample.\nThe {topo.plan_holder} gets it as plan #42; its checked result '
-                       'comes back as "result of plan #42".')
-    if child:
-        return (f'For example, you write:\n  PAIR-REQUEST {child}\n  Create alpha.txt and show its content.\nThe {child} '
-                f'gets it as request #41 and answers:\n  PAIR-REPLY #41\n  Created alpha.txt; cat shows hello.')
-    return (f'For example, the {lead} writes "PAIR-REQUEST {role}" with a step under it; you get it as request #41 and '
-            f'answer:\n  PAIR-REPLY #41\n  Created alpha.txt; cat shows hello.')
-
-
-def two_parts(topo, role):
-    """Two parts in one reply, from this role's side: small models wrote a note straight under their reply, and the
-    relay held it (decision: v4-default)."""
-    child = (topo.children(role) or [None])[0]
-    first = f'PAIR-REQUEST {child}\n  Run the tests.' if child else 'PAIR-REPLY #41\n  Created alpha.txt.'
-    return f'Two parts need a line holding only --- between them:\n  {first}\n  ---\n  PAIR-NOTE\n  The sample is from December.'
 
 
 # An OpenCode agent runs in a sandbox (see opencode-sandbox), so it cannot fetch, install or reach anything outside its

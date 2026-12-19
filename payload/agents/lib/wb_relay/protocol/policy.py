@@ -65,7 +65,8 @@ class Relay(Moves):
             return self._ready(role, now)
         st = self.state
         asked = sum(1 for m in st.messages.values() if m.to == role and m.kind == 'brief' and m.body == notes.NOT_READY)
-        if asked >= ASK_READY:
+        if asked >= ASK_READY:   # revision 3: typing to it stops, and Resume sends its brief again (rules-revision-3)
+            st.brief_paused.update([role] if st.rules >= 3 else [])
             return [Effect('not ready', role, f'it has not replied READY after {asked} notes', tone='problem')]
         mail.queue(st, role, 'relay', 'brief', notes.NOT_READY, now, what='setup · reply READY')
         return [Effect('not ready', role, 'its reply to the brief was not READY; it is asked again')]
@@ -95,7 +96,7 @@ class Relay(Moves):
             return recovery.taken_over(st, self.topo, role, now, HUMAN_WROTE) + self._human_turn(role, text, now)
         found = st.deliveries.get(delivery)
         found = found if found and found.to == role and found.state == 'started' else None
-        if not found and role in st.brief_paused and says_ready(text):
+        if not found and role in st.brief_paused and says_ready(text) and st.rules < 3:   # revision 3: answers.py
             return self._brief_resumed(role, now)  # its brief arrived after all
         if not found:
             return self._agent_turn(role, text, now, origin, None)

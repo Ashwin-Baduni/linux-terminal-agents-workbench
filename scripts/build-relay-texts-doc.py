@@ -62,7 +62,8 @@ def v4_model():
     with tempfile.TemporaryDirectory(prefix='relay-texts-') as scratch:
         runs = deck_v4.runs(REPO, scratch)
     from wb_relay.protocol import Relay
-    human = {shape: {role: Relay(shape).human_line(role) for role in deck_v4.ROLES[shape]} for shape in ('pair', 'four')}
+    human = {shape: {role: Relay(shape).human_line(role) for role in Relay(shape).topo.order}
+             for shape in ('pair', 'three', 'four')}
     return runs, human
 
 
@@ -87,6 +88,16 @@ def kinds(log):
     return found
 
 
+def three_brief(role):
+    """The relay of three's brief for a joined member, rendered by the protocol with the sample values the reference
+    files use (decision: relay-of-three)."""
+    from wb_relay.protocol import controls, topology
+    topo = topology.get('three')
+    members = {r: f'Agent {i}' for i, r in enumerate(topo.order, 1)}
+    return controls.brief(topo, role, members, '~/projects/example-project', '~/.local/bin/agent-pair status',
+                          '~/ai-memory/relay-controls/v4/three')
+
+
 def v4_section(runs, human):
     pair, four = runs['pair']['log'], runs['four']['log']
     default = runs['default']['word']
@@ -104,6 +115,8 @@ def v4_section(runs, human):
            'the task, or, started without one, hears that the relay is ready.\n\n']
     out += [folded(f'Pair: the {role}, joined', pastes(pair, role)[0]) for role in ('orchestrator', 'coder')]
     out += [folded(f'Four agents: the {role}, joined', pastes(four, role)[0]) for role in ROLES]
+    out += [folded(f'Three agents: the {role}, joined (rendered from the protocol with sample names; no sample run)',
+                   three_brief(role)) for role in ('orchestrator', 'researcher', 'coder')]
     launched = runs['launched']
     out += [folded('Pair: the coder, started by the relay (typed)', pastes(launched['log'], 'coder')[0]),
             folded('Pair: the coder, started by the relay (its system prompt)', launched['system_prompt']),

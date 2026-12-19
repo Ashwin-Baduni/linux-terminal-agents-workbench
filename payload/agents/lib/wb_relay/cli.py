@@ -69,8 +69,8 @@ def status_text(directory, me=None):
     folder = str(config.get('folder', '?')).replace(str(HOME), '~')
     mode, reason, round_ = status.get('mode', 'running'), status.get('reason', ''), status.get('round', 0)
     policy = policy_for(config)
-    if relay_shape(config) == 'four':
-        lines = [f"Relay of four agents {config.get('id', directory.name)} in {folder}" + (f'; you are the {me}.' if me else '.'),
+    if relay_shape(config) in ('three', 'four'):
+        lines = [f"Relay of {relay_shape(config)} agents {config.get('id', directory.name)} in {folder}" + (f'; you are the {me}.' if me else '.'),
                  f"Relay: {mode}{' (' + reason + ')' if reason else ''}, {policy.phase_words(status)}."]
     elif is_v4(config):   # A version 4 pair has numbered requests, no rounds: its phase as its rules word it.
         lines = [f"Agent pair {config.get('id', directory.name)} in {folder}" + (f'; you are the {me}.' if me else '.'),
@@ -118,8 +118,11 @@ def main():
     starting.add_argument('--protocol', choices=CHOICES, help=PROTOCOL_HELP)
     joining = sub.add_parser('join', help='Pair agents already running in tmux panes (prints the relay folder); four '
                              'agents: all four --ROLE-pane options, and --task if the orchestrator has none yet')
+    joining.add_argument('--shape', choices=('pair', 'three', 'four'),
+                         help='The relay of two (pair), three (orchestrator, researcher, coder; version 4) or four. '
+                              'Without it: four when a researcher or an auditor pane is given, else a pair')
     joining.add_argument('--orchestrator-pane')
-    joining.add_argument('--researcher-pane', help='Four agents: the researcher')
+    joining.add_argument('--researcher-pane', help='Three or four agents: the researcher')
     joining.add_argument('--auditor-pane', help='Four agents: the auditor')
     joining.add_argument('--coder-pane')
     joining.add_argument('--orchestrator', help='Start a new orchestrator instead (agent:model[:effort])')
@@ -303,7 +306,15 @@ def main():
             revive(args.pair, panes, args.relay, sessions)
         elif args.command == 'move-relay':
             move_relay(args.pair, args.position)
-        elif args.command == 'join' and (args.researcher_pane or args.auditor_pane):
+        elif args.command == 'join' and args.shape == 'three':
+            # Three agents (decision: relay-of-three): always named, never guessed from the roles; running panes only.
+            if args.orchestrator or args.coder or args.auditor_pane:
+                raise ValueError('Three agents join as three running panes: give --orchestrator-pane, --researcher-pane '
+                                 'and --coder-pane (no auditor, and no new agent: starting one is not built yet).')
+            panes = {role: getattr(args, role + '_pane') for role in SHAPE_ORDER['three']}
+            print(join_four(panes, args.task, shutdown=True if args.shutdown_when_done else None, protocol=args.protocol,
+                            shape='three'))
+        elif args.command == 'join' and (args.shape == 'four' or args.researcher_pane or args.auditor_pane):
             # Four agents: the same relay with a longer route; they always join as running panes.
             if args.orchestrator or args.coder:
                 raise ValueError('Four agents join as four running panes: give --orchestrator-pane, --researcher-pane, '

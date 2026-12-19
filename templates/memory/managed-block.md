@@ -19,4 +19,4 @@
 - A project's files stay inside its folder; big scratch goes there, not in `/tmp` or the top of the home. [rule](rules/project-files-stay-in-project.md)
 - Menus and dialogs: list every action first, one decision per step, a way back, nothing cut off. [rule](rules/menu-and-dialog-design.md)
 - Live relay tests use the smallest models at the lowest effort. [rule](rules/live-tests-smallest-models.md)
-- Changing the workbench: edit only in its checkout, follow its `AGENTS.md`, install with `./install.sh`, and give relay changes to both shapes. [rule](rules/workbench-development.md)
+- Changing the workbench: edit only in its checkout, follow its `AGENTS.md`, install with `./install.sh`, and give relay changes to every shape. [rule](rules/workbench-development.md)

@@ -14,15 +14,20 @@ from wb_relay.protocol.topology import Topology  # noqa: E402
 
 # Written by hand from the design: who reaches whom, and who is asked, in order, about a stalled item.
 PARTNERS = {'pair': {'orchestrator': ('coder',), 'coder': ('orchestrator',)},
+            'three': {'orchestrator': ('researcher', 'coder'), 'researcher': ('orchestrator',),
+                      'coder': ('orchestrator',)},
             'four': {'orchestrator': ('researcher', 'auditor'), 'researcher': ('orchestrator',),
                      'auditor': ('orchestrator', 'coder'), 'coder': ('auditor',)},
             'lead-worker-checker': {'lead': ('checker',), 'checker': ('lead', 'worker'), 'worker': ('checker',)}}
 LADDER = {('pair', 'coder'): ('coder', 'coder', 'orchestrator', 'human'),
           ('pair', 'orchestrator'): ('orchestrator', 'orchestrator', 'human'),
+          ('three', 'researcher'): ('researcher', 'researcher', 'orchestrator', 'human'),
+          ('three', 'coder'): ('coder', 'coder', 'orchestrator', 'human'),
+          ('three', 'orchestrator'): ('orchestrator', 'orchestrator', 'human'),
           ('four', 'coder'): ('coder', 'coder', 'auditor', 'orchestrator', 'human'),
           ('four', 'researcher'): ('researcher', 'researcher', 'orchestrator', 'human'),
           ('lead-worker-checker', 'worker'): ('worker', 'worker', 'checker', 'lead', 'human')}
-HUBS = {'pair': ('orchestrator',), 'four': ('orchestrator', 'auditor'), 'lead-worker-checker': ('lead', 'checker')}
+HUBS = {'pair': ('orchestrator',), 'three': ('orchestrator',), 'four': ('orchestrator', 'auditor'), 'lead-worker-checker': ('lead', 'checker')}
 
 
 class Shapes(unittest.TestCase):

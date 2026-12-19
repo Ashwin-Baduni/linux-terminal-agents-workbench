@@ -50,6 +50,7 @@ class Checker(unittest.TestCase):
         """Planned responses, one farewell per pane and 2 spare: room for a re-asked READY, none for a loop."""
         self.assertEqual(scripts.expected('pair', 'v4', 'claude')['ceiling']['total'], 9)
         self.assertEqual(scripts.expected('four', 'v4', 'claude')['ceiling']['total'], 19)
+        self.assertEqual(scripts.expected('three', 'v4', 'claude')['ceiling']['total'], 15)   # decision: relay-of-three
         self.assertEqual(scripts.expected('pair', 'legacy', 'fake')['ceiling']['total'], 8)
 
     def test_a_passing_pair_run_passes(self):

@@ -7,6 +7,7 @@ Both relay shapes keep their reference files for version 4 in a folder of their 
 | Shape | Folder | Roles |
 |---|---|---|
 | The two-agent relay | `pair/` | orchestrator, coder |
+| The three-agent relay | `three/` | orchestrator, researcher, coder |
 | The four-agent relay | `four/` | orchestrator, researcher, auditor, coder |
 
 Every role folder holds the same four files: `1-who-you-are.md`, `2-your-words.md`, `3-examples.md` and `4-when-the-relay-writes-to-you.md`.

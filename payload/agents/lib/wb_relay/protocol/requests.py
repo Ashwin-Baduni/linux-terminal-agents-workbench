@@ -7,7 +7,7 @@ started, its text is the reply that closes it (progress when it also waits, an u
 is open); on its own turn the text goes to its lead as an FYI. Length plays no part, and nothing is guessed."""
 from dataclasses import dataclass
 
-from . import grammar, registry
+from . import answers, grammar, registry
 from .types import EXPECTS_REPLY, MINUTE, Fault
 
 WAIT_DEFAULT, WAIT_MIN, WAIT_MAX = 30 * MINUTE, 1 * MINUTE, 240 * MINUTE
@@ -92,6 +92,10 @@ def fyi(st, topo, turn, part):
         else:
             return Fault('fyi-target', part.line, f'PAIR-{part.word} {part.to} #{part.number}: #{part.number} is not an item '
                                                   f'you hold from the {part.to} or gave it'), None
+    elif answers.applies(st):   # revision 3: the item that started the turn, else the only one (answers.py)
+        about, how = answers.progress_about(turn, [i for i in held(st, turn.role) if i.issuer == part.to], part.to)
+        if about:
+            send.update(about=about.number, how=how)
     else:
         bound, mine = turn.bound, [i for i in held(st, turn.role) if i.issuer == part.to]
         about = bound if bound in mine else (mine[0] if len(mine) == 1 else None)
@@ -102,8 +106,8 @@ def fyi(st, topo, turn, part):
 
 def reply(st, topo, turn, part):
     mine = held(st, turn.role, ('request', 'plan'))
-    target = st.items.get(part.number) if part.number is not None else (
-        turn.bound if turn.bound in mine else mine[0] if len(mine) == 1 else None)
+    target = st.items.get(part.number) if part.number is not None else answers.target(turn, mine) \
+        if answers.applies(st) else (turn.bound if turn.bound in mine else mine[0] if len(mine) == 1 else None)
     if target and target.holder == turn.role and target.kind in ('request', 'plan'):
         if target.state != 'open':  # R5: a late report keeps its number
             return None, {'do': 'send', 'to': target.issuer, 'kind': 'fyi', 'body': part.body, 'about': target.number,
@@ -147,8 +151,8 @@ def handoff(st, topo, turn, part):
 
 def result(st, topo, turn, part):
     plans = held(st, turn.role, ('plan',))
-    target = st.items.get(part.number) if part.number is not None else (
-        turn.bound if turn.bound in plans else plans[0] if len(plans) == 1 else None)
+    target = st.items.get(part.number) if part.number is not None else answers.target(turn, plans) \
+        if answers.applies(st) else (turn.bound if turn.bound in plans else plans[0] if len(plans) == 1 else None)
     if target not in plans:
         return Fault('result-target', part.line, 'PAIR-RESULT must name the plan you hold'), None
     below = open_below(st, target.number)
@@ -199,7 +203,7 @@ def decide(st, topo, turn, reading, human=False):
     _fill_loose_drafts(st, turn, parts)
     faults += _draft_lines(topo, turn, reading)
     from .finish import refusals   # here: finish reaches mail, which reaches this module
-    faults += refusals(st, reading)
+    faults += refusals(st, reading) + answers.repair_faults(st, turn, reading, turn.role in topo.leaves)
     for part in parts:
         word = registry.WORDS[part.word]
         if not topo.may_use(turn.role, word.who):
@@ -265,6 +269,11 @@ def _bind_waits(st, turn, effects):
             continue
         bound = turn.bound.number if turn.bound else None
         number = part.number if part.number is not None else bound if bound in left else left[0] if len(left) == 1 else 0
+        if part.number is None and answers.applies(st):
+            number, fault = answers.wait_item(st, turn, left)
+            if fault:
+                faults.append(fault)
+                continue
         estimate = st.items[number].estimate if number else None
         seconds = grammar.seconds(part.span) or (min(estimate, WAIT_MAX) if estimate else WAIT_DEFAULT)
         effect.update(item=number, seconds=min(max(seconds, WAIT_MIN), WAIT_MAX), reason=part.body)
@@ -277,7 +286,7 @@ def _leaf(st, topo, turn, reading):
     if target and target.holder == turn.role and turn.origin == 'relay' and target.kind in EXPECTS_REPLY:
         if target.state != 'open':
             return [{'do': 'send', 'to': target.issuer, 'kind': 'fyi', 'body': body, 'about': target.number, 'how': 'late'}]
-        if waits or issued(st, turn.role, parent=target.number):
+        if waits or issued(st, turn.role, parent=target.number) or answers.plain_on_plan(st, topo, turn, target):
             return [{'do': 'send', 'to': target.issuer, 'kind': 'fyi', 'body': body, 'about': target.number,
                      'how': 'progress' if waits else 'update'}]
         return [{'do': 'send', 'to': target.issuer, 'kind': 'reply', 'body': body, 'about': target.number,
@@ -286,6 +295,6 @@ def _leaf(st, topo, turn, reading):
     if not mine:
         return []  # It owes its lead nothing: the text stays in its own chat.
     send = {'do': 'send', 'to': lead, 'kind': 'fyi', 'body': body}
-    if len(mine) == 1:
+    if len(mine) == 1 and not (answers.applies(st) and turn.bound is not None):   # revision 3: no item started it
         send.update(about=mine[0].number, how='progress')
     return [send]

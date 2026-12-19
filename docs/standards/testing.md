@@ -57,7 +57,7 @@ Most new tests belong in the logic layer. Add an end-to-end test only for what o
 |---|---|
 | Any change, while working | `tests/run.py --changed --dry-run`, then `tests/run.py --changed`; `scripts/check-colours.py`, `scripts/check-clock.py` |
 | Installer, manifests, configuration | `tests/run.py --quick` |
-| Relay behaviour | `tests/run.py --shards 4 relay four safety conformance legacy-split`, for both shapes; for version 4 also `protocol relay-runtime selection` |
+| Relay behaviour | `tests/run.py --shards 4 relay four safety conformance legacy-split`, for every shape; for version 4 also `protocol relay-runtime selection` |
 | The runner, `tools/ci/` | `tests/run.py tooling repo` |
 | Choosing the rules of a new relay, the Workspace's relay hooks | `tests/run.py selection workspace` |
 | The OpenCode sandbox | `tests/run.py opencode` |

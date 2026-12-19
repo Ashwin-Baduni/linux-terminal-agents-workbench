@@ -23,7 +23,7 @@ A full plan has these sections. Relay changes and releases use all of them, and 
 ## What exists now       files, tests and behaviour, read from the code, not from memory
 ## Steps                 for each: what is done, the expected result (a number where there is one),
                          the cheapest test that shows it, and the stop rule
-## Pair and four         (relay work only) what each shape gets, and the tests for each
+## Pair, three and four  (relay work only) what each shape gets, and the tests for each
 ## What can go wrong     | what | how it would show | caught before the cost is spent? | the turn |
 ## Decisions             choices made, with the rejected options (each becomes a decision record)
 ## Docs touched          which docs, tables and demos change
@@ -50,7 +50,7 @@ One commit holds all of it. Review checks it with this list.
 
 - [ ] **Code**, in this checkout only.
 - [ ] **A test that fails without the change**, run against the old code.
-- [ ] **Relay changes:** both shapes, or a named exception ([relay.md](relay.md)). Note whether the change is relay-compatible.
+- [ ] **Relay changes:** every shape (pair, three, four), or a named exception ([relay.md](relay.md)). Note whether the change is relay-compatible.
 - [ ] **User docs:** `docs/` for what a person sees or does, `SUMMARY.md` "Known and left open" for limits, README demos (`docs/media/make_demos.py`) when a picture shows it.
 - [ ] **A failure-table row** for every new way to fail ([failure-modes/README.md](../failure-modes/README.md)).
 - [ ] **A decision record** for every choice between options and every rule the owner set ([decisions/README.md](../decisions/README.md)), linked from the code as `decision: <slug>`.

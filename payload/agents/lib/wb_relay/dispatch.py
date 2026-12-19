@@ -16,7 +16,7 @@ from .legacy.settings import relay_shape
 # import, and loading the protocol beside the legacy modules would define Relay twice (decision: v4-selection).
 VERSION_4 = 'wb_relay.runtime.adapter:Route4'
 POLICIES = {('pair', None): PairPolicy, ('four', 2): FourRoute, ('four', 3): FourRoute3,
-            ('pair', 4): VERSION_4, ('four', 4): VERSION_4}
+            ('pair', 4): VERSION_4, ('three', 4): VERSION_4, ('four', 4): VERSION_4}
 
 
 class UnknownProtocol(ValueError):
@@ -42,7 +42,7 @@ def policy_for(config):
     if key in POLICIES:
         found = POLICIES[key]
         rules = (config or {}).get('v4_rules')
-        if protocol == 4 and rules not in (None, 1, 2):
+        if protocol == 4 and rules not in (None, 1, 2, 3):
             # A revision of version 4's rules this program does not run: refused before anything is written, as an
             # unknown protocol is; none named means revision 1 (decision: relay-finish-v4-0-6).
             raise UnknownProtocol(f'This relay was started under revision {rules!r} of version 4\'s rules, which this '

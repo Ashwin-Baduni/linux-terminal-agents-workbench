@@ -178,6 +178,28 @@ class Pairing(unittest.TestCase):
         # Choosing the auditor starts the relay: the one agent left is the coder.
         self.assertEqual(row(auditor, 'Agent 1 · Claude').do, 'four-start/%4/%2/%1/%3')
 
+    def test_three_agents_asks_two_roles_and_gives_the_last_agent_the_coder(self):
+        """decision: relay-of-three: one role per step, chosen panes left out, Back one step."""
+        f = facts(3)
+        top = menu.build('pairing/three', f)
+        self.assertEqual((top.title, len(labels(top)) - 1), ('Three agents · Orchestrator', 3))
+        researcher = menu.build(row(top, 'Agent 2 · Codex').go, f)
+        self.assertEqual((researcher.title, len(labels(researcher)) - 1), ('Three agents · Researcher', 2))
+        self.assertNotIn('Agent 2 · Codex', labels(researcher))
+        self.assertEqual(menu.build(researcher.back, f).title, 'Three agents · Orchestrator')
+        self.assertEqual(row(researcher, 'Agent 3 · Claude').do, 'three-start/%2/%3/%1')
+        self.assertEqual(labels(menu.build('pairing/three', facts(2)))[0], '2 free agents; three are needed')
+        self.assertIn('Pair three agents', labels(menu.build('pairing', facts(4))))
+
+    def test_the_workspace_offers_exactly_the_shapes_the_relay_can_start(self):
+        """The Workspace keeps its own list across the import boundary; this compares it with the relay's."""
+        import ast
+        source = (Path(__file__).resolve().parents[2] / 'payload/agents/lib/wb_relay/protocol/topology.py').read_text()
+        startable = next(ast.literal_eval(node.value) for node in ast.parse(source).body
+                         if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', '') == 'STARTABLE')
+        self.assertEqual(tuple(menu.SHAPES), startable)
+        self.assertEqual(set(menu.COUNT_WORDS), set(startable))
+
     def test_four_agents_with_five_free_asks_the_coder_too(self):
         f = facts(5)
         auditor = menu.build('pairing/four/%1/%2', f)
@@ -501,7 +523,7 @@ class RelayFolders(unittest.TestCase):
         self.assertEqual(calls, [('%7', 'usage'), ('%7', 'jobs')])
         ws.spawn.assert_not_called()  # No window of its own on top of the agents.
 
-    def test_starting_four_agents_joins_them_through_agent_pair(self):
+    def test_starting_four_or_three_agents_joins_them_through_agent_pair(self):
         made = []
         f = facts(4)
         with mock.patch.object(menu, 'run_tool', lambda args, **kw: made.append([str(a) for a in args])), \
@@ -509,12 +531,16 @@ class RelayFolders(unittest.TestCase):
                                   or 'Do the thing'):
             menu.start_relay(None, f, 'four', ['%4', '%2', '%1', '%3'])
             menu.start_relay(None, f, 'pair', ['%1', 'n~codex~gpt-5.6-luna~low'])
+            menu.start_relay(None, f, 'three', ['%2', '%3', '%1'])
         self.assertEqual(made[0], ['Four agents · Task', False])   # optional, as for a pair (tests/workspace/optional_task)
         self.assertEqual(made[1], [str(menu.PAIR_BIN), 'join', '--task', 'Do the thing', '--orchestrator-pane', '%4',
                                    '--researcher-pane', '%2', '--auditor-pane', '%1', '--coder-pane', '%3'])
         self.assertEqual(made[2], ['Pair · Task', False])
         self.assertEqual(made[3], [str(menu.PAIR_BIN), 'join', '--task', 'Do the thing', '--orchestrator-pane', '%1',
                                    '--coder', 'codex:gpt-5.6-luna:low'])
+        self.assertEqual(made[4], ['Three agents · Task', False])
+        self.assertEqual(made[5], [str(menu.PAIR_BIN), 'join', '--task', 'Do the thing', '--shape', 'three',
+                                   '--orchestrator-pane', '%2', '--researcher-pane', '%3', '--coder-pane', '%1'])
 
 
 class RelayStripFirstList(unittest.TestCase):

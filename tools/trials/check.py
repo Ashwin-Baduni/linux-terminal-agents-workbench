@@ -636,6 +636,10 @@ def _ending(ev, note):
              else f'the {by} never said PAIR-DONE after {spec["after"]}')
         return
     reminded = any(V4_REMINDER_MARK in prompt for prompt, _ in turns[after + 1:said[0] + 1])
+    value = spec.get('contains_any')   # three: the checked value is in the ending itself (decision: relay-of-three)
+    if value and not any(token.lower() in (turns[said[0]][1] or '').lower() for token in value):
+        note('ending', False, f'the {by}\'s PAIR-DONE holds none of {", ".join(value)}')
+        return
     note('ending', True, f'the {by} ended the relay after {spec["after"]}, '
          + ('after the one reminder' if reminded else 'on the hint, with no reminder'))
 

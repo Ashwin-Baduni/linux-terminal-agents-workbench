@@ -36,10 +36,10 @@ class Starts(unittest.TestCase):
         self.pair, _ = harness.load(self, self.scratch, env)
         self.selection = sys.modules['wb_relay.selection']
         if v4:
-            for shape in ('pair', 'four'):
+            for shape in ('pair', 'three', 'four'):
                 self.pair.POLICIES.setdefault((shape, 4), StandInRoute4)
         else:
-            for shape in ('pair', 'four'):
+            for shape in ('pair', 'three', 'four'):
                 self.pair.POLICIES.pop((shape, 4), None)
         return self.pair
 
@@ -104,7 +104,7 @@ class Version4Starts(Starts):
     def assert_v4(self, config, shape):
         self.assertEqual(config['protocol'], 4)
         self.assertIs(type(config['protocol']), int)                     # the number, never the text '4'
-        self.assertEqual(config['v4_rules'], 2)                          # every start saves the revision before setup
+        self.assertEqual(config['v4_rules'], 3)                          # every start saves the revision before setup
         self.assertEqual(config['shape'], shape)
         self.assertEqual(config['controls'], str(self.selection.v4_controls(shape)))
         self.assertEqual(config['controls'], str(HOME / f'ai-memory/relay-controls/v4/{shape}'))
@@ -140,6 +140,25 @@ class Version4Starts(Starts):
                 # v4_rules: the revision of version 4's rules, saved by version 4 only (relay-finish-v4-0-6)
                 self.assertEqual(config['roles']['orchestrator'], {**legacy['roles']['orchestrator'],
                                                                    'token': config['id'] + ':orchestrator'})
+
+    def test_three_agents(self):
+        """decision: relay-of-three: a join of three running agents, version 4 with revision 3, the four's keys."""
+        self.load()
+        for task in (harness.TASK, ''):
+            with self.subTest(task=task):
+                config = self.start(('join_three', task), protocol='4')
+                self.assert_v4(config, 'three')
+                self.assertEqual(config['order'], list(harness.THREE))
+                self.assertEqual(config['task'], task)
+                four = self.start(('join_four', task), protocol='4')
+                self.assertEqual(list(config), list(four))
+
+    def test_three_agents_refuse_the_legacy_relay_before_anything_changes(self):
+        self.load()
+        with self.assertRaisesRegex(Exception, '--protocol 4'):
+            self.start(('join_three', harness.TASK), protocol='legacy')
+        self.assertFalse(any('@pair_dir' in o for o in self.machine.options.values()))
+        self.assertEqual(self.machine.opened, [])
 
     def test_a_pair_of_running_agents(self):
         self.load()

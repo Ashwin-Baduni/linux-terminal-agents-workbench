@@ -20,7 +20,7 @@ This repository is the only source of an Ubuntu terminal setup, a mouse-driven t
 Each rule has an ID that checks, reviews and commit notes use.
 
 - **S1 One source.** Change code only in this checkout. Never edit installed copies under `~/.local` or `~/.config`. Checked by `./install.sh --check`, which lists every installed file that differs from this checkout.
-- **S2 Both relay shapes.** A change to relay behaviour reaches the two-agent pair and the four agents in the same change, with tests for both. An exception is named in a decision record and marked in its test. Checked by review of the plan's "Pair and four" section and of the tests.
+- **S2 Every relay shape.** A change to relay behaviour reaches the two-agent pair, the three agents and the four agents in the same change, with tests for each. An exception is named in a decision record and marked in its test. Checked by review of the plan's "Pair, three and four" section and of the tests.
 - **S3 One palette.** Write no colour outside `payload/workspace/palette.py`. A file that cannot import it is a declared copy in `manifests/standards-allowlist.toml`. New meaning, new palette entry first. One colour, one meaning. Checked by `scripts/check-colours.py`, `tests/run.py palette` and review.
 - **S4 Paint, never hand-colour.** Show text to a person through the palette's painters (`pango()`, `tmux()`, `ansi()`/`terminal()`), so role words, "you" and times are coloured everywhere. Checked by `scripts/check-colours.py` (it finds literals, not a painter that was never called), a test per new surface, and review.
 - **S5 24-hour clock.** Every time is shown as `17:35` or `17:35:08`: no `%I %l %p %r %X %c`, no am/pm, no "o'clock", no `1h05m`. Checked by `scripts/check-clock.py`.

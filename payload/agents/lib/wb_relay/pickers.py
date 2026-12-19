@@ -200,7 +200,8 @@ def controls(pane_id, directory):
         rows += [('move-left', 'Move the relay to the left column')]
     four = relay_shape(config) == 'four'
     if not (mode == 'stopped' and status.get('shutdown_due')):
-        rows += [('end', 'Unpair (all four agents keep running here)' if four else
+        rows += [('end', 'Unpair (all three agents keep running here)' if relay_shape(config) == 'three' else
+                  'Unpair (all four agents keep running here)' if four else
                   'Unpair (both agents keep running here)' if config.get('joined') else 'End this pair (close its window)'),
                  ('new', 'Start another pair in a new window')]
     word, colour = relay_label(status, relay_members(config))

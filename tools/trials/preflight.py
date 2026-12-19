@@ -262,7 +262,7 @@ def probe_checks(up, stop, before, after, debug_log, trial_hook, owner_hook):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--shape', choices=('pair', 'four', 'both'), default='both')
+    parser.add_argument('--shape', choices=('pair', 'three', 'four', 'both', 'all'), default='both')
     parser.add_argument('--claude-sessionstart', action='store_true',
                         help='after the stand-ins pass: one real Claude started and stopped before any prompt')
     common_options(parser)
@@ -278,7 +278,8 @@ def run_all(parser, args):
     """Every stand-in pre-flight asked for, then (with --claude-sessionstart) the probe and its ticket."""
     args.agent = 'fake'
     passed, standins = True, []
-    for shape in ('pair', 'four') if args.shape == 'both' else (args.shape,):
+    every = {'both': ('pair', 'four'), 'all': ('pair', 'three', 'four')}   # 'both': the two legacy shapes
+    for shape in every.get(args.shape, (args.shape,)):
         shaped = finish_options(parser, argparse.Namespace(**vars(args)), ['preflight', shape])
         check = Preflight(shaped, shape)
         ok = check.run()

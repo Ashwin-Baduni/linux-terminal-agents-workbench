@@ -20,7 +20,7 @@ The rules every agent follows on this machine, whatever folder it starts in. `..
 | [project-files-stay-in-project](project-files-stay-in-project.md) | A project's files stay in its folder; big scratch never in `/tmp` or the top of the home |
 | [menu-and-dialog-design](menu-and-dialog-design.md) | Any menu or dialog: every action listed first, one decision per step, a way back, nothing cut off |
 | [live-tests-smallest-models](live-tests-smallest-models.md) | Live relay tests use the smallest models at the lowest effort |
-| [workbench-development](workbench-development.md) | The workbench is changed only in its checkout; relay changes reach both shapes |
+| [workbench-development](workbench-development.md) | The workbench is changed only in its checkout; relay changes reach every shape |
 
 These notes are installed by the workbench from its checkout (`templates/memory/rules/`). To change a rule for every machine, change it there and install again. The installer does not overwrite a rule that was changed here; its check reports the difference.
 

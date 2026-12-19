@@ -514,6 +514,16 @@ class Rehearsal(unittest.TestCase):
         for role in ('researcher', 'auditor', 'coder'):
             self.assertNotIn(scripts.MARKER, (run_dir / f'evidence/received/{role}.jsonl').read_text())
 
+    def test_the_three_script_passes_on_version_4(self):
+        """decision: relay-of-three: the private question stays with the orchestrator, the researcher's number comes
+        back as a numbered reply, the coder's plan result carries the product, and PAIR-DONE names 42."""
+        run_dir, facts, _ = self.rehearse('three', relay='v4')
+        self.assertEqual(facts['stop'], {'reason': 'done', 'detail': ''})
+        config = json.loads((run_dir / 'evidence/relay/config.json').read_text())
+        self.assertEqual((config.get('protocol'), config.get('shape'), config.get('v4_rules')), (4, 'three', 3))
+        for role in ('researcher', 'coder'):
+            self.assertNotIn(scripts.MARKER, (run_dir / f'evidence/received/{role}.jsonl').read_text())
+
     @unittest.skipIf(BWRAP_PROBLEM, BWRAP_PROBLEM)
     def test_retained_evidence_is_unreadable_to_a_previous_release_sandbox_started_after_the_trial(self):
         """R100: the previous release's sandbox masks no .scratch at all. Started after the trial ended, on the owner's

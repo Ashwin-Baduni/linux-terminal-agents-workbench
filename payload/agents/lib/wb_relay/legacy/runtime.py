@@ -1161,7 +1161,7 @@ class Relay:
                 fresh = time.time() - (folder / 'status.json').stat().st_mtime < 300  # A live relay saves it each second.
             except OSError:
                 fresh = False
-            four = relay_shape(config) == 'four'
+            four = relay_shape(config) in ('three', 'four')
             # A relay waiting for the human's answer still counts where it goes on by itself once the PC is set to shut
             # down: four agents (their orchestrator decides alone after half an hour, FourPolicy.tick) and every
             # version 4 relay of either shape (its blocking question expires: decision question-under-shutdown).

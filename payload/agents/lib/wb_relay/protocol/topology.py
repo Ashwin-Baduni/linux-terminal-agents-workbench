@@ -101,6 +101,11 @@ class Topology:
 
 TOPOLOGIES = {
     'pair': Topology('pair', ('orchestrator', 'coder'), (('coder', 'orchestrator'),), count_word='two'),
+    # A star: the orchestrator plans and hands plans to the coder, which holds them with nobody under it (decision:
+    # relay-of-three). The researcher and the coder never write to each other.
+    'three': Topology('three', ('orchestrator', 'researcher', 'coder'),
+                      (('researcher', 'orchestrator'), ('coder', 'orchestrator')),
+                      planner='orchestrator', plan_holder='coder', count_word='three'),
     'four': Topology('four', ('orchestrator', 'researcher', 'auditor', 'coder'),
                      (('researcher', 'orchestrator'), ('auditor', 'orchestrator'), ('coder', 'auditor')),
                      planner='orchestrator', plan_holder='auditor', count_word='four'),
@@ -109,6 +114,9 @@ TOPOLOGIES = {
                                     (('checker', 'lead'), ('worker', 'checker')),
                                     planner='lead', plan_holder='checker', count_word='three'),
 }
+# The shapes a person can start, in the order the menus show them; the test tree above is never startable. The Workspace
+# keeps its own copy across the import boundary, and a test compares the two (decision: relay-of-three).
+STARTABLE = ('pair', 'three', 'four')
 ROLE_WORDS = frozenset(role for topology in TOPOLOGIES.values() for role in topology.order)
 
 

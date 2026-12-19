@@ -118,8 +118,9 @@ class Moves:
         tries = st.brief_tries.get(role, 0)
         if not human and tries >= BRIEF_REPEATS:
             st.brief_paused.add(role)
+            until = 'you Resume or write to it' if st.rules >= 3 else 'it answers READY or you write to it'
             return [Effect('brief-paused', role, f'its brief started no turn, also after {tries} repeat(s): nothing '
-                           'more is typed to it until it answers READY or you write to it', tone='problem')]
+                           f'more is typed to it until {until}', tone='problem')]
         if not human:
             st.brief_tries[role] = tries + 1
         mail.queue(st, role, 'relay', 'brief', st.briefs[role], now)

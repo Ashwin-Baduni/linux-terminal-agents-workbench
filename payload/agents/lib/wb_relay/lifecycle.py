@@ -247,29 +247,33 @@ def join(sides, task='', shutdown=None, protocol=None):
         return join_locked(sides, task, shutdown, protocol)
 
 
-def join_four(panes, task, shutdown=None, protocol=None):
-    """Four agents already running in one window become one relay (orchestrator, researcher, auditor, coder), under
-    the same pairing lock as a pair. protocol: as for create()."""
+def join_four(panes, task, shutdown=None, protocol=None, shape='four'):
+    """Four agents (or, shape 'three', three) already running in one window become one relay, under the same pairing
+    lock as a pair. protocol: as for create()."""
     STATE.mkdir(parents=True, exist_ok=True)
     with (STATE / 'join.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        return join_four_locked(panes, task, shutdown, protocol)
+        return join_four_locked(panes, task, shutdown, protocol, shape)
 
 
-def join_four_locked(panes, task, shutdown=None, protocol=None):
-    """The four-agent relay: one window, four running agents (Claude or Codex), their conversations carried over; each
-    gets the relay brief as its first message and the task goes to the orchestrator once all four replied READY.
-    panes: {role: pane id} for every role. Returns the relay folder (STATE/pairs/<id>, config shape 'four')."""
-    order = SHAPE_ORDER['four']
+def join_four_locked(panes, task, shutdown=None, protocol=None, shape='four'):
+    """A relay of running agents: one window, its agents (Claude or Codex) carried over; each gets the relay brief as
+    its first message and the task goes to the orchestrator once all replied READY. shape: 'four' (orchestrator,
+    researcher, auditor, coder) or 'three' (orchestrator, researcher, coder; version 4 only, decision: relay-of-three).
+    panes: {role: pane id} for every role. Returns the relay folder (STATE/pairs/<id>, config shape as given)."""
+    order, count = SHAPE_ORDER[shape], {'three': 'Three', 'four': 'Four'}[shape]
     task = (task or '').strip()
-    chosen = selection.new_protocol('four', protocol)   # FOUR_PROTOCOL unless version 4 is chosen
-    policy_for({'shape': 'four', 'protocol': chosen})  # A new relay runs only rules this program has.
+    chosen = V4 if shape == 'three' else selection.new_protocol('four', protocol)   # FOUR_PROTOCOL unless 4 is chosen
+    if shape == 'three' and protocol == 'legacy':
+        raise ValueError('Three agents run only under version 4: start them with --protocol 4 (or leave it out). '
+                         'Nothing was changed.')
+    policy_for({'shape': shape, 'protocol': chosen})  # A new relay runs only rules this program has.
     if set(panes) != set(order) or not all(panes.values()):
-        raise ValueError('Four agents need one running pane each: orchestrator, researcher, auditor and coder.')
+        raise ValueError(f'{count} agents need one running pane each: ' + ', '.join(order[:-1]) + f' and {order[-1]}.')
     if not task and chosen == 2:
         raise ValueError('Four agents need a task (--task).')  # Version 3 may start without one (the owner's request).
     if len(set(panes.values())) != len(order):
-        raise ValueError('Choose four different agents.')
+        raise ValueError(f'Choose {count.lower()} different agents.')
     infos = {role: pane_info(panes[role]) for role in order}
     for role in order:
         info = infos[role]
@@ -285,7 +289,7 @@ def join_four_locked(panes, task, shutdown=None, protocol=None):
             raise ValueError(f'{name} is showing a question ("{question}"). Answer it in that pane first: the brief '
                              'would be typed into it.')
     if len({info['window_id'] for info in infos.values()}) != 1:
-        raise ValueError('The four agents must be in one window.')
+        raise ValueError(f'The {count.lower()} agents must be in one window.')
     lead = infos[LEAD]
     folder, window, session = lead['pane_current_path'], lead['window_id'], lead['session_id']
     # Every check that can refuse the relay ran above, before anything changes; four agents are all running, so none
@@ -296,13 +300,13 @@ def join_four_locked(panes, task, shutdown=None, protocol=None):
     (directory / 'events').mkdir(parents=True)
     undo = Unwind(directory)
     try:
-        config = {'id': identifier, 'shape': 'four', 'protocol': chosen, 'order': list(order), 'folder': folder,
+        config = {'id': identifier, 'shape': shape, 'protocol': chosen, 'order': list(order), 'folder': folder,
                   'task': task, 'joined': True, 'shutdown': shutdown_plan()['on'] if shutdown is None else bool(shutdown),
                   'session': session, 'roles': {}, 'setup': {}}
         if chosen == 3:
             config['controls'] = str(NEW_CONTROLS)  # The folder its briefs name, for the life of the relay.
         elif chosen == V4:
-            config['controls'] = str(selection.v4_controls('four'))
+            config['controls'] = str(selection.v4_controls(shape))
             config['v4_rules'] = V4_RULES
         for role in order:
             agent, name = running_agent(infos[role]), infos[role]['@name'] or infos[role]['pane_id']
@@ -318,7 +322,7 @@ def join_four_locked(panes, task, shutdown=None, protocol=None):
         config['panes'] = dict(panes)
         atomic_json(directory / 'config.json', config)
         if chosen == V4:
-            selection.project_controls(directory, 'four')  # The session's reference files, before the relay starts.
+            selection.project_controls(directory, shape)  # The session's reference files, before the relay starts.
         # Options go on before the relay starts, so Claude's workspace hook already forwards the first turn.
         undo.config = config   # from here a failure gives the four agents back their names and options
         for role in order:
@@ -328,7 +332,7 @@ def join_four_locked(panes, task, shutdown=None, protocol=None):
             if not infos[role]['@name'] and chosen != V4:
                 undo.name(panes[role])
         if shutdown is not None:
-            undo.choose_shutdown(shutdown, by=identifier, reason='chosen when starting four agents')
+            undo.choose_shutdown(shutdown, by=identifier, reason=f'chosen when starting {count.lower()} agents')
         config['relay_position'] = relay_position()
         relay_pane = undo.pane(place_relay(window, panes[LEAD], folder,
                                            shlex.join([sys.executable, str(BIN), 'relay', str(directory)]),

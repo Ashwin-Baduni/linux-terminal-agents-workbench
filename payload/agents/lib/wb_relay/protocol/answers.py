@@ -1,0 +1,82 @@
+"""Which item an answer is about when it names none, under revision 3 of version 4's rules (decision:
+rules-revision-3). Relays saved under revisions 1 and 2 keep their rules (requests.py takes these only when the state's
+rules are 3 or more).
+
+Under the older rules an unnumbered PAIR-REPLY, a progress note or a wait could land on the member's only open item even
+when the turn had been started by another item: a late answer to a cancelled request then answered its replacement. Now:
+
+  a number the member gave                      that item, as before
+  else the item that started the turn           when it was given to this member, open or not: a closed one makes the
+                                                answer a late report (a reply, a note) or a fault (a result, a wait)
+  else the member's only open item              only for a turn no item started
+  else nothing                                  an unclear reference needs a number
+
+A plan held by a member with nobody under it (the relay of three's coder): plain text on it is progress and leaves it
+open; only a valid PAIR-RESULT completes it.
+
+A held draft's correction never closes work by inference: on a repair turn whose delivery also brought other work (a
+new request or plan, a withdrawal), an answer that names no item is held, with the old item and the draft named, so the
+member says which item it answers or drops the draft. A repair that comes alone keeps the older rule.
+
+The READY rule (policy.py): before the relay runs, a member joins only by the end of the turn its brief started."""
+from .types import EXPECTS_REPLY, Fault
+
+REVISION = 3
+
+
+def applies(st):
+    return st.rules >= REVISION
+
+
+def target(turn, mine):
+    """The item an unnumbered answer is about (see the module notes), or None. mine: the member's open items of the
+    kinds the answer can be about."""
+    bound = turn.bound
+    if bound is not None:
+        return bound if bound.holder == turn.role else None
+    return mine[0] if len(mine) == 1 else None
+
+
+def progress_about(turn, mine, receiver):
+    """The item an unnumbered progress note to receiver is about: (item, how) or (None, None)."""
+    found = target(turn, mine)
+    if found is None or found.issuer != receiver:
+        return None, None
+    return found, 'progress' if found.state == 'open' else 'late'
+
+
+def wait_item(st, turn, left):
+    """The item an unnumbered PAIR-WAIT is about: (number, fault). A turn started by an item of this member that has
+    closed asks for a number; no item and no single open one: the member's own job (0)."""
+    bound = turn.bound if turn.bound is not None and turn.bound.holder == turn.role else None
+    if bound is not None and bound.number in left:
+        return bound.number, None
+    if bound is not None:
+        yours = ', '.join(f'#{n}' for n in left) or 'none'
+        return None, Fault('wait-target', 0, f'PAIR-WAIT: #{bound.number}, the item this turn was about, is closed; '
+                                             f'name the item you wait on (yours: {yours}), or leave the number out for '
+                                             'your own job only when you hold nothing')
+    return (left[0] if len(left) == 1 else 0), None
+
+
+def plain_on_plan(st, topo, turn, target_item):
+    """Plain text from a plan holder with nobody under it, on its open plan: progress, never the result."""
+    return applies(st) and target_item.kind == 'plan' and not topo.children(turn.role)
+
+
+def repair_faults(st, turn, reading, leaf):
+    """On a repair turn that also brought other work, an answer that names no item is held (see the module notes)."""
+    if not applies(st) or 'repair' not in turn.kinds:
+        return []
+    if not (set(turn.kinds) & (set(EXPECTS_REPLY) | {'cancel'})):
+        return []
+    unnamed = [p for p in reading.parts if p.word in ('REPLY', 'RESULT') and p.number is None]
+    plain = leaf and reading.preamble.strip() and not [p for p in reading.parts if p.word != 'DRAFT']
+    drafts = sorted({d for d in st.drafts if st.drafts[d].role == turn.role and st.drafts[d].state == 'open'})
+    if not unnamed and not plain:
+        return []
+    named = ', '.join(drafts) or 'the held reply'
+    return [Fault('repair-number', unnamed[0].line if unnamed else 0,
+                  f'this delivery brings a repair for {named} beside new work, so the answer must name its item: '
+                  f'PAIR-REPLY #N or PAIR-RESULT #N for the old item or the new one, or drop the draft with '
+                  f'PAIR-DRAFT {drafts[0] if drafts else "D1"} drop')]

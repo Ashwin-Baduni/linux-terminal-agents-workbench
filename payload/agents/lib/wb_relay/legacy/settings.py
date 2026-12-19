@@ -11,7 +11,8 @@ ROLES = ('orchestrator', 'coder')  # A pair's members, the lead first.
 # and 'order', its roles from the top of the hierarchy down. The lead is always the orchestrator; what a reply means
 # and where it goes is the shape's policy (PairPolicy, see policy_for); everything else is the one runtime, Relay.
 LEAD = 'orchestrator'
-SHAPE_ORDER = {'pair': ROLES, 'four': ('orchestrator', 'researcher', 'auditor', 'coder')}
+SHAPE_ORDER = {'pair': ROLES, 'three': ('orchestrator', 'researcher', 'coder'),
+               'four': ('orchestrator', 'researcher', 'auditor', 'coder')}
 MEMBER_ROLES = SHAPE_ORDER['four']  # Every role a member can have (run-agent, revive).
 # Roles a hook may report for: a pair's two, and a chain's four (agent-chain, 2026-12-09).
 HOOK_ROLES = ROLES + ('top', 'researcher', 'auditor')

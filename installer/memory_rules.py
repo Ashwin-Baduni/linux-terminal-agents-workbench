@@ -27,7 +27,8 @@ INDEX = ROOT + '/MEMORY.md'         # the shared index, as a home path
 STRATEGY = 'memory-rules-block'
 BEGIN = '<!-- BEGIN LINUX TERMINAL AGENTS WORKBENCH: memory rules -->'
 END = '<!-- END LINUX TERMINAL AGENTS WORKBENCH: memory rules -->'
-MAX_BODY = 4096                     # bytes; the block loads into every agent session
+MAX_BODY = 4608                     # bytes; the block loads into every agent session (decision: memory-rules-block;
+                                    # tests/memory/starter/test_starter_content.py keeps BLOCK_BUDGET equal)
 LOCK = PurePosixPath('.local/state/ai-memory/index.lock')      # the file payload/memory/bin/ai-memory locks
 WAIT_VARIABLE = 'WORKBENCH_INDEX_LOCK_WAIT'
 WAIT = 60.0

@@ -71,8 +71,12 @@ def role_name(role):
 # One relay, two routes: a pair, or four agents. The lead is the
 # Orchestrator in both; the roles go top of the hierarchy first.
 PAIR_ROLES = tuple((role, role_name(role)) for role in ('orchestrator', 'coder'))
+THREE_ROLES = tuple((role, role_name(role)) for role in ('orchestrator', 'researcher', 'coder'))
 FOUR_ROLES = tuple((role, role_name(role)) for role in ('orchestrator', 'researcher', 'auditor', 'coder'))
-SHAPES = {'pair': (PAIR_ROLES, 'Pair'), 'four': (FOUR_ROLES, 'Four agents')}
+# The shapes a person can start, in the relay's order (wb_relay.protocol.topology.STARTABLE; the Workspace cannot import
+# the relay, and tests/workspace/test_menu.py keeps the two equal; decision: relay-of-three).
+SHAPES = {'pair': (PAIR_ROLES, 'Pair'), 'three': (THREE_ROLES, 'Three agents'), 'four': (FOUR_ROLES, 'Four agents')}
+COUNT_WORDS = {'pair': 'both', 'three': 'all three', 'four': 'all four'}
 # Pair four agents: False dims the row (it stayed dimmed until agent-pair ran four-agent relays).
 FOUR_AGENTS_ON = True  # Switched on 2026-12-10 after every gate and live run passed.
 DIRECTIONS = ('left', 'right', 'up', 'down')
@@ -265,6 +269,7 @@ def pairing_menu(path, rest, facts):
         if relay:
             rows += [Row(more(relay_label(relay) + ' controls'), go='relay'), SEP]
         rows += [Row(more('Pair two agents'), go='pairing/pair'),
+                 Row(more('Pair three agents'), go='pairing/three'),
                  Row(more('Pair four agents'), go='pairing/four') if FOUR_AGENTS_ON else
                  Row('Pair four agents (being merged)'),
                  Row('New pair window', do='new-pair-window'),
@@ -313,16 +318,17 @@ def role_menu(kind, tokens, facts):
     if kind == 'pair':
         rows.append(Row(more('New agent'), go=here + '/n'))
     elif len(candidates) < left:
-        rows = [Row(f'{len(facts["free"])} free agents; four are needed'), Row(more('Start an agent'), go='agents/new')]
+        needed = {'three': 'three', 'four': 'four'}[kind]
+        rows = [Row(f'{len(facts["free"])} free agents; {needed} are needed'), Row(more('Start an agent'), go='agents/new')]
     return Menu(f'{name} · {role_title}', rows, back=back)
 
 
 def next_step(kind, roles, chosen, path, facts, label):
     """The row for choosing this: the next role's menu, or the final action when every role has an agent."""
-    if kind == 'four' and len(chosen) == len(roles) - 1:
+    if kind in ('three', 'four') and len(chosen) == len(roles) - 1:
         rest = [a['pane'] for a in facts['free'] if a['pane'] not in chosen]
         if len(rest) == 1:  # The last role takes the last agent without asking.
-            return Row(label, do='four-start/' + '/'.join(chosen + rest))
+            return Row(label, do=f'{kind}-start/' + '/'.join(chosen + rest))
     if len(chosen) == len(roles):
         return Row(label, do=f'{kind}-start/' + '/'.join(chosen))
     return Row(more(label), go=path)
@@ -343,7 +349,8 @@ def relay_menu(path, rest, facts):
     if not relay:
         return Menu('Not in a relay', [Row('This pane is not in a relay')], back='pairing')
     title = relay_label(relay)
-    status, four = relay.get('status') or {}, relay.get('shape') == 'four'
+    status, four = relay.get('status') or {}, relay.get('shape') in ('three', 'four')
+    every = COUNT_WORDS.get(relay.get('shape') or 'pair', 'all four')
     mode = status.get('mode', 'running')
     parts = rest.split('/') if rest else []
     if not parts:
@@ -378,9 +385,9 @@ def relay_menu(path, rest, facts):
                     back='relay')
     if what == 'end':
         if relay.get('joined'):
-            label = 'Unpair (all four chats stay)' if four else 'Unpair (both chats stay)'
+            label = f'Unpair ({every} chats stay)'
         else:
-            label = 'Stop all four agents' if four else 'Stop both agents'
+            label = f'Stop {every} agents'
         return Menu(title + ' · End', [Row(label, do='relay/end')], back='relay')
     raise ValueError('Unknown menu: ' + path)
 
@@ -1063,10 +1070,11 @@ def relay_action(ws, facts, what):
 
 
 def start_relay(ws, facts, kind, tokens):
-    """agent-pair join for both shapes, one --ROLE-pane (or --ROLE agent:model:effort) per role:
+    """agent-pair join for every shape, one --ROLE-pane (or --ROLE agent:model:effort) per role:
         agent-pair join --task T --orchestrator-pane P --coder-pane P
+        agent-pair join --task T --shape three --orchestrator-pane P --researcher-pane P --coder-pane P
         agent-pair join --task T --orchestrator-pane P --researcher-pane P --auditor-pane P --coder-pane P
-    Four agents are always running panes (the steps offer no new agent). The task is optional for both shapes:
+    Three and four agents are always running panes (the steps offer no new agent). The task is optional for both shapes:
     Cancel starts nothing, a blank task joins with --task '' (the relay activates the lead once every member is
     READY), and a typed task is passed on."""
     roles, name = SHAPES[kind]
@@ -1074,7 +1082,7 @@ def start_relay(ws, facts, kind, tokens):
     task = task_box(ws, name + ' · Task', '\n'.join(lines), required=False)
     if task is None:
         return
-    args = [PAIR_BIN, 'join', '--task', task]
+    args = [PAIR_BIN, 'join', '--task', task] + (['--shape', 'three'] if kind == 'three' else [])
     for (role, _), token in zip(roles, tokens):
         if token.startswith('%'):
             args += ['--' + role + '-pane', token]
@@ -1123,7 +1131,7 @@ def do(ws, pane_id, ctx, path):
         run_tool([PAIR_BIN, 'new-pair-window', pane])
     elif head == 'power':
         run_tool([PAIR_BIN, 'shutdown', rest])
-    elif head in ('pair-start', 'four-start'):
+    elif head in ('pair-start', 'three-start', 'four-start'):
         start_relay(ws, facts, head.split('-')[0], rest.split('/'))
     elif head == 'relay':
         relay_action(ws, facts, rest)

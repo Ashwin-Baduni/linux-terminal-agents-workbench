@@ -18,7 +18,7 @@ Everything is a right-click away. A short first list says where each row leads, 
 
 ![Four agents in one relay: orchestrator, researcher, auditor and coder, with the relay strip below](docs/media/relay.svg)
 
-The relay carries the work between your agents, two of them or four. With four, the orchestrator agrees a plan with the researcher, the auditor hands the coder the plan's work and checks the finished result, and the result comes back up for review.
+The relay carries the work between your agents, two, three or four of them. With three, the orchestrator asks a researcher for evidence and a coder for changes. With four, the orchestrator agrees a plan with the researcher, the auditor hands the coder the plan's work and checks the finished result, and the result comes back up for review.
 
 ## Workspaces that come back
 
@@ -36,7 +36,7 @@ Close a workspace and it is saved. Open it again and everything is where you lef
 
 **Workspace.** Panes, a file browser and a right-click menu, all driven by the mouse.
 
-**Agent relays.** Two or four visible agents that hand work to each other, each in its own pane. Click through the menus, the dialogs and the pairing walks in [the views deck](docs/views/index.html) (open the file locally). New relays run version 4, one engine and one set of words for both, with `PAIR-NOTHING`, `PAIR-FYI`, `PAIR-ACCEPT` and the rest in the pair too. `--protocol legacy` keeps the old rules for one relay, `agent-pair protocol legacy` for every new one on the PC.
+**Agent relays.** Two, three or four visible agents that hand work to each other, each in its own pane. Click through the menus, the dialogs and the pairing walks in [the views deck](docs/views/index.html) (open the file locally). New relays run version 4, one engine and one set of words for every shape, with `PAIR-NOTHING`, `PAIR-FYI`, `PAIR-ACCEPT` and the rest in the pair too. `--protocol legacy` keeps the old rules for one relay, `agent-pair protocol legacy` for every new one on the PC.
 
 **OpenCode, if you want it.** A third kind of agent for pairs. It stays in a sandbox and works only in folders you mark as public.
 

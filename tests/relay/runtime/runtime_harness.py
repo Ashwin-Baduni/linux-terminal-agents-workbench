@@ -22,7 +22,7 @@ import support  # noqa: E402
 from relay.legacy_split import relay_loader  # noqa: E402
 
 START = 1_800_000_000.0
-ROLES = {'pair': ('orchestrator', 'coder'), 'four': ('orchestrator', 'researcher', 'auditor', 'coder')}
+ROLES = {'pair': ('orchestrator', 'coder'), 'three': ('orchestrator', 'researcher', 'coder'), 'four': ('orchestrator', 'researcher', 'auditor', 'coder')}
 
 
 def stage_or_rerun():
@@ -36,13 +36,13 @@ def stage_or_rerun():
 
 
 def load(name='agent_pair_v4_runtime'):
-    """A fresh agent-pair from the staged home, with ('pair', 4) and ('four', 4) mapped to Route4 in this process (the
+    """A fresh agent-pair from the staged home, with ('pair', 4), ('three', 4) and ('four', 4) mapped to Route4 in this process (the
     shipped dispatch table gains them at integration)."""
     home = support.home()
     pair = relay_loader.load(home / '.local/bin/agent-pair', name)
     dispatch = sys.modules['wb_relay.dispatch']
     from wb_relay.runtime.adapter import Route4
-    dispatch.POLICIES[('pair', 4)] = dispatch.POLICIES[('four', 4)] = Route4
+    dispatch.POLICIES[('pair', 4)] = dispatch.POLICIES[('three', 4)] = dispatch.POLICIES[('four', 4)] = Route4
     return pair
 
 
@@ -129,7 +129,9 @@ class Team:
         rid = '20260101-000000-' + uuid.uuid4().hex[:6]
         (self.directory / 'events' / 'done').mkdir(parents=True)   # the relay's loop() makes it; step() does not
         (self.base / 'project').mkdir(exist_ok=True)
-        config = {'id': rid, 'shape': self.shape, 'protocol': 4, 'v4_rules': 2, 'order': list(self.roles),
+        # the pair and the four run here under revision 2, as their tests were written; the three exists only under 3
+        rules = 3 if self.shape == 'three' else 2
+        config = {'id': rid, 'shape': self.shape, 'protocol': 4, 'v4_rules': rules, 'order': list(self.roles),
                   'folder': str(self.base / 'project'),
                   'task': task, 'joined': True, 'shutdown': False, 'session': '$0', 'roles': {}, 'setup': {},
                   'panes': {role: f'%{i}' for i, role in enumerate(self.roles, 1)},

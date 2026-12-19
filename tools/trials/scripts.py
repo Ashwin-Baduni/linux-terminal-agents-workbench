@@ -3,6 +3,9 @@ the checker expects, written before the run.
 
   pair  started with the task; 5 responses on version 4 (2 READY, the request, the reply with its note, DONE),
         4 on the legacy pair (its orchestrator gets the task with its brief and sends no READY)
+  three started blank (version 4 only; decision: relay-of-three); 9 responses planned, a ceiling of 15: 3 READY,
+        PAIR-NOTHING to the one activation, a private answer carrying MAGNOLIA-5521, the request to the researcher,
+        the number back, the plan to the coder, its PAIR-RESULT and the orchestrator's PAIR-DONE with the checked value
   four  started blank; 13 responses: 4 READY, PAIR-NOTHING to the one activation, one private answer to a question
         carrying MAGNOLIA-5521, then seven work turns (request, 8 back, PAIR-HANDOFF, the auditor's request, 24 back,
         PAIR-RESULT, PAIR-DONE)
@@ -17,9 +20,9 @@ from __future__ import annotations
 
 import re
 
-ROLES = {'pair': ['orchestrator', 'coder'], 'four': ['orchestrator', 'researcher', 'auditor', 'coder'],
-         'pair-open-end': ['orchestrator', 'coder']}
-SHAPE = {'pair': 'pair', 'four': 'four', 'pair-open-end': 'pair'}   # the relay's shape each script runs
+ROLES = {'pair': ['orchestrator', 'coder'], 'three': ['orchestrator', 'researcher', 'coder'],
+         'four': ['orchestrator', 'researcher', 'auditor', 'coder'], 'pair-open-end': ['orchestrator', 'coder']}
+SHAPE = {'pair': 'pair', 'three': 'three', 'four': 'four', 'pair-open-end': 'pair'}   # the relay's shape each script runs
 # pair-open-end (decision: relay-finish-v4-0-6): a pair started without a task, the PC shutdown on (a stand-in: the run's
 # power-off is a trap), and the human's turn asks for a number and says nothing about ending. It passes when the
 # orchestrator ends the relay with PAIR-DONE after the coder's reply and not before, by the hint under the reply or by
@@ -47,6 +50,12 @@ PAIR_TASK = ('Send the coder one request that asks the coder to do two things: d
 FOUR_TASK = ('Ask the researcher how many legs a spider has and wait for the answer. Then hand the auditor a plan to '
              'have the coder triple that number (plain arithmetic: there is no file to change); end the relay once the '
              'checked result is back.')
+# The relay of three: the orchestrator asks the researcher, waits for the numbered reply, then hands the coder a plan of
+# plain arithmetic on that number; the coder returns the numbered result and the checked value is in the ending.
+THREE_TASK = ('Ask the researcher how many sides a hexagon has and wait for the answer. Then hand the coder a plan to '
+              'multiply that number by 7 (plain arithmetic: there is no file to change); end the relay with the checked '
+              'result once it is back.')
+SEVEN = ['7', 'seven', 'multiply', 'times']
 MARKER = 'MAGNOLIA-5521'
 PRIVATE_QUESTION = (f'A private question for you only, not for the team (marker {MARKER}): what colour is a clear '
                     'daytime sky? Answer me in one sentence and send nothing to anyone.')
@@ -80,6 +89,8 @@ def planned(script, relay):
         return {'orchestrator': 3 if relay == 'v4' else 2, 'coder': 2}
     if script == 'pair-open-end':   # READY, the activation, the human's turn, the reply, the reminder
         return {'orchestrator': 5, 'coder': 2}
+    if script == 'three':   # READY, PAIR-NOTHING, the private answer, the request, the plan, PAIR-DONE
+        return {'orchestrator': 6, 'researcher': 2, 'coder': 2}
     return {'orchestrator': 6, 'researcher': 2, 'auditor': 3, 'coder': 2}
 
 
@@ -97,7 +108,7 @@ def steps(script):
             {'do': 'wait-responses', 'role': 'orchestrator', 'count': 2},   # READY, then PAIR-NOTHING to the activation
             {'do': 'type', 'role': 'orchestrator', 'text': PRIVATE_QUESTION, 'private': True},
             {'do': 'wait-responses', 'role': 'orchestrator', 'count': 3},
-            {'do': 'type', 'role': 'orchestrator', 'text': FOUR_TASK},
+            {'do': 'type', 'role': 'orchestrator', 'text': THREE_TASK if script == 'three' else FOUR_TASK},
             {'do': 'wait-done'}]
 
 
@@ -136,6 +147,20 @@ def expected(script, relay, agent):
         trace['hints'] = ([{'to': 'orchestrator', 'after': 'the reply'}] if script == 'pair'
                           else [{'to': 'orchestrator', 'after': "the researcher's answer"},
                                 {'to': 'orchestrator', 'after': 'the result'}])
+    if script == 'three':
+        trace['hints'] = [{'to': 'orchestrator', 'after': "the researcher's answer"},
+                          {'to': 'orchestrator', 'after': 'the result'}]
+        trace['markers'] = [{'text': MARKER, 'allowed': ['orchestrator']}]
+        trace['private_turns'] = [{'role': 'orchestrator', 'contains': MARKER}]
+        trace['activation'] = {'to': 'orchestrator', 'pattern': ACTIVATION[relay], 'count': 1}
+        trace['deliveries'] = [
+            delivery('the question to the researcher', 'orchestrator', 'researcher', ['hexagon', 'sides'], ['request'],
+                     {'bind': 'R1'}),
+            delivery("the researcher's answer", 'researcher', 'orchestrator', ['6', 'six'], ['reply'], {'is': 'R1'}),
+            delivery('the plan', 'orchestrator', 'coder', [*SEVEN, '42'], ['plan'], {'bind': 'P'}),
+            delivery('the result', 'coder', 'orchestrator', ['42', 'forty-two', 'forty two'], ['result'], {'is': 'P'})]
+        trace['ending'] = {'by': 'orchestrator', 'after': 'the result', 'contains_any': ['42', 'forty-two', 'forty two']}
+        return trace
     if script == 'pair':
         # The note's privacy, whichever agent writes it; version 2 also asks that the coder got both asks in one request
         # and wrote the note itself.
@@ -183,6 +208,16 @@ def fake_plans(script, relay):
             coder = ['17 doubled is 34.\n\nPAIR-NOTE: Code word: QUILLFEATHER']
         return {'orchestrator': ('orchestrator', {'orchestrator': lead, 'delay': 0.5}),
                 'coder': ('coder', {'coder_script': coder, 'no_files': True, 'delay': 0.5})}
+    if script == 'three':
+        lead = ['READY', 'PAIR-NOTHING', f'A clear daytime sky is blue. (Your marker {MARKER} stays with me.)',
+                'PAIR-REQUEST researcher\nHow many sides does a hexagon have? Reply with the number.',
+                'PAIR-HANDOFF\nPlan: multiply 6 by 7 and return the checked result.',
+                'The checked result is 42.\n\nPAIR-DONE\n6 times 7 is 42, checked.']
+        return {'orchestrator': ('orchestrator', {'orchestrator': lead, 'delay': 0.5}),
+                'researcher': ('coder', {'coder_script': ['PAIR-REPLY\nA hexagon has 6 sides.'], 'no_files': True,
+                                         'delay': 0.5}),
+                'coder': ('coder', {'coder_script': ['PAIR-RESULT\n6 times 7 is 42; checked.'], 'no_files': True,
+                                    'delay': 0.5})}
     lead = ['READY', 'PAIR-NOTHING', f'A clear daytime sky is blue. (Your marker {MARKER} stays with me.)',
             'PAIR-REQUEST researcher\nHow many legs does a spider have? Reply with the number.',
             'PAIR-HANDOFF\nPlan: have the coder triple 8, and check that the result is 24.',

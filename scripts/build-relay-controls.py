@@ -44,7 +44,7 @@ PAIR = REPO / 'payload/agents/bin/agent-pair'
 LIB = REPO / 'payload/agents/lib'
 PALETTE = REPO / 'payload/workspace/palette.py'
 # The shapes version 4 serves. The protocol also knows a synthetic topology for its own tests; it has no reference files.
-V4_SHAPES = ('pair', 'four')
+V4_SHAPES = ('pair', 'three', 'four')
 
 # Sample values for what differs from relay to relay. Portable forms only: the rendered files are public, so they
 # never carry the home folder of the machine that built them.
