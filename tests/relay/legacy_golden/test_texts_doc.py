@@ -25,15 +25,16 @@ class TheTextsPage(unittest.TestCase):
 
     def test_the_version_4_texts_are_the_protocols_own(self):
         """The handshake, the READY reminder, the activation, the brief again and each role's line for what the human
-        types, as the protocol writes them (wb_relay.protocol, pure), are on the page, for both shapes."""
+        types, as the protocol writes them (wb_relay.protocol, pure), are on the page, for every shape."""
         if str(LIB) not in sys.path:
             sys.path.insert(0, str(LIB))
         from wb_relay.protocol import Relay, controls, notes, topology
         page = (REPO / 'docs/relay-texts.md').read_text()
-        self.assertIn('## Version 4, both shapes', page)
+        self.assertIn('## Version 4, every shape', page)
+        self.assertNotIn('both shapes', page)
         for text in (controls.handshake(topology.get('pair'), 'coder'), notes.NOT_READY, notes.ACTIVATION, notes.AGAIN):
             self.assertIn(text, page)
-        for shape in ('pair', 'four'):
+        for shape in ('pair', 'three', 'four'):
             topo = topology.get(shape)
             for role in topo.order:
                 with self.subTest(shape=shape, role=role):

@@ -16,7 +16,7 @@ What it renders (installed under ~/ai-memory/relay-controls/):
                                        sample values, labelled legacy
   v4/README.md                        a short index of version 4, with paths relative to it
   v4/<shape>/README.md, v4/<shape>/<role>/*.md
-                                      the relay protocol, version 4, for both shapes (pair, four): controls.files(topology)
+                                      the relay protocol, version 4, for every shape (pair, three, four): controls.files(topology)
                                       of wb_relay.protocol, byte for byte the files a session shows its members
 
 Everything is loaded from this checkout, never from an installed copy. Nothing is written outside the output
@@ -79,10 +79,14 @@ def v4_index(protocol, topology):
     names = [f'`{name}`' for name in protocol.FILES]
     return '\n'.join([
         '# Relay controls, version 4', '', V4_INDEX_STAMP, '',
-        'Both relay shapes keep their reference files for version 4 in a folder of their own. Each shape\'s README says '
-        'what its folder holds. Each role has a folder of its own, and an agent opens only its own:', '',
+        'Each relay shape keeps its reference files for version 4 in a folder of its own. Each shape\'s README says '
+        'what that size of relay is for and what its folder holds. Each role has a folder of its own, and an agent '
+        'opens only its own:', '',
         '| Shape | Folder | Roles |', '|---|---|---|', *rows, '',
         f'Every role folder holds the same four files: {", ".join(names[:-1])} and {names[-1]}.', '',
+        'A relay of Claude and Codex members started under v4.1.1 or later reads its own copy of these files, frozen in '
+        'its relay folder when it starts, so a later install does not change what it reads. A relay with an OpenCode '
+        'member reads the read-only copy its sandbox mounts.', '',
         'Relays of an earlier version keep their own folders: `../v3/` for the four agents and `../legacy/pair/` for the '
         'two-agent relay\'s brief.',
     ]) + '\n'

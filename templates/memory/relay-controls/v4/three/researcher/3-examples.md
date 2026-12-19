@@ -1,8 +1,8 @@
 # Examples (researcher)
 
-For example, the orchestrator writes "PAIR-REQUEST researcher" with a step under it; you get it as request #41 and answer:
+For example, the orchestrator writes "PAIR-REQUEST researcher" with the question "Which import keeps duplicate rows? Check both." under it; you get it as request #41 and answer:
   PAIR-REPLY #41
-  1,204 rows; counted with wc -l on sample.csv.
+  Append kept both rows. Merge kept one.
 
 Two parts in one reply, one for an agent and one for the human:
 ```
@@ -13,9 +13,8 @@ PAIR-NOTE
 I used the December sample.
 ```
 
-A job of your own still running on #41:
+Suppose you hold #41 and your own import is still running.
 ```
-The import is running.
 PAIR-WAIT #41 40m
 ```
-A PAIR-WAIT on the last line needs no --- above it.
+For a quiet check-in, send the wait alone. Put any reason below it. Plain text above it can reach the orchestrator as progress.

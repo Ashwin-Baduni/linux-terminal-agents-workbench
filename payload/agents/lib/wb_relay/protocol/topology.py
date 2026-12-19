@@ -118,9 +118,9 @@ TOPOLOGIES = {
 # keeps its own copy across the import boundary, and a test compares the two (decision: relay-of-three).
 STARTABLE = ('pair', 'three', 'four')
 ROLE_WORDS = frozenset(role for topology in TOPOLOGIES.values() for role in topology.order)
-# What a member is asked in the worked examples of its brief, by role (teaching.py): a researcher counts on a sample and
-# creates no file (decision: relay-of-three). A role not listed is asked to create a file.
-ASKED = {'researcher': ('Count the rows in the sample.', '1,204 rows; counted with wc -l on sample.csv.')}
+# What a member is asked in the worked examples of its brief, by role (teaching.py): a researcher is asked something to
+# weigh and creates no file (decisions: relay-of-three, relay-sizes-and-purpose). A role not listed creates a file.
+ASKED = {'researcher': ('Which import keeps duplicate rows? Check both.', 'Append kept both rows. Merge kept one.')}
 
 
 def get(name):

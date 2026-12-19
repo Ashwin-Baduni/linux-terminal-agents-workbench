@@ -79,16 +79,28 @@ class TheTree(unittest.TestCase):
 
     def test_the_duty_lines_and_examples_fit_each_member(self):
         topo = topology.get('three')
-        texts = {role: brief(topo, role) for role in topo.order}
-        self.assertIn('Ask the researcher for evidence and the coder for changes', texts['orchestrator'])
-        self.assertIn('Anything the coder needs goes through the orchestrator', texts['researcher'])
-        self.assertIn('Progress leaves the plan open', texts['coder'])
-        self.assertIn('PAIR-RESULT #42', texts['coder'])
-        self.assertIn('Count the rows in the sample', texts['orchestrator'])
+        texts = {role: ' '.join(brief(topo, role).split()) for role in topo.order}
+        # What each owes the others in a relay of three (decision: relay-sizes-and-purpose): the plan is the normal way
+        # work reaches the coder, the researcher gives an independent view.
+        duties = {
+            'orchestrator': "You own the job and its plan. Seek the researcher's independent view before settling an "
+                            'open choice. Give the coder the whole plan and checks together under PAIR-HANDOFF. Check the '
+                            'result against the task. When complete, end with PAIR-DONE.',
+            'researcher': 'Give the orchestrator your independent view. Answer the question, check assumptions against '
+                          'evidence and explain your recommendation and any uncertainty. Anything the coder needs goes '
+                          'through the orchestrator.',
+            'coder': 'Divide the plan into steps yourself. Build, test and fix the work. Return the checked result with '
+                     'PAIR-RESULT #42, including changes, checks and gaps. Progress leaves the plan open. Save routine '
+                     'updates for the result. Flag risks, blockers and decisions early. Answer a request with PAIR-REPLY '
+                     '#41.'}
+        for role, text in duties.items():
+            self.assertEqual(controls.duty(topo, role), text, role)
+            self.assertIn(text, texts[role], role)
+        self.assertIn('Which import keeps duplicate rows? Check both.', texts['orchestrator'])
+        self.assertNotIn('Ask the researcher for evidence', texts['orchestrator'])
         self.assertNotIn('pass it on to', texts['coder'])        # nobody under the coder: no giving the work on
-        for shape in ('pair', 'four'):                           # the old shapes keep their own words
-            other = topology.get(shape)
-            self.assertNotIn('Ask the researcher for evidence', brief(other, other.top), shape)
+        pair = topology.get('pair')                              # the pair keeps its own words
+        self.assertNotIn("Seek the researcher's", brief(pair, pair.top))
 
     def test_the_ladder_goes_to_the_holder_twice_then_up(self):
         topo = topology.get('three')    # the stalled-item ladder; test_topology checks every shape's

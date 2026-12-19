@@ -1,5 +1,40 @@
 # Verification record
 
+## Offline and live run — 2026-12-19, "Official release v4.1.2"
+
+Each relay size says what it is for (plan `.scratch/v4.1.2-plan-2.md`; decision: relay-sizes-and-purpose). Texts and documents only: no word, rule, route or shape changed.
+
+**Failing first.** The new and changed text tests, run against v4.1.1's code (`eb225d0`) in a separate worktree: 13 of 16 failed (12 in `tests/relay/protocol/test_controls.py`, 1 in `test_three.py`), each on a changed text. The 3 that passed check what must stay true: no plan word in the pair's texts, no placeholder left unfilled, and the test tree still renders. The limits, the handshake and the existing checks passed on the old code and on the new.
+
+**The suites the change reaches** (`tests/run.py --changed`): 58 suite scripts, all passed; 1,618 tests passed, 0 failed, 13 known relay faults failed as expected, 3 skipped.
+
+**The wide selection, once** (`tests/run.py --changed --wide`, against `eb225d0`: 56 changed files, 21 suites), through `agent-budget run`, with no display: 76 suite scripts, all passed; 1,976 tests passed, 0 failed, 0 errors, 13 known relay faults failed as expected, 4 skipped. Two of the skips count against a release-mode run: the official CLI installers and the OpenCode proxy, which need `WORKBENCH_ONLINE=1`.
+
+**Checks:** `tools/ci/checks.py` passed (map, manifests, boundaries, lint); the colour and clock checks found nothing in 535 files; `scripts/check-public.py --history` with the private patterns: 545 files, 1,636 file versions, 49 commits, the 3 known problems of the old merge commit `3b113f3` and nothing else; the memory starter check: 0 findings; the role files (60) and `docs/relay-texts.md` rebuilt from the code.
+
+**The limits:** briefs in words, plain and with any members sandboxed (the worst case of every combination), and the handshake:
+
+| Shape | Orchestrator | Researcher | Auditor | Coder |
+|---|---|---|---|---|
+| Pair | 322, 486, 34 | | | 323, 487, 34 |
+| Three | 378, 547, 34 | 352, 516, 34 | | 381, 545, 34 |
+| Four | 383, 552, 34 | 357, 521, 34 | 357, 526, 34 | 333, 497, 34 |
+
+The limits stay 394, 554 and 40. The researchers are 9 words over Codex's estimate, because their worked example now shows the question. The views deck is 996,344 bytes, 48 slides: 3,656 bytes under its 1,000,000-byte limit.
+
+**Small Haiku trials, sealed beside two working relays** (2026-12-20, 00:03 to 00:06). Both relays had started under v4.1.1: a relay of four in another project and a relay of three in this checkout. One pre-flight for all three shapes and one probe gave one ticket (sealed; Claude Code 2.1.353; Claude Haiku 5.5 at low effort, no tools), and every run used it. Each script ran on the final wording:
+- **Pair:** PASS on the first attempt, 30 checks, 7 responses. The coder replied `PAIR-REPLY #2` with 34 and a `PAIR-NOTE` with a code word; the orchestrator ended with `PAIR-DONE`. Isolation: 9 files changed in the working relays' folders, unattributed.
+- **Three:** PASS on the first attempt, 39 checks, 13 responses. The orchestrator answered the person's private question alone and asked the researcher (6 sides). It handed the coder a plan under `PAIR-HANDOFF`, got `PAIR-RESULT #2` (6 × 7 = 42, checked two ways) and ended with `PAIR-DONE`. Isolation: 3 files changed, unattributed.
+- **Four:** PASS on the first attempt, 44 checks, 17 responses. The researcher replied 8 and the orchestrator handed the auditor a plan. The auditor asked the coder for 8 × 3 and added a bare `PAIR-WAIT` for the answer, which the relay accepts though the help says waiting for another agent needs no timer. The coder replied 24, the auditor returned `PAIR-RESULT #2`, and the orchestrator ended with `PAIR-DONE`. Isolation: 3 files changed, unattributed.
+- **Pair, open end:** PASS on the first attempt, 29 checks, 8 responses. The coder replied 42, and the orchestrator ended the relay itself. Isolation: 10 files changed, unattributed.
+- No run used `PAIR-ASK` or `PAIR-STUCK`, so none was accepted. In every run the owner's 10 fingerprinted items were unchanged. Both working relays still answered `agent-pair status` afterwards, running on release v4.1.1.
+
+**The install beside two running relays** (2026-12-20, 00:07), the first time this is seen live. Both relays had started under v4.1.1.
+- **Before:** `./install.sh --check` listed 112 changes: a new library generation `gen-a4b660bb1e51a5ae` (74 files, 7 of them changed) with `lib/current` switching to it, and the shared reference files under `~/ai-memory/relay-controls/v4/`. It named `gen-72179a18f3cb73dd` as "held by" each of the two relays, and said: "2 relay(s) running, each on its own release; this installation changes only the library's new generation and the default for new relays, so it goes ahead." No restart was listed, and nothing was forced.
+- **The install:** `--install` did that.
+- **After:** `--check` found everything in place, and four generations: the new one in use for new relays, `gen-72179a18f3cb73dd` held by the two relays, and two older ones kept.
+- **The two relays:** each kept the same relay process, each answered `agent-pair status` "running … on release v4.1.1", and each config was still pinned to `gen-72179a18f3cb73dd`. The relay of three's frozen reference files still held the v4.1.1 wording, while the shared folder held the new one.
+
 ## Offline and live run for the batch — 2026-12-19, "Official release v4.1.1"
 
 A running relay keeps its release (plan `.scratch/v4.1.1-plan-2.md`; decisions: relays-keep-their-release, trial-isolation, views-deck-packing, batch-of-four-releases). The last of four releases built in one go; this is the one test of all four (v4.0.8, v4.0.9, v4.1 and v4.1.1), on the v4.1.1 candidate.

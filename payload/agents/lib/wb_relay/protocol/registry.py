@@ -34,12 +34,15 @@ WORDS = {w.name: w for w in (
          'work or an answer you need from {partners}; it opens a numbered request that its receiver answers. Where the '
          'work takes long, the shortest time it takes goes after the receiver, for example 40m.',
          (('any', 'PAIR-REQUEST {partner}\nCheck the sizes of the two input files.'),
-          # A long job is handed down: only a role with someone below it sees the timed example.
-          ('leads', 'PAIR-REQUEST {child} 40m\nRun the full import and report the counts.')),
+          # A long job is handed down: only a role with someone below it sees the timed example. Its first child can
+          # be a researcher, so the job is one to weigh as well as to run (decision: relay-sizes-and-purpose).
+          ('leads', 'PAIR-REQUEST {child} 40m\nCompare both imports on the full data and report the counts.')),
          (('any', 'PAIR-REQUEST {partner}', 'empty-part'), ('any', 'PAIR-REQUEST Agent 99\nCheck it.', 'unknown-receiver'),
           ('any', 'PAIR-REQUEST {self}\nCheck it.', 'that-is-you'), ('any', 'PAIR-REQUEST {stranger}\nCheck it.', 'no-link'))),
     Word('REPLY', 'number?', 'any', 'reply', 'required', True,
-         'the answer to request #{number} you hold; it closes the request and reaches whoever asked.',
+         'the answer to request #{number} you hold; it closes the request and reaches whoever asked. Send the checked '
+         'answer when the request is finished. If your own job for #{number} is still running, use PAIR-WAIT '
+         '#{number} 40m instead, with the time it needs.',
          (('holds', 'PAIR-REPLY #{number}\nDone: the file is there and holds 40 rows.'),),
          (('any', 'PAIR-REPLY #999\nDone.', 'reply-target'), ('holds', 'PAIR-REPLY #{number}', 'empty-part')),
          (('any', 'A request you hold stays open while a request you gave out under it is open: your reply is then '
@@ -49,10 +52,17 @@ WORDS = {w.name: w for w in (
     Word('FYI', 'receiver', 'any', 'fyi', 'required', True,
          'information for {partners}; nothing opens or closes. With a number it is progress on, or a correction to, '
          'that item: PAIR-FYI {partner} #41. Use the number of an item between you and the receiver, or leave it out '
-         'for general information.',
-         (('any', 'PAIR-FYI {partner}\nThe disk has plenty of room.'), ('holds', 'PAIR-FYI {lead} #{number}\nHalf done.'),
+         'for general information. Need separate work or an answer back? Use PAIR-REQUEST. For a correction to an '
+         'open item, use its number.',
+         (('any', 'PAIR-FYI {partner}\nThe disk has plenty of room.'),
+          ('holds', 'PAIR-FYI {lead} #{number}\nThe input changed. The old count no longer applies.'),
           ('issued', 'PAIR-FYI {child} #{number}\nUse the December data instead.')),
-         (('any', 'PAIR-FYI {partner} #999\nHalf done.', 'fyi-target'), ('any', 'PAIR-FYI {partner}', 'empty-part'))),
+         (('any', 'PAIR-FYI {partner} #999\nThe input changed. The old count no longer applies.', 'fyi-target'),
+          ('any', 'PAIR-FYI {partner}', 'empty-part')),
+         # Work that needs an answer back stays visible as a request; a plan is corrected on its own number
+         # (decision: relay-sizes-and-purpose).
+         (('planner', 'Give the whole plan with PAIR-HANDOFF. While it is open, send corrections on its number. A '
+                      'confirmed replacement withdraws its open steps.'),)),
     Word('NOW', 'receiver', 'any', 'fyi', 'required', True,
          'an FYI its receiver should read at once: typed into the relay work it is doing when the relay can be sure of '
          'that turn, otherwise first in its next message.',
@@ -92,7 +102,8 @@ WORDS = {w.name: w for w in (
          (('not-top', 'PAIR-STUCK\nI cannot go on.', 'not-your-word'), ('top', 'PAIR-STUCK', 'empty-part'))),
     Word('WAIT', 'wait', 'any', 'wait', 'optional', False,
          'a job you started yourself is still running: give the item and the time the job needs, PAIR-WAIT #41 40m. '
-         'A wait lasts 1 to 240 minutes. Without a time, the relay uses the item estimate or 30 minutes. Waiting for '
+         'A wait by itself sends no progress message. It leaves the item you hold open and sets your next check. New '
+         'mail can arrive sooner. A wait lasts 1 to 240 minutes. Without a time, the relay uses the item estimate or 30 minutes. Waiting for '
          'another agent needs no timer: end your turn once your request is sent; its answer arrives at once.',
          (('holds', 'PAIR-WAIT #{number} 40m\nThe import is running.'), ('any', 'PAIR-WAIT 20m\nMy own build is running.')),
          (('holds', 'PAIR-WAIT #999 20m', 'wait-target'),)),

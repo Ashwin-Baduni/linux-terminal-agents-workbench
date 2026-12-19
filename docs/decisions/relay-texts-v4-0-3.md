@@ -46,6 +46,10 @@ The two passing runs ran after the trial tool was fixed: the launch line gives a
 
 **What the passing runs do not show.** Whether an orchestrator on this brief hands a plan over early when a task leaves the order open: the task no longer leaves it open. An early plan is delivered correctly and its holder can wait (`PAIR-WAIT`), as the first run's auditor did.
 
+## Note, 2026-12-19
+
+Release v4.1.2 widens the reason to split: the auditor now splits for size or dependencies, and groups work into as few requests as the coder can handle reliably. A check after every step is still not asked ([relay-sizes-and-purpose](relay-sizes-and-purpose.md)). The duty line quoted above is the one v4.0.3 shipped.
+
 ## How to check
 
 `tests/run.py protocol projection`; the live runs in `docs/verification.md`.

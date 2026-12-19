@@ -21,7 +21,7 @@ Every view is made from THIS checkout's code, never drawn by hand:
     button under the pointer is accepted only when the button shows the palette's rose.
   - relay texts: the golden renderer (tests/relay/legacy_golden/golden_render.py) and a version-3 relay journal
     driven by a synthetic chain; strip lines from the relay's own strip_lines() with a fixed sample clock.
-  - relays of version 4, both shapes, through the real runtime (deck_v4.py, --inside v4): every text the relay types,
+  - relays of version 4, every shape, through the real runtime (deck_v4.py, --inside v4): every text the relay types,
     its strip lines and the folder it leaves, with synthetic replies on a clock that moves only when told.
   - the menu explorer (deck_explorer.py, --inside menu): every step of the right-click menu from six places, each step
     the spec menu.dialogs() gives the Workspace's own dialog (recorded, answered Cancel), each final row what menu.do()
@@ -2430,12 +2430,12 @@ class Deck:
         lines = ''.join(f'{esc(line)}\n' for line in v4['example'])
         if word == '4':
             headline = 'New relays run version 4; a saved relay keeps the rules it started with'
-            lead = ('Both shapes start under relay protocol version 4. To start new relays under the rules they had before, '
+            lead = ('Every shape starts under relay protocol version 4. To start new relays under the rules they had before, '
                     'run agent-pair protocol legacy; agent-pair protocol 4 switches back.')
         else:
             headline = 'New relays still run the legacy rules; version 4 is one command away'
             lead = ('Version 4 is opt-in in this release: a new pair or relay of four runs the rules it had before, shown '
-                    'first below. After agent-pair protocol 4, new relays of both shapes run version 4, shown after it; '
+                    'first below. After agent-pair protocol 4, new relays of every shape run version 4, shown after it; '
                     'agent-pair protocol legacy switches back. A saved relay always keeps its rules.')
         self.slide('default-protocol', 'Chapter 6 · The relay', headline, lead,
                    f'<div class="cols2"><div class="card"><h3>What a person is shown once, when version 4 starts a pair</h3>'
@@ -2616,8 +2616,8 @@ class Deck:
                  'The orchestrator asks; the coder reports progress and waits on its own job; the human asks the coder '
                  'something and the answer stays with them; the coder replies with a note for the human; PAIR-DONE.'),
                 ('v4-chain-four', four, 'Four agents\' evening: research, a plan handed down, a result handed up',
-                 'Only the four use PAIR-HANDOFF and PAIR-RESULT: the orchestrator hands the auditor a plan, and the '
-                 'auditor returns it checked. The human answers the orchestrator\'s question from the relay controls.')):
+                 'The three and the four use PAIR-HANDOFF and PAIR-RESULT: here the orchestrator hands the auditor a '
+                 'plan, and the auditor returns it checked. The human answers the orchestrator\'s question from the relay controls.')):
             self.slide(sid, k, headline, lead, f'<div class="card scrollbox">{chain_table(log)}</div>', self.V4_FOOT,
                        rendered=[(sid, f'deck_v4 {sid[9:]} run: turns, deliveries and their relay lines', ['relay'])])
         rows = ''.join(f'<tr><td><code>{esc(word)}</code></td><td><b style="color:{role_colour(role)}">{role}</b></td>'

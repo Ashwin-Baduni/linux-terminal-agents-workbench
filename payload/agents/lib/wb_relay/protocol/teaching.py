@@ -1,35 +1,63 @@
-"""What each role is taught to do, from the tree: its duty line, one worked request and reply, and two parts in one
-reply. controls.py puts them into the brief and the reference files. Pure.
+"""What each role is taught to do, from the tree: its duty line, what its size of relay is for, one worked request and
+reply, and two parts in one reply. controls.py puts them into the brief and the reference files. Pure.
 
 A shape whose roles differ from what the shared lines say keeps its own duty lines as data (DUTIES): the relay of
-three's coder holds plans with nobody under it, and its researcher investigates rather than builds (decision:
-relay-of-three). Every other role of every shape gets the shared line, written from the tree. The three's lines are
-measured with the rest of the brief against the limits in tests/relay/protocol/test_controls.py."""
+three's coder holds plans with nobody under it, and a researcher gives an independent view rather than builds
+(decisions: relay-of-three, relay-sizes-and-purpose). Every other role gets the shared line, written from the tree; the
+pair's two lines are unchanged since v4.0.3. All are measured with the rest of the brief against the limits in
+tests/relay/protocol/test_controls.py."""
 
 from .topology import ASKED
 
 
-# Duty lines as data beside the tree, for a shape whose roles differ from what the shared rules below say (decision:
-# relay-of-three), one per role in the shape's order. A shape not listed gets the shared lines. Only topology.py names
-# a role (test_only_the_topology_names_a_role), so these follow its order instead.
-DUTIES = {'three': (
-    # the orchestrator
-    'You own the job. Ask the researcher for evidence and the coder for changes. Work that should stay open until '
-    'checked goes to the coder as a plan, under PAIR-HANDOFF. End the relay with PAIR-DONE once the whole job is done '
-    'and checked against the task.',
-    # the researcher
-    'Investigate what the orchestrator asks. Report the evidence, what is uncertain and what you recommend. Anything '
-    'the coder needs goes through the orchestrator.',
-    # the coder
-    'Implement and test the work the orchestrator gives you, and report what you changed and how you checked it. For a '
-    'request, reply with PAIR-REPLY #41. For a plan, check the work and return PAIR-RESULT #42. Progress leaves the '
-    'plan open.')}
+# Duty lines as data beside the tree, for a shape whose roles differ from what the shared rules below say, one per role
+# in the shape's order; None takes the shared line. Each says what the role owes the others in its size of relay
+# (decision: relay-sizes-and-purpose). Only topology.py names a role (test_only_the_topology_names_a_role), so these
+# follow its order instead.
+TOP = ("You own the job and its plan. Seek the researcher's independent view before settling an open choice. Give the "
+       '{holder} the whole plan and checks together under PAIR-HANDOFF. Check the result against the task. When '
+       'complete, end with PAIR-DONE.')
+RESEARCH = ('Give the orchestrator your independent view. Answer the question, check assumptions against evidence and '
+            'explain your recommendation and any uncertainty. Anything the coder needs goes through the orchestrator.')
+DUTIES = {'three': (TOP, RESEARCH,
+                    # the coder: it holds the plan with nobody under it (decision: relay-of-three)
+                    'Divide the plan into steps yourself. Build, test and fix the work. Return the checked result with '
+                    'PAIR-RESULT #42, including changes, checks and gaps. Progress leaves the plan open. Save routine '
+                    'updates for the result. Flag risks, blockers and decisions early. Answer a request with PAIR-REPLY '
+                    '#41.'),
+          'four': (TOP, RESEARCH, None, None)}
+
+# What each size of relay is for, in every role's first reference file and the shape's README; a shape not listed (the
+# test tree) says nothing. No model names and no prices (decision: relay-sizes-and-purpose).
+JUDGES = 'The orchestrator plans and judges'
+VIEW = ", and takes the researcher's independent view before it settles an open choice. "
+PURPOSE = {
+    'pair': f'{JUDGES}. The coder takes a piece of work in a request and returns what changed and how it was checked.',
+    'three': f'{JUDGES}{VIEW}The coder takes the whole plan, divides it, builds and checks it, and returns one result.',
+    'four': f'{JUDGES}{VIEW}The auditor holds the plan: it gives the coder work in requests it can do reliably, checks '
+            'it and settles routine fixes with the coder, so that the orchestrator hears what needs its judgement.'}
+# For the plan holder under the top: a progress message can cost the top a turn; one with someone under it also checks
+# before asking again.
+COSTS = ('A progress message can start another turn for the orchestrator. Group routine news with your result. Send a '
+         'change of direction, a risk or an update someone asked for when it matters.')
+OWED = 'If someone still owes you work, check whether they have an open request before asking again.'
+
+
+def purpose(topo, role=None):
+    """What this size of relay is for, and for its plan holder what its progress costs; '' for a shape not listed."""
+    if topo.name not in PURPOSE:
+        return ''
+    text = PURPOSE[topo.name]
+    if role and role == topo.plan_holder:
+        text += ' ' + COSTS + (' ' + OWED if topo.children(role) else '')
+    return text
 
 
 def duty(topo, role):
     children, lead = topo.children(role), topo.lead(role)
-    if topo.name in DUTIES:
-        return DUTIES[topo.name][topo.order.index(role)]
+    given = DUTIES.get(topo.name, ())
+    if given and given[topo.order.index(role)]:
+        return given[topo.order.index(role)].format(holder=topo.plan_holder)
     them = ' and the '.join(children)
     if role == topo.top:
         text = (f'You own the job: you plan it, give work to the {them}, check what comes back, and end the relay with '
@@ -38,11 +66,13 @@ def duty(topo, role):
             text += f' A plan for the {topo.plan_holder} goes under PAIR-HANDOFF.'
         return text
     if role == topo.plan_holder:
-        # Work in as few requests as the plan allows, the finished work checked: a check after every step cost a full
-        # turn of a second model per step. Four only: the pair has no plan holder (decision: relay-texts-v4-0-3).
-        return (f'You hold the plans the {lead} hands you: give the {them} the plan\'s work in as few requests as it '
-                'allows, splitting only where a later step depends on what an earlier one finds, check the finished '
-                'work against what the plan expects, and return the checked plan with PAIR-RESULT.')
+        # Work in as few requests as can be done reliably, split for size or dependency, the finished work checked: a
+        # check after every step cost a full turn of a second model per step, and is still not asked (decisions:
+        # relay-texts-v4-0-3, relay-sizes-and-purpose). The pair has no plan holder.
+        return (f"You hold the {lead}'s plan. Group work into as few requests as the {them} can handle reliably. Split "
+                'for size or dependencies. Resolve routine fixes together. Save routine updates for the result. Flag '
+                'risks, blockers and decisions early. Check the finished work against the plan and return it with '
+                'PAIR-RESULT.')
     if children:
         return f'You lead the {them}: give work and check it, and report to the {lead}.'
     return f'You do the work the {lead} gives you and report what you did and how you checked it.'
@@ -68,7 +98,8 @@ def worked(topo, role):
         return (f'For example, you write:\n  PAIR-REQUEST {child}\n  {ASKED.get(child, MADE)[0]}\nThe {child} '
                 f'gets it as request #41 and answers:\n  PAIR-REPLY #41\n  {ASKED.get(child, MADE)[1]}')
     ask, answer = ASKED.get(role, MADE)
-    text = (f'For example, the {lead} writes "PAIR-REQUEST {role}" with a step under it; you get it as request #41 and '
+    under = f'the question "{ask}"' if role in ASKED else 'a step'
+    text = (f'For example, the {lead} writes "PAIR-REQUEST {role}" with {under} under it; you get it as request #41 and '
             f'answer:\n  PAIR-REPLY #41\n  {answer}')
     if role == topo.plan_holder:
         text += ('\nA plan arrives as plan #42: do it, check it, and return:\n  PAIR-RESULT #42\n  Built the loader; '
@@ -81,5 +112,5 @@ def two_parts(topo, role):
     relay held it (decision: v4-default). The first child is asked what its role does (relay-of-three)."""
     child = (topo.children(role) or [None])[0]
     first = f'PAIR-REQUEST {child}\n  {ASKED[child][0] if child in ASKED else "Run the tests."}' if child else \
-        'PAIR-REPLY #41\n  ' + ('1,204 rows.' if role in ASKED else 'Created alpha.txt.')
+        'PAIR-REPLY #41\n  ' + (ASKED[role][1] if role in ASKED else 'Created alpha.txt.')
     return f'Two parts need a line holding only --- between them:\n  {first}\n  ---\n  PAIR-NOTE\n  The sample is from December.'

@@ -45,11 +45,13 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest run, on 2026-12-19, tested the batch of four releases (v4.0.8, v4.0.9, v4.1 and v4.1.1) once, on the v4.1.1 candidate: the selection against v4.0.7 (every suite) under the test-safety environment, which gives no route to the real screen, tmux, power-off or home, with suites inheriting only an allowlisted environment. Results:
-- 2,052 tests passed in the second wide run, none failed, with no safety problem (the first run failed 59 and erred once; what was fixed, and in which release's code, is in the record);
+The latest run, on 2026-12-19, tested release v4.1.2 (texts and documents only): the wide selection against v4.1.1 under the test-safety environment, which gives no route to the real screen, tmux, power-off or home, with suites inheriting only an allowlisted environment. Results:
+- 1,976 tests passed in 76 suite scripts, none failed, with no safety problem; 13 of the 16 new or changed text tests had failed on v4.1.1's code;
 - 13 known relay faults failed as expected (the conformance suite records them in advance);
 - `tools/ci/checks.py`, the colour and clock checks, the memory starter check and the publication scan passed;
-- small Haiku trials (Claude Haiku 5.5 at low effort): the pair, the three, the four and the script that leaves the ending to the orchestrator each passed on the first attempt, and the sealed mode's proving run passed beside a changing stand-in relay folder, so trials can now run sealed beside a working relay.
+- small Haiku trials (Claude Haiku 5.5 at low effort), run sealed beside two working relays: the pair, the three, the four and the script that leaves the ending to the orchestrator each passed on the first attempt, and the owner's state was unchanged.
+
+The batch before it (v4.0.8 to v4.1.1) passed 2,052 tests in one wide run, and its trials and the sealed mode's proving run passed.
 
 The skips that count against release mode are two network checks that need `WORKBENCH_ONLINE=1` (the official CLI installers and the OpenCode proxy), and `agent-budget` when other jobs run (it ran in full in this batch). The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
 

@@ -1,6 +1,6 @@
 # Your words (coder)
 
-When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Plain text can answer the request that started your turn, even above PAIR-NOTHING. Progress: PAIR-FYI auditor #41. Put a line holding only --- before every further part.
+When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Own job still running? Use PAIR-WAIT #41 instead. Plain text can answer the request that started your turn, even above PAIR-NOTHING. News the auditor needs before your result: PAIR-FYI auditor #41. Put a line holding only --- before every further part.
 
 ## PAIR-REQUEST
 
@@ -40,7 +40,7 @@ You have no link to that agent: send it to the one who passes it on.
 
 ## PAIR-REPLY
 
-the answer to request #41 you hold; it closes the request and reaches whoever asked. A request you hold stays open while a request you gave out under it is open: your reply is then an update. A reply on a closed request is a late report.
+the answer to request #41 you hold; it closes the request and reaches whoever asked. Send the checked answer when the request is finished. If your own job for #41 is still running, use PAIR-WAIT #41 40m instead, with the time it needs. A request you hold stays open while a request you gave out under it is open: your reply is then an update. A reply on a closed request is a late report.
 
 ```
 PAIR-REPLY #41
@@ -62,7 +62,7 @@ Put the text under the header.
 
 ## PAIR-FYI
 
-information for the auditor; nothing opens or closes. With a number it is progress on, or a correction to, that item: PAIR-FYI auditor #41. Use the number of an item between you and the receiver, or leave it out for general information.
+information for the auditor; nothing opens or closes. With a number it is progress on, or a correction to, that item: PAIR-FYI auditor #41. Use the number of an item between you and the receiver, or leave it out for general information. Need separate work or an answer back? Use PAIR-REQUEST. For a correction to an open item, use its number.
 
 ```
 PAIR-FYI auditor
@@ -71,13 +71,13 @@ The disk has plenty of room.
 
 ```
 PAIR-FYI auditor #41
-Half done.
+The input changed. The old count no longer applies.
 ```
 
 Not like this (the relay holds it):
 ```
 PAIR-FYI auditor #999
-Half done.
+The input changed. The old count no longer applies.
 ```
 Name an item you hold from that agent, or gave it, or leave the number out.
 
@@ -198,7 +198,7 @@ Put the text under the header.
 
 ## PAIR-WAIT
 
-a job you started yourself is still running: give the item and the time the job needs, PAIR-WAIT #41 40m. A wait lasts 1 to 240 minutes. Without a time, the relay uses the item estimate or 30 minutes. Waiting for another agent needs no timer: end your turn once your request is sent; its answer arrives at once.
+a job you started yourself is still running: give the item and the time the job needs, PAIR-WAIT #41 40m. A wait by itself sends no progress message. It leaves the item you hold open and sets your next check. New mail can arrive sooner. A wait lasts 1 to 240 minutes. Without a time, the relay uses the item estimate or 30 minutes. Waiting for another agent needs no timer: end your turn once your request is sent; its answer arrives at once.
 
 ```
 PAIR-WAIT #41 40m

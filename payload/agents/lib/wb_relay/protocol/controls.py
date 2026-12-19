@@ -7,7 +7,7 @@ reach, the one rule for writing a reply, one worked request and reply, how to st
 private, and the path of the file with every word. The files hold the full vocabulary with legal and illegal
 examples. Pure: rendering returns text; writing files is the runtime's."""
 from . import notes, registry, unattended
-from .teaching import duty, two_parts, worked  # noqa: F401 (the briefs and the reference files use them)
+from .teaching import duty, purpose, two_parts, worked  # noqa: F401 (the briefs and the reference files use them)
 from .types import MINUTE
 
 FILES = ('1-who-you-are.md', '2-your-words.md', '3-examples.md', '4-when-the-relay-writes-to-you.md')
@@ -148,8 +148,12 @@ def handshake(topo, role):
 # --- the reference files ----------------------------------------------------------------------------------------------------
 def who_you_are(topo, role):
     chain = ' → '.join(topo.levels(role)[2:])   # after its holder twice: the leads above it, then the human
+    # What this size of relay is for comes after the duty, the same for every role of the shape; the test tree has none
+    # (decision: relay-sizes-and-purpose).
+    why = purpose(topo, role)
     lines = [f'# {role.capitalize()}: who you are in the relay', '', f'{STAMP}, a relay of {topo.count_word} agents: '
              + ', '.join(topo.order) + '.', '', duty(topo, role), '',
+             *(['## What this relay is for', '', why, ''] if why else []),
              'You can reach: ' + ', '.join(f'the {p}' for p in topo.partners(role)) + '. Anyone else is reached through them.',
              '', '## Who helps when something is stuck', '',
              f'When an item you hold does not move, the relay asks you twice, then: {chain}. It tells them the item, the '
@@ -185,10 +189,14 @@ def your_words(topo, role):
 def examples(topo, role):
     lines = [f'# Examples ({role})', '', worked(topo, role), '']
     partner = topo.partners(role)[0]
+    # The wait stands alone: text above it travels only from a member with nobody under it, as progress to its lead. A
+    # role whose worked example gives #41 out waits on a number of its own (decision: relay-sizes-and-purpose).
+    number = 40 if topo.children(role) else 41
     lines += ['Two parts in one reply, one for an agent and one for the human:', '```',
               f'PAIR-FYI {partner}\nThe input has 40 rows.\n---\nPAIR-NOTE\nI used the December sample.', '```', '',
-              'A job of your own still running on #41:', '```', 'The import is running.\nPAIR-WAIT #41 40m', '```',
-              'A PAIR-WAIT on the last line needs no --- above it.', '']
+              f'Suppose you hold #{number} and your own import is still running.', '```', f'PAIR-WAIT #{number} 40m',
+              '```', 'For a quiet check-in, send the wait alone. Put any reason below it.'
+              + ('' if topo.children(role) else f' Plain text above it can reach the {topo.lead(role)} as progress.'), '']
     return '\n'.join(lines)
 
 
@@ -243,8 +251,10 @@ def relay_writes(topo, role):
 
 def files(topo):
     """{path under v4/<shape>/: text} for every role of this topology, and its README."""
-    out = {'README.md': f'# {STAMP}: the {topo.name} relay\n\nOne folder per role: ' + ', '.join(topo.order) + '. Read your '
-                        'own folder; the files are written from the relay\'s rules and change only with them.\n'}
+    why = purpose(topo)
+    out = {'README.md': f'# {STAMP}: the {topo.name} relay\n\n' + (f'{why}\n\n' if why else '') + 'One folder per role: '
+                        + ', '.join(topo.order) + '. Read your own folder; the files are written from the relay\'s rules '
+                        'and change only with them.\n'}
     for role in topo.order:
         for name, render in zip(FILES, (who_you_are, your_words, examples, relay_writes)):
             out[f'{role}/{name}'] = render(topo, role)

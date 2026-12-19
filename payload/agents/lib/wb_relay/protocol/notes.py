@@ -55,9 +55,11 @@ def label(item):
 def leaf_rule(topo, role):
     lead = topo.lead(role)
     # U3: what plain text does, above PAIR-NOTHING too, without promising that nothing is ever lost: its routing
-    # depends on the turn (requests._leaf; decision: relay-texts-v4-0-4).
-    return (f'When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Plain text can '
-            f'answer the request that started your turn, even above PAIR-NOTHING. Progress: PAIR-FYI {lead} #41.')
+    # depends on the turn (requests._leaf; decision: relay-texts-v4-0-4). A reply and a wait are alternatives for the
+    # same work, and news goes up only when the lead needs it (decision: relay-sizes-and-purpose).
+    return (f'When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Own job still '
+            f'running? Use PAIR-WAIT #41 instead. Plain text can answer the request that started your turn, even above '
+            f'PAIR-NOTHING. News the {lead} needs before your result: PAIR-FYI {lead} #41.')
 
 
 def hub_rule(topo, role):

@@ -16,9 +16,8 @@ PAIR-NOTE
 I used the December sample.
 ```
 
-A job of your own still running on #41:
+Suppose you hold #40 and your own import is still running.
 ```
-The import is running.
-PAIR-WAIT #41 40m
+PAIR-WAIT #40 40m
 ```
-A PAIR-WAIT on the last line needs no --- above it.
+For a quiet check-in, send the wait alone. Put any reason below it.

@@ -13,7 +13,7 @@ Check the sizes of the two input files.
 
 ```
 PAIR-REQUEST researcher 40m
-Run the full import and report the counts.
+Compare both imports on the full data and report the counts.
 ```
 
 Not like this (the relay holds it):
@@ -38,7 +38,7 @@ That is you: name another agent.
 
 ## PAIR-REPLY
 
-the answer to request #41 you hold; it closes the request and reaches whoever asked. A request you hold stays open while a request you gave out under it is open: your reply is then an update. A reply on a closed request is a late report.
+the answer to request #41 you hold; it closes the request and reaches whoever asked. Send the checked answer when the request is finished. If your own job for #41 is still running, use PAIR-WAIT #41 40m instead, with the time it needs. A request you hold stays open while a request you gave out under it is open: your reply is then an update. A reply on a closed request is a late report.
 
 ```
 PAIR-REPLY #41
@@ -60,7 +60,7 @@ Put the text under the header.
 
 ## PAIR-FYI
 
-information for the researcher or the coder; nothing opens or closes. With a number it is progress on, or a correction to, that item: PAIR-FYI researcher #41. Use the number of an item between you and the receiver, or leave it out for general information.
+information for the researcher or the coder; nothing opens or closes. With a number it is progress on, or a correction to, that item: PAIR-FYI researcher #41. Use the number of an item between you and the receiver, or leave it out for general information. Need separate work or an answer back? Use PAIR-REQUEST. For a correction to an open item, use its number. Give the whole plan with PAIR-HANDOFF. While it is open, send corrections on its number. A confirmed replacement withdraws its open steps.
 
 ```
 PAIR-FYI researcher
@@ -75,7 +75,7 @@ Use the December data instead.
 Not like this (the relay holds it):
 ```
 PAIR-FYI researcher #999
-Half done.
+The input changed. The old count no longer applies.
 ```
 Name an item you hold from that agent, or gave it, or leave the number out.
 
@@ -218,7 +218,7 @@ Put the text under the header.
 
 ## PAIR-WAIT
 
-a job you started yourself is still running: give the item and the time the job needs, PAIR-WAIT #41 40m. A wait lasts 1 to 240 minutes. Without a time, the relay uses the item estimate or 30 minutes. Waiting for another agent needs no timer: end your turn once your request is sent; its answer arrives at once.
+a job you started yourself is still running: give the item and the time the job needs, PAIR-WAIT #41 40m. A wait by itself sends no progress message. It leaves the item you hold open and sets your next check. New mail can arrive sooner. A wait lasts 1 to 240 minutes. Without a time, the relay uses the item estimate or 30 minutes. Waiting for another agent needs no timer: end your turn once your request is sent; its answer arrives at once.
 
 ```
 PAIR-WAIT #41 40m

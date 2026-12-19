@@ -18,7 +18,8 @@ def footer(st, topo, role, batch, big, held):
         if item.estimate:
             short += (f' The {item.issuer} expects {estimate(item.estimate)}: once your own job runs, PAIR-WAIT #{n} '
                       f'{wait_example(item.estimate)}m with the time it needs.')
-        more = f'Progress for the {item.issuer}: PAIR-FYI {item.issuer} #{n}. Need an answer first? PAIR-REQUEST {item.issuer}.'
+        # No routine progress is invited here: it can cost the issuer a turn (decision: relay-sizes-and-purpose).
+        more = f'Need an answer first? PAIR-REQUEST {item.issuer}.'
     elif kind == 'plan' and item:
         short = f'Done with plan #{n}? Put PAIR-RESULT #{n} on its own line, then the checked result.'
         more = f'Give the steps out with PAIR-REQUEST {topo.children(role)[0]}.' if topo.children(role) else ''

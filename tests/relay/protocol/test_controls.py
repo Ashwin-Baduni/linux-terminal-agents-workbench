@@ -154,7 +154,10 @@ class Lines(unittest.TestCase):
                 number = team.item('MARK-R').number
                 line = text.split(f'[relay → {leaf}] ')[-1]
                 self.assertTrue(line.startswith(f'Finished #{number}? Put PAIR-REPLY #{number} on its own line'), line)
-                self.assertEqual('Progress for' in line, not big, (shape, big))
+                # No routine progress is invited under a request (decision: relay-sizes-and-purpose); the question hint
+                # stays in the long form only.
+                self.assertNotIn('Progress for', line, (shape, big))
+                self.assertEqual(f'Need an answer first? PAIR-REQUEST {lead}.' in line, not big, (shape, big))
 
     def test_the_reminder_after_a_compaction_names_what_is_held_when_it_is_typed(self):
         for shape in h.SHAPES:
@@ -267,21 +270,24 @@ class TextsForV403(unittest.TestCase):
                              'agents. Your brief is in your instructions; follow it, and never start another agent or '
                              'shut down the computer. Reply READY.')
 
-    def test_only_the_fours_plan_holder_has_the_new_duty(self):
-        """Four only, a named exception to "both shapes" (relay standard, rule 2): the pair has no plan holder
-        (decision: relay-texts-v4-0-3)."""
-        duty = ("You hold the plans the orchestrator hands you: give the coder the plan's work in as few requests as it "
-                'allows, splitting only where a later step depends on what an earlier one finds, check the finished work '
-                'against what the plan expects, and return the checked plan with PAIR-RESULT.')
+    def test_the_pairs_duties_stay_and_the_fours_say_what_each_owes(self):
+        """The pair's two lines stay byte for byte, a named exception to S2; the four's orchestrator, researcher and
+        auditor say what each owes the others in its size of relay (decision: relay-sizes-and-purpose). The auditor
+        splits for size or dependency and is never told to check after every step (relay-texts-v4-0-3)."""
+        duty = ("You hold the orchestrator's plan. Group work into as few requests as the coder can handle reliably. "
+                'Split for size or dependencies. Resolve routine fixes together. Save routine updates for the result. '
+                'Flag risks, blockers and decisions early. Check the finished work against the plan and return it with '
+                'PAIR-RESULT.')
         others = {('pair', 'orchestrator'): 'You own the job: you plan it, give work to the coder, check what comes back, '
                   'and end the relay with PAIR-DONE when the whole job is done and checked.',
                   ('pair', 'coder'): 'You do the work the orchestrator gives you and report what you did and how you '
                   'checked it.',
-                  ('four', 'orchestrator'): 'You own the job: you plan it, give work to the researcher and the auditor, '
-                  'check what comes back, and end the relay with PAIR-DONE when the whole job is done and checked. A plan '
-                  'for the auditor goes under PAIR-HANDOFF.',
-                  ('four', 'researcher'): 'You do the work the orchestrator gives you and report what you did and how you '
-                  'checked it.',
+                  ('four', 'orchestrator'): "You own the job and its plan. Seek the researcher's independent view before "
+                  'settling an open choice. Give the auditor the whole plan and checks together under PAIR-HANDOFF. Check '
+                  'the result against the task. When complete, end with PAIR-DONE.',
+                  ('four', 'researcher'): 'Give the orchestrator your independent view. Answer the question, check '
+                  'assumptions against evidence and explain your recommendation and any uncertainty. Anything the coder '
+                  'needs goes through the orchestrator.',
                   ('four', 'coder'): 'You do the work the auditor gives you and report what you did and how you checked '
                   'it.',
                   ('four', 'auditor'): duty}
@@ -294,6 +300,8 @@ class TextsForV403(unittest.TestCase):
                 self.assertIn(text, ' '.join(brief(shape, role)[1].split()))
                 self.assertIn(text, h.controls.files(topo)[f'{role}/1-who-you-are.md'])
                 self.assertNotIn('one at a time', h.controls.files(topo)[f'{role}/1-who-you-are.md'])
+                self.assertNotIn('after every step', h.controls.files(topo)[f'{role}/1-who-you-are.md'])
+                self.assertNotIn('splitting only where', text)
 
     def test_every_roles_first_file_says_what_the_relay_does_itself(self):
         for shape, role in every_role():
@@ -442,6 +450,176 @@ class TextsForV404(unittest.TestCase):
                         self.assertEqual(reading.faults, [])
                         for part in reading.parts:
                             self.assertTrue(part.to is None or topo.linked(role, part.to))
+
+
+def section(text, word):
+    """One word's section of a 2-your-words.md, from its heading to the next."""
+    return text.split(f'## PAIR-{word}\n', 1)[1].split('\n## ', 1)[0]
+
+
+class TextsForV412(unittest.TestCase):
+    """Release v4.1.2: each size of relay says what it is for, each role what it owes the others in it, and a worker
+    can tell from its brief which move keeps its work open and which closes it. Texts only: no word, rule or route
+    changes (decision: relay-sizes-and-purpose)."""
+    PURPOSE = '## What this relay is for'
+    WAITING = 'Plain text above it can reach the {lead} as progress.'
+    MODELS = ('claude', 'codex', 'haiku', 'sonnet', 'opus', 'fable', 'gpt', 'opencode', '$', 'price', 'cost')
+
+    def everything(self, shape):
+        """Every text a member of this shape keeps: its brief and its reference files."""
+        topo = h.topology.get(shape)
+        return [brief(shape, role)[1] for role in topo.order] + list(h.controls.files(topo).values())
+
+    def test_both_researchers_are_asked_for_an_independent_view(self):
+        for shape in ('three', 'four'):
+            text = h.controls.duty(h.topology.get(shape), 'researcher')
+            self.assertTrue(text.startswith('Give the orchestrator your independent view.'), shape)
+            self.assertIn('Anything the coder needs goes through the orchestrator.', text, shape)
+
+    def test_the_auditor_may_split_for_size_and_is_never_told_to_check_every_step(self):
+        text = h.controls.duty(h.topology.get('four'), 'auditor')
+        self.assertIn('Split for size or dependencies.', text)
+        for old in ('splitting only where', 'after every step', 'each step'):
+            self.assertNotIn(old, text)
+
+    def test_a_workers_brief_file_and_reminder_name_the_wait_for_a_job_still_running(self):
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            texts = [brief(shape, role)[1], h.controls.files(topo)[f'{role}/2-your-words.md'],
+                     h.notes.reminder(topo, role, [41], '/c', small=True)]
+            for text in texts:
+                flat = ' '.join(text.split())
+                with self.subTest(shape=shape, role=role):
+                    self.assertEqual('Own job still running? Use PAIR-WAIT #41 instead.' in flat, role in topo.leaves)
+                    self.assertNotIn('Progress: PAIR-FYI', flat)
+                    if role in topo.leaves:
+                        self.assertIn(f'News the {topo.lead(role)} needs before your result: PAIR-FYI '
+                                      f'{topo.lead(role)} #41.', flat)
+
+    def test_no_example_says_half_done(self):
+        for shape in h.SHAPES:
+            for text in self.everything(shape):
+                self.assertNotIn('Half done', text, shape)
+        words = h.controls.files(h.topology.get('pair'))['coder/2-your-words.md']
+        self.assertIn('The input changed. The old count no longer applies.', words)
+        self.assertIn('PAIR-FYI orchestrator #999\nThe input changed. The old count no longer applies.', words)
+
+    def test_the_wait_example_stands_alone_and_only_a_member_with_nobody_under_it_hears_text_above_it_travels(self):
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            text = h.controls.files(topo)[f'{role}/3-examples.md']
+            waits = re.findall(r'```\n(PAIR-WAIT #(\d+) 40m)\n```', text)
+            with self.subTest(shape=shape, role=role):
+                self.assertEqual(len(waits), 1, text)
+                number = waits[0][1]
+                self.assertIn(f'Suppose you hold #{number} and your own import is still running.', text)
+                self.assertIn('For a quiet check-in, send the wait alone. Put any reason below it.', text)
+                self.assertNotIn('The import is running.\nPAIR-WAIT', text)
+                lead = topo.lead(role)
+                self.assertEqual(lead is not None and self.WAITING.format(lead=lead) in text, role in topo.leaves)
+                self.assertNotIn('can reach', text.replace(self.WAITING.format(lead=lead), '') if lead else text)
+                if topo.children(role):   # its worked example gives #41 to someone else
+                    self.assertNotEqual(number, '41')
+
+    def test_the_fyi_help_points_to_a_request_and_only_the_planner_hears_about_its_plan(self):
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            fyi = ' '.join(section(h.controls.files(topo)[f'{role}/2-your-words.md'], 'FYI').split())
+            with self.subTest(shape=shape, role=role):
+                self.assertIn('Need separate work or an answer back? Use PAIR-REQUEST. For a correction to an open '
+                              'item, use its number.', fyi)
+                self.assertNotIn('nothing opens or closes', fyi.split('```')[0].split('Need separate')[1])
+                planner = ('Give the whole plan with PAIR-HANDOFF. While it is open, send corrections on its number. '
+                           'A confirmed replacement withdraws its open steps.')
+                self.assertEqual(planner in fyi, role == topo.planner)
+
+    def test_reply_and_wait_are_alternatives_and_a_wait_promises_no_silence(self):
+        for shape, role in every_role():
+            topo = h.topology.get(shape)
+            words = h.controls.files(topo)[f'{role}/2-your-words.md']
+            reply, wait = (' '.join(section(words, w).split()) for w in ('REPLY', 'WAIT'))
+            with self.subTest(shape=shape, role=role):
+                self.assertIn('Send the checked answer when the request is finished. If your own job for #41 is still '
+                              'running, use PAIR-WAIT #41 40m instead, with the time it needs.', reply)
+                self.assertIn('A reply on a closed request is a late report.', reply)   # the exceptions stay
+                self.assertIn('A wait by itself sends no progress message. It leaves the item you hold open and sets '
+                              'your next check. New mail can arrive sooner.', wait)
+                self.assertNotIn('nobody is told', wait)
+
+    def test_no_pair_text_mentions_a_plan(self):
+        for text in self.everything('pair'):
+            # The pair has no plans: only the verb may appear, in its duty line, its purpose and "Plan a check-in".
+            for verb in ('Plan a check-in', 'you plan it', 'orchestrator plans and judges'):
+                text = text.replace(verb, '')
+            found = re.findall(r'\bplans?\b', text, re.I)
+            self.assertEqual(found, [], text[:80])
+
+    def test_no_placeholder_is_left_unfilled_in_any_shape_or_the_test_tree(self):
+        for shape in h.topology.TOPOLOGIES:
+            topo = h.topology.get(shape)
+            for role in topo.order:
+                texts = [brief(shape, role)[1], h.notes.reminder(topo, role, [41], '/c', small=True)]
+                texts += list(h.controls.files(topo).values())
+                for text in texts:
+                    with self.subTest(shape=shape, role=role):
+                        self.assertNotIn('{', text)
+                        self.assertNotIn('None', text)
+
+    def test_each_shape_says_what_it_is_for_after_the_duty_and_the_test_tree_says_nothing(self):
+        for shape in h.topology.STARTABLE:
+            topo = h.topology.get(shape)
+            files = h.controls.files(topo)
+            parts = {}
+            for role in topo.order:
+                text = files[f'{role}/1-who-you-are.md']
+                with self.subTest(shape=shape, role=role):
+                    self.assertEqual(text.count(self.PURPOSE), 1)
+                    self.assertLess(text.index(h.controls.duty(topo, role)), text.index(self.PURPOSE))
+                    self.assertLess(text.index(self.PURPOSE), text.index('You can reach:'))
+                    part = text.split(self.PURPOSE + '\n\n', 1)[1].split('\n\n', 1)[0]
+                    parts[role] = part
+                    for name in self.MODELS:
+                        self.assertNotIn(name, part.lower())
+            first = parts[topo.order[0]]
+            self.assertTrue(all(part.startswith(first) for part in parts.values()), shape)  # the same for every role
+            self.assertIn(first, files['README.md'], shape)
+        tree = h.topology.get('lead-worker-checker')
+        for text in h.controls.files(tree).values():
+            self.assertNotIn(self.PURPOSE, text)
+        self.assertEqual(h.controls.files(tree)['README.md'].count('\n\n'), 1)
+
+    def test_the_plan_holder_under_the_orchestrator_hears_what_a_progress_message_costs(self):
+        cost = ('A progress message can start another turn for the orchestrator. Group routine news with your result. '
+                'Send a change of direction, a risk or an update someone asked for when it matters.')
+        owes = 'If someone still owes you work, check whether they have an open request before asking again.'
+        for shape, role in every_role():
+            text = ' '.join(h.controls.files(h.topology.get(shape))[f'{role}/1-who-you-are.md'].split())
+            holder = (shape, role) in (('three', 'coder'), ('four', 'auditor'))
+            with self.subTest(shape=shape, role=role):
+                self.assertEqual(cost in text, holder)
+                self.assertEqual(owes in text, (shape, role) == ('four', 'auditor'))
+
+    def test_the_researcher_is_asked_something_to_weigh_everywhere_it_is_shown(self):
+        for shape in ('three', 'four'):
+            topo = h.topology.get(shape)
+            files = h.controls.files(topo)
+            for text in (brief(shape, 'orchestrator')[1], brief(shape, 'researcher')[1],
+                         files['researcher/3-examples.md'], files['orchestrator/3-examples.md']):
+                flat = ' '.join(text.split())
+                with self.subTest(shape=shape):
+                    self.assertNotIn('rows in the sample', flat)
+                    self.assertNotIn('1,204', flat)
+                    self.assertTrue('Which import keeps duplicate rows? Check both.' in flat
+                                    or 'Append kept both rows. Merge kept one.' in flat, flat[:120])
+            self.assertIn('"Which import keeps duplicate rows? Check both."', brief(shape, 'researcher')[1])
+            self.assertNotIn('with a step under it', brief(shape, 'researcher')[1])
+            # The timed example asks for no import run from whoever is the orchestrator's first child.
+            self.assertNotIn('Run the full import', files['orchestrator/2-your-words.md'])
+
+    def test_the_test_tree_of_three_roles_still_renders_every_file(self):
+        tree = h.topology.get('lead-worker-checker')
+        files = h.controls.files(tree)
+        self.assertEqual(set(files), {'README.md'} | {f'{r}/{n}' for r in tree.order for n in h.controls.FILES})
 
 
 if __name__ == '__main__':
