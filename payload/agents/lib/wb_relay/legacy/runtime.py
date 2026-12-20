@@ -84,6 +84,12 @@ class Relay(TypedBox):
         self.side = {role: 'idle' if saved else 'starting' for role in self.members}
         self.origin = {role: None for role in self.members}  # Who started the running turn: relay, you or before.
         self.queue = {role: [] for role in self.members}
+        # Mail the relay had queued and not yet typed comes back with it: a relay reopened with its workspace, or
+        # restarted, that lost a report still waiting would hold the lead's next message for ever (the pair's turn says
+        # the report went back). A setup brief is decided afresh, as before.
+        for role, items in (saved.get('queued') or {}).items():
+            if role in self.queue and isinstance(items, list):
+                self.queue[role] = [item for item in items if isinstance(item, dict) and item.get('kind') != 'setup']
         self.pending = {}
         # role -> the item whose delivery started the member's running turn: the message its reply answers, which the
         # policy is given with the reply (for the four-agent policy; the pair's rounds already say it).
@@ -155,6 +161,7 @@ class Relay(TypedBox):
 
     def save(self):
         self.status['held'] = sum(len(q) for q in self.queue.values()) if self.status['mode'] != 'running' else 0
+        self.status['queued'] = {role: list(items) for role, items in self.queue.items() if items}   # kept across a reopen
         self.status['sides'] = dict(self.side)
         self.status['crons'] = {role: sorted(prompts) for role, prompts in self.crons.items() if prompts}  # For the hook.
         self.status['rules'] = RULES

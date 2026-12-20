@@ -582,13 +582,19 @@ def choose_changed(base, quick, wide=False, dry_run=False):
               file=sys.stderr)
         sys.exit(2)
     arch = changed.architecture.load(REPO)
-    selection = (changed.wide if wide else changed.narrow)(files, arch, SUITES, REPO)
+    # The release label is on the direct list only when the diff against this same base proves it (decision:
+    # a-small-release-tests-little); the proof goes into the report, so the commit can be checked against it.
+    proved = changed.proofs(REPO, ancestor, files, arch)
+    selection = (changed.wide if wide else changed.narrow)(files, arch, SUITES, REPO, proved)
+    selection.proved = proved
+    selection.triggers = changed.explain(selection, arch, SUITES, REPO, proved, wide)
+    selection.base = {'named': base, 'merge_base': ancestor}
     where = f'{base} (merge base {ancestor[:7]})'
     slow = [name for name in selection.suites if quick and name in SLOW]
     selection.suites = [name for name in selection.suites if name not in slow]
     print('\n'.join(changed.report(selection, where)))
     if dry_run and not wide:
-        more = [name for name in changed.wide(files, arch, SUITES, REPO).suites if name not in selection.suites]
+        more = [name for name in changed.wide(files, arch, SUITES, REPO, proved).suites if name not in selection.suites]
         print('--wide would add: ' + (', '.join(more) if more else 'nothing'))
     if slow:
         print(f'--quick leaves out the slow suite(s): {", ".join(slow)}')
@@ -603,7 +609,8 @@ def main():
     parser.add_argument('--quick', action='store_true', help='skip the slow relay suite')
     parser.add_argument('--changed', nargs='?', const=changed.DEFAULT_BASE, metavar='BASE',
                         help=f'run only the suites the files changed since BASE ({changed.DEFAULT_BASE}) need, and '
-                             'say why; write --changed=BASE to name one')
+                             'say why; write --changed=BASE to name one (for a planned batch of releases: the commit '
+                             'before the batch); files on the direct list run only what reads them')
     parser.add_argument('--wide', action='store_true',
                         help='with --changed: the wide selection, run once before a release (it contains the narrow one)')
     parser.add_argument('--dry-run', action='store_true',
@@ -723,7 +730,9 @@ def main():
                 'left_out': left_out,
                 'changed': None if selection is None else {
                     'files': selection.changed, 'suites': selection.suites, 'everything': selection.everything,
-                    'notes': selection.notes, 'wide': args.wide},
+                    'notes': selection.notes, 'wide': args.wide, 'base': selection.base,
+                    'why': selection.why, 'triggers': selection.triggers, 'forcing': selection.forcing,
+                    'components': selection.components, 'label_proof': selection.proved},
                 'totals': totals(results), 'suites': suites, 'final_cleanup': late,
                 'required_skips': [{'script': r.script, **skip} for r, skip in required]}, indent=2) + '\n')
         return code

@@ -65,6 +65,8 @@ One commit holds all of it. Review checks it with this list.
 - No `Co-Authored-By`, no "Generated with" line, no other attribution. The author is the repository's GitHub no-reply identity.
 - Each release adds an entry to `.agent_log.md`, refreshes `SUMMARY.md`, and puts the real counts from the test log at the top of `docs/verification.md`.
 - Before pushing, once: `tests/run.py --changed --wide --report <file>`, `tools/ci/checks.py` (the map, the manifests, the import boundaries and lint), `scripts/check-colours.py`, `scripts/check-clock.py`, and `scripts/check-public.py --history --patterns <file outside the repository>`; then read the staged diff. A pattern scan cannot recognise every secret. Nothing runs on GitHub (decision: checks-run-locally).
+- **A planned batch of releases.** For a planned batch with one install and push, run each change's failing example at its step, then run wide once against the commit before the batch, covering every change in the final candidate, and record earlier commits as tested together only. An intermediate install or push ends the batch and requires its own gate. A check the batch needs stays due even where an intermediate edit was reverted: the selection compares end points only (decision: [a-small-release-tests-little](../decisions/a-small-release-tests-little.md)). While a batch is built, a change to the runner, the selector or the map makes every `--changed` run a full one: run the failing examples and the selector's own tests by name instead.
+- When the release label was narrowed by its proof, check that the committed `release.py` is the file the run tested: the report's `label_proof` gives its hash.
 
 ## Installing onto a machine
 

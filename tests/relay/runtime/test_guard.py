@@ -99,6 +99,15 @@ class Ordinary(Clean):
         self.assertEqual(out.kind, 'entered')
 
 
+    def test_a_prompt_claude_suggests_after_a_turn_is_an_empty_box(self):
+        # Seen in a small Haiku trial: after a turn Claude showed a dim suggested prompt in the box, and the relay waited
+        # ten minutes on it as on a draft. One dim row with the cursor before it counts as empty.
+        screen = FakeScreen()
+        screen.pane(PANE)['dim'] = "check the made-up reply"
+        out, _, _ = typed(screen)
+        self.assertEqual(out.kind, 'entered')
+
+
 class BeforeAnyWrite(Clean):
     """Nothing is written: the mail stays queued, with the reason."""
 
@@ -117,6 +126,16 @@ class BeforeAnyWrite(Clean):
         screen = FakeScreen()
         screen.type(PANE, '\x1b[2mmade-up speech\x1b[0m')
         self.queued(screen)
+
+    def test_a_dim_suggestion_while_dictation_shows_is_not_empty(self):
+        screen = FakeScreen()
+        screen.pane(PANE).update(dim='made-up words', dictation=True)
+        self.assertIn('dictation', self.queued(screen).reason)
+
+    def test_bright_text_before_dim_words_is_not_empty(self):
+        screen = FakeScreen()
+        screen.type(PANE, 'kept words \x1b[2mmade-up interim words\x1b[0m')
+        self.assertIn('not empty', self.queued(screen).reason)
 
     def test_dictation_listening(self):
         screen = FakeScreen()
@@ -276,6 +295,42 @@ class Fits(unittest.TestCase):
         self.assertFalse(guard.fits(['aaaa bb', 'bb cccc'], text, 10))   # a break mid-word in a row not full
         self.assertFalse(guard.fits(['aaaa', '', 'bbbb cccc'], text, 10))
         self.assertFalse(guard.fits(['aaaa', 'bbbb', 'cccc', 'x'], text, 10))
+
+    def test_a_last_row_filled_to_the_edge_leaves_the_cursor_on_the_last_column(self):
+        # Seen in the Workspace's reopen test: a Codex note whose last row filled the pane was held, because tmux
+        # reports the cursor on the last column (a pending wrap), not one past it.
+        width, text = 20, 'x' * 18 + ' ' + 'y' * 18
+        rows = ('', '─' * width, '› ' + 'x' * 18, '  ' + 'y' * 18, '─' * width, '')
+        box = guard.Box(tuple(r[2:] for r in rows[2:4]), 2, 2, rows[2:4])
+        client = guard.KNOWN['codex']
+        for cursor, shown in (((width - 1, 3), True), ((5, 3), False), ((2, 4), False)):
+            frame = guard.Frame(rows, width, len(rows), *cursor)
+            self.assertEqual(client.raw_shown(frame, box, guard.Expect('raw', text=text)), shown, cursor)
+
+
+    def test_a_label_wrapped_over_rows_counts_only_whole_and_with_the_cursor_after_it(self):
+        # Four agents side by side in one window leave a pane 27 columns wide: Claude's label then takes two rows,
+        # and the guard held every first brief in the offline suite's two-pairs test.
+        claude, width = guard.KNOWN['claude'], 19          # the box is 17 columns: a row of 15 or more is full
+        expect = claude.expect(MAIL)                       # '[Pasted text #{n} +7 lines]'
+
+        def number(first, second, cursor):
+            rows = ('', '─' * width, '❯\xa0' + first, '  ' + second, '─' * width, '')
+            frame = guard.Frame(rows, width, len(rows), *cursor)
+            return claude.chip_number(frame, claude.box(frame), expect)
+
+        self.assertEqual(number('[Pasted text #12', '+7 lines]', (11, 3)), 12)     # broken at a space
+        self.assertEqual(number('[Pasted text #1', '2 +7 lines]', (13, 3)), 12)    # cut at a full row, mid-number
+        self.assertIsNone(number('[Pasted text #12', '+7 lines] x', (13, 3)))      # something after it
+        self.assertIsNone(number('[Pasted text #12', '+6 lines]', (11, 3)))        # a wrong count
+        self.assertIsNone(number('[Pasted te', 'xt #12 +7 lines]', (18, 3)))        # a break mid-word, row not full
+        self.assertIsNone(number('[Pasted text #12', '+7 lines]', (5, 3)))         # the cursor elsewhere
+
+    def test_a_label_the_client_wrapped_in_a_narrow_pane_is_entered(self):
+        for width in (22, 27):   # wrapped over two rows; one row filled to the edge
+            with self.subTest(width=width):
+                out, writes, _ = typed(FakeScreen(width=width))
+                self.assertEqual((out.kind, out.number, out.shown, writes), ('entered', 1, 'chip', ['paste', 'enter']))
 
 
 if __name__ == '__main__':

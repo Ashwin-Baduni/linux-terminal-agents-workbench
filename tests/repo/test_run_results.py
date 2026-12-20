@@ -178,6 +178,8 @@ class Runner(unittest.TestCase):
         # The engines load agent-pair and its package through the relay tests' loader.
         shutil.copytree(TESTS / 'relay/legacy_split', tests / 'relay/legacy_split',
                         ignore=shutil.ignore_patterns('__pycache__', 'traces'))
+        # The loader installs the relay tests' stand-in screen, which sits beside those folders.
+        shutil.copy2(TESTS / 'relay/fake_screen.py', tests / 'relay/fake_screen.py')
         (tests / 'support.py').symlink_to(TESTS / 'support.py')
         if unsupported:
             scenarios = tests / 'relay/conformance/conformance_scenarios.py'
@@ -289,7 +291,7 @@ class Runner(unittest.TestCase):
     def test_release_mode_fails_when_a_supported_scenario_loses_its_engine(self):
         # Since version 4 every scenario has an engine: none is deferred, none skips, and release mode is green.
         code, printed, report = self.conformance()
-        self.assertEqual(code, 0, printed)
+        self.assertEqual(code, 0, printed + '\n' + self.stderr[-3000:])   # the suite's own traceback, when it fails
         deferred = sorted(skip['test'] for skip in report['suites'][0]['skipped'])
         self.assertEqual(deferred, sorted(test for script, test in run.OPTIONAL_SKIPS if script == CONFORMANCE))
         self.assertEqual(len(deferred), 0)

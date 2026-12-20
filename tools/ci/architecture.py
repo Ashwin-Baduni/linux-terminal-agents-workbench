@@ -92,6 +92,8 @@ class Architecture:
     always: list = field(default_factory=list)     # [selection] always: suites every narrow selection runs
     readers: dict = field(default_factory=dict)    # [selection.readers]: glob -> test files that read it directly
     inputs: dict = field(default_factory=dict)     # [selection.inputs]: suite -> globs of what it loads and runs
+    direct: dict = field(default_factory=dict)     # [selection.direct]: path -> suites added; no reverse walk
+    label: dict = field(default_factory=dict)      # [selection.label]: {path, suites} for a proved label bump
 
     def owners(self, path):
         """Every component whose paths or tests match a repository path (exactly one when the map is sound)."""
@@ -143,7 +145,9 @@ def load(repo=REPO):
                         run_everything=list(raw.get('run-everything', {}).get('paths', [])), raw=raw,
                         always=list(chosen.get('always', [])),
                         readers={glob: list(tests) for glob, tests in chosen.get('readers', {}).items()},
-                        inputs={suite: list(globs) for suite, globs in chosen.get('inputs', {}).items()})
+                        inputs={suite: list(globs) for suite, globs in chosen.get('inputs', {}).items()},
+                        direct={path: list(suites) for path, suites in chosen.get('direct', {}).items()},
+                        label=dict(chosen.get('label', {})))
 
 
 def shipped(repo=REPO):

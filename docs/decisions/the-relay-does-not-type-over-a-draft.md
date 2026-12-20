@@ -80,3 +80,11 @@ The relay typed its message and pressed Enter whatever was in the box, and press
 - **Rejected:** loosening how a turn's prompt proves a delivery, and any change to what agents read.
 
 A relay started before this release keeps its own release and its old typing (decision: relays-keep-their-release).
+
+## Update (2026-12-20, with v4.1.9): Claude's suggested prompt
+
+In the small Haiku trial of the four, Claude showed a dim suggested prompt in the orchestrator's empty box after a turn, and the relay waited ten minutes on it as on a draft. A suggestion now counts as empty in its exact form only: one row, every visible character dim, the cursor before it at the start of the row, no dictation mark and no "↑ N more", and the quiet interval passed. The fresh client's `Try "…"` placeholder is one case of that form. Dictated words are dim too, but they follow the "listening…" label and bright text, which still veto. Suggestions stay on in the agents' settings. The styling was read from the placeholder; a suggestion itself was seen only as plain text in the trial's pane record, so if Claude drew one differently the relay would wait on it again and say so.
+
+## Update (2026-12-21, with v4.1.9): a label in a narrow pane, and a full last row
+
+The wide run found two more ways the guard held a correct paste. In a pane about 27 columns wide, as when four agents sit side by side in one window, Claude's label wraps over two rows, and the guard took a label only on one row. A label now counts when its rows are exactly the label, split where the client wraps, by the same rule a text shown as typed follows (`fits()`), with the cursor after it. Claude's number is still the one free part and is still checked against the mark. How the real Claude wraps a label was not measured, so both a break at a space and a cut at a full row are taken; anything else is held, as before. Second, when the last row of a paste fills the pane to its edge, tmux reports the cursor on the last column, not one past it (a pending wrap), and that now counts as after the last character, for a text and a label alike. The same run showed that one offline test still expected the second Enter that this decision removed; the test now expects none.

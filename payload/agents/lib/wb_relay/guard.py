@@ -41,7 +41,6 @@ SGR = re.compile(r'\x1b\[([0-9;:]*)m')
 BORDER = re.compile(r'.*─{8,}.*')   # a border row; Claude writes '↑ N more' into it when rows are hidden
 HIDDEN = re.compile(r'[↑↓]\s*\d+\s*more')
 DICTATION = re.compile(r'listening|recording|transcrib', re.I)
-CLAUDE_PLACEHOLDER = re.compile(r'Try "[^"\n]*"')
 
 INTERPRETERS = ('python', 'node', 'bun')   # a client run as a script: its file has the client's name
 FIELDS = ('pane_width', 'pane_height', 'cursor_x', 'cursor_y', 'pane_in_mode', 'synchronize-panes',
@@ -210,23 +209,31 @@ class Client:
         return text.replace('\t', self.tab)
 
     def chip_number(self, frame, box, expect):
-        """The chip's number when the box holds exactly the expected chip and the cursor after it; None otherwise."""
-        if len(box.rows) != 1:
-            return None
-        pattern = re.escape(expect.label).replace(re.escape('{n}'), r'([1-9][0-9]*)')
-        found = re.fullmatch(pattern, box.rows[0])
-        if not found:
-            return None
-        if (frame.cy, frame.cx) != (box.top, box.left + width_of(box.rows[0]) + expect.trail):
-            return None
-        return int(found.group(1)) if found.groups() else 0
+        """The chip's number when the box holds exactly the expected chip and the cursor after it; None otherwise. In a
+        narrow pane the client wraps the label over rows: it then fits them as a text shown as typed does (fits())."""
+        numbered = '{n}' in expect.label
+        # The number is the only free part. A wrap takes out a space or nothing (a full row), so the rows put end to end
+        # keep the number's digits together: each run of digits there is a candidate, and fits() judges the whole label.
+        candidates = re.findall(r'[1-9][0-9]*', ''.join(box.rows)) if numbered else ['']
+        for number in dict.fromkeys(candidates):
+            if not fits(box.rows, expect.label.replace('{n}', number), frame.width - box.left):
+                continue
+            last = len(box.rows) - 1
+            after = min(box.left + width_of(box.rows[last]) + expect.trail, frame.width - 1)   # pending wrap, as raw_shown
+            if (frame.cy, frame.cx) != (box.top + last, after):
+                return None
+            return int(number) if numbered else 0
+        return None
 
     def raw_shown(self, frame, box, expect):
         """Whether the box shows exactly the text, wrapped by the client, with the cursor after its last character."""
         if not fits(box.rows, expect.text, frame.width - box.left):
             return False
         last = len(box.rows) - 1
-        return (frame.cy, frame.cx) == (box.top + last, box.left + width_of(box.rows[last]))
+        # A last row filled to the pane's edge leaves the cursor on the last column (a terminal's pending wrap): tmux
+        # reports it there, one short of "after the last character".
+        after = min(box.left + width_of(box.rows[last]), frame.width - 1)
+        return (frame.cy, frame.cx) == (box.top + last, after)
 
 
 def fits(rows, text, width):
@@ -250,7 +257,10 @@ class Claude(Client):
     or more line breaks becomes '[Pasted text #N +L lines]', N the client process's own count of chipped pastes
     (pastes by anyone, kept or deleted; never reset but by a new process), L the line breaks sent. One line of more
     than 800 characters becomes a label with no count, which the relay cannot check. A fresh client in a folder with
-    no history shows a dim 'Try "…"' placeholder in the empty box."""
+    no history shows a dim 'Try "…"' placeholder in the empty box, and after a turn Claude may show a dim suggested
+    prompt there. Either counts as empty only in that exact form: one row, every visible character dim, the cursor
+    before it at the start of the row, and no dictation mark (look() checks those first). Dictated words are dim too
+    until they are kept; what tells them apart is the "listening…" label and bright text before them."""
     name, tab = 'claude', '    '
 
     def box(self, frame):
@@ -259,11 +269,9 @@ class Claude(Client):
     def empty(self, frame, box):
         if len(box.rows) != 1 or (frame.cy, frame.cx) != (box.top, box.left):
             return False
-        content = box.rows[0].strip()
-        if not content:
+        if not box.rows[0].strip():
             return True
-        if not CLAUDE_PLACEHOLDER.fullmatch(content):
-            return False
+        # The placeholder ('Try "…"') or a suggested prompt: dim from end to end, the cursor before it.
         shown = [c for c in cells(box.styled[0])[box.left:] if not c[0].isspace()]
         return bool(shown) and all(dim for _, dim, _ in shown)
 

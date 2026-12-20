@@ -96,11 +96,11 @@ class FakeScreen:
         screen[top - 1] = BORDER
         for i, row in enumerate(rows):
             screen[top + i] = (mark if i == 0 else '  ') + row
-        if dim and not shown:
-            screen[top] = mark + '\x1b[2mTry "a made-up example"\x1b[0m'
+        if dim and not shown:   # a fresh client's placeholder, or (a string) the prompt Claude suggests after a turn
+            screen[top] = mark + '\x1b[2m' + (dim if isinstance(dim, str) else 'Try "a made-up example"') + '\x1b[0m'
         screen[top + len(rows)] = BORDER
         screen[top + len(rows) + 1] = '  ? for shortcuts'
-        return screen, 2 + len(rows[-1]), top + len(rows) - 1
+        return screen, min(2 + len(rows[-1]), self.width - 1), top + len(rows) - 1   # tmux keeps the cursor in the pane
 
     def band(self, shown):
         rows = self.wrapped(shown.rstrip(' ') if shown.endswith('] ') else shown, self.width - 30)

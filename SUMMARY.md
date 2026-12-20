@@ -45,13 +45,17 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest run, on 2026-12-20, tested release v4.1.7 (a paused relay types only its checkpoint; mail that waits is counted; the Task step's hint): the wide selection under the test-safety environment, which gives no route to the real screen, tmux, power-off or home, with suites inheriting only an allowlisted environment. Results:
-- 2,182 tests passed in 86 suite scripts, with no safety problem; one test, the release label against this log, failed only because the log entry was written during the run, and passed when run again;
-- 13 known relay faults failed as expected (the conformance suite records them in advance);
-- sealed small Haiku trials of the pair, the open-ended pair, the three and the four passed, the last three with a pause, a compaction and a Resume in which nothing was typed while paused and the compacted member was briefed once after Resume;
-- `tools/ci/checks.py`, the colour and clock checks, the memory starter check and the publication scan passed.
+The latest run, on 2026-12-21, tested the batch of v4.1.8 and v4.1.9 once. v4.1.8 makes the relay paste only into an empty input box and press Enter only on exactly its paste; v4.1.9 makes a small release test little. The run was the wide selection under the test-safety environment, which gives no route to the real screen, tmux, power-off or home, with suites inheriting only an allowlisted environment. Results:
+- 2,220 tests passed in 88 suite scripts, checked against the table of registered scripts, with no safety problem. Three tests failed:
+  - a paste label wrapped in a narrow pane was held by the new guard; fixed, and the 12 suites it reaches passed when run again (1,156 tests);
+  - an offline test still expected the second Enter that v4.1.8 removed; it now expects none;
+  - the budget wall test read another relay's live job; the batch does not touch `agent-budget`.
+- 13 known relay faults failed as expected (the conformance suite records them in advance).
+- Sealed small Haiku trials of the pair, the three and the four passed on the released candidate, with every paste entered and none held.
+- On the candidate before it, the four failed three verdicts on the small model's choices while every delivery was typed; it was accepted on that evidence.
+- `tools/ci/checks.py`, the colour and clock checks and the publication scan passed.
 
-The run before it (v4.1.6) passed 2,157 tests in 83 suite scripts.
+The run before it (v4.1.7) passed 2,182 tests in 86 suite scripts.
 
 The batch before it (v4.0.8 to v4.1.1) passed 2,052 tests in one wide run, and its trials and the sealed mode's proving run passed.
 

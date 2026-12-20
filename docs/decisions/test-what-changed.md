@@ -40,3 +40,7 @@ The owner's whole process, for every change:
 7. Push.
 
 This is a hobby project: a small fix takes 5 to 10 minutes. There are no review rounds on code.
+
+## Update (2026-12-20): which changes reach every suite
+
+"The runner or the manifests" means the paths listed under `[run-everything]` in `manifests/architecture.toml`. `manifests/standards-allowlist.toml` is a manifest but not among them: it runs its readers (decision: a-small-release-tests-little). A planned chain of releases runs the wide selection once, at its end, against the commit before the chain.

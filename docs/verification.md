@@ -1,5 +1,66 @@
 # Verification record
 
+## Offline and live run and install for the batch — 2026-12-21, "Official release v4.1.9"
+
+A small release tests little, and a planned chain of releases is tested once (decision: a-small-release-tests-little). This entry records the batch of v4.1.8 (the relay does not type over the person's draft) and v4.1.9: one live gate, one wide run, one install and one push for both.
+
+**What the four past releases select now,** against the commit before each: v4.1.4 runs 10 suites and 32 scripts in the wide selection (its release label proved) and 8 suites and 25 scripts in the narrow one, where it ran 22 suites and 85 scripts before; v4.1.3, v4.1.5 and v4.1.6 still select every suite, because each touches a path that chooses every suite. `tests/repo/test_changed.py` proves each narrowing with 68 tests: the four releases as fixtures, a reader removed from the map makes its mutation test fail, and the label proof refuses any change but the literal.
+
+**A first wide run was cut off** by a power loss, after 86 of its 88 suite scripts had started. It counts as evidence for nothing it did not finish, and it was not used. Two of its failures were fixed first:
+- A Codex note whose last row filled the pane was held as not shown, because tmux reports the cursor on the last column. With that, the Workspace's reopen test stalled: a legacy relay lost the mail it had queued and not yet typed when the workspace closed (R190, R189).
+- The nested conformance copy in `tests/repo/test_run_results.py` lacked the stand-in screen, which gave 110 errors.
+
+**The live gate** (sealed small Haiku trials: Claude Haiku 5.5 at low effort, no tools, beside two working relays). An earlier candidate's ticket passed the pair (enter 7, held 0), the three (enter 12, held 0) and the four (enter 17, held 0) after one rerun. A code edit voids a ticket, so the gate ran again:
+- **Candidate 3** (ticket of 23:53, 2026-12-20). Preflight and the session-start probe passed. The pair passed: 7 entered, 0 held. The three passed: 12 entered, 0 held. The four ran three times and failed three verdicts, each on a choice of the small model:
+  - first, an extra plan the orchestrator sent after the auditor called the researcher's answer unverified: 21 responses against a ceiling of 20;
+  - second, an auditor that judged the plan already answered and never asked the coder (`dropped-result`);
+  - third, an orchestrator that sent PAIR-DONE with new work, which the relay held, then never ended the relay.
+
+  In all three every delivery was typed (enter 19, 14 and 19), with nothing held, nothing pasted by hand, and every message delivered to the right member. The four was accepted on that delivery evidence, not on a passing verdict.
+- **The wide run** then found the fault in the next point, so the gate ran once more.
+- **Candidate 4, the released one** (ticket of 01:28, 2026-12-21). Preflight passed 29 checks, and the session-start probe passed.
+
+  | Trial | Verdict | Checks | Entered (typed / label) | Held | Responses |
+  |---|---|---|---|---|---|
+  | Pair | PASS | 31 | 7 (2 / 5) | 0 | 7 of 9 |
+  | Three | PASS | 44 | 12 (4 / 8) | 0 | 14 of 16 |
+  | Four | PASS | 49 | 16 (5 / 11) | 0 | 18 of 20 |
+
+  The owner's 10 fingerprinted items were unchanged in every run; 6, 16 and 11 files changed in the working relays' folders, unattributed.
+
+**The wide run, once** (`tests/run.py --changed=4e1e3b8 --wide`, through `agent-budget run`, with no display), on candidate 3. Its scripts were checked against the registered table: 88 of 88, none missing, none extra and none twice. The run was not interrupted, and its final cleanup found no safety problem.
+- **Totals:** 85 suite scripts passed, 1 was skipped and 2 failed. 2,220 tests passed, 3 failed, 13 known relay faults failed as expected, and 5 were skipped:
+  - two network checks that need `WORKBENCH_ONLINE=1`;
+  - the live menu branch not in use;
+  - OpenCode itself, which a staged home never holds;
+  - `agent-budget` while other jobs ran.
+- **The report** names the base and gives each suite's trigger paths and rule. It also carries the label proof: v4.1.7 to v4.1.9, with the tested `release.py` hash equal to the committed one.
+- **The failures:**
+  - In a pane about 27 columns wide (four agents side by side in one window), Claude's paste label wraps over two rows, and v4.1.8's guard held both pairs' first briefs. It is fixed by the fit rule that text shown as typed already follows (R191; an update in the-relay-does-not-type-over-a-draft). Two guard tests fail on v4.1.8's guard.
+  - One offline test still expected the second Enter that v4.1.8 removed; it now expects none.
+  - `test_agent_budget_walls.py` read a reserve of 4.4 GB, where it expects 3.8. Its own claim's 3.8 GB was joined by another relay's job that held no claim. The batch changes nothing in `agent-budget`.
+- **The suites the fix reaches, run again by name** (`repo standards palette four conformance selection relay-runtime legacy-split safety opencode views relay`): 49 suite scripts, all passed. 1,156 tests passed, 0 failed, 13 known faults failed as expected, and 2 were skipped.
+- **The budget suite, run again by name:** 80 tests passed, including `test_agent_budget.py` in full. The same wall test failed in the same way, with a different job of the other relay live; it is recorded as environmental.
+
+**Checks:** `tools/ci/checks.py` passed. The colour and clock checks found nothing in 555 files. The deck is 996,125 bytes, 48 slides, and `build.py --check` found no difference. `scripts/check-public.py --history` with the private patterns found only the 3 known problems of the old merge commit `3b113f3`.
+
+**The install:** Before it, `./install.sh --check` listed 84 changes:
+- a new library generation `gen-72681b504df5ee1f` (76 files, 13 of them changed), with `lib/current` switching to it from `gen-29f819851d9ab73c`;
+- the shared `menu.py`;
+- 6 folders.
+
+It named `gen-29f819851d9ab73c` as held by the two running relays, and said the installation goes ahead because it changes only the new generation and the default for new relays. Nothing was forced. After `--install`, `--check` found everything in place. Both relays still answered `agent-pair status` on their own release, v4.1.7, and keep its typing until they are started again. A relay started from now on uses the guard.
+
+**Not shown:**
+- how the real Claude wraps a label in a narrow pane (both a break at a space and a cut at a full row are taken);
+- the dictation dry run with the owner, which was dropped;
+- dictation beyond its three marks.
+
+**Gaps:**
+- An FYI sent beside the result that closes its item is labelled "progress on #N · it stays open".
+- The four's trial script failed on the small model's choices three times in a row, so its ceiling and expectations are tight for that model.
+- `test_agent_budget_walls.py` reads the live machine's reserve figure.
+
 ## Built and tested at its step — 2026-12-20, "Official release v4.1.8"
 
 The relay does not type over the person's draft (decision: the-relay-does-not-type-over-a-draft). This release is part of a batch with v4.1.9: it was committed locally and not installed or pushed on its own. Its live gate (the sealed small Haiku trials of every shape), the one wide run, the install and the push are recorded once, under v4.1.9. Earlier commits in a batch are recorded as tested together only.

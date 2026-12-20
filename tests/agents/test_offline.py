@@ -1619,7 +1619,8 @@ class Units(RelayUnit):
         self.assertEqual(len(self.enters()), 1)  # Quiet for a moment only.
         item['busy'] -= 13
         relay.deliver()
-        self.assertEqual(len(self.enters()), 2)  # One more Enter once it has been quiet a while.
+        # Quiet a while: still no second Enter, which could submit a draft (decision: the-relay-does-not-type-over-a-draft).
+        self.assertEqual(len(self.enters()), 1)
         item['busy'] -= 40
         relay.deliver()
         self.assertEqual((relay.status['mode'], relay.status['reason']), ('paused', 'delivery failed'))
@@ -1874,6 +1875,29 @@ class Units(RelayUnit):
         relay.resume()
         self.assertEqual(relay.queue['coder'], [])
         self.assertIn('your next message goes to the coder', relay.queue['orchestrator'][0]['text'])
+
+    def test_a_report_still_queued_when_the_workspace_closed_comes_back_with_the_relay(self):
+        # The workspace closed after the coder's report was counted but before it was typed (the box check's quiet
+        # interval made that gap seconds wide): the reopened relay had an empty queue while the turn still read
+        # "coder", so the orchestrator's next instruction was held for a report that never came.
+        pair, relay, directory = self.make()
+        relay.status.update(mode='running', ball='coder', open_round=0, round=1, reports=1)
+        report = {'kind': 'report', 'round': 1, 'text': 'Done: made-up step one.'}
+        relay.queue = {'orchestrator': [report], 'coder': []}
+        relay.save()
+        saved = json.loads((directory / 'status.json').read_text())
+        (directory / 'status.json').write_text(json.dumps(dict(saved, mode='paused', reason='by you', restored=True)))
+        relay = pair.Relay(directory)
+        self.assertTrue(relay.revived)
+        self.assertEqual(relay.queue, {'orchestrator': [report], 'coder': []})
+        relay.status.update(coder_ready=True, orchestrator_ready=True)
+        relay.resume()
+        self.assertEqual([item['kind'] for item in relay.queue['orchestrator']], ['nudge', 'report'])
+        relay.policy.delivered('orchestrator', report, False, report['text'])   # the report reaches the orchestrator
+        self.assertEqual(relay.status['ball'], 'orchestrator')
+        relay.instruct('Do step two.')
+        self.assertEqual(relay.queue['coder'][-1]['text'], 'Do step two.')   # not held
+        self.assertEqual(relay.status['held_notes'], [])
 
     def test_quitting_is_confirmed_by_the_pane(self):
         pair, relay, directory = self.make()

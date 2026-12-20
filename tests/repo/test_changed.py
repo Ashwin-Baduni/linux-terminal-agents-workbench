@@ -6,7 +6,9 @@ first, then on the real one (each component, each run-everything path), then on 
 the runner itself. Run: tests/run.py tooling (or run this file directly)."""
 import contextlib
 import io
+import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -427,6 +429,328 @@ class Git(unittest.TestCase):
         self.assertTrue(str(caught.exception))
 
 
+# --- a small release tests little (decision: a-small-release-tests-little) -------------------------------------------
+# The paths four past releases changed, as git listed them against the release before (public, checked in here so the
+# tests need no old git objects): two of them were mostly records and drawings, two changed the runner or the map.
+RELEASES = {
+    'v4.1.3': '''.agent_log.md README.md SUMMARY.md docs/decisions/README.md docs/decisions/plain-and-true-views.md
+        docs/failure-modes/dialogs-and-palette.md docs/index.md docs/install.md docs/media/clipboard.svg docs/media/colours.svg
+        docs/media/make_demos.py docs/media/workspace.svg docs/standards/colours-and-ui.md docs/verification.md
+        docs/views/build.py docs/views/deck_explorer.py docs/views/index.html docs/views/views.json docs/workspace.md
+        manifests/standards-allowlist.toml payload/agents/lib/wb_relay/pickers.py payload/agents/lib/wb_relay/release.py
+        payload/workspace/dialog-theme/gtk-4.0/gtk.css payload/workspace/listbox.py payload/workspace/menu.py
+        tests/relay/legacy_split/test_legacy_fixes.py tests/relay/legacy_split/traces/names.txt
+        tests/relay/selection/test_views.py tests/views/browser_check.py tests/views/test_views.py
+        tests/workspace/test_listbox.py tests/workspace/test_menu.py''',
+    'v4.1.4': '''.agent_log.md SUMMARY.md docs/appearance.md docs/decisions/README.md docs/decisions/chosen-row-fill.md
+        docs/index.md docs/media/make_demos.py docs/media/workspace.svg docs/media/workspaces.svg docs/verification.md
+        docs/views/build.py docs/views/deck_explorer.py docs/views/index.html docs/views/views.json docs/workspace.md
+        manifests/standards-allowlist.toml payload/agents/lib/wb_relay/release.py
+        payload/workspace/dialog-theme/gtk-4.0/gtk.css tests/repo/test_repo.py tests/views/browser_check.py
+        tests/views/test_views.py tests/workspace/test_listbox.py tests/workspace/test_palette.py''',
+    'v4.1.5': '''.agent_log.md SUMMARY.md docs/decisions/README.md docs/decisions/jobs-in-a-measured-pool.md
+        docs/failure-modes/installer.md docs/failure-modes/relay.md docs/index.md docs/install.md docs/maintenance.md
+        docs/verification.md docs/views/build.py docs/views/index.html docs/views/views.json installer/engine.py
+        installer/plan.py installer/transaction.py manifests/architecture.toml manifests/files.toml
+        payload/agents/bin/agent-budget payload/agents/lib/wb_relay/release.py payload/agents/systemd/agentjobs.slice
+        tests/agents/test_agent_budget.py tests/agents/test_agent_budget_pool.py tests/agents/test_budget_contract.py
+        tests/installer/test_installer.py tests/run.py tests/support.py''',
+    'v4.1.6': '''.agent_log.md SUMMARY.md docs/decisions/README.md docs/decisions/a-wall-per-job.md
+        docs/decisions/jobs-in-a-measured-pool.md docs/failure-modes/relay.md docs/index.md docs/install.md
+        docs/verification.md docs/views/build.py docs/views/index.html docs/views/views.json manifests/architecture.toml
+        payload/agents/bin/agent-budget payload/agents/lib/wb_relay/release.py templates/memory/rules/heavy-and-long-jobs.md
+        tests/agents/test_agent_budget.py tests/agents/test_agent_budget_pool.py tests/agents/test_agent_budget_walls.py
+        tests/agents/test_budget_contract.py tests/memory/starter/public-sources.toml tests/run.py''',
+}
+LABEL_FILE = 'payload/agents/lib/wb_relay/release.py'
+PROVED = {LABEL_FILE: {'path': LABEL_FILE}}   # what a proved label bump looks like to the selection
+NEW_READERS = {'.agent_log.md': 'installer', LABEL_FILE: 'installer', 'docs/media/workspace.svg': 'menu',
+               'manifests/standards-allowlist.toml': 'palette', 'docs/views/deck_v4.py': 'conformance'}
+
+
+def without_the_new_rules(arch):
+    """The map as it was before: no new readers, no direct list, no label rule."""
+    readers = {glob: tests for glob, tests in arch.readers.items() if glob not in NEW_READERS}
+    return architecture.Architecture(components=arch.components, exceptions=arch.exceptions,
+                                     run_everything=arch.run_everything, raw=arch.raw, always=arch.always,
+                                     readers=readers, inputs=arch.inputs)
+
+
+class ASmallReleaseTestsLittle(unittest.TestCase):
+    """The new readers, the direct list and both selections on the real map."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.arch = architecture.load(REPO)
+        cls.old = without_the_new_rules(cls.arch)
+        cls.files = architecture.repository_files(REPO)
+
+    def choose(self, mode, files, arch=None, proved=()):
+        return set(getattr(changed, mode)(files, arch or self.arch, run.SUITES, REPO, proved).suites)
+
+    def test_the_old_selection_left_each_new_reader_out_and_both_selections_now_run_it(self):
+        for path, suite in NEW_READERS.items():
+            self.assertIn(path, self.files, path)
+            self.assertNotIn(suite, self.choose('narrow', [path], self.old), path)
+            if path != LABEL_FILE:   # the label file's wide walk reached installer through other suites before
+                self.assertNotIn(suite, self.choose('wide', [path], self.old), path)
+            for mode in ('narrow', 'wide'):
+                self.assertIn(suite, self.choose(mode, [path]), (mode, path))
+                self.assertIn(suite, self.choose(mode, [path], proved=PROVED), (mode, path))
+
+    def test_the_direct_list_and_the_label_rule_are_sound(self):
+        exists = lambda path: (REPO / path).is_file()   # noqa: E731
+        self.assertEqual(changed.direct_problems(self.arch, run.SUITES, self.files, exists), [])
+        for path in self.arch.direct:
+            self.assertFalse(any(architecture.matches(p, path) for p in self.arch.run_everything), path)
+        self.assertNotIn('tests/relay/fake_screen.py', self.arch.direct)   # a shared helper keeps its broad reach
+        self.assertEqual(self.arch.label['path'], LABEL_FILE)
+
+    def test_a_listed_path_runs_its_readers_and_its_entry_and_is_never_walked(self):
+        cases = {
+            'docs/index.md': {'repo', 'standards'},
+            'docs/decisions/chosen-row-fill.md': {'repo', 'standards'},
+            '.agent_log.md': {'repo', 'standards', 'installer'},
+            'docs/media/workspace.svg': {'repo', 'standards', 'menu'},
+            'manifests/standards-allowlist.toml': {'repo', 'standards', 'palette'},
+            'payload/workspace/dialog-theme/gtk-4.0/gtk.css': {'repo', 'standards', 'copy', 'workspace', 'palette', 'views'},
+            'tests/workspace/test_palette.py': {'repo', 'standards', 'palette'},
+            'tests/workspace/test_listbox.py': {'repo', 'standards', 'palette'},
+            'docs/views/index.html': {'repo', 'standards', 'views'},
+            'tests/repo/test_repo.py': {'repo', 'standards'},
+        }
+        for path, expected in cases.items():
+            for mode in ('narrow', 'wide'):
+                self.assertEqual(self.choose(mode, [path]), expected, (mode, path))
+        # Before, the wide walk went on from the owner: a record reached tooling, views and qualification.
+        self.assertLess({'repo', 'standards'}, self.choose('wide', ['docs/index.md'], self.old))
+
+    def test_the_code_beside_a_listed_file_keeps_its_wider_reach(self):
+        for code in ('payload/workspace/palette.py', 'payload/workspace/listbox.py'):
+            ordinary = self.choose('wide', [code], self.old)
+            self.assertGreater(len(ordinary), 3, code)
+            for listed in ('tests/workspace/test_palette.py', 'tests/workspace/test_listbox.py',
+                           'payload/workspace/dialog-theme/gtk-4.0/gtk.css'):
+                self.assertLessEqual(ordinary, self.choose('wide', [listed, code]), (listed, code))
+            self.assertLessEqual(self.choose('narrow', [code], self.old), self.choose('narrow', [code]), code)
+        css = 'payload/workspace/dialog-theme/gtk-4.0/gtk.css'
+        for forcing in ('tests/run.py', 'a-new-folder/unknown.txt'):
+            chosen = changed.wide([css, forcing], self.arch, run.SUITES, REPO)
+            self.assertTrue(chosen.everything, forcing)
+            self.assertEqual(chosen.suites, list(run.SUITES))
+
+    def test_a_mixed_change_is_the_union_in_suite_order_with_every_reason(self):
+        files = ['docs/index.md', 'payload/workspace/menu.py', '.agent_log.md']
+        for mode in ('narrow', 'wide'):
+            chosen = getattr(changed, mode)(files, self.arch, run.SUITES, REPO)
+            ordinary = getattr(changed, mode)(['payload/workspace/menu.py'], self.arch, run.SUITES, REPO)
+            self.assertLessEqual(set(ordinary.suites) | {'installer'}, set(chosen.suites), mode)
+            self.assertEqual(chosen.suites, [name for name in run.SUITES if name in chosen.suites])
+            self.assertIn('.agent_log.md is on the direct list', chosen.why['installer'])
+            self.assertEqual(chosen.changed, sorted(files))
+
+    def test_narrow_stays_inside_wide_and_both_hold_what_they_held_for_ordinary_code(self):
+        def listed(path):
+            return path == LABEL_FILE or any(pattern == path or (pattern in changed.DIRECT_GLOBS
+                                                                 and architecture.matches(pattern, path))
+                                             for pattern in self.arch.direct)
+        for path in self.files:
+            if listed(path):
+                continue
+            self.assertEqual(self.choose('narrow', [path]) - {'conformance'},
+                             self.choose('narrow', [path], self.old) - {'conformance'}, path)   # deck_v4.py's reader
+            self.assertEqual(self.choose('wide', [path]) - {'installer', 'menu', 'palette', 'conformance'},
+                             self.choose('wide', [path], self.old) - {'installer', 'menu', 'palette', 'conformance'}, path)
+        for files in RELEASES.values():
+            files = files.split()
+            self.assertLessEqual(self.choose('narrow', files, proved=PROVED), self.choose('wide', files, proved=PROVED))
+
+    def test_an_entry_that_is_not_sound_takes_the_ordinary_selection(self):
+        broken = without_the_new_rules(self.arch)
+        broken.direct = {'docs/index.md': ['no-such-suite'], 'docs/install.md': []}
+        broken.label = {'path': LABEL_FILE, 'suites': ['installer', 'no-such-suite']}
+        ordinary = self.choose('wide', ['docs/index.md'], self.old)
+        self.assertEqual(self.choose('wide', ['docs/index.md'], broken), ordinary)
+        self.assertEqual(self.choose('wide', [LABEL_FILE], broken, PROVED), self.choose('wide', [LABEL_FILE], self.old))
+        found = changed.direct_problems(broken, run.SUITES, self.files, lambda p: (REPO / p).is_file())
+        self.assertTrue(any('no-such-suite' in problem for problem in found), found)
+        broken.direct = {'docs/**': [], 'tests/run.py': [], 'docs/nothing-here.md': [], 'docs/decisions/*.md': []}
+        found = '\n'.join(changed.direct_problems(broken, run.SUITES, self.files, lambda p: (REPO / p).is_file()))
+        for words in ('docs/**: a glob', 'tests/run.py: a run-everything path', 'docs/nothing-here.md: does not exist'):
+            self.assertIn(words, found)
+        self.assertNotIn('direct list: docs/decisions/*.md:', found)
+
+    def test_what_the_four_past_releases_select_now(self):
+        everything = set(run.SUITES)
+        chosen = {name: self.choose('wide', files.split(), proved=PROVED) for name, files in RELEASES.items()}
+        self.assertEqual(chosen['v4.1.4'], {'repo', 'standards', 'tooling', 'installer', 'copy', 'workspace', 'menu',
+                                            'palette', 'views', 'qualification'})   # make_demos.py keeps its reach
+        self.assertEqual(self.choose('narrow', RELEASES['v4.1.4'].split(), proved=PROVED),
+                         {'repo', 'standards', 'installer', 'copy', 'workspace', 'menu', 'palette', 'views'})
+        self.assertIn('installer', chosen['v4.1.3'])   # the label's reader, left out before
+        self.assertEqual(chosen['v4.1.5'], everything)   # the runner and the map changed: every suite
+        self.assertEqual(chosen['v4.1.6'], everything)
+        unproved = self.choose('wide', RELEASES['v4.1.4'].split())
+        self.assertGreater(len(unproved), len(chosen['v4.1.4']))   # without the proof the label walks the relay
+
+
+class TheReadersCatchTheirInput(unittest.TestCase):
+    """Each new reader fails for the right reason when only its input is wrong: a good control passes, then one
+    mutated input fails the reader's own test. The readers are loaded and pointed at a scratch copy; the runner is
+    never run inside its own test."""
+
+    def setUp(self):
+        self.scratch = Path(tempfile.mkdtemp(prefix='changed-readers-'))
+        self.addCleanup(shutil.rmtree, self.scratch, ignore_errors=True)
+
+    def load(self, script):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(f'reader_{Path(script).stem}', TESTS / script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def outcome(self, case):
+        """'pass', or the line of the traceback that names the error and its message."""
+        result = unittest.TestResult()
+        case.run(result)
+        if result.wasSuccessful():
+            return 'pass'
+        lines = (result.failures + result.errors)[0][1].strip().splitlines()
+        return next(line for line in reversed(lines) if re.match(r'\w+(Error|Exception): ', line))
+
+    def copy(self, path, change=None):
+        target = self.scratch / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        text = (REPO / path).read_text()
+        target.write_text(change(text) if change else text)
+        return target
+
+    def test_the_newest_log_heading(self):
+        pins = self.load('installer/test_relay_pins.py')
+        sys.path.insert(0, str(REPO / 'payload/agents/lib'))   # the release module itself is this checkout's
+        self.addCleanup(sys.path.remove, str(REPO / 'payload/agents/lib'))
+        case = lambda: pins.TheStartWritesThePin('test_the_release_label_is_the_newest_release')   # noqa: E731
+        self.copy('.agent_log.md')
+        with mock.patch.object(pins, 'REPO', self.scratch):
+            self.assertEqual(self.outcome(case()), 'pass')
+            self.copy('.agent_log.md', lambda text: '## Official release v0.0.1 (2000-01-01)\n\n' + text)
+            self.assertIn("'v0.0.1'", self.outcome(case()))
+
+    def test_the_allowlists_chosen_fill_with_the_stylesheet_intact(self):
+        palette_test = self.load('workspace/test_palette.py')
+        name = next(n for n in dir(palette_test) if isinstance(getattr(palette_test, n), type)
+                    and hasattr(getattr(palette_test, n), 'test_the_dialog_stylesheet_beyond_its_buttons'))
+        case = lambda: getattr(palette_test, name)('test_the_dialog_stylesheet_beyond_its_buttons')   # noqa: E731
+        path = 'manifests/standards-allowlist.toml'
+        self.copy(path)
+        with mock.patch.object(palette_test.support, 'REPO', self.scratch):
+            self.assertEqual(self.outcome(case()), 'pass')
+            self.copy(path, lambda text: re.sub(r'(columnview > listview > row:selected[^"]*background-color:\s*)#',
+                                                r'\g<1>#0', text, count=1))
+            self.assertIn('AssertionError', self.outcome(case()))
+
+    def test_a_drawn_pairing_row(self):
+        menu_test = self.load('workspace/test_menu.py')
+        case = lambda: menu_test.DrawnMenu('test_the_drawn_pairing_rows_are_the_real_ones')   # noqa: E731
+        drawn = self.copy('docs/media/workspace.svg')
+        with mock.patch.object(menu_test.DrawnMenu, 'SVG', drawn):
+            self.assertEqual(self.outcome(case()), 'pass')
+            self.copy('docs/media/workspace.svg', lambda text: text.replace('Pair three agents', 'Pair 3 agents'))
+            self.assertEqual(self.outcome(case()), 'ValueError: substring not found')   # a real row is not drawn
+
+
+class TheLabelProof(unittest.TestCase):
+    """changed.label_proof() on a made-up history: only one canonical literal on the LABEL line may change."""
+    BASE = ('"""The release."""\nPIN = 1\nLABEL = \'v4.1.8\'    # kept equal to the log\nSHARED = 1\n\n\n'
+            'def info():\n    return {\'label\': LABEL}\n')
+    PATH = 'lib/release.py'
+
+    def setUp(self):
+        self.repo = Path(tempfile.mkdtemp(prefix='changed-label-'))
+        self.addCleanup(shutil.rmtree, self.repo, ignore_errors=True)
+        self.git('init', '-q', '-b', 'main')
+        self.write(self.BASE)
+        (self.repo / 'other.txt').write_text('x')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'base')
+        self.base = self.git('rev-parse', 'HEAD').strip()
+
+    def git(self, *args):
+        identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com']
+        done = subprocess.run(['git', *identity, '-C', str(self.repo), *args], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
+    def write(self, text, path=None):
+        target = self.repo / (path or self.PATH)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+
+    def proof(self):
+        return changed.label_proof(self.repo, self.base, self.PATH)
+
+    def bumped(self, text=None):
+        return (text or self.BASE).replace("'v4.1.8'", "'v4.1.9'")
+
+    def test_a_bump_of_the_literal_alone_is_proved_and_its_proof_names_what_was_tested(self):
+        self.write(self.bumped())
+        proof = self.proof()
+        self.assertEqual((proof['from'], proof['to']), ('v4.1.8', 'v4.1.9'))
+        self.assertEqual(proof['tested_sha256'], __import__('hashlib').sha256(self.bumped().encode()).hexdigest())
+        self.git('add', '-A')
+        self.assertIsNotNone(self.proof())   # staged or not, the file as it stands is what is judged
+
+    def test_anything_more_than_the_literal_is_not_proved(self):
+        cases = {
+            'a comment': self.bumped().replace('# kept equal to the log', '# changed'),
+            'a duplicate assignment': self.bumped() + "LABEL = 'v4.1.9'\n",
+            'an augmented assignment': self.bumped() + "LABEL += ''\n",
+            'a stray expression': self.bumped() + 'print(1)\n',
+            'a stray expression on its line': self.bumped().replace("'v4.1.9'", "'v4.1.9'; PIN = 2"),
+            'another constant': self.bumped().replace('PIN = 1', 'PIN = 2'),
+            'not a version': self.BASE.replace("'v4.1.8'", "'v4.1.8-rc'"),
+            'no change of the literal': self.BASE.replace('SHARED = 1', 'SHARED = 2'),
+        }
+        for what, text in cases.items():
+            with self.subTest(what):
+                self.write(text)
+                self.assertIsNone(self.proof(), what)
+
+    def test_a_missing_base_a_deletion_a_rename_a_mode_change_or_a_link_is_not_proved(self):
+        self.assertIsNone(changed.label_proof(self.repo, self.base, 'lib/new.py'))   # no base blob
+        (self.repo / self.PATH).unlink()
+        self.assertIsNone(self.proof())                                               # deleted
+        self.git('checkout', '-q', '--', self.PATH)
+        self.git('mv', self.PATH, 'lib/renamed.py')                                    # both names of a rename
+        self.write(self.bumped(), 'lib/renamed.py')
+        self.assertIsNone(self.proof())
+        self.assertIsNone(changed.label_proof(self.repo, self.base, 'lib/renamed.py'))
+        self.git('mv', 'lib/renamed.py', self.PATH)
+        self.write(self.bumped())
+        os.chmod(self.repo / self.PATH, 0o755)
+        self.assertIsNone(self.proof())                                               # its mode changed
+        (self.repo / self.PATH).unlink()
+        (self.repo / 'lib/target.py').write_text(self.bumped())
+        os.symlink('target.py', self.repo / self.PATH)
+        self.assertIsNone(self.proof())                                               # now a link
+
+    def test_an_unstaged_change_over_a_staged_bump_is_not_proved(self):
+        self.write(self.bumped())
+        self.git('add', self.PATH)
+        self.write(self.bumped() + '# more\n')
+        self.assertIsNone(self.proof())
+
+    def test_the_runner_takes_the_proof_from_the_same_base(self):
+        self.write(self.bumped())
+        arch = architecture.Architecture(components={}, exceptions=[], run_everything=[], raw={},
+                                         label={'path': self.PATH, 'suites': ['installer']})
+        self.assertEqual(set(changed.proofs(self.repo, self.base, [self.PATH], arch)), {self.PATH})
+        self.assertEqual(changed.proofs(self.repo, self.base, ['other.txt'], arch), {})
+        self.write(self.bumped() + 'print(1)\n')
+        self.assertEqual(changed.proofs(self.repo, self.base, [self.PATH], arch), {})
+
+
 class Runner(unittest.TestCase):
     """tests/run.py --changed, in this process, on suites that are real (the quick `repo` ones)."""
 
@@ -482,6 +806,28 @@ class Runner(unittest.TestCase):
         self.assertEqual(code, 0, printed)
         self.assertIn('=== arch:', printed)
         self.assertNotIn('=== workspace:', printed)
+
+    def test_the_report_says_why_each_suite_ran(self):
+        """decision: a-small-release-tests-little: per suite, the paths that put it there and the rule, with the base,
+        the forcing paths and the component of each path, so a later reader can say why an expensive suite ran."""
+        made_up = {'repo': ['repo/test_architecture.py'], 'standards': ['repo/test_boundaries.py']}
+        report = Path(tempfile.mkdtemp(prefix='changed-report-')) / 'report.json'
+        self.addCleanup(shutil.rmtree, report.parent, ignore_errors=True)
+        self.run_main('--changed=main', '--report', str(report), files=['docs/index.md', 'tools/a_new_tool.py'],
+                      suites=made_up)
+        found = json.loads(report.read_text())['changed']
+        self.assertEqual(found['base'], {'named': 'main', 'merge_base': 'abc1234'})
+        self.assertEqual(found['forcing'], [])
+        self.assertEqual(found['triggers']['repo']['paths'], ['docs/index.md', 'tools/a_new_tool.py'])
+        self.assertEqual(found['triggers']['repo']['rules'], ['direct', 'normal'])   # docs/index.md is listed; the tool is not
+        self.assertIn('docs/index.md', found['components']['repo'])
+        self.assertIn('repo', found['why'])
+        self.assertEqual(found['label_proof'], {})
+        self.run_main('--changed=main', '--report', str(report), files=['tests/run.py', 'docs/index.md'], suites=made_up)
+        found = json.loads(report.read_text())['changed']
+        self.assertTrue(found['everything'])
+        self.assertEqual(found['forcing'], ['tests/run.py'])
+        self.assertEqual(found['triggers'], {name: {'paths': ['tests/run.py'], 'rules': ['forced']} for name in made_up})
 
     def test_a_change_the_map_cannot_place_runs_everything_and_says_so(self):
         made_up = {'arch': ['repo/test_architecture.py'], 'boundaries': ['repo/test_boundaries.py']}

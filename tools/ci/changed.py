@@ -12,6 +12,12 @@ selects. The reverse-dependency selection: the files changed since a base commit
 those components' suites, and the suites of every component that uses one of them, over every kind of edge and
 transitively. Standard library only.
 
+The direct list (decision: a-small-release-tests-little), in both selections: a file listed under [selection.direct],
+and the release label when label_proof() shows that its literal is all that changed, runs repo and standards, the
+suites that declare it an input (not for the label) or own it as a script, its direct readers and the suites its entry
+names; it is never walked through the components that use it. Every other path is selected as above, and a mixed change
+takes the union. explain() says, per suite, which paths chose it and by which rule.
+
 Everything is chosen, and the result says why, when
   - a changed file matches a [run-everything] path (the runner, the staging, the manifests: a change there can alter any
     suite), or
@@ -25,7 +31,9 @@ Used by tests/run.py --changed [BASE] [--wide] (with --dry-run it only prints th
 """
 import ast
 from dataclasses import dataclass, field
+import hashlib
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -37,6 +45,9 @@ DEFAULT_BASE = 'origin/main'
 VIEWS_BUILDER = 'docs/views/build.py'   # its INPUT_GROUPS: the files the deck is built from, read by tests/views
 VIEWS_TEST = 'tests/views/test_views.py'
 SHOWN_FILES = 6   # files named in one line of the report
+DIRECT_GLOBS = ('docs/decisions/*.md',)   # the one glob the direct list may hold (decision: a-small-release-tests-little)
+# The release label's line, in its canonical form: the literal and an optional comment, nothing else.
+LABEL_LINE = re.compile(r"^LABEL = '(v\d+\.\d+\.\d+)'(  +#[^\n]*)?$", re.M)
 # The suites that run for a component with no suite of its own, and what each is there for.
 FLOOR = {'installer': 'the installer installs its files', 'repo': 'repo checks the manifests'}
 
@@ -53,6 +64,10 @@ class Selection:
     why: dict = field(default_factory=dict)        # suite -> what put it there: ['menu (uses palette)']
     notes: list = field(default_factory=list)      # sentences that explain the choice, or the lack of one
     components: dict = field(default_factory=dict) # changed component -> its changed files
+    triggers: dict = field(default_factory=dict)   # suite -> {'paths': [...], 'rules': [...]}: explain()
+    forcing: list = field(default_factory=list)    # the run-everything paths among the changes
+    proved: dict = field(default_factory=dict)     # path -> the label proof (label_proof()) for a proved label bump
+    base: dict = field(default_factory=dict)       # {'named': the base asked for, 'merge_base': the commit counted from}
 
 
 def git(repo, *args):
@@ -111,6 +126,7 @@ def reverse(changed, arch, suites):
         selection.notes.append(f'every suite: {listed(forcing)} can change any suite (a run-everything path)')
     if unmapped:
         selection.notes.append(f'every suite: {listed(unmapped)} belongs to no component, so nothing can be ruled out')
+    selection.forcing = forcing
     if forcing or unmapped:
         selection.everything = True
         selection.suites = list(suites)
@@ -240,8 +256,8 @@ def _wide_core(changed, arch, suites, repo):
     return _ordered(selection, suites)
 
 
-def narrow(changed, arch, suites, repo=architecture.REPO):
-    """The narrow Selection (see the module notes)."""
+def _narrow(changed, arch, suites, repo=architecture.REPO):
+    """The ordinary narrow Selection (see the module notes)."""
     files = sorted(set(changed))
     forcing = [path for path in files if any(architecture.matches(pattern, path) for pattern in arch.run_everything)]
     if forcing or not files:
@@ -279,15 +295,204 @@ def narrow(changed, arch, suites, repo=architecture.REPO):
     return _ordered(selection, suites)
 
 
-def wide(changed, arch, suites, repo=architecture.REPO):
-    """The wide Selection: the reverse-dependency selection, the contract and agreement tests of the changed
+def _wide(changed, arch, suites, repo=architecture.REPO):
+    """The ordinary wide Selection: the reverse-dependency selection, the contract and agreement tests of the changed
     components, the direct readers, and everything narrow selects."""
     selection = _wide_core(changed, arch, suites, repo)
     if selection.everything:
         return selection
-    _merge(selection, narrow(changed, arch, suites, repo))
+    _merge(selection, _narrow(changed, arch, suites, repo))
     selection.notes = [note for note in selection.notes if not note.startswith('the wide set:')]
     return _ordered(selection, suites)
 
 
+# --- the direct list and the proved label (decision: a-small-release-tests-little) -----------------------------------
+def direct_problems(arch, suites, files, exists):
+    """Everything wrong with [selection.direct] and [selection.label]; empty when both are sound. files: every
+    repository file; exists: whether a repository path is a file."""
+    found = []
+    for path, added in arch.direct.items():
+        where = f'direct list: {path}'
+        if any(ch in path for ch in '*?['):
+            if path not in DIRECT_GLOBS:
+                found.append(f'{where}: a glob; the list holds exact paths (and only {", ".join(DIRECT_GLOBS)})')
+            elif not any(architecture.matches(path, name) for name in files):
+                found.append(f'{where}: matches no file')
+        elif not exists(path):
+            found.append(f'{where}: does not exist')
+        elif not arch.owners(path):
+            found.append(f'{where}: belongs to no component')
+        if any(architecture.matches(pattern, path) for pattern in arch.run_everything):
+            found.append(f'{where}: a run-everything path cannot be on the direct list')
+        if not isinstance(added, list) or any(name not in suites for name in added):
+            found.append(f'{where}: names a suite that is not registered ({added})')
+    if arch.label:
+        path, added = arch.label.get('path', ''), arch.label.get('suites')
+        if not path or not exists(path):
+            found.append(f'label: {path or "(no path)"} does not exist')
+        if path in arch.direct:
+            found.append(f'label: {path} is on the direct list as well')
+        if not isinstance(added, list) or any(name not in suites for name in added):
+            found.append(f'label: names a suite that is not registered ({added})')
+    return found
+
+
+def _entry(arch, suites, path, proved):
+    """(the rule, the suites a direct-list path adds), or None when the path takes the ordinary selection: it is not
+    on the list, its label is not proved, or its entry names a suite that is not registered."""
+    if arch.label and path == arch.label.get('path'):
+        added = arch.label.get('suites')
+        if path in proved and isinstance(added, list) and all(name in suites for name in added):
+            return 'proved label', list(added)
+        return None
+    for pattern, added in arch.direct.items():
+        exact = pattern == path
+        if exact or (pattern in DIRECT_GLOBS and architecture.matches(pattern, path)):
+            if isinstance(added, list) and all(name in suites for name in added):
+                return 'direct', list(added)
+            return None
+    return None
+
+
+def _direct_floor(path, arch, suites, repo, rule='direct'):
+    """{suite: reason}: what reads a direct-list path in any selection: repo and standards, the suites that declare it
+    an input, its own suite if it is a registered script, and its direct readers. A proved label skips the inputs:
+    the relay's broad globs declare the whole library, and a changed literal is read only by its readers."""
+    found = {name: 'it always runs' for name in arch.always if name in suites}
+    for name, globs in arch.inputs.items() if rule == 'direct' else ():
+        if name in suites and any(architecture.matches(glob, path) for glob in globs):
+            found[name] = f'{path} is one of its inputs'
+    scripts = suite_of_script(suites)
+    if path in scripts:
+        found[scripts[path]] = f'its own script {path} changed'
+    for name, reasons in direct([path], arch, suites, repo).items():
+        found.setdefault(name, reasons[0])
+    return found
+
+
+def _split(files, arch, suites, proved, repo=architecture.REPO):
+    """({path: (rule, suites added)} for the direct-list paths, [the ordinary paths]); None when a run-everything path
+    or a file no component owns is among the changes: those are checked first and choose every suite."""
+    if any(any(architecture.matches(pattern, path) for pattern in arch.run_everything) for path in files):
+        return None
+    if any(not arch.owners(path) for path in files):
+        return None
+    listed_paths = {}
+    for path in files:
+        entry = _entry(arch, suites, path, proved)
+        # A path on the list that nothing would run for (a table without repo and standards) is not shown safe: it
+        # takes the ordinary selection.
+        if entry and (entry[1] or _direct_floor(path, arch, suites, repo, entry[0])):
+            listed_paths[path] = entry
+    return listed_paths, [path for path in files if path not in listed_paths]
+
+
+def _with_direct(files, ordinary_selection, listed_paths, arch, suites, repo):
+    selection = ordinary_selection
+    for path, (rule, added) in listed_paths.items():
+        for name, reason in _direct_floor(path, arch, suites, repo, rule).items():
+            _add(selection, name, reason)
+        for name in added:
+            _add(selection, name, f'{path} is on the direct list' if rule == 'direct'
+                 else f'{path}: only its release label changed, proved against the base')
+        for owner in arch.owners(path):
+            selection.components.setdefault(owner, [])
+            if path not in selection.components[owner]:
+                selection.components[owner].append(path)
+    selection.changed = files
+    return _ordered(selection, suites)
+
+
+def _choose(ordinary, changed, arch, suites, repo, proved):
+    files = sorted(set(changed))
+    parts = _split(files, arch, suites, proved, repo) if files else None
+    if parts is None:
+        return ordinary(files, arch, suites, repo)
+    listed_paths, rest = parts
+    selection = ordinary(rest, arch, suites, repo) if rest else Selection(changed=[], suites=[])
+    return _with_direct(files, selection, listed_paths, arch, suites, repo)
+
+
+def narrow(changed, arch, suites, repo=architecture.REPO, proved=()):
+    """The narrow Selection (see the module notes). A direct-list path, or the label file when proved (a path in
+    proved), runs what reads it and the suites its entry adds; the other paths take the ordinary narrow selection."""
+    return _choose(_narrow, changed, arch, suites, repo, proved)
+
+
+def wide(changed, arch, suites, repo=architecture.REPO, proved=()):
+    """The wide Selection: for the ordinary paths the reverse-dependency selection, the contract and agreement tests
+    of the changed components, the direct readers, and everything narrow selects; a direct-list path is never walked
+    through the components that use it, and adds what reads it and the suites its entry names."""
+    return _choose(_wide, changed, arch, suites, repo, proved)
+
+
 select = wide   # the release run's selection; tests/run.py --changed without --wide uses narrow()
+
+
+def explain(selection, arch, suites, repo=architecture.REPO, proved=(), wide_mode=False):
+    """{suite: {'paths': the changed paths that put it there, 'rules': how}} for the report. A path triggers a suite
+    when the selection of that path alone holds it (both selections are unions over paths). Rules: 'forced' (a
+    run-everything path or a file no component owns), 'always' (repo and standards), 'direct', 'proved label',
+    'normal'."""
+    choose, found = wide if wide_mode else narrow, {}
+    if selection.everything:
+        cause = selection.forcing or [path for path in selection.changed if not arch.owners(path)]
+        return {name: {'paths': list(cause), 'rules': ['forced']} for name in selection.suites}
+    for path in selection.changed:
+        alone = choose([path], arch, suites, repo, proved)
+        parts = _split([path], arch, suites, proved, repo)
+        entry = parts[0].get(path) if parts else None
+        for name in alone.suites:
+            slot = found.setdefault(name, {'paths': [], 'rules': []})
+            rule = ('always' if name in arch.always and alone.why.get(name) == ['it always runs']
+                    else entry[0] if entry else 'normal')
+            slot['paths'].append(path)
+            if rule not in slot['rules']:
+                slot['rules'].append(rule)
+    return {name: found[name] for name in selection.suites if name in found}
+
+
+def label_proof(repo, ancestor, path):
+    """The proof that the release label is all that changed in path since ancestor, as a dict for the report, or None.
+    Proof: a regular file in both, with the same mode; one canonical LABEL line (LABEL_LINE) in each, with no other
+    assignment to LABEL; and the texts byte-identical once the base's literal is replaced by the new one. A missing
+    base, a deletion, a symlink, a mode change, a comment, a duplicate or a stray expression leaves it unproved."""
+    try:
+        listed = git(repo, 'ls-tree', ancestor, '--', path).split()
+    except ChangedError:
+        return None
+    if len(listed) < 4 or listed[0] != '100644' or listed[1] != 'blob':
+        return None
+    working = Path(repo) / path
+    if working.is_symlink() or not working.is_file() or working.stat().st_mode & 0o111:
+        return None
+    try:
+        before = subprocess.run(['git', '-C', str(repo), 'cat-file', 'blob', listed[2]], capture_output=True,
+                                check=True).stdout
+        after = working.read_bytes()
+        old_text, new_text = before.decode(), after.decode()
+    except (OSError, subprocess.CalledProcessError, UnicodeDecodeError):
+        return None
+    found = []
+    for text in (old_text, new_text):
+        lines = LABEL_LINE.findall(text)
+        assigned = re.findall(r'(?m)^\s*LABEL\s*[:+\-*/|&]?=|\bLABEL\s*:=|\bglobal\s+LABEL\b', text)
+        if len(lines) != 1 or len(assigned) != 1:
+            return None
+        found.append(lines[0])
+    (old, old_comment), (new, new_comment) = found
+    if old == new or old_comment != new_comment:
+        return None
+    if old_text.replace(f"LABEL = '{old}'", f"LABEL = '{new}'", 1) != new_text:
+        return None
+    return {'path': path, 'from': old, 'to': new, 'base_blob': listed[2],
+            'tested_sha256': hashlib.sha256(after).hexdigest()}
+
+
+def proofs(repo, ancestor, files, arch):
+    """{path: proof} for the label file when its change is a proved label bump (label_proof())."""
+    path = (arch.label or {}).get('path')
+    if not path or path not in files:
+        return {}
+    proof = label_proof(repo, ancestor, path)
+    return {path: proof} if proof else {}

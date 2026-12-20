@@ -26,3 +26,7 @@ A new suite needs an inputs row, and a new file must be matched by one. A miss i
 ## How to check
 
 `tests/run.py tooling`; `tests/run.py --changed --dry-run` names both.
+
+## Update (2026-12-20): the direct list
+
+[a-small-release-tests-little](a-small-release-tests-little.md) amends this record. A file on the reviewed direct list (`[selection.direct]`), and the release label when its diff proves that only the label changed, is no longer walked through the components that use it, in either selection. It runs what reads it and the suites its entry names. Every other path, every run-everything path and every file no component owns is selected as above. The rejected option, "narrowing the release run too, before the inputs table has proven itself", stays rejected for everything off the list.
