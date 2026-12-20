@@ -1039,11 +1039,14 @@ def sandbox_stand_ins(stage):
     for name, text in files.items():
         (fx / name).write_text(text)
     # agent-budget reads the pool from the control-group tree and the service manager: an empty fixture tree, so the
-    # Agent jobs picture never shows this machine's own pool (decision: jobs-in-a-measured-pool).
+    # Agent jobs picture never shows this machine's own pool (decision: jobs-in-a-measured-pool). The mode is a fixture
+    # too: the default, enforce, so the picture shows the walls (decision: a-wall-per-job).
     (fx / 'cgroup').mkdir()
+    (fx / 'budget-config').mkdir()
+    (fx / 'budget-config' / 'mode').write_text('enforce\n')
     stage.env.update(AGENT_BUDGET_PSI=str(fx / 'pressure'), AGENT_BUDGET_HOME=str(stage.scratch / 'budget'),
                      AGENT_BUDGET_CGROUP_ROOT=str(fx / 'cgroup'), AGENT_BUDGET_SYSTEMD_RUN='false',
-                     AGENT_BUDGET_SYSTEMCTL='false')
+                     AGENT_BUDGET_SYSTEMCTL='false', AGENT_BUDGET_CONFIG=str(fx / 'budget-config'))
     home = str(stage.home)
     q = shlex.quote
     machine = ' '.join([

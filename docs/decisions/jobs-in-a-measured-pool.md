@@ -1,6 +1,6 @@
 # Agent jobs run in a pool of their own, measured first and limited later
 
-- Status: accepted
+- Status: accepted; its next step, a ceiling on the pool, is superseded by [a-wall-per-job](a-wall-per-job.md) (a wall on each job instead)
 - Date: 2026-12-20
 - Applies to: `payload/agents/bin/agent-budget`, `payload/agents/systemd/agentjobs.slice`, the installer's handling of slice files (`installer/transaction.py`, `installer/engine.py`)
 - Enforced by: `tests/agents/test_agent_budget_pool.py`, `tests/agents/test_budget_contract.py`, `PassiveSlice` in `tests/installer/test_installer.py`, review

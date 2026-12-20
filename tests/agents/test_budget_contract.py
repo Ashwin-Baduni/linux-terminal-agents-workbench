@@ -47,6 +47,7 @@ print(json.dumps(out))
 
 
 class Contract(unittest.TestCase):
+    MODE = 'measure'
     @classmethod
     def setUpClass(cls):
         cls.scratch = Path(tempfile.mkdtemp(prefix='budget-contract-'))
@@ -65,6 +66,7 @@ class Contract(unittest.TestCase):
 
     def setUp(self):
         fixture = pool_fakes.Pool('test_markers_for_each_exit')
+        fixture.MODE = self.MODE
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
         self.fixture, self.work = fixture, fixture.work
@@ -146,6 +148,13 @@ class Contract(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.read(library, {})['budget'], [])
         self.assertEqual(list(self.claims.glob('*.claim')), [])
+
+
+
+class ContractWalls(Contract):
+    """The same readers, with every job behind its own wall (decision: a-wall-per-job): the claim file keeps its shape,
+    so each relay generation reads the jobs alike in either mode."""
+    MODE = 'enforce'
 
 
 if __name__ == '__main__':

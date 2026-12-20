@@ -134,7 +134,8 @@ SUITES = {
                      'relay/legacy_split/test_v3_loader.py', 'relay/legacy_split/test_legacy_fixes.py'],
     'safety': ['agents/test_safety_gaps.py'],
     'opencode': ['agents/test_opencode.py'],
-    'budget': ['agents/test_agent_budget.py', 'agents/test_agent_budget_pool.py', 'agents/test_budget_contract.py'],
+    'budget': ['agents/test_agent_budget.py', 'agents/test_agent_budget_pool.py', 'agents/test_agent_budget_walls.py',
+               'agents/test_budget_contract.py'],
     # The views deck (docs/views): build.py --check against the code, the inventory, the page's size and producers.
     'views': ['views/test_views.py'],
     # The relay's qualification tools (tools/trials): the evidence checker, the harness, the pre-flight and the restore

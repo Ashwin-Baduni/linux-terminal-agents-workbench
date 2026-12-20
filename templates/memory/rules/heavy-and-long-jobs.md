@@ -21,7 +21,7 @@ Every agent starts every heavy job through `agent-budget run`, and never works a
 **How to apply, long jobs:**
 - Before you move on, know three things: the progress signal (a log or counter that grows, the process alive), what wakes you when the job ends or fails, and when you look again.
 - Claude Code: start it with `run_in_background`, which tells you when it ends; a monitor's filter must match errors and exits too, because silence is not success. Codex: nothing wakes you once your turn has ended, so stay in the turn and check between waits; start the job with `setsid nohup ... &` (a plain `&` can die with its command) and confirm it runs before you wait.
-- At each check-in look for progress and for a loop (the same output or the same file size again and again), and run `agent-budget`: CAUTION on your job means shrink it, STOP means stop the heaviest job now. Without `agent-budget`, look at `free -h` (and `nvidia-smi`), and shrink or stop your job when memory runs short or the machine starts to swap.
+- At each check-in, look for progress or a loop and run `agent-budget`. On CAUTION, follow the advice for your own job. On STOP, start nothing new and tell the person. Stop only your own job if you know it is causing the pressure. Never stop another agent's job. Without `agent-budget`, check `free -h`, `nvidia-smi` where available and `ps` or `top`, and follow the same rule.
 - Use a hard timeout only where a hang is the likely failure. Inspect a stalled job before restarting it, and say what you restarted.
 - In a relay, end your turn with `PAIR-WAIT` and the time the job needs. The relay's check-in is the backup, not the plan; each report says what runs and what watches it.
 - Clean up your own monitors, check-ins and claims when the job is done.

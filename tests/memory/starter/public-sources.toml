@@ -368,7 +368,7 @@ sha256 = "5ea05afff05ea9514774b06a3c17ab140eb5c910b8f75fd899e7a26435e1fa59"
 [[source]]
 path = "templates/memory/rules/heavy-and-long-jobs.md"
 origin = "written"
-sha256 = "ac2123da76be3d3cd8c7861198177572fd4a6335681ca53eeb0c9dc9733d56a5"
+sha256 = "8ae0132ed7f36b6ebf079fadf0be85f05a4cd97c7987e16d16c784a8d7bdd684"
 
 [[source]]
 path = "templates/memory/rules/keep-earlier-work.md"

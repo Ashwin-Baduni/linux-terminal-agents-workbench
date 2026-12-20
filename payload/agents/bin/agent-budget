@@ -1,19 +1,20 @@
 #!/usr/bin/python3 -I
 """agent-budget: the shared RAM / VRAM / swap / CPU budget for AI-agent jobs on this machine.
 
-Advisory, not enforcement: it never limits or kills anything. It counts what agent jobs hold,
-refuses to START a job that does not fit (its booking, and what the machine really has free),
-writes a claim for the job so other agents see its planned size while it is still loading, and
-sets thread-count environment variables for it. A job started with `run` goes into a scope of its
-own in the agent-jobs pool (agentjobs.slice), which measures it and sets no limit; where that
-placement cannot be made, the job runs as before and one line says so.
+It counts what agent jobs hold, refuses to START a job that does not fit, writes a claim for the job so other agents
+see its planned size while it is still loading, and sets thread-count environment variables for it. A job started
+with `run` goes into a scope of its own in the agent-jobs pool (agentjobs.slice). In the default mode, enforce, that
+scope carries the job's own memory wall: its claim plus a quarter, at least half a GiB more. Only a job that passes
+its own wall can be ended for memory, and never another job for its growth. In measure mode (an operator's setting)
+jobs run without walls, as in v4.1.5. Earlier good runs of the same job raise what is booked for the next one.
 
   agent-budget                      show what is used and what is left (exit 0 OK, 1 CAUTION, 2 STOP)
   agent-budget run --agent claude --ram 10 --vram 8 --threads 6 --what "embed" -- python job.py
-  agent-budget check --ram 10 --vram 8 --threads 6     would this fit? (starts nothing)
+  agent-budget check --ram 10 --vram 8 --threads 6 [-- python job.py]   would this fit? (starts nothing)
   agent-budget claim --pid N ...    claim for a program that is already running (Ollama, ...)
   agent-budget release PID          remove the claim of that PID
   agent-budget prune                remove claims whose job is gone
+  agent-budget forget [--kind NAME | -- command]   forget what earlier runs of a job took
 
 The limits live in LIMITS below. They suit a desktop with about 32 GB of RAM and a 24 GB GPU: set them for yours.
 """
@@ -77,12 +78,15 @@ if __name__ == '__main__' and sys.argv[1:2] == ['_enter']:
 
 import argparse  # noqa: E402
 import fcntl  # noqa: E402
+import hashlib  # noqa: E402
 import json  # noqa: E402
 import math  # noqa: E402
 import re  # noqa: E402
 import secrets  # noqa: E402
 import select  # noqa: E402
+import shutil  # noqa: E402
 import signal  # noqa: E402
+import statistics  # noqa: E402
 import subprocess  # noqa: E402
 import threading  # noqa: E402
 import time  # noqa: E402
@@ -125,6 +129,13 @@ LIMITS = {"ram": 20.0, "vram": 20.0, "swap": 20.0, "threads": 14}   # GB, GB, GB
 SWAP_BLOCK_GB = 10.0          # job swap above this: start no new job
 MEM_RESERVE_GB = 4.0          # MemAvailable below this: STOP; and what a new job must leave free
 GPU_MARGIN_GB = 1.0           # GPU memory a new job must leave free for the desktop to grow (provisional)
+# The walls (decision: a-wall-per-job). A job's wall is its claim plus a quarter, at least BUFFER_MIN_MIB more; its swap
+# allowance a tenth of its claim. The walls of every starting and running job, what earlier jobs left charged to the
+# pool and a slack must fit the RAM budget; the swap allowances must fit SWAP_POOL_GB. SLACK_GB is provisional: the
+# experiments' 32 MiB in 512, scaled to 20 GiB, not a measured need of the desktop.
+BUFFER_MIN_MIB = 512
+SLACK_GB = 1.25
+SWAP_POOL_GB = 2.0
 PSI_SOME_STOP = 5.0           # /proc/pressure/memory some avg10
 PSI_FULL_STOP = 1.0           # /proc/pressure/memory full avg10
 FLUSH_MARGIN_GB = 6.0
@@ -132,10 +143,17 @@ JOB_MIN_RSS = 200 * MIB       # an unclaimed program is a "job" at this size ...
 JOB_MIN_CPU = 0.5             # ... or this many busy threads ...
 GPU_CACHE_SECONDS = 15        # the status's GPU reading is reused this long; admission always reads afresh
 EXIT_LOST = 125               # authorised, then the placement was lost: not started again
+EXIT_REFUSED = 3              # not started: it does not fit, or (enforce) its wall could not be set
+DEFAULT_MODE = "enforce"      # decided by the release gate (decision: a-wall-per-job)
+LEARN_KEEP, LEARN_DAYS = 5, 60
 
 HOME = Path(os.environ.get("AGENT_BUDGET_HOME", str(Path.home() / ".local" / "state")))
 CLAIMS = HOME / "agent-claims"
 RUNS = HOME / "agent-budget-runs"          # the private evidence of each run (mode 0700)
+LEDGER = HOME / "agent-budget-reservations"   # one booking per managed run, beside its claim (mode 0700)
+HISTORY = HOME / "agent-budget-history.json"  # what earlier good runs of each kind took: hashes and numbers only
+CONFIG = Path(os.environ.get("AGENT_BUDGET_CONFIG", str(Path.home() / ".config" / "agent-budget")))
+MODE_FILE = CONFIG / "mode"
 PSI_FILE = os.environ.get("AGENT_BUDGET_PSI", "/proc/pressure/memory")
 IO_PSI_FILE = os.environ.get("AGENT_BUDGET_IO_PSI", "/proc/pressure/io")
 MEMINFO = os.environ.get("AGENT_BUDGET_MEMINFO", "/proc/meminfo")
@@ -143,7 +161,7 @@ VMSTAT = os.environ.get("AGENT_BUDGET_VMSTAT", "/proc/vmstat")
 NVSMI = os.environ.get("AGENT_BUDGET_NVSMI", "nvidia-smi")
 SYSTEMD_RUN = os.environ.get("AGENT_BUDGET_SYSTEMD_RUN", "systemd-run")
 SYSTEMCTL = os.environ.get("AGENT_BUDGET_SYSTEMCTL", "systemctl")
-EXTRA_IGNORE = Path(os.environ.get("AGENT_BUDGET_IGNORE", str(Path.home() / ".config" / "agent-budget" / "ignore")))
+EXTRA_IGNORE = Path(os.environ.get("AGENT_BUDGET_IGNORE", str(CONFIG / "ignore")))
 # The pool: a user slice installed as a plain file, never enabled, started or restarted by the installer; a job's
 # scope pulls it in. No dash in its name: systemd reads a dash as a slice inside another.
 SLICE = os.environ.get("AGENT_BUDGET_SLICE", "agentjobs.slice")
@@ -161,6 +179,15 @@ CLK = os.sysconf("SC_CLK_TCK")
 PAGE = os.sysconf("SC_PAGE_SIZE")
 UID = os.getuid()
 
+# Scaled settings for tests and rehearsals only (a smaller budget to fill without a wall on the pool); never set on a
+# machine that runs real jobs. Keys: ram, reserve, slack, swap_pool.
+if os.environ.get("AGENT_BUDGET_SETTINGS"):
+    _scaled = json.loads(Path(os.environ["AGENT_BUDGET_SETTINGS"]).read_text())
+    LIMITS["ram"] = float(_scaled.get("ram", LIMITS["ram"]))
+    MEM_RESERVE_GB = float(_scaled.get("reserve", MEM_RESERVE_GB))
+    SLACK_GB = float(_scaled.get("slack", SLACK_GB))
+    SWAP_POOL_GB = float(_scaled.get("swap_pool", SWAP_POOL_GB))
+
 # Programs that are the desktop, browsers or the agent CLIs themselves: never counted as jobs.
 IGNORE_COMM = re.compile(
     r"^(gnome-.*|Xwayland|ghostty|gjs|gopeed|claude|codex|opencode|tmux.*|bash|sh|zsh|fish|ssh.*|"
@@ -169,6 +196,45 @@ IGNORE_COMM = re.compile(
     r"Web Content|WebExtensions|Privileged Cont|RDD Process|Socket Process|Utility Process|"
     r"GPU Process|Gecko.*|snap.*|nautilus|dart:.*)$")
 IGNORE_ARGV0 = {"claude", "codex", "opencode", "agent-pair", "agent-budget", "firefox", "chrome", "gopeed"}
+
+
+# ---------------------------------------------------------------- the wall (decision: a-wall-per-job)
+
+def mib_up(gb):
+    """GB (GiB) as whole MiB, rounded up: the one rounding used for bookings and for systemd alike."""
+    return max(0, math.ceil(gb * 1024 - 1e-9))
+
+
+def wall_mib(claim_gb):
+    """The wall for a claim C: C + max(0.5 GiB, C/4), in whole MiB (so a whole number of pages). A zero claim gets the
+    half GiB alone; below 2 GiB the half GiB is more than a quarter."""
+    claim = mib_up(claim_gb)
+    return claim + max(BUFFER_MIN_MIB, math.ceil(claim / 4))
+
+
+def swap_mib(claim_gb):
+    """The job's swap allowance: a tenth of its claim, rounded up to a MiB."""
+    return math.ceil(mib_up(claim_gb) / 10)
+
+
+def gb_text(value_bytes):
+    return f"{value_bytes / GIB:.1f}"
+
+
+# ---------------------------------------------------------------- the mode
+
+def read_mode():
+    """(mode, problem): the operator's setting in ~/.config/agent-budget/mode, enforce or measure; DEFAULT_MODE when the
+    file is missing. Anything else is a problem and starts nothing: an invalid value never enables a fallback."""
+    try:
+        text = MODE_FILE.read_text().strip()
+    except FileNotFoundError:
+        return DEFAULT_MODE, None
+    except OSError as error:
+        return None, f"the mode setting {MODE_FILE} cannot be read ({error.strerror})"
+    if text in ("enforce", "measure"):
+        return text, None
+    return None, f"the mode setting {MODE_FILE} reads {text[:20]!r}, which is neither enforce nor measure"
 
 
 # ---------------------------------------------------------------- reading the machine
@@ -420,6 +486,13 @@ def read_number(path):
     return int(text) if text.isdigit() else None
 
 
+def read_text(path):
+    try:
+        return Path(path).read_text().strip()
+    except OSError:
+        return None
+
+
 def read_pairs(path, keys=None):
     """{key: int} of a "key value" counter file, only keys when given; {} when it cannot be read."""
     out = {}
@@ -450,17 +523,57 @@ def pressure_totals(path):
 
 
 def pool_limits(folder):
-    """The limits the pool carries that are not "max", as {file: value}; None when they cannot be read at all."""
-    found, read = {}, 0
+    """The limits the pool carries that are not "max", as {file: value}; None unless all three can be read."""
+    found = {}
     for name in ("memory.max", "memory.high", "memory.swap.max"):
-        try:
-            value = (folder / name).read_text().strip()
-        except OSError:
-            continue
-        read += 1
+        value = read_text(folder / name)
+        if value is None:
+            return None
         if value != "max":
             found[name] = value
-    return found if read else None
+    return found
+
+
+def scope_procs(folder):
+    """The live processes of a scope, or None when it cannot be read."""
+    try:
+        pids = [int(p) for p in (folder / "cgroup.procs").read_text().split()]
+    except (OSError, ValueError):
+        return None
+    return [p for p in pids if os.path.exists(f"/proc/{p}")]
+
+
+def child_scopes(folder):
+    """{unit: folder} of the job scopes in the pool now."""
+    try:
+        return {scope.name: scope for scope in folder.glob("*.scope") if scope.is_dir()}
+    except OSError:
+        return {}
+
+
+def enclosing_limits():
+    """Memory limits set above the pool (the user's service manager or slice): {group: 'memory.max N'}. Such a limit
+    is not ours and can end a job before its own wall; it is reported, never changed."""
+    found = {}
+    for group in (f"user.slice/user-{UID}.slice/user@{UID}.service", f"user.slice/user-{UID}.slice", "user.slice"):
+        for name in ("memory.max", "memory.high"):
+            value = read_text(CGROUP_ROOT / group / name)
+            if value not in (None, "max"):
+                found.setdefault(group.rsplit("/", 1)[-1], []).append(f"{name} {gb_text(int(value))} GB"
+                                                                      if value.isdigit() else f"{name} {value}")
+    return found
+
+
+def residuals(folder):
+    """What the pool holds that no live job scope does: its charge minus the charges of all its job scopes, read as
+    close together as possible, never below zero; the same for swap. (ram, swap, live scopes) in bytes."""
+    scopes = child_scopes(folder)
+    children = [(read_number(s / "memory.current"), read_number(s / "memory.swap.current"), s) for s in scopes.values()]
+    pool_ram, pool_swap = read_number(folder / "memory.current"), read_number(folder / "memory.swap.current")
+    live = {s.name for _, _, s in children if scope_procs(s)}
+    ram = max(0, (pool_ram or 0) - sum(c or 0 for c, _, _ in children))
+    swap = max(0, (pool_swap or 0) - sum(w or 0 for _, w, _ in children))
+    return ram, swap, live
 
 
 def pool_reading():
@@ -471,17 +584,171 @@ def pool_reading():
     if not folder.is_dir():
         return {"state": "idle", "charge": None, "limits": {}, "scopes": {}}
     scopes = {}
-    try:
-        for scope in folder.glob("*.scope"):
-            try:
-                scopes[scope.name] = len((scope / "cgroup.procs").read_text().split())
-            except OSError:
-                continue
-    except OSError:
-        pass
+    for unit, scope in child_scopes(folder).items():
+        procs = scope_procs(scope)
+        if procs is not None:
+            scopes[unit] = len(procs)
     limits = pool_limits(folder)
     return {"state": "limited" if limits else ("measuring" if limits is not None else "unreadable"),
             "charge": read_number(folder / "memory.current"), "limits": limits or {}, "scopes": scopes}
+
+
+# ---------------------------------------------------------------- the reservations (decision: a-wall-per-job)
+
+def boot_id():
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        return None
+
+
+def ledger_records():
+    """Every reservation, reconciled: (live, stale). Live: the wrapper still runs ('running'), or it has gone and its
+    scope still holds processes ('orphan', which keeps its whole wall until the scope is empty). Stale: the wrapper
+    has gone and the scope is empty or gone, or the machine has restarted since."""
+    live, stale = [], []
+    boot = boot_id()
+    for path in sorted(LEDGER.glob("*.json")) if LEDGER.is_dir() else []:
+        try:
+            record = json.loads(path.read_text())
+            pid = int(record["pid"])
+        except (OSError, ValueError, KeyError, TypeError):
+            stale.append(path)
+            continue
+        record["_path"] = path
+        if record.get("boot") and boot and record["boot"] != boot:
+            stale.append(path)
+            continue
+        st = read_stat(pid)
+        if st and st["start"] == record.get("start"):
+            record["state"] = "running"
+            live.append(record)
+            continue
+        procs = scope_procs(pool_dir() / str(record.get("unit")))
+        if procs:
+            record["state"] = "orphan"
+            record["procs"] = procs
+            live.append(record)
+        else:
+            stale.append(path)
+    return live, stale
+
+
+def publish_reservation(record):
+    LEDGER.mkdir(parents=True, exist_ok=True)
+    os.chmod(LEDGER, 0o700)
+    atomic_write(LEDGER / f"{record['unit']}.json", json.dumps(record), 0o600)
+
+
+def drop_reservation(unit):
+    try:
+        (LEDGER / f"{unit}.json").unlink()
+    except OSError:
+        pass
+
+
+# ---------------------------------------------------------------- learning sizes (decision: a-wall-per-job)
+
+INTERPRETERS = re.compile(r"^(python[0-9.]*|pypy[0-9.]*|node|bash|sh|dash|zsh|perl|ruby|Rscript|julia)$")
+VALUE_OPTIONS = {"-W", "-X", "-Q", "--check-hash-based-pycs"}   # interpreter options that take the next word
+
+
+def job_kind(cmd, cwd, name=None):
+    """(key, why_not): what makes two runs "the same job": the resolved program, its script or module and the working
+    folder, or the name the caller gives with --kind. Only a hash is kept. A launch that cannot be told apart from
+    others (sh -c, python -c) has no key, only advice."""
+    folder = os.path.realpath(cwd)
+
+    def key(parts):
+        return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:20]
+
+    if name:
+        return key(["named", name, folder]), None
+    if not cmd:
+        return None, "no command was given"
+    program = os.path.realpath(shutil.which(cmd[0]) or os.path.join(folder, cmd[0]))
+    if not INTERPRETERS.match(os.path.basename(program)):
+        return key([program, folder]), None
+    options, i = [], 1
+    while i < len(cmd):
+        word = cmd[i]
+        if word in ("-c", "-e", "--eval"):
+            return None, "an inline program cannot be told apart from others; name it with --kind"
+        if word == "-m":
+            if i + 1 < len(cmd):
+                return key([program, options, "-m", cmd[i + 1], folder]), None
+            return None, "no module was named"
+        if word.startswith("-"):
+            options.append(word)
+            if word in VALUE_OPTIONS and i + 1 < len(cmd):
+                options.append(cmd[i + 1])
+                i += 1
+            i += 1
+            continue
+        return key([program, options, os.path.realpath(os.path.join(folder, word)), folder]), None
+    return None, "the interpreter reads its program from its input; name it with --kind"
+
+
+def load_history():
+    """(history, problem): the learned sizes; an empty history when there is none. A history that cannot be read is
+    said and left as it is: it never changes an exit code or skips a placement."""
+    try:
+        data = json.loads(HISTORY.read_text())
+    except FileNotFoundError:
+        return {"schema": 1, "kinds": {}}, None
+    except (OSError, ValueError) as error:
+        return None, f"the size history {HISTORY.name} cannot be read ({type(error).__name__}); learning is off for now"
+    if not isinstance(data, dict) or data.get("schema") != 1 or not isinstance(data.get("kinds"), dict):
+        return None, f"the size history {HISTORY.name} has an unknown shape; learning is off for now"
+    return data, None
+
+
+def save_history(data):
+    HISTORY.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(HISTORY, json.dumps(data), 0o600)
+
+
+def learned_figure(entry, now=None):
+    """(GB, how many) from a kind's last LEARN_KEEP observations within LEARN_DAYS: one counts provisionally, of two
+    the lower, from three the median. (None, 0) without any."""
+    now = time.time() if now is None else now
+    values = [o["gb"] for o in (entry or {}).get("obs", []) if now - o.get("t", 0) < LEARN_DAYS * 86400][-LEARN_KEEP:]
+    if not values:
+        return None, 0
+    if len(values) == 1:
+        return values[0], 1
+    if len(values) == 2:
+        return min(values), 2
+    return statistics.median(values), len(values)
+
+
+def effective_claim(request, figure):
+    """The booking: the request, or the learned figure rounded up to the next half GiB when that is above it. Worked
+    from the observations each time; never a buffer on top of an earlier booking."""
+    if figure is None or figure <= request:
+        return request
+    return math.ceil(figure * 2 - 1e-9) / 2
+
+
+def record_observation(key, gb, wall_hit=None):
+    """Adds one good run's size (or notes a run ended at its wall) under the lock; never raises."""
+    try:
+        with Lock():
+            data, problem = load_history()
+            if problem:
+                return problem
+            entry = data["kinds"].setdefault(key, {"obs": []})
+            now = time.time()
+            if wall_hit is not None:
+                entry["wall_hit"] = {"t": now, **wall_hit}
+            else:
+                entry["obs"] = ([o for o in entry["obs"] if now - o.get("t", 0) < LEARN_DAYS * 86400]
+                                + [{"t": now, "gb": round(gb, 3)}])[-LEARN_KEEP:]
+                entry.pop("wall_hit", None)
+            save_history(data)
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        return f"the size history could not be written ({type(error).__name__})"
+    return None
 
 
 # ---------------------------------------------------------------- the accounting
@@ -505,8 +772,9 @@ def ignored(pid, comm, extra):
     return any(r.search(name) or r.search(comm) for r in extra)
 
 
-def compute(sample=True, gpu=False):
+def compute(sample=True, gpu=False, mode=None):
     """gpu: a reading to use (admission reads one afresh first), None for none, False for the status's own."""
+    mode = mode or read_mode()[0] or DEFAULT_MODE
     procs = scan(sample)
     if gpu is False:
         gpu = gpu_info()
@@ -514,6 +782,7 @@ def compute(sample=True, gpu=False):
         gpu = None
     gpu_apps = dict(gpu["apps"]) if gpu else {}
     claims, stale = read_claims()
+    reservations, stale_reservations = ledger_records()
     me = os.getpid()
     children = {}
     for pid, st in procs.items():
@@ -535,9 +804,57 @@ def compute(sample=True, gpu=False):
             vram += gpu_apps.pop(p, 0)
         return ram, swap, cpu, vram
 
+    def tree_of(pid):
+        tree, stack = [], [pid]
+        while stack:
+            p = stack.pop()
+            if p in assigned or p not in procs or p == me:
+                continue
+            assigned.add(p)
+            tree.append(p)
+            stack.extend(children.get(p, []))
+        return tree
+
+    jobs, assigned = [], set()
+    folder = pool_dir()
+    running = {int(r["pid"]): r for r in reservations if r["state"] == "running"}
+
+    def booked(record, claim_gb):
+        """(reservation in bytes, growth room's ceiling): the wall for a job that has one, its claim otherwise."""
+        if record and record.get("wall"):
+            return record["wall"], record["wall"]
+        effective = (record or {}).get("effective_gb", claim_gb)
+        return effective * GIB, effective * GIB
+
+    # Managed runs first: their booking comes from the ledger, whatever happens to their claim file.
+    for pid, record in running.items():
+        tree = tree_of(pid)
+        ram, swap, cpu, vram = live(tree)
+        reserve, ceiling = booked(record, record.get("requested_gb", 0))
+        claim = next((c for c in claims if c["pid"] == pid), {})
+        cl_vram, cl_thr = record.get("vram_gb", 0) * GIB, record.get("threads", 0)
+        jobs.append({"kind": "claim", "pid": pid, "agent": claim.get("agent", record.get("agent", "?")),
+                     "what": claim.get("what", ""), "record": record, "nested": False,
+                     "live": (ram, vram, cpu), "claimed": (record.get("effective_gb", 0) * GIB, cl_vram, cl_thr),
+                     "swap": swap, "start": record.get("start"), "tree": tree,
+                     "ram": max(ram, reserve), "vram": max(vram, cl_vram), "threads": max(cpu, cl_thr),
+                     "room": max(0, ceiling - ram), "vram_room": max(0, cl_vram - vram)})
+    for record in reservations:
+        if record["state"] != "orphan":
+            continue
+        tree = [p for p in record.get("procs", []) if p in procs]
+        assigned.update(tree)
+        ram, swap, cpu, vram = live(tree)
+        reserve, ceiling = booked(record, record.get("requested_gb", 0))
+        jobs.append({"kind": "orphan", "pid": record["pid"], "agent": record.get("agent", "?"), "what": "",
+                     "record": record, "nested": False, "live": (ram, vram, cpu),
+                     "claimed": (record.get("effective_gb", 0) * GIB, 0, 0), "swap": swap, "tree": tree,
+                     "ram": max(ram, reserve), "vram": vram, "threads": cpu, "room": max(0, ceiling - ram),
+                     "vram_room": 0})
+
     # A claim whose program runs inside another claim's job (a claim --pid on a wrapper's child) is the same booking:
     # its processes count once, under the outer claim, and it adds nothing pending of its own.
-    claimed = {c["pid"] for c in claims}
+    claimed = {c["pid"] for c in claims} | set(running)
 
     def inside_other(pid):
         seen, cur = set(), procs.get(pid, {}).get("ppid")
@@ -548,25 +865,34 @@ def compute(sample=True, gpu=False):
             cur = procs[cur]["ppid"]
         return False
 
-    claims.sort(key=lambda c: inside_other(c["pid"]))
-    jobs, assigned = [], set()
-    for c in claims:
-        nested = inside_other(c["pid"])
-        tree, stack = [], [c["pid"]]
-        while stack:
-            p = stack.pop()
-            if p in assigned or p not in procs or p == me:
-                continue
-            assigned.add(p)
-            tree.append(p)
-            stack.extend(children.get(p, []))
+    others = sorted((c for c in claims if c["pid"] not in running), key=lambda c: inside_other(c["pid"]))
+    for c in others:
+        nested = inside_other(c["pid"]) or c["pid"] in assigned
+        tree = tree_of(c["pid"])
         ram, swap, cpu, vram = live(tree)
         cl_ram, cl_vram, cl_thr = c.get("ram_gb", 0) * GIB, c.get("vram_gb", 0) * GIB, c.get("threads", 0)
         jobs.append({"kind": "claim", "pid": c["pid"], "agent": c.get("agent", "?"), "what": c.get("what", ""),
-                     "live": (ram, vram, cpu), "claimed": (cl_ram, cl_vram, cl_thr), "swap": swap, "nested": nested,
-                     "start": c.get("start"), "tree": tree,
+                     "record": None, "live": (ram, vram, cpu), "claimed": (cl_ram, cl_vram, cl_thr), "swap": swap,
+                     "nested": nested, "start": c.get("start"), "tree": tree,
                      "ram": max(ram, cl_ram), "vram": max(vram, cl_vram), "threads": max(cpu, cl_thr),
-                     "over": ram > cl_ram * 1.15 + 0.5 * GIB or vram > cl_vram * 1.15 + 0.5 * GIB or cpu > cl_thr + 1.5})
+                     "room": max(0, cl_ram - ram), "vram_room": max(0, cl_vram - vram)})
+
+    # Job scopes in the pool that no reservation covers (a v4.1.5 run, or one started by hand): unprotected. Their
+    # charge counts unless a claim above already counts their processes.
+    reserved_units = {r.get("unit") for r in reservations}
+    residual_ram = residual_swap = 0
+    live_scopes = set()
+    if folder.is_dir():
+        residual_ram, residual_swap, live_scopes = residuals(folder)
+        for unit in sorted(live_scopes - reserved_units):
+            members = scope_procs(folder / unit) or []
+            if any(p in assigned for p in members):
+                continue
+            assigned.update(members)
+            charge = read_number(folder / unit / "memory.current") or 0
+            jobs.append({"kind": "scope", "pid": members[0] if members else 0, "agent": "?", "what": unit,
+                         "record": None, "nested": False, "live": (charge, 0, 0.0), "claimed": None, "swap": 0,
+                         "ram": charge, "vram": 0, "threads": 0.0, "room": 0, "vram_room": 0})
 
     extra = extra_ignores()
     cand = {}
@@ -591,15 +917,23 @@ def compute(sample=True, gpu=False):
     for root, members in groups.items():
         ram, swap, cpu, vram = live(members)
         jobs.append({"kind": "live", "pid": root, "agent": "?", "what": job_name(root, procs[root]["comm"]),
-                     "live": (ram, vram, cpu), "claimed": None, "swap": swap,
-                     "ram": ram, "vram": vram, "threads": cpu, "over": False})
+                     "record": None, "nested": False, "live": (ram, vram, cpu), "claimed": None, "swap": swap,
+                     "ram": ram, "vram": vram, "threads": cpu, "room": 0, "vram_room": 0})
     for pid, v in gpu_apps.items():                      # GPU users that are not my processes (other users, containers)
-        jobs.append({"kind": "live", "pid": pid, "agent": "?", "what": "(GPU program, not mine)",
-                     "live": (0, v, 0.0), "claimed": None, "swap": 0, "ram": 0, "vram": v, "threads": 0.0, "over": False})
+        jobs.append({"kind": "live", "pid": pid, "agent": "?", "what": "(GPU program, not mine)", "record": None,
+                     "nested": False, "live": (0, v, 0.0), "claimed": None, "swap": 0, "ram": 0, "vram": v,
+                     "threads": 0.0, "room": 0, "vram_room": 0})
 
-    used = {"ram": sum(j["ram"] for j in jobs) / GIB, "vram": sum(j["vram"] for j in jobs) / GIB,
-            "swap": sum(j["swap"] for j in jobs) / GIB, "threads": sum(j["threads"] for j in jobs)}
+    counted = [j for j in jobs if not j.get("nested")]
+    used = {"ram": sum(j["ram"] for j in counted) / GIB, "vram": sum(j["vram"] for j in counted) / GIB,
+            "swap": sum(j["swap"] for j in counted) / GIB, "threads": sum(j["threads"] for j in counted)}
+    walls = [j for j in counted if (j.get("record") or {}).get("wall")]
+    pool = {"residual_ram": residual_ram, "residual_swap": residual_swap, "live_scopes": live_scopes,
+            "swap_allowances": sum((j["record"].get("swap") or 0) for j in walls) + residual_swap,
+            "reserved": sum(j["ram"] for j in counted) + residual_ram}
     left = {k: LIMITS[k] - used[k] for k in LIMITS}
+    if mode == "enforce":
+        left["ram"] = LIMITS["ram"] - pool["reserved"] / GIB - SLACK_GB
     try:
         mi = meminfo()
         avail = mi["MemAvailable"] / GIB
@@ -607,27 +941,44 @@ def compute(sample=True, gpu=False):
     except (OSError, KeyError, ValueError):
         avail = swap_used = swap_total = None
     sysinfo = {"avail": avail, "swap_used": swap_used, "swap_total": swap_total, "psi": psi(), "gpu": gpu}
-    # Pending: what each distinct booking may still grow into, max(0, claim - live), from this one snapshot. An
-    # unclaimed job already lowers what is free; one job's overrun is never credited against another's growth.
+    # Pending: what each distinct booking may still grow into, from this one snapshot: up to its wall for a job with
+    # one, up to its claim otherwise. An unclaimed job already lowers what is free; one job's overrun is never credited
+    # against another's growth.
     pending = pending_of(jobs)
 
-    stop, block, warn = [], [], []
+    stop, block, warn, notes = [], [], [], []
+    tell = "start nothing new and tell the person; stop only your own job, and only if you know it causes this"
     if sysinfo["psi"]["some"] > PSI_SOME_STOP or sysinfo["psi"]["full"] > PSI_FULL_STOP:
-        stop.append(f"memory pressure is high (some avg10 {sysinfo['psi']['some']}, full avg10 {sysinfo['psi']['full']}): "
-                    "the machine is thrashing. Stop the heaviest job now, shrink it, rerun.")
+        stop.append(f"memory pressure is high (some avg10 {sysinfo['psi']['some']}, full avg10 {sysinfo['psi']['full']}): {tell}.")
     if avail is None:
         block.append("the free memory could not be read (no reading of /proc/meminfo): start no new job")
     elif avail < MEM_RESERVE_GB:
-        stop.append(f"only {avail:.1f} GiB of RAM is available (reserve is {MEM_RESERVE_GB:.0f} GiB). Stop the heaviest job.")
-    for k, label in (("ram", "RAM"), ("vram", "VRAM"), ("swap", "swap")):
+        stop.append(f"only {avail:.1f} GiB of RAM is available (reserve is {MEM_RESERVE_GB:.0f} GiB): {tell}.")
+    for k, label in (("vram", "VRAM"), ("swap", "swap")):
         if used[k] > LIMITS[k] + 0.05:
-            stop.append(f"jobs hold {used[k]:.1f} GB of {label}, over the {LIMITS[k]:.0f} GB budget. Stop the biggest job and shrink it.")
+            stop.append(f"jobs hold {used[k]:.1f} GB of {label}, over the {LIMITS[k]:.0f} GB budget: {tell}.")
+    held = sum(j["live"][0] for j in counted) / GIB
+    if held > LIMITS["ram"] + 0.05:
+        stop.append(f"jobs hold {held:.1f} GB of RAM, over the {LIMITS['ram']:.0f} GB budget: {tell}.")
     if used["swap"] > SWAP_BLOCK_GB:
         block.append(f"jobs hold {used['swap']:.1f} GB in swap (above {SWAP_BLOCK_GB:.0f} GB): start no new job; check pressure; tell the human if it keeps rising.")
     for j in jobs:
-        if j["over"]:
-            warn.append(f"job pid {j['pid']} ({j['what']}) uses more than it claimed: RAM {j['live'][0] / GIB:.1f} vs {j['claimed'][0] / GIB:.1f} GB, "
-                        f"VRAM {j['live'][1] / GIB:.1f} vs {j['claimed'][1] / GIB:.1f} GB, threads {j['live'][2]:.1f} vs {j['claimed'][2]}. Its owner should shrink it.")
+        if not j["claimed"] or j.get("nested"):
+            continue
+        lr, lv, lc = j["live"]
+        cr, cv, ct = j["claimed"]
+        wall = (j.get("record") or {}).get("wall") or wall_mib(cr / GIB) * MIB
+        if lr > wall:
+            warn.append(f"RAM: job pid {j['pid']} ({j['what'][:40]}) holds {gb_text(lr)} GB, past its claim of {gb_text(cr)} GB "
+                        f"and its buffer (wall {gb_text(wall)} GB): its owner should claim more next time or make the job smaller.")
+        elif lr > cr + 0.05 * GIB:
+            notes.append(f"RAM: job pid {j['pid']} holds {gb_text(lr)} GB, inside its buffer (claim {gb_text(cr)} GB, "
+                         f"wall {gb_text(wall)} GB): let it run, and claim about {gb_text(lr)} GB next time.")
+        if lv > cv * 1.15 + 0.5 * GIB:
+            warn.append(f"GPU: job pid {j['pid']} holds {gb_text(lv)} GB of VRAM against a claim of {gb_text(cv)} GB: "
+                        "its owner should claim more next time.")
+        if lc > ct + 1.5:
+            warn.append(f"CPU: job pid {j['pid']} uses {lc:.1f} threads against a claim of {ct}: its owner should claim more next time.")
     if used["threads"] > LIMITS["threads"] + 0.5:
         warn.append(f"jobs use {used['threads']:.1f} threads, over the {LIMITS['threads']} budget.")
     flush = (avail is not None and not jobs and swap_used > SWAP_BLOCK_GB and avail > swap_used + FLUSH_MARGIN_GB)
@@ -635,24 +986,17 @@ def compute(sample=True, gpu=False):
         warn.append(f"{swap_used:.1f} GB of swap is in use system-wide."
                     + (" No job runs and RAM is free: swap may be flushed (sudo swapoff -a, then sudo swapon -a, while the machine is idle)." if flush else ""))
     verdict = "STOP" if stop else ("CAUTION" if block or warn else "OK")
-    return {"jobs": jobs, "stale": stale, "used": used, "left": left, "sys": sysinfo, "pending": pending,
-            "procs": procs, "stop": stop, "block": block, "warn": warn, "verdict": verdict, "flush": flush}
+    return {"jobs": jobs, "stale": stale, "stale_reservations": stale_reservations, "reservations": reservations,
+            "used": used, "left": left, "sys": sysinfo, "pending": pending, "pool": pool, "mode": mode,
+            "procs": procs, "stop": stop, "block": block, "warn": warn, "notes": notes, "verdict": verdict,
+            "flush": flush}
 
 
 def pending_of(jobs):
-    """Bytes each distinct booking may still grow into: the sum of max(0, claim - live), nested claims left out."""
-    booked = [j for j in jobs if j["kind"] == "claim" and not j.get("nested")]
-    return {"ram": sum(max(0, j["claimed"][0] - j["live"][0]) for j in booked),
-            "vram": sum(max(0, j["claimed"][1] - j["live"][1]) for j in booked)}
-
-
-def capacity(st):
-    """What one new job could take by what is really free: {'ram': GB or None, 'vram': GB or None, 'vram_why'}."""
-    s, p = st["sys"], st["pending"]
-    ram = None if s["avail"] is None else s["avail"] - p["ram"] / GIB - MEM_RESERVE_GB
-    gpu = s["gpu"]
-    vram = None if not gpu or "free" not in gpu else gpu["free"] / GIB - p["vram"] / GIB - GPU_MARGIN_GB
-    return {"ram": ram, "vram": vram}
+    """Bytes each distinct booking may still grow into: up to its wall, or its claim without one; nested claims out."""
+    booked = [j for j in jobs if j["kind"] in ("claim", "orphan") and not j.get("nested")]
+    return {"ram": sum(j.get("room", max(0, j["claimed"][0] - j["live"][0])) for j in booked),
+            "vram": sum(j.get("vram_room", max(0, j["claimed"][1] - j["live"][1])) for j in booked)}
 
 
 # ---------------------------------------------------------------- which jobs are in the pool
@@ -671,41 +1015,203 @@ def active_index():
     return found
 
 
-def placement_of(job, procs, runs):
-    """How a booked job runs, from its live scope and its recorded booking: in the pool, outside it (the old way, said
-    when it started), older than the pool, booked by hand, or mixed and untracked."""
-    record = runs.get(job["pid"])
-    if record is None:
+def placement_of(job, runs):
+    """How a booked job runs: protected (its own wall), in the pool without a wall, unprotected (in the pool from an
+    earlier release, no wall), starting, outside the pool, booked by hand, or mixed."""
+    record = job.get("record")
+    if job["kind"] == "orphan":
+        return "its wrapper has ended; the scope still holds processes and keeps its whole wall"
+    if job["kind"] == "scope":
+        return "unprotected: a job scope in the pool with no wall"
+    run = runs.get(job["pid"])
+    if record is None and run is None:
         argv = argv_of(job["pid"])
         if any(os.path.basename(a) == "agent-budget" for a in argv[:3]):
-            return "older than the pool"
+            return "unprotected: started by an earlier release, no wall"
         return "booked by hand"
-    if record.get("placement") != "pool":
+    if run is None or run.get("placement") is None:
+        return "starting"
+    if run.get("placement") != "pool":
         return "outside the pool"
     inside = [p for p in job.get("tree", []) if p != job["pid"]]
-    try:
-        members = set((pool_dir() / str(record.get("unit")) / "cgroup.procs").read_text().split())
-    except OSError:
-        members = set()
+    members = set(map(str, scope_procs(pool_dir() / str(run.get("unit"))) or []))
     marks = {str(p) in members for p in inside}
-    if marks == {True} or not inside:
-        return "in the pool"
-    return "mixed and untracked" if True in marks else "outside the pool"
+    if inside and marks != {True}:
+        return "mixed: some of its processes are outside its scope" if True in marks else "outside the pool"
+    if record and record.get("wall"):
+        return "protected: its own wall"
+    return "in the pool"
+
+
+# ---------------------------------------------------------------- admission
+
+def refusal_reasons(st, a, gpu, effective=None, mode=None, count=1):
+    """Why count jobs of a's size may not start now. measure: the booking of claims and what is really free, as in
+    v4.1.5. enforce: the walls of every starting and running job, what earlier jobs left in the pool and the slack
+    must fit the RAM budget; available memory less this job's wall and every running job's room up to its wall must
+    leave the reserve; the swap allowances must fit; the GPU as before. A request that does not fit is refused with
+    the sum, never squeezed into what is left (decision: a-wall-per-job)."""
+    mode = mode or st.get("mode", "measure")
+    effective = a.ram if effective is None else effective
+    why = list(st["stop"]) + list(st["block"])
+    l, avail, pending, pool = st["left"], st["sys"]["avail"], st["pending"], st.get("pool")
+    allowed_threads = max(int(l["threads"]), 1)
+    if a.threads * count > allowed_threads:
+        why.append(f"asked for {a.threads * count} threads, only {allowed_threads} left")
+    if a.vram * count > l["vram"] + 0.05:
+        why.append(f"asked for {a.vram * count:g} GB VRAM, only {max(l['vram'], 0):.1f} GB of the booking left")
+    if mode == "enforce":
+        wall = wall_mib(effective) * MIB * count
+        reserved = pool["reserved"]
+        if reserved + SLACK_GB * GIB + wall > LIMITS["ram"] * GIB + 1:
+            why.append(f"the pool is full for this job: its wall is {gb_text(wall)} GB (claim {effective:g} GB and its buffer); "
+                       f"the walls and bookings of running jobs take {gb_text(reserved - pool['residual_ram'])} GB, earlier jobs "
+                       f"left {gb_text(pool['residual_ram'])} GB charged to the pool, and {SLACK_GB:g} GB is kept as slack "
+                       f"(provisional), against a budget of {LIMITS['ram']:g} GB, so a wall of "
+                       f"{gb_text(max(0, LIMITS['ram'] * GIB - SLACK_GB * GIB - reserved))} GB fits now")
+        if avail is not None and avail * GIB - wall - pending["ram"] < MEM_RESERVE_GB * GIB - 1:
+            why.append(f"its wall of {gb_text(wall)} GB does not fit what is free: {avail:.1f} GiB is available, running jobs "
+                       f"may still grow into {gb_text(pending['ram'])} GiB up to their walls and bookings, and "
+                       f"{MEM_RESERVE_GB:g} GiB stays for the desktop, so a wall of "
+                       f"{gb_text(max(0, avail * GIB - pending['ram'] - MEM_RESERVE_GB * GIB))} GiB fits now")
+        swap = swap_mib(effective) * MIB * count
+        if pool["swap_allowances"] + swap > SWAP_POOL_GB * GIB + 1:
+            why.append(f"its swap allowance of {swap / MIB:.0f} MiB does not fit: jobs hold allowances and leftovers of "
+                       f"{pool['swap_allowances'] / MIB:.0f} MiB of the {SWAP_POOL_GB:g} GiB for agent jobs")
+    else:
+        if a.ram * count > l["ram"] + 0.05:
+            why.append(f"asked for {a.ram * count:g} GB RAM, only {max(l['ram'], 0):.1f} GB of the booking left")
+        if avail is not None:
+            room = avail - pending["ram"] / GIB - a.ram * count
+            if room < MEM_RESERVE_GB - 1e-9:
+                why.append(f"asked for {a.ram * count:g} GB RAM: {avail:.1f} GiB is available, running jobs may still grow into "
+                           f"{pending['ram'] / GIB:.1f} GiB of their bookings, and {MEM_RESERVE_GB:.0f} GiB stays for the desktop, "
+                           f"so {max(avail - pending['ram'] / GIB - MEM_RESERVE_GB, 0):.1f} GiB fits now")
+    if a.vram > 0:
+        if gpu is None or "error" in gpu:
+            why.append("could not verify free GPU memory (" + ((gpu or {}).get("error") or "no reading") + "): "
+                       "a job asking for VRAM waits for a reading")
+        else:
+            room = gpu["free"] / GIB - pending["vram"] / GIB - a.vram * count
+            if room < GPU_MARGIN_GB - 1e-9:
+                why.append(f"asked for {a.vram * count:g} GB VRAM: {gpu['free'] / GIB:.1f} GiB of the GPU is free, running jobs "
+                           f"may still grow into {pending['vram'] / GIB:.1f} GiB of their bookings, and "
+                           f"{GPU_MARGIN_GB:g} GiB stays for the desktop, so "
+                           f"{max(gpu['free'] / GIB - pending['vram'] / GIB - GPU_MARGIN_GB, 0):.1f} GiB fits now")
+    return why
+
+
+def largest_claim(st, count=1):
+    """The largest RAM claim (GB, to a MiB) that count jobs could each take now, by every check; 0 when none fits."""
+    probe = argparse.Namespace(ram=0.0, vram=0.0, threads=1)
+    if refusal_reasons(st, probe, None, 0.0, count=count):
+        return 0.0
+    low, high = 0, int(LIMITS["ram"] * 1024)
+    while low < high:
+        middle = (low + high + 1) // 2
+        probe.ram = middle / 1024
+        if refusal_reasons(st, probe, None, middle / 1024, count=count):
+            high = middle - 1
+        else:
+            low = middle
+    return low / 1024
+
+
+def try_reclaim(st):
+    """When only memory earlier jobs left charged to the pool stands in the way and no job runs in it: one bounded
+    reclaim of the idle pool alone, where the kernel offers it to this user. Never across live jobs."""
+    folder = pool_dir()
+    if st["pool"]["live_scopes"] or not st["pool"]["residual_ram"]:
+        return False
+    try:
+        with open(folder / "memory.reclaim", "w") as file:
+            file.write(str(st["pool"]["residual_ram"]))
+    except OSError:
+        pass                     # EAGAIN when not all could be reclaimed; what really fell is read again below
+    return True
+
+
+def test_seam(stage):
+    """Tests only: a caller says it has reached a stage (the check, the publishing) and waits for the word to go on,
+    so a test can hold one caller inside the lock and see the other wait for it, without sleeping. Unset on a real
+    machine."""
+    seam = os.environ.get("AGENT_BUDGET_TEST_SEAM")
+    if not seam:
+        return
+    go = Path(seam) / f"go-{os.getpid()}-{stage}"
+    os.mkfifo(go)
+    with open(Path(seam) / "arrive", "w") as file:
+        file.write(f"{os.getpid()} {stage}\n")
+    with open(go) as file:
+        file.read()
+
+
+def admission(a, kind=None, publish=None):
+    """(snapshot, reasons, gpu, effective GB, learning words) for check and run alike, inside ONE lock: the mode, the
+    learned size, the reservations reconciled, every check, and (run) the claim and reservation published before the
+    lock is released. A GPU reading for a job that asks for VRAM is read afresh before the lock is taken."""
+    gpu = gpu_read() if a.vram > 0 else None
+    mode, problem = read_mode()
+    with Lock():
+        _, stale = read_claims()
+        for p in stale:
+            remove_claim_file(p)
+        if problem:
+            return None, [problem + ": nothing starts until the operator sets it"], gpu, a.ram, []
+        words, effective = [], a.ram
+        history, history_problem = load_history()
+        if history_problem:
+            words.append(history_problem)
+        if kind and history is not None:
+            entry = history["kinds"].get(kind)
+            figure, count = learned_figure(entry)
+            effective = effective_claim(a.ram, figure)
+            if effective > a.ram:
+                words.append(f"earlier runs of this job took up to {figure:.1f} GB of RAM (not counting file cache; "
+                             f"{'one run, provisional' if count == 1 else f'{count} runs'}): booking {effective:g} GB "
+                             f"(wall {gb_text(wall_mib(effective) * MIB)} GB); the job is still told {a.ram:g} GB")
+            hit = (entry or {}).get("wall_hit")
+            if hit and a.ram <= hit.get("request_gb", 0):
+                words.append(f"the last run of this job was ended at its wall with a claim of {hit.get('request_gb'):g} GB: "
+                             "claim more, or make the job smaller; nothing was raised for you")
+        booking = effective if mode == "enforce" else a.ram
+        st = compute(gpu=gpu if a.vram > 0 else False, mode=mode)
+        for path in st["stale_reservations"]:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        test_seam("check")
+        why = refusal_reasons(st, a, gpu, booking, mode)
+        if why and mode == "enforce" and try_reclaim(st):
+            st = compute(sample=False, gpu=gpu if a.vram > 0 else False, mode=mode)
+            why = refusal_reasons(st, a, gpu, booking, mode)
+        if not why and publish:
+            test_seam("publish")
+            publish(st, mode, booking)
+        return st, why, gpu, booking, words
 
 
 # ---------------------------------------------------------------- output
 
-def gb(x):
-    return f"{x / GIB:5.1f}"
-
-
 def print_status(st, jobs_n=None):
-    u, l, s = st["used"], st["left"], st["sys"]
+    u, l, s, pool = st["used"], st["left"], st["sys"], st["pool"]
+    mode, problem = read_mode()
     print(f"agent-budget {time.strftime('%H:%M:%S')}   verdict: {st['verdict']}")
+    if problem:
+        print(f"mode: NOT set: {problem}; nothing starts until the operator sets it")
+    elif mode == "enforce":
+        print(f"mode: enforce (each job gets its own wall: its claim plus a quarter, at least {BUFFER_MIN_MIB / 1024:g} GB more)")
+    else:
+        print("mode: measure (no walls; the operator's setting)")
     print(f"{'':8}{'budget':>9}{'jobs use':>11}{'left':>10}")
     for k, label in (("ram", "RAM"), ("vram", "VRAM"), ("swap", "swap")):
         print(f"{label:8}{LIMITS[k]:>6.0f} GB{u[k]:>7.1f} GB{max(l[k], 0):>6.1f} GB")
     print(f"{'CPU':8}{LIMITS['threads']:>6} th{u['threads']:>7.1f} th{max(l['threads'], 0):>6.1f} th")
+    if mode == "enforce":
+        print(f"RAM reserved: {gb_text(pool['reserved'] - pool['residual_ram'])} GB for jobs (walls of managed jobs), "
+              f"{gb_text(pool['residual_ram'])} GB left in the pool by earlier jobs, {SLACK_GB:g} GB slack (provisional); "
+              f"swap allowances {pool['swap_allowances'] / MIB:.0f} MiB of {SWAP_POOL_GB:g} GiB")
     avail = "no reading" if s["avail"] is None else f"{s['avail']:.1f} GiB"
     swap = "no reading" if s["swap_used"] is None else f"{s['swap_used']:.1f}/{s['swap_total']:.0f} GiB"
     print(f"system: MemAvailable {avail} (reserve {MEM_RESERVE_GB:.0f}), swap in use {swap}, "
@@ -716,119 +1222,76 @@ def print_status(st, jobs_n=None):
               "(the desktop's own share is not a job)")
     else:
         print("GPU: no reading")
-    pool, runs = pool_reading(), active_index()
-    charge = "no reading" if pool["charge"] is None else f"{pool['charge'] / GIB:.1f} GiB"
-    if pool["state"] == "measuring":
-        print(f"pool: measuring, no kernel ceiling ({SLICE} holds {charge}, {len(pool['scopes'])} job scope(s))")
-    elif pool["state"] == "idle":
-        print(f"pool: measuring, no kernel ceiling ({SLICE} starts with the first job; none runs in it now)")
-    elif pool["state"] == "limited":
-        print(f"pool: {SLICE} carries a limit ({', '.join(f'{k} {v}' for k, v in pool['limits'].items())}), which is "
-              "not expected while measuring: jobs are NOT placed in it and run as before")
-    elif pool["state"] == "unreadable":
-        print(f"pool: {SLICE} has no memory accounting here (no reading): jobs run as before")
+    reading, runs = pool_reading(), active_index()
+    charge = "no reading" if reading["charge"] is None else f"{reading['charge'] / GIB:.1f} GiB"
+    ceiling = "a wall per job, none on the pool" if st["mode"] == "enforce" else "measuring, no kernel ceiling"
+    if reading["state"] == "measuring":
+        print(f"pool: {ceiling} ({SLICE} holds {charge}, {len(reading['scopes'])} job scope(s))")
+    elif reading["state"] == "idle":
+        print(f"pool: {ceiling} ({SLICE} starts with the first job; none runs in it now)")
+    elif reading["state"] == "limited":
+        print(f"pool: {SLICE} carries a limit ({', '.join(f'{k} {v}' for k, v in reading['limits'].items())}), which does "
+              "not belong there: no job is placed in it")
+    elif reading["state"] == "unreadable":
+        print(f"pool: {SLICE} has no readable memory accounting here (no reading): no job can be given a wall")
     else:
-        print(f"pool: not installed ({SLICE_FILE.name} is missing): jobs run as before, outside a pool")
+        print(f"pool: not installed ({SLICE_FILE.name} is missing): no job can be given a wall")
+    for group, limits in enclosing_limits().items():
+        print(f"note: {group} above the pool carries {', '.join(limits)}: a limit that is not this tool's, which can end "
+              "jobs before their own walls")
     print()
     if st["jobs"]:
         print("Jobs counted:")
         for j in st["jobs"]:
             lr, lv, lc = j["live"]
-            tag = "claim" if j["kind"] == "claim" else "live "
-            who = j["agent"] if j["kind"] == "claim" else "no claim"
+            tag = {"claim": "claim", "orphan": "left ", "scope": "scope"}.get(j["kind"], "live ")
+            who = j["agent"] if j["kind"] in ("claim", "orphan") else "no claim"
             plan = where = ""
-            if j["claimed"]:
+            record = j.get("record")
+            if record:
+                plan = (f"   asked RAM {record.get('requested_gb', 0):g}, booked {record.get('effective_gb', 0):g}"
+                        + (f", wall {gb_text(record['wall'])} GB" if record.get("wall") else "")
+                        + f" VRAM {record.get('vram_gb', 0):g} threads {record.get('threads', 0)}")
+                charge_now = read_number(pool_dir() / str(record.get("unit")) / "memory.current")
+                if charge_now is not None:
+                    plan += f"; its scope holds {gb_text(charge_now)} GB"
+            elif j["claimed"]:
                 plan = f"   claimed RAM {j['claimed'][0] / GIB:.1f} VRAM {j['claimed'][1] / GIB:.1f} threads {j['claimed'][2]}"
-                where = f"   ({placement_of(j, st['procs'], runs)})"
+            if j["kind"] in ("claim", "orphan", "scope"):
+                where = f"   ({placement_of(j, runs)})"
             print(f"  [{tag}] pid {j['pid']:<7} {who:<9} {j['what'][:44]:<44} using RAM {lr / GIB:.1f} VRAM {lv / GIB:.1f} "
                   f"threads {lc:.1f} swap {j['swap'] / GIB:.1f}{plan}{where}")
     else:
         print("Jobs counted: none")
     print("  (not counted: desktop, browsers, the agent CLIs themselves, anything under ~/.config/agent-budget/ignore)")
-    units = {record.get("unit") for record in runs.values()}
-    for unit, count in sorted(pool["scopes"].items()):
-        if count and unit not in units:
-            print(f"CAUTION: {unit} in the pool still holds {count} process(es) whose agent-budget has ended: "
-                  "they are not counted as a job and are outside shutdown protection")
     if st["stale"]:
         print("Stale claims (job gone, ignored; `agent-budget prune` removes them): " + ", ".join(p.name for p in st["stale"]))
     print()
     if st["stop"] or st["block"]:
         print("One job may take: nothing now (see STOP and CAUTION below).")
     else:
-        cap = capacity(st)
-        ram, vram = max(l["ram"], 0), max(l["vram"], 0)
-        said = []
-        if cap["ram"] is None:
-            said.append("RAM by booking only (free memory has no reading)")
-        else:
-            ram = max(min(ram, cap["ram"]), 0)
-        if cap["vram"] is None:
-            said.append("VRAM by booking only (no fresh GPU reading)")
-        else:
-            vram = max(min(vram, cap["vram"]), 0)
+        one, two = largest_claim(st), largest_claim(st, 2)
+        vram = max(l["vram"], 0)
+        gpu = s["gpu"]
+        if gpu and "free" in gpu:
+            vram = max(0, min(vram, gpu["free"] / GIB - st["pending"]["vram"] / GIB - GPU_MARGIN_GB))
         threads = max(int(l["threads"]), 1)
-        print(f"One job may take up to: RAM {ram:.1f} GB, VRAM {vram:.1f} GB, {threads} threads "
-              f"(the booking left and what is really free, the less of the two). Two jobs at once: each RAM {ram / 2:.1f}, "
-              f"VRAM {vram / 2:.1f}, {max(threads // 2, 1)} threads." + (" " + "; ".join(said) + "." if said else ""))
+        wall_words = f" (its wall {gb_text(wall_mib(one) * MIB)} GB)" if st["mode"] == "enforce" and one else ""
+        print(f"One job may claim up to: RAM {one:.1f} GB{wall_words}, VRAM {vram:.1f} GB, {threads} threads, by every check. "
+              f"Two jobs at once: each RAM {two:.1f}, VRAM {vram / 2:.1f}, {max(threads // 2, 1)} threads.")
         if jobs_n and jobs_n > 2:
-            print(f"{jobs_n} jobs at once: each RAM {ram / jobs_n:.1f}, VRAM {vram / jobs_n:.1f}, {max(threads // jobs_n, 1)} threads.")
+            print(f"{jobs_n} jobs at once: each RAM {largest_claim(st, jobs_n):.1f}, VRAM {vram / jobs_n:.1f}, "
+                  f"{max(threads // jobs_n, 1)} threads.")
     for m in st["stop"]:
         print("STOP: " + m)
     for m in st["block"]:
         print("CAUTION (blocks new jobs): " + m)
     for m in st["warn"]:
         print("CAUTION: " + m)
+    for m in st["notes"]:
+        print("Note: " + m)
     if st["verdict"] == "OK":
         print("Start a job with: agent-budget run --agent <you> --ram GB --vram GB --threads N --what <text> -- <command>")
-
-
-# ---------------------------------------------------------------- admission
-
-def refusal_reasons(st, a, gpu):
-    """Why a job of a's size may not start now: the booking, the STOP and block rules (unchanged), and what is really
-    free: available memory minus what each booking may still grow into must cover the job and the reserve, and the
-    same on the GPU against a fresh reading (decision: jobs-in-a-measured-pool)."""
-    why = list(st["stop"]) + list(st["block"])
-    l = st["left"]
-    allowed_threads = max(int(l["threads"]), 1)
-    if a.ram > l["ram"] + 0.05:
-        why.append(f"asked for {a.ram:g} GB RAM, only {max(l['ram'], 0):.1f} GB of the booking left")
-    if a.vram > l["vram"] + 0.05:
-        why.append(f"asked for {a.vram:g} GB VRAM, only {max(l['vram'], 0):.1f} GB of the booking left")
-    if a.threads > allowed_threads:
-        why.append(f"asked for {a.threads} threads, only {allowed_threads} left")
-    avail, pending = st["sys"]["avail"], st["pending"]
-    if avail is not None:
-        room = avail - pending["ram"] / GIB - a.ram
-        if room < MEM_RESERVE_GB - 1e-9:
-            why.append(f"asked for {a.ram:g} GB RAM: {avail:.1f} GiB is available, running jobs may still grow into "
-                       f"{pending['ram'] / GIB:.1f} GiB of their bookings, and {MEM_RESERVE_GB:.0f} GiB stays for the desktop, "
-                       f"so {max(avail - pending['ram'] / GIB - MEM_RESERVE_GB, 0):.1f} GiB fits now")
-    if a.vram > 0:
-        if gpu is None or "error" in gpu:
-            why.append("could not verify free GPU memory (" + ((gpu or {}).get("error") or "no reading") + "): "
-                       "a job asking for VRAM waits for a reading")
-        else:
-            room = gpu["free"] / GIB - pending["vram"] / GIB - a.vram
-            if room < GPU_MARGIN_GB - 1e-9:
-                why.append(f"asked for {a.vram:g} GB VRAM: {gpu['free'] / GIB:.1f} GiB of the GPU is free, running jobs "
-                           f"may still grow into {pending['vram'] / GIB:.1f} GiB of their bookings, and "
-                           f"{GPU_MARGIN_GB:g} GiB stays for the desktop, so "
-                           f"{max(gpu['free'] / GIB - pending['vram'] / GIB - GPU_MARGIN_GB, 0):.1f} GiB fits now")
-    return why
-
-
-def admission(a):
-    """(snapshot, reasons) for check and run alike, under the lock; a GPU reading for a job that asks for VRAM is read
-    afresh before the lock is taken, so a slow nvidia-smi never holds the others up."""
-    gpu = gpu_read() if a.vram > 0 else None
-    with Lock():
-        _, stale = read_claims()
-        for p in stale:
-            remove_claim_file(p)
-        st = compute(gpu=gpu if a.vram > 0 else False)
-        return st, refusal_reasons(st, a, gpu), gpu
 
 
 # ---------------------------------------------------------------- the evidence of a run
@@ -890,13 +1353,6 @@ def read_pairs_meminfo():
         return {}
 
 
-def boot_id():
-    try:
-        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-    except OSError:
-        return None
-
-
 class Evidence:
     """A run's private, bounded, timestamped series: one JSON line per sample in runs/<id>.jsonl, never the command,
     its words, the working folder or the pane. Nothing here can end the job: a failure only stops the writing."""
@@ -949,6 +1405,15 @@ class Evidence:
                     pass
 
 
+def not_file_cache(sample):
+    """The learning measure of one scope sample: anonymous + shared + kernel memory from the same reading, "sampled RAM
+    excluding ordinary file cache" (shared memory included); None without them."""
+    stat = (sample or {}).get("stat") or {}
+    if "anon" not in stat:
+        return None
+    return stat["anon"] + stat.get("shmem", 0) + stat.get("kernel", 0)
+
+
 class Watcher(threading.Thread):
     """Samples the job's scope, the pool, the host and the desktop session while the job runs. Cheap on purpose: the
     relay counts this wrapper's processor time as the job's, and one second of it in 900 keeps a PC on. Blocking
@@ -958,9 +1423,23 @@ class Watcher(threading.Thread):
         super().__init__(daemon=True)
         self.evidence, self.scope, self.pool, self.session = evidence, scope, pool, session_dir()
         self.halt, self.started = threading.Event(), time.monotonic()
-        self.peaks = {"scope": None, "pss": None, "oom": None}
+        self.peaks = {"scope": None, "pss": None, "oom": None, "learn": None}
+        self.events = {}             # the scope's last readable local events (oom, oom_kill, oom_group_kill)
+        self.credible = 0            # samples after the start with the learning measure in them
         self.baseline = None
         self.glances = None
+
+    def note_scope(self, scope, credible):
+        if not scope:
+            return
+        self.peaks["scope"] = max(self.peaks["scope"] or 0, scope.get("peak", scope.get("cur", 0)))
+        if scope.get("ev"):
+            self.events = scope["ev"]
+            self.peaks["oom"] = scope["ev"].get("oom_kill", self.peaks["oom"])
+        value = not_file_cache(scope)
+        if credible and value is not None:
+            self.credible += 1
+            self.peaks["learn"] = max(self.peaks["learn"] or 0, value)
 
     def sample(self, elapsed, kind="s"):
         record = {"t": round(elapsed, 2), "k": kind}
@@ -968,8 +1447,7 @@ class Watcher(threading.Thread):
             scope = group_sample(self.scope)
             if scope:
                 record["scope"] = scope
-                self.peaks["scope"] = max(self.peaks["scope"] or 0, scope.get("peak", scope.get("cur", 0)))
-                self.peaks["oom"] = scope.get("ev", {}).get("oom_kill", self.peaks["oom"])
+                self.note_scope(scope, kind == "s")
         pool = group_sample(self.pool, hierarchical=True) if self.pool else {}
         if pool:
             record["pool"] = pool
@@ -997,9 +1475,8 @@ class Watcher(threading.Thread):
 
     def pss(self):
         """The job's memory in the tool's own measure (anonymous + shared, proportional), sampled now and then."""
-        try:
-            pids = [int(p) for p in (self.scope / "cgroup.procs").read_text().split()]
-        except (OSError, ValueError):
+        pids = scope_procs(self.scope)
+        if pids is None:
             return None
         total = 0
         for pid in pids:
@@ -1045,9 +1522,10 @@ class Watcher(threading.Thread):
         final = {}
         if self.scope:
             final = group_sample(self.scope)
-            if final:
-                self.peaks["scope"] = max(self.peaks["scope"] or 0, final.get("peak", final.get("cur", 0)))
-                self.peaks["oom"] = final.get("ev", {}).get("oom_kill", self.peaks["oom"])
+            self.note_scope(final, False)
+            value = not_file_cache(final)
+            if self.credible and value is not None:     # a run too short for one sample teaches nothing
+                self.peaks["learn"] = max(self.peaks["learn"] or 0, value)
         return final
 
 
@@ -1058,6 +1536,7 @@ class Run:
 
     def __init__(self):
         self.child, self.started, self.cancelled = None, False, None
+        self.baseline = {}           # the scope's local events and the pool's, read before the go
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, self.on_signal)
 
@@ -1077,17 +1556,20 @@ class Run:
             proc.kill()                          # only ever the verifier, never authorised: it cannot be the job
             proc.wait()
 
-    def place(self, cmd, env, unit):
-        """Start the verifier in a scope of its own in the pool and decide once. Returns (state, detail):
-        ('pool', info) the job runs in its scope; ('before', why) known not to have run, with the first child reaped
-        and nothing cancelled, so the old way may run it once; ('cancelled', sig); ('lost', why) authorised and then
-        lost, never started again."""
+    def place(self, cmd, env, unit, wall=None):
+        """Start the verifier in a scope of its own in the pool and decide once. wall: (memory bytes, swap bytes) to
+        set and read back before the go (enforce), or None (measure). Returns (state, detail): ('pool', info) the job
+        runs in its scope; ('before', why) known not to have run, with the first child reaped and nothing cancelled;
+        ('cancelled', sig); ('lost', why) authorised and then lost, never started again."""
         if not SLICE_FILE.is_file():
             return "before", f"the pool is not installed: {SLICE_FILE.name} is missing"
         go_read, go_write = os.pipe()
         report_read, report_write = os.pipe()
+        limits = []
+        if wall:
+            limits = ["-p", f"MemoryMax={wall[0] // MIB}M", "-p", f"MemorySwapMax={wall[1] // MIB}M", "-p", "OOMPolicy=kill"]
         argv = [SYSTEMD_RUN, "--user", "--scope", "--quiet", "--expand-environment=no", f"--slice={SLICE}",
-                f"--unit={unit}", "--description=agent-budget job", "--",
+                f"--unit={unit}", "--description=agent-budget job", *limits, "--",
                 sys.executable, "-I", os.path.abspath(__file__), "_enter", str(go_read), str(report_write), "--", *cmd]
         try:
             proc = subprocess.Popen(argv, env=env, pass_fds=(go_read, report_write))
@@ -1116,8 +1598,18 @@ class Run:
         except InterruptedError:
             pass
         os.close(report_read)
-        why = self.verify(report, unit, env) if report is not None and self.cancelled is None else None
+        why = None
+        if report is not None and self.cancelled is None:
+            # A unit can report success before its limits are in place: read them back until they hold or time is up.
+            while True:
+                why, again = self.verify(report, unit, env, wall)
+                if why is None or not again or self.cancelled is not None or time.monotonic() >= deadline:
+                    break
+                time.sleep(0.05)
         if report is not None and why is None and self.cancelled is None:
+            scope = CGROUP_ROOT / report["cgroup"].lstrip("/")
+            self.baseline = {"scope": read_pairs(scope / "memory.events.local"),
+                             "pool": read_pairs(scope.parent / "memory.events")}
             self.started = True                  # from here on the job may have started: it is never started again
             try:
                 message = memoryview(b"go\n" + json.dumps(env).encode())
@@ -1130,8 +1622,7 @@ class Run:
                 except OSError:
                     pass
                 return "lost", f"the scope ended before the go reached it ({error.strerror})"
-            return "pool", {"unit": unit, "scope": CGROUP_ROOT / report["cgroup"].lstrip("/"),
-                            "pool": CGROUP_ROOT / report["cgroup"].lstrip("/").rsplit("/", 1)[0]}
+            return "pool", {"unit": unit, "scope": scope, "pool": scope.parent}
         os.close(go_write)                       # an end of the channel: the verifier leaves without running anything
         self.reap(proc)
         self.child = None
@@ -1143,35 +1634,43 @@ class Run:
             return "before", f"{SYSTEMD_RUN} could not make the scope (exit {proc.returncode})"
         return "before", why
 
-    def verify(self, report, unit, env):
-        """None when the verifier stands in exactly the scope asked for, in the configured pool, with memory accounting
-        and no limit; else why not."""
+    def verify(self, report, unit, env, wall=None):
+        """(why, again): why is None when the verifier stands in exactly the scope asked for, in the installed pool,
+        with memory accounting, no limit on the pool and (enforce) the scope's own wall, swap allowance, group kill and
+        no throttle read back from the live group; again when a later reading may still succeed."""
         if report.get("error"):
-            return report["error"]
+            return report["error"], False
         path = str(report.get("cgroup") or "")
-        parts = path.strip("/").split("/")
-        if len(parts) < 3 or parts[-1] != unit:
-            return "the job was placed in another scope"
-        if parts[-2] != SLICE or parts[-3] != f"user@{UID}.service":
-            return f"its scope is not in {SLICE}"
+        expected = f"/user.slice/user-{UID}.slice/user@{UID}.service/{SLICE}/{unit}"
+        if path != expected:
+            parts = path.strip("/").split("/")
+            if parts[-1:] != [unit]:
+                return "the job was placed in another scope", False
+            return f"its scope is not in the installed {SLICE}", False
         if report.get("cwd") != os.getcwd():
-            return "the scope changed the working folder"
+            return "the scope changed the working folder", False
         scope = CGROUP_ROOT / path.lstrip("/")
         if read_number(scope / "memory.current") is None:
-            return "memory accounting is not usable in the scope"
+            return "memory accounting is not usable in the scope", False
         limits = pool_limits(scope.parent)
         if limits is None:
-            return "memory accounting is not usable in the pool"
+            return "the pool's memory limits cannot be read", False
         if limits:
-            return f"{SLICE} carries a limit ({', '.join(f'{k} {v}' for k, v in limits.items())}): no kernel ceiling is expected while measuring"
+            return f"{SLICE} carries a limit ({', '.join(f'{k} {v}' for k, v in limits.items())}), which does not belong there", False
+        if wall:
+            got = {name: read_text(scope / name) for name in ("memory.max", "memory.swap.max", "memory.oom.group", "memory.high")}
+            want = {"memory.max": str(wall[0]), "memory.swap.max": str(wall[1]), "memory.oom.group": "1", "memory.high": "max"}
+            wrong = [f"{name} reads {got[name]} where {want[name]} is wanted" for name in want if got[name] != want[name]]
+            if wrong:
+                return "its wall is not in place: " + "; ".join(wrong), True
         try:
             fragment = subprocess.run([SYSTEMCTL, "--user", "show", SLICE, "--property=FragmentPath", "--value"],
                                       capture_output=True, text=True, timeout=10, env=env).stdout.strip()
         except (OSError, subprocess.TimeoutExpired):
             fragment = ""
         if not fragment or os.path.realpath(fragment) != os.path.realpath(SLICE_FILE):
-            return f"{SLICE} is not the installed pool (made on the spot, or another file)"
-        return None
+            return f"{SLICE} is not the installed pool (made on the spot, or another file)", False
+        return None, False
 
 
 def publish_run(pid, record):
@@ -1192,18 +1691,49 @@ def unpublish_run(pid):
         pass
 
 
-def ended(rc, oom_before, oom_after, final_read):
-    """How the job ended, in words that claim no more than is known."""
+def unit_result(unit, env, wait=1.5):
+    """What systemd says of the ended scope: {'Result', 'MemoryPeak', 'MemorySwapPeak', ...}, read before it is cleaned
+    up, allowing a short delay for the result to be published; {} when nothing can be read."""
+    deadline, found = time.monotonic() + wait, {}
+    while True:
+        try:
+            out = subprocess.run([SYSTEMCTL, "--user", "show", unit, "--property=LoadState,ActiveState,Result,MemoryPeak,MemorySwapPeak"],
+                                 capture_output=True, text=True, timeout=5, env=env).stdout
+            found = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            return {}
+        if found.get("ActiveState") not in ("active", "deactivating", "reloading") or time.monotonic() >= deadline:
+            return found
+        time.sleep(0.1)
+
+
+def number_or_none(text):
+    return int(text) if text and text.isdigit() else None
+
+
+def explain_end(rc, result, scope_oom, pool_oom, peak, wall, swap_peak):
+    """(words, level) for how the job ended, at the level the evidence supports (decision: a-wall-per-job):
+    1 "hit its own memory wall": the unit's oom-kill result with the scope's own out-of-memory event, or with an event
+      below the pool and the unit's peak at its wall;
+    2 "ended for memory, which limit is not known": the unit's result alone;
+    3 the job's own exit code or signal, with no guess. A plain 137 is not evidence; event counts are not processes."""
     try:
         how = f"exit {rc}" if rc >= 0 else f"signal {signal.Signals(-rc).name}"
     except ValueError:
         how = f"signal {-rc}"
-    if oom_after is None or not final_read:
-        return how + "; kernel memory kills in its scope: unknown (no final reading)"
-    kills = oom_after - (oom_before or 0)
-    if kills > 0:
-        return how + f"; the kernel killed {kills} process(es) in its scope for memory (counted there, not shown as the cause)"
-    return how
+    if result != "oom-kill":
+        return how, 3
+    sizes = []
+    if peak is not None:
+        sizes.append(f"peak {gb_text(peak)} GB" + (f" against its wall of {gb_text(wall)} GB" if wall else ""))
+    if swap_peak is not None:
+        sizes.append(f"swap peak {swap_peak / MIB:.0f} MiB")
+    detail = (" (" + ", ".join(sizes) + ")") if sizes else ""
+    at_wall = peak is not None and wall and peak >= wall * 0.98
+    if scope_oom > 0 or (pool_oom > 0 and at_wall):
+        return (f"{how}: the job hit its own memory wall{detail}. Look at its last checkpoint; next time claim more "
+                "or make the job smaller. No other job was touched."), 1
+    return f"{how}: the kernel ended this job for memory; which limit is not known{detail}", 2
 
 
 # ---------------------------------------------------------------- commands
@@ -1220,73 +1750,125 @@ def refused(why, stream=None):
           "Do not work around this.", file=stream or sys.stdout)
 
 
+def command_of(a):
+    return a.cmd[1:] if a.cmd and a.cmd[0] == "--" else (a.cmd or [])
+
+
 def cmd_check(a):
-    _, why, _ = admission(a)
+    cmd = command_of(a)
+    kind, why_not = job_kind(cmd, os.getcwd(), a.kind) if (cmd or a.kind) else (None, None)
+    _, why, _, booking, words = admission(a, kind)
+    for line in words:
+        print("agent-budget: " + line)
+    if not (cmd or a.kind):
+        print("agent-budget: (learning left out: give the command after -- or --kind, as for run)")
+    elif why_not:
+        print(f"agent-budget: (learning left out: {why_not})")
     if why:
         refused(why)
-        return 3
-    print("agent-budget: fits.")
+        return EXIT_REFUSED
+    print("agent-budget: fits." + (f" It would be booked at {booking:g} GB." if booking != a.ram else ""))
     return 0
 
 
 def cmd_run(a):
-    cmd = a.cmd[1:] if a.cmd and a.cmd[0] == "--" else a.cmd
+    cmd = command_of(a)
     if not cmd:
         print("agent-budget run: no command given (put it after --)", file=sys.stderr)
         return 64
     run = Run()                     # signals from here on: during placement they cancel, never start the job
-    st, why, gpu = admission(a)
+    kind, why_not = job_kind(cmd, os.getcwd(), a.kind)
+    run_id = secrets.token_hex(6)
+    unit = f"agentjob-{run_id}.scope"           # named before anything is booked
+    me = read_stat(os.getpid())
+    published = {}
+
+    def publish(st, mode, booking):
+        if run.cancelled is not None:
+            return
+        record = {"unit": unit, "boot": boot_id(), "pid": os.getpid(), "start": me["start"] if me else None,
+                  "mode": mode, "agent": a.agent, "requested_gb": a.ram, "effective_gb": booking,
+                  "wall": wall_mib(booking) * MIB if mode == "enforce" else None,
+                  "swap": swap_mib(booking) * MIB if mode == "enforce" else None,
+                  "vram_gb": a.vram, "threads": a.threads, "created": time.time()}
+        publish_reservation(record)
+        published["record"] = record
+        published["claim"] = write_claim(a.agent, os.getpid(), a.ram, a.vram, a.threads,
+                                         a.what or os.path.basename(cmd[0]), " ".join(cmd), os.getcwd())
+
+    try:
+        st, why, gpu, booking, words = admission(a, kind, publish)
+    except OSError as error:
+        refused([f"the booking could not be written ({error.strerror})"], sys.stderr)
+        drop_reservation(unit)
+        return EXIT_REFUSED
+    for line in words:
+        print("agent-budget: " + line, file=sys.stderr)
     if why:
         refused(why, sys.stderr)
-        return 3
-    if run.cancelled is not None:
+        return EXIT_REFUSED
+    if run.cancelled is not None or "record" not in published:
+        drop_reservation(unit)
+        if "claim" in published:
+            remove_claim_file(published["claim"])
         print("agent-budget: job NOT started: cancelled before it was placed", file=sys.stderr)
-        return 128 + run.cancelled
-    with Lock():
-        claim_path = write_claim(a.agent, os.getpid(), a.ram, a.vram, a.threads, a.what or os.path.basename(cmd[0]), " ".join(cmd), os.getcwd())
+        return 128 + (run.cancelled or signal.SIGTERM)
+    keep = False
     try:
-        return run_claimed(a, cmd, run, gpu or st["sys"]["gpu"], claim_path)
+        keep, rc = run_claimed(a, cmd, run, gpu or st["sys"]["gpu"], published, unit, run_id, kind, why_not)
+        return rc
     finally:
-        remove_claim_file(claim_path)
+        remove_claim_file(published["claim"])
         unpublish_run(os.getpid())
+        if not keep:
+            drop_reservation(unit)
 
 
-def run_claimed(a, cmd, run, gpu, claim_path):
+def run_claimed(a, cmd, run, gpu, published, unit, run_id, kind, why_not):
+    """(keep the reservation, exit code)."""
+    record = published["record"]
+    mode, booking = record["mode"], record["effective_gb"]
     env = dict(os.environ)
     t = str(a.threads)
     for k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "RAYON_NUM_THREADS"):
         env[k] = t
-    env["AGENT_BUDGET_RAM_GB"] = f"{a.ram:g}"
+    env["AGENT_BUDGET_RAM_GB"] = f"{a.ram:g}"        # the request, also when a bigger booking was made for it
     env["AGENT_BUDGET_VRAM_GB"] = f"{a.vram:g}"
     env["AGENT_BUDGET_THREADS"] = t
     total = gpu["total"] / GIB if gpu and "total" in gpu else 24
     env["AGENT_BUDGET_VRAM_FRACTION"] = f"{a.vram / total:.4f}"
-    print(f"agent-budget: claimed RAM {a.ram:g} GB, VRAM {a.vram:g} GB, {a.threads} threads (claim {claim_path.name}). Keep the job inside these numbers "
-          f"(env AGENT_BUDGET_RAM_GB / _VRAM_GB / _VRAM_FRACTION / _THREADS).", file=sys.stderr)
-    run_id = secrets.token_hex(6)
-    unit = f"agentjob-{run_id}.scope"
-    state, detail = run.place(cmd, env, unit)
+    wall = (record["wall"], record["swap"]) if mode == "enforce" else None
+    wall_words = (f"; its memory wall is {gb_text(wall[0])} GB (the claim and its buffer), swap {wall[1] // MIB} MiB"
+                  if wall else "; no wall (measure mode)")
+    print(f"agent-budget: claimed RAM {a.ram:g} GB, VRAM {a.vram:g} GB, {a.threads} threads (claim {published['claim'].name})"
+          f"{wall_words}. Keep the job inside these numbers (env AGENT_BUDGET_RAM_GB / _VRAM_GB / _VRAM_FRACTION / _THREADS).",
+          file=sys.stderr)
+    state, detail = run.place(cmd, env, unit, wall)
     if state == "cancelled":
         print(f"agent-budget: job NOT started: cancelled by {signal.Signals(detail).name} while it was being placed",
               file=sys.stderr)
-        return 128 + detail
+        return False, 128 + detail
     if state == "lost":
         print(f"agent-budget: job may not have started and was NOT started again: {detail} (stage: after authorisation)",
               file=sys.stderr)
         run.reap(run.child, seconds=30) if run.child else None
-        return EXIT_LOST
+        return False, EXIT_LOST
     if state == "before":
         if run.cancelled is not None:
             print(f"agent-budget: job NOT started: cancelled by {signal.Signals(run.cancelled).name} while it was being placed",
                   file=sys.stderr)
-            return 128 + run.cancelled
+            return False, 128 + run.cancelled
+        if mode == "enforce":
+            print(f"agent-budget: job NOT started: its own memory wall could not be set and checked ({detail}). "
+                  "A job runs only with its wall.", file=sys.stderr)
+            return False, EXIT_REFUSED
         print(f"agent-budget: the job runs outside the pool ({detail}); it is counted and booked as before",
               file=sys.stderr)
         try:
             run.child = subprocess.Popen(cmd, env=env)
         except OSError as e:
             print(f"agent-budget: cannot start {cmd[0]}: {e}", file=sys.stderr)
-            return 127
+            return False, 127
         run.started = True
         if run.cancelled is not None:
             run.on_signal(run.cancelled, None)
@@ -1300,7 +1882,9 @@ def run_claimed(a, cmd, run, gpu, claim_path):
                               "placement": "pool" if placement == "pool" else "outside", "unit": unit})
     evidence = Evidence(run_id, {"run": run_id, "boot": boot_id(), "wall": time.time(), "mono": time.monotonic(),
                                  "placement": placement, "why": None if placement == "pool" else detail,
-                                 "agent": a.agent, "claim": {"ram_gb": a.ram, "vram_gb": a.vram, "threads": a.threads},
+                                 "agent": a.agent, "mode": mode,
+                                 "claim": {"ram_gb": a.ram, "booked_gb": booking, "vram_gb": a.vram, "threads": a.threads},
+                                 "limit": {"wall": record["wall"], "swap": record["swap"]},
                                  "pool": SLICE, "pace": PACE})
     watcher = Watcher(evidence, scope, pool)
     watcher.start()
@@ -1311,28 +1895,60 @@ def run_claimed(a, cmd, run, gpu, claim_path):
         except InterruptedError:
             continue
     final = watcher.finish()
-    oom_before = (watcher.baseline or {}).get("scope", {}).get("ev", {}).get("oom_kill")
-    workers = []
+    workers = scope_procs(scope) or [] if scope is not None else []
+    result, peak, swap_peak, level = {}, watcher.peaks["scope"], None, 3
+    scope_oom = pool_oom = 0
     if scope is not None:
-        try:
-            workers = (scope / "cgroup.procs").read_text().split()
-        except OSError:
-            workers = []
-    # systemd removes a scope the moment it is empty, so the final reading is often gone: the last sample stands then.
-    how = ended(rc, oom_before, watcher.peaks["oom"], bool(final) or watcher.peaks["oom"] is not None) if scope is not None else \
-        ended(rc, None, None, False).split(";")[0] + " (no scope of its own to read)"
+        if rc != 0:
+            result = unit_result(unit, env)
+            peak = number_or_none(result.get("MemoryPeak")) or peak
+            swap_peak = number_or_none(result.get("MemorySwapPeak"))
+        before = run.baseline.get("scope", {})
+        scope_oom = max(0, watcher.events.get("oom", 0) - before.get("oom", 0)) + \
+            max(0, watcher.events.get("oom_group_kill", 0) - before.get("oom_group_kill", 0))
+        pool_oom = max(0, read_pairs(pool / "memory.events").get("oom", 0) - run.baseline.get("pool", {}).get("oom", 0))
+        how, level = explain_end(rc, result.get("Result"), scope_oom, pool_oom, peak, record["wall"], swap_peak)
+        if result.get("ActiveState") == "failed":
+            try:                 # our own unit only, so its name can be used again and the list stays clean
+                subprocess.run([SYSTEMCTL, "--user", "reset-failed", unit], capture_output=True, timeout=10, env=env)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+    else:
+        how = explain_end(rc, None, 0, 0, None, None, None)[0] + " (no scope of its own to read)"
     pss = "not sampled yet" if watcher.peaks["pss"] is None else f"{watcher.peaks['pss'] / GIB:.1f} GB"
-    scope_peak = "no reading" if watcher.peaks["scope"] is None else f"{watcher.peaks['scope'] / GIB:.1f} GB"
-    evidence.write({"t": round(time.monotonic() - watcher.started, 2), "end": how, "rc": rc, "workers_left": len(workers),
-                    "peak_scope": watcher.peaks["scope"], "peak_pss_sampled": watcher.peaks["pss"],
-                    "final": final or None, "evidence_failed": evidence.failed})
+    learned = watcher.peaks["learn"] if watcher.credible else None
+    learn_words = "not enough data" if learned is None else f"{learned / GIB:.1f} GB"
+    evidence.write({"t": round(time.monotonic() - watcher.started, 2), "end": how, "level": level, "rc": rc,
+                    "result": result.get("Result"), "workers_left": len(workers), "peak_scope": watcher.peaks["scope"],
+                    "peak_pss_sampled": watcher.peaks["pss"], "peak_not_file_cache": learned, "samples": watcher.credible,
+                    "oom_events": {"scope": scope_oom, "pool": pool_oom}, "final": final or None,
+                    "evidence_failed": evidence.failed})
     evidence.close()
+    # Learning (decision: a-wall-per-job): a good covered run with real samples teaches; a run ended for memory leaves
+    # a warning for the next unchanged attempt and raises nothing.
+    learning_words = None
+    if kind and placement == "pool":
+        if level in (1, 2):
+            learning_words = record_observation(kind, 0, {"request_gb": a.ram, "booked_gb": booking})
+        elif rc == 0 and learned is not None and not workers:
+            learning_words = record_observation(kind, learned / GIB)
     if workers:
-        print(f"agent-budget: {len(workers)} worker process(es) still run in {unit} after the job's leader ended; they are "
-              "no longer counted as this job and are outside shutdown protection", file=sys.stderr)
-    print(f"agent-budget: run {run_id}: claimed {a.ram:g} GB, sampled peak {pss}, scope peak {scope_peak}; ended: {how}"
-          + ("" if evidence.failed is None else f" (its evidence could not be kept: {evidence.failed})"), file=sys.stderr)
-    return rc if rc >= 0 else 128 - rc
+        print(f"agent-budget: {len(workers)} worker process(es) still run in {unit} after the job's leader ended; they "
+              "keep the job's whole booking until they end, and are outside shutdown protection", file=sys.stderr)
+    wall_text = f", wall {gb_text(record['wall'])} GB" if record["wall"] else ""
+    print(f"agent-budget: run {run_id}: claimed {a.ram:g} GB (booked {booking:g}{wall_text}), sampled peak {pss}, "
+          f"scope peak {'no reading' if peak is None else gb_text(peak) + ' GB'}, RAM excluding file cache {learn_words}; "
+          f"ended: {how}" + ("" if evidence.failed is None else f" (its evidence could not be kept: {evidence.failed})"),
+          file=sys.stderr)
+    if learning_words:
+        print("agent-budget: " + learning_words, file=sys.stderr)
+    if why_not and placement == "pool":
+        print(f"agent-budget: (sizes not learned for this job: {why_not})", file=sys.stderr)
+    return bool(workers), (rc if rc >= 0 else 128 - rc)
+
+
+def managed_pid(pid):
+    return any(int(r["pid"]) == pid and r["state"] == "running" for r in ledger_records()[0])
 
 
 def cmd_claim(a):
@@ -1341,6 +1957,10 @@ def cmd_claim(a):
         print(f"agent-budget claim: pid {a.pid} is not running (or is not yours)", file=sys.stderr)
         return 1
     with Lock():
+        if managed_pid(a.pid):
+            print(f"agent-budget claim: pid {a.pid} is a job started with `agent-budget run`; its booking stays as it is",
+                  file=sys.stderr)
+            return 1
         p = write_claim(a.agent, a.pid, a.ram, a.vram, a.threads, a.what or job_name(a.pid, st["comm"]), " ".join(argv_of(a.pid)), os.getcwd())
     print(f"agent-budget: claim written ({p.name}). Remove it with: agent-budget release {a.pid}")
     return 0
@@ -1348,6 +1968,10 @@ def cmd_claim(a):
 
 def cmd_release(a):
     with Lock():
+        if managed_pid(a.pid):
+            print(f"agent-budget release: pid {a.pid} is a job started with `agent-budget run`; its booking ends when it ends",
+                  file=sys.stderr)
+            return 1
         files = sorted(CLAIMS.glob(f"*-{a.pid}.claim")) if CLAIMS.is_dir() else []
         for p in files:
             remove_claim_file(p)
@@ -1361,6 +1985,42 @@ def cmd_prune(a):
         for p in stale:
             remove_claim_file(p)
     print(f"agent-budget: removed {len(stale)} stale claim(s)")
+    return 0
+
+
+def cmd_forget(a):
+    cmd = command_of(a)
+    kind, why_not = job_kind(cmd, os.getcwd(), a.kind)
+    if not kind:
+        print(f"agent-budget forget: no job to forget ({why_not})", file=sys.stderr)
+        return 1
+    with Lock():
+        data, problem = load_history()
+        if problem:
+            print("agent-budget forget: " + problem, file=sys.stderr)
+            return 1
+        found = data["kinds"].pop(kind, None)
+        if found is not None:
+            save_history(data)
+    print("agent-budget: " + ("forgot what earlier runs of this job took" if found else "nothing was kept for this job"))
+    return 0
+
+
+def cmd_mode(a):
+    """The operator's setting. Changing it is a step between jobs, never an answer to a refusal."""
+    mode, problem = read_mode()
+    if not a.set:
+        print(f"agent-budget mode: {mode}" if mode else f"agent-budget mode: not set: {problem}")
+        return 0 if mode else 1
+    with Lock():
+        live, _ = ledger_records()
+        claims, _ = read_claims()
+        if live or claims:
+            print("agent-budget mode: jobs are booked or running; change the mode between jobs", file=sys.stderr)
+            return 1
+        CONFIG.mkdir(parents=True, exist_ok=True)
+        atomic_write(MODE_FILE, a.set + "\n", 0o644)
+    print(f"agent-budget mode: {a.set}")
     return 0
 
 
@@ -1396,16 +2056,22 @@ def main():
         p.add_argument("--threads", type=count, required=need, default=1, help="CPU threads the job will use")
         p.add_argument("--what", default="", help="a few words about the job")
 
+    def kinds(p):
+        p.add_argument("--kind", help="a name for this kind of job, so its sizes are learned (needed for sh -c, python -c)")
+
     p = sub.add_parser("status", help="show the budget (default)")
     p.add_argument("--quick", action="store_true", help="skip the 1 s CPU sample")
     p.add_argument("--jobs", type=int, help="also show the share if N jobs start at once")
     p.set_defaults(fn=cmd_status)
     p = sub.add_parser("run", help="check, claim, then run a command")
     sizes(p)
+    kinds(p)
     p.add_argument("cmd", nargs=argparse.REMAINDER)
     p.set_defaults(fn=cmd_run)
     p = sub.add_parser("check", help="would this fit? starts nothing")
     sizes(p)
+    kinds(p)
+    p.add_argument("cmd", nargs=argparse.REMAINDER)
     p.set_defaults(fn=cmd_check)
     p = sub.add_parser("claim", help="claim for an already running program")
     sizes(p)
@@ -1416,6 +2082,13 @@ def main():
     p.set_defaults(fn=cmd_release)
     p = sub.add_parser("prune", help="remove claims whose job is gone")
     p.set_defaults(fn=cmd_prune)
+    p = sub.add_parser("forget", help="forget what earlier runs of a job took")
+    kinds(p)
+    p.add_argument("cmd", nargs=argparse.REMAINDER)
+    p.set_defaults(fn=cmd_forget)
+    p = sub.add_parser("mode", help="show the mode; the operator sets it between jobs")
+    p.add_argument("set", nargs="?", choices=("enforce", "measure"))
+    p.set_defaults(fn=cmd_mode)
 
     a = top.parse_args()
     if not a.cmd_name:

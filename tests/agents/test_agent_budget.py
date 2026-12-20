@@ -40,13 +40,17 @@ BLOCKED.chmod(0o755)
 SLICE = WORK / "agentjobs.slice"
 SLICE.write_text("[Slice]\n")
 (WORK / "cgroup").mkdir()
+# This script checks v4.1.5's behaviour, which is measure mode, set explicitly (decision: a-wall-per-job).
+(WORK / "config").mkdir()
+(WORK / "config" / "mode").write_text("measure\n")
 GOOD_PSI = "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
 PSI.write_text(GOOD_PSI)
 APPS.write_text("")
 ENV = dict(os.environ, AGENT_BUDGET_HOME=str(WORK), AGENT_BUDGET_NVSMI=str(FAKE), AGENT_BUDGET_PSI=str(PSI),
            AGENT_BUDGET_IGNORE=str(WORK / "no-ignore"), FAKE_APPS=str(APPS), FAKE_COUNT=str(COUNT),
            AGENT_BUDGET_MEMINFO=str(MEMINFO), AGENT_BUDGET_SYSTEMD_RUN=str(BLOCKED), AGENT_BUDGET_SLICE_FILE=str(SLICE),
-           AGENT_BUDGET_CGROUP_ROOT=str(WORK / "cgroup"), AGENT_BUDGET_SYSTEMCTL="false")
+           AGENT_BUDGET_CGROUP_ROOT=str(WORK / "cgroup"), AGENT_BUDGET_SYSTEMCTL="false",
+           AGENT_BUDGET_CONFIG=str(WORK / "config"))
 results, procs = [], []
 
 
@@ -121,7 +125,7 @@ try:
     big = start("run", "--agent", "alpha", "--ram", "15", "--threads", "4", "--what", "bigjob", "--", "sleep", "40")
     check("3 claim file appears", wait_for(lambda: len(claim_files()) == 1), str(claim_files()))
     r = tool()
-    check("3 status lists the claim with its planned size", "[claim]" in r.stdout and "claimed RAM 15.0" in r.stdout and "alpha" in r.stdout, r.stdout)
+    check("3 status lists the claim with its planned size", "[claim]" in r.stdout and "asked RAM 15, booked 15" in r.stdout and "alpha" in r.stdout, r.stdout)
     check("3 left RAM is about 5 GB", "  5.0 GB" in r.stdout or "  4.9 GB" in r.stdout, r.stdout)
     r = tool("check", "--ram", "6", "--threads", "2")
     check("3 check refuses a job that does not fit (exit 3)", r.returncode == 3 and "only" in r.stdout, f"{r.returncode} {r.stdout}")
@@ -180,7 +184,7 @@ try:
                  "python3", "-c", "import time; b = bytearray(b'\\x01') * (1500 * 1024 * 1024); time.sleep(12)")
     time.sleep(3)
     r = tool("status")
-    check("7 a job above its claim: CAUTION, exit 1, named", r.returncode == 1 and "uses more than it claimed" in r.stdout, f"{r.returncode} {r.stdout}")
+    check("7 a job above its claim: CAUTION, exit 1, named", r.returncode == 1 and "past its claim of 0.2 GB and its buffer" in r.stdout, f"{r.returncode} {r.stdout}")
     check("7 its real use is counted (about 1.4+ GB, not the 0.2 claimed)", any(f"RAM {x}" in r.stdout for x in ("1.4", "1.5", "1.6")), r.stdout)
     over.terminate()
     over.wait(timeout=10)

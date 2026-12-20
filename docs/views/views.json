@@ -5,8 +5,8 @@
  "seconds": {
   "texts": 0.5,
   "tmux": 15.8,
-  "dialogs": 44.6,
-  "total": 62.4
+  "dialogs": 43.8,
+  "total": 61.7
  },
  "slides": [
   {
@@ -1298,7 +1298,7 @@
  },
  "inputs": {
   "builder": {
-   "docs/views/build.py": "4df3c66a7c7ec76f",
+   "docs/views/build.py": "c2c049feba0453b2",
    "docs/views/deck_arch.py": "a5d90c4dd1d8848c",
    "docs/views/deck_explorer.py": "b189573d4aa248bb",
    "docs/views/deck_v4.py": "39a00e42a490dbd7"
@@ -1352,7 +1352,7 @@
    "payload/agents/lib/wb_relay/models.py": "f6e0f9760d3c7e85",
    "payload/agents/lib/wb_relay/panes.py": "4481c05853d443c8",
    "payload/agents/lib/wb_relay/pickers.py": "a00ec0c23e89f054",
-   "payload/agents/lib/wb_relay/release.py": "b8a41412a19b70c3",
+   "payload/agents/lib/wb_relay/release.py": "7783b1b715e26d07",
    "payload/agents/lib/wb_relay/selection.py": "78e4671e544b639c",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
    "payload/agents/lib/wb_relay/shutdown.py": "e79081cd0d1c4bfb",
@@ -1414,7 +1414,7 @@
    "docs/views/arch/steps.json": "5e1cfa88702d3693"
   },
   "tabs": {
-   "payload/agents/bin/agent-budget": "79e00f3f91101b2e",
+   "payload/agents/bin/agent-budget": "1a6a6cec9e566542",
    "payload/agents/systemd/agentjobs.slice": "2e3f8bbf37803df3"
   },
   "clipboard": {
@@ -1493,7 +1493,7 @@
    "templates/memory/rules/README.md": "40d3c54b77f1837c",
    "templates/memory/rules/choosing-between-options.md": "8c53ac5e3c862bd8",
    "templates/memory/rules/debate-big-decisions.md": "5ea05afff05ea951",
-   "templates/memory/rules/heavy-and-long-jobs.md": "ac2123da76be3d3c",
+   "templates/memory/rules/heavy-and-long-jobs.md": "8ae0132ed7f36b6e",
    "templates/memory/rules/keep-earlier-work.md": "b96ca5600b1ee0a7",
    "templates/memory/rules/live-tests-smallest-models.md": "df9076b6ed7d0f48",
    "templates/memory/rules/memory-scopes.md": "35a2a372bc44a6c1",
@@ -4716,7 +4716,7 @@
     "labels": [
      "━━ watch ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     ],
-    "words": "d885738b2e848364",
+    "words": "012d2f38bf699e78",
     "colours": [
      "#000000",
      "#1c1c1c",
@@ -5342,6 +5342,6 @@
    ]
   }
  },
- "bytes": 994527,
- "html_sha256": "3f9a30e653b47e74541494653cc99baa29e2e5c4c3f1700935f2f4f9e2516732"
+ "bytes": 994771,
+ "html_sha256": "6d9f602acc06ba5154033003154c0d49583b2180344a0d92c8a4433ef010b773"
 }

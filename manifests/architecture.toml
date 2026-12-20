@@ -71,10 +71,13 @@ agreements = { palette = "tests/workspace/test_palette.py" }
 install = "agents"
 layer = 2
 paths = ["payload/agents/bin/agent-budget", "payload/agents/systemd/agentjobs.slice"]
-tests = ["tests/agents/test_agent_budget.py", "tests/agents/test_agent_budget_pool.py", "tests/agents/test_budget_contract.py"]
+tests = ["tests/agents/test_agent_budget.py", "tests/agents/test_agent_budget_pool.py", "tests/agents/test_agent_budget_walls.py",
+         "tests/agents/test_budget_contract.py"]
 public = ["the agent-budget command", "the claims folder ~/.local/state/agent-claims (its format is read by the relay)",
-          "the agent-jobs pool agentjobs.slice (a passive user slice that measures and sets no limit)"]
-state = [".local/state/agent-claims", ".local/state/agent-budget-runs"]
+          "the agent-jobs pool agentjobs.slice (a passive user slice that measures and sets no limit; each job's scope carries its own wall)",
+          "the mode setting ~/.config/agent-budget/mode (enforce or measure, the operator's)"]
+state = [".local/state/agent-claims", ".local/state/agent-budget-runs", ".local/state/agent-budget-reservations",
+         ".local/state/agent-budget-history.json"]
 uses = { palette = "import" }
 
 [component.memory]

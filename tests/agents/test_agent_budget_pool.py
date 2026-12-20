@@ -57,6 +57,16 @@ for name, value in (('memory.current', '1048576'), ('memory.max', '1073741824' i
                     ('memory.events.local', 'oom_kill 0\n'), ('memory.stat', 'anon 4096\nfile 8192\n'),
                     ('memory.pressure', 'some avg10=0.00 avg60=0.00 avg300=0.00 total=12\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=3\n')):
     put(pool, name, value)
+props = dict(args[i + 1].split('=', 1) for i, a in enumerate(args[:args.index('--')]) if a == '-p')
+size = lambda text: str(int(text[:-1]) * 1024 * 1024) if text.endswith('M') else text
+wall = {'memory.max': size(props.get('MemoryMax', 'max')), 'memory.swap.max': size(props.get('MemorySwapMax', 'max')),
+        'memory.oom.group': '1' if props.get('OOMPolicy') == 'kill' else '0', 'memory.high': 'max'}
+if mode == 'nowall':
+    wall['memory.max'] = 'max'           # a unit that says it started but whose wall never reads back
+if mode == 'throttled':
+    wall['memory.high'] = '1048576'
+for name, value in wall.items():
+    put(scope, name, value)
 for name, value in (('memory.current', '524288'), ('memory.peak', '786432'), ('memory.swap.current', '0'),
                     ('memory.events.local', 'oom_kill 0\n'), ('memory.stat', 'anon 4096\nfile 8192\nshmem 0\n'),
                     ('cgroup.procs', f'{os.getpid()}\n'),
@@ -79,6 +89,8 @@ FAKE_SYSTEMCTL = r'''#!/bin/sh
 echo "$*" >> "$FAKE_LOG.systemctl"
 case "$*" in
   *show*FragmentPath*) printf '%s\n' "${FAKE_FRAGMENT-$AGENT_BUDGET_SLICE_FILE}" ;;
+  *show*Result*) printf 'LoadState=loaded\nActiveState=%s\nResult=%s\nMemoryPeak=%s\nMemorySwapPeak=%s\n' \
+                   "${FAKE_ACTIVE-inactive}" "${FAKE_RESULT-success}" "${FAKE_PEAK-[not set]}" "${FAKE_SWAP_PEAK-0}" ;;
 esac
 '''
 
@@ -118,6 +130,9 @@ class Pool(unittest.TestCase):
         self.slice_file.parent.mkdir()
         self.slice_file.write_text('[Slice]\nMemoryAccounting=yes\n')
         (self.work / 'cgroup').mkdir()
+        (self.work / 'config').mkdir()
+        # v4.1.5's behaviour is measure mode, chosen explicitly; the walls have their own tests (decision: a-wall-per-job)
+        (self.work / 'config' / 'mode').write_text(getattr(self, 'MODE', 'measure') + '\n')
         (self.work / 'psi').write_text(CALM_PSI)
         self.meminfo(avail_gb=60)
         (self.work / 'gpu-device').write_text('0, 24576, 600, 23976\n')
@@ -130,6 +145,7 @@ class Pool(unittest.TestCase):
                         AGENT_BUDGET_SYSTEMCTL=str(fakes / 'systemctl'), AGENT_BUDGET_SLICE_FILE=str(self.slice_file),
                         AGENT_BUDGET_CGROUP_ROOT=str(self.work / 'cgroup'), AGENT_BUDGET_IGNORE=str(self.work / 'no-ignore'),
                         AGENT_BUDGET_PACE='0.2,1,0.5,0.25,0.4,1', AGENT_BUDGET_PLACE_SECONDS='10',
+                        AGENT_BUDGET_CONFIG=str(self.work / 'config'),
                         FAKE_LOG=str(self.log), FAKE_WORK=str(self.work))
         self.procs = []
         self.addCleanup(self.stop_all)
@@ -324,12 +340,12 @@ class Pool(unittest.TestCase):
         self.assertIn('host', samples[0])
         self.assertTrue(any('pss_sampled' in r for r in samples))
         end = records[-1]
-        self.assertEqual((end['end'], end['rc'], end['workers_left']), ('exit 0', 0, 1))   # the stand-in's procs file stays
+        self.assertEqual((end['end'], end['rc'], end['workers_left']), ('exit 0', 0, 0))   # only live processes count
         self.assertEqual(list((runs / 'active').glob('*.json')), [])
         line = [line for line in result.stderr.splitlines() if line.startswith('agent-budget: run ')]
         self.assertEqual(len(line), 1, result.stderr)
         self.assertIn(header['run'], line[0])
-        self.assertIn('claimed 2 GB, sampled peak 0.0 GB, scope peak 0.0 GB; ended: exit 0', line[0])
+        self.assertIn('claimed 2 GB (booked 2), sampled peak 0.0 GB, scope peak 0.0 GB, RAM excluding file cache 0.0 GB; ended: exit 0', line[0])
         self.assertNotIn('killed', line[0])
 
     def test_evidence_that_cannot_be_kept_never_ends_the_job(self):
@@ -367,12 +383,18 @@ class Pool(unittest.TestCase):
         self.assertIn('pool: measuring, no kernel ceiling', self.tool('status', '--quick').stdout)
         scope = self.work / 'cgroup' / f'user.slice/user-{UID}.slice/user@{UID}.service/{SLICE}/agentjob-gone.scope'
         scope.mkdir(parents=True)
-        (scope.parent / 'memory.max').write_text('max\n')
+        for name in ('memory.max', 'memory.high', 'memory.swap.max'):
+            (scope.parent / name).write_text('max\n')
         (scope.parent / 'memory.current').write_text(str(3 * GIB))
-        (scope / 'cgroup.procs').write_text('4242\n')
+        (scope / 'memory.current').write_text(str(2 * GIB))
+        (scope / 'cgroup.procs').write_text(f'{os.getpid()}\n')
         status = self.tool('status', '--quick').stdout
         self.assertIn(f'{SLICE} holds 3.0 GiB', status)
-        self.assertIn('agentjob-gone.scope in the pool still holds 1 process(es) whose agent-budget has ended', status)
+        # A scope no reservation covers (a run of an earlier release, or one by hand) is counted, and said unprotected.
+        self.assertRegex(status, rf'\[scope\] pid {os.getpid()} .*agentjob-gone.scope .*using RAM 2.0 .*unprotected')
+        (scope.parent / 'memory.high').unlink()
+        self.assertIn('no readable memory accounting', self.tool('status', '--quick').stdout)   # all three, or no reading
+        (scope.parent / 'memory.high').write_text('max\n')
         (scope.parent / 'memory.max').write_text('1073741824\n')
         self.assertIn('carries a limit', self.tool('status', '--quick').stdout)
         status = self.tool('status', '--quick', env={'AGENT_BUDGET_SLICE_FILE': str(self.work / 'none.slice')}).stdout

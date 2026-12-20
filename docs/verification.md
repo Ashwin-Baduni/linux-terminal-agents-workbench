@@ -1,5 +1,34 @@
 # Verification record
 
+## Offline run, rehearsal and install — 2026-12-20, "Official release v4.1.6"
+
+Each agent job gets its own memory wall, with room to grow, and the tool learns sizes (decision: a-wall-per-job). No relay rule, word or route changed, so no small Haiku trials were due.
+
+**The new tests** (`tests/run.py budget`, stand-ins for systemd-run, systemctl, the control-group tree, the GPU and the memory readings): 81 tests, all passed. The walls suite has 25 tests. The pool suite (20) and the older script (32) run in an explicit `measure` mode. The contract suite runs in both modes (4).
+- **The formula:** a claim of 0 gets a wall of 512 MiB; a tiny claim (0.001 GiB) rounds up to 2 MiB; at 2 GiB the half GiB and the quarter meet; 5.5 GiB gets 6.875 GiB; every wall is whole pages.
+- **One lock, proved without sleeps:** with one place left, the first caller is held inside the lock between its check and its publishing, and the second is seen waiting for the lock in `/proc/locks`, never at its own check; it is then refused with the sum. With the publishing moved out of the lock (a mutation tried once and undone), the test fails.
+- **No start without the wall:** a wall that does not read back, a throttle, a refused scope, another slice, a limited pool, a slice made on the spot and no pool each end with exit 3, no start and no fallback. An invalid mode setting starts nothing.
+- **The end line** at its three levels, a plain 137 reported as itself, and the job's own exit code kept. **Learning:** the worked case 5 → 5.2 → 5.5 books 5.5 GiB with a wall of 6.875; one outlier, ageing past 60 days, the last five only, `forget`, a damaged history that changes nothing, and no learning from a kill, a failure, a run too short for a sample or an unnamed inline program.
+- **The watcher's cost** with walls on: 0.06 processor seconds per 900 at the slow pace and 0.02 in the first minute, against a bound of 0.3.
+
+**The rehearsal on the real user manager** (systemd 259), with this checkout's tool in enforce mode, a disposable slice in the runtime unit folder, a private state folder, no display and real loads under 1 GiB: six runs, 19 of 19 checks, run twice. The second run read from disk with fast sampling; its numbers are below.
+1. *The quarter branch:* a claim of 2.4 GiB; the job read `memory.max` 3222274048 (3073 MiB), `memory.swap.max` 257949696 (246 MiB), `memory.oom.group` 1 and `memory.high` max from its live group.
+2. *The half-GiB branch:* a job grew to 420 MiB against a claim of 205 MiB and a wall of 717 MiB, and exited 0. An overrun to 950 MiB ended with exit 137 and the line "the job hit its own memory wall (peak 0.7 GB against its wall of 0.7 GB, swap peak 21 MiB)"; its neighbour beat 38 more times after the kill and exited 0.
+3. *A full pool* (a scaled budget of 2 GiB, slack 0.25): a second claim of 0.5 GiB was refused: "its wall is 1.0 GB … the walls and bookings of running jobs take 1.0 GB … so a wall of 0.7 GB fits now". The holder was not touched and exited 0; the same start then fitted.
+4. *Reading jobs:* a sequential read of a real 1,200 MiB file (synced, dropped from the cache) through a wall of 717 MiB gave the right checksum; its scope peaked at 716.9 MiB with 705.5 MiB of file cache, 11.8 MiB anonymous, 2.9 MiB kernel, no swap, 262,784 pages scanned and reclaimed inside it, 136,192 file refaults and 5.3 ms of stall. A loader with two workers, a prefetch of two and a 32 MiB shared-memory batch, beside a neighbour, gave the right output through a wall of 820 MiB (peak 819.8 MiB: 765 MiB file cache, 50.6 anonymous, 32 shared); the neighbour exited 0.
+5. *Learning:* three good runs of about 0.6 GiB with a request of 0.2; the check then said "booking 1 GB (wall 1.5 GB); the job is still told 0.2 GB", and the next run read a wall of 1536 MiB. A run too short for a sample changed nothing.
+6. *A checkpoint:* a job claiming 0.2 GiB ended at its wall after step 22 with the level-1 line; resumed by hand with a claim of 0.8 GiB (wall 1.3 GB), it finished from step 22 to 29 and exited 0. No scope or failed unit was left.
+
+**The mode:** every case passed, so `enforce` ships as the default.
+
+**The wide selection, once** (`tests/run.py --changed --wide`, against `28b086e`: the manifests and the runner changed, so every suite), through `agent-budget run`, with no display: 83 suite scripts, all passed; 2,157 tests passed, 0 failed, 0 errors, 13 known relay faults failed as expected, 4 skipped (two network checks that need `WORKBENCH_ONLINE=1`, the live menu branch not in use, OpenCode not in the staged home).
+
+**Checks:** `tools/ci/checks.py` passed; the colour and clock checks found nothing in 543 files; `scripts/check-public.py --history` with the private patterns found only the 3 known problems of the old merge commit `3b113f3`; the memory starter check found nothing.
+
+**The deck** is 994,771 bytes, 48 slides; its Agent jobs picture shows the sample machine in enforce mode ("One job may claim up to: RAM 15.0 GB (its wall 18.8 GB)").
+
+**The install:** before it, no job, claim, populated scope or launch existed. `--check` listed the new generation, `agent-budget` and the rule file; both running relays (v4.1.1 and v4.1.3) kept their generations. After `--install`, `--check` found everything in place. A covered command on the real pool read `memory.max` 1610612736 (1536 MiB for a claim of 1 GiB), `memory.swap.max` 108003328 (103 MiB), `memory.oom.group` 1 and `memory.high` max from its live group. In a home staged with `--target-home`, `agent-budget mode measure` was refused while a booking existed, then accepted between jobs, and `mode enforce` put it back.
+
 ## Offline run and install — 2026-12-20, "Official release v4.1.5"
 
 Agent jobs in a pool of their own, measured first (decision: jobs-in-a-measured-pool). No relay rule, word or route changed, so no small Haiku trials were due.
