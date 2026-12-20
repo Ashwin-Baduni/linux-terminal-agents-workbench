@@ -1,0 +1,82 @@
+# The relay does not type over the person's draft
+
+- Status: accepted
+- Date: 2026-12-20
+- Follows: [mail-that-waits-is-shown](mail-that-waits-is-shown.md), [relays-keep-their-release](relays-keep-their-release.md)
+- Applies to: `payload/agents/lib/wb_relay/guard.py`, `payload/agents/lib/wb_relay/legacy/typed_box.py`, every route that types (`legacy/runtime.py` `send`, `deliver`, `farewell`; `runtime/delivery.py` `deliver_to`, `paste`, `by_hand`), `runtime/inbox.py` (`classify`, `second_submit`), `protocol/moves.py` (`combined`), `payload/workspace/menu.py` (`typing_lines`, `typing_rows`)
+- Enforced by: `tests/relay/runtime/test_guard.py`, `tests/relay/runtime/test_typing.py`, `tests/agents/test_offline.py`, `tests/workspace/test_menu.py`, review
+
+## Decision
+
+The relay pastes into an agent's input box only when it has seen that box empty, and presses Enter only when the box then shows exactly the paste it expected. **This is best effort:** the relay reads the screen, and what the screen does not show it cannot catch. The list of what is not caught is below and in the guard's own notes.
+
+Every route that types goes through one guard with three outcomes:
+
+- **Nothing written.** The box was not seen empty, or the text cannot be checked on this client. The message stays queued, the status says why, and after 20 seconds of one wait the strip says once, action first: "Clear or send the coder's input: the relay waits to type its message."
+- **Pasted, Enter not pressed (held).** The paste may be in the box, but the relay could not confirm it. Enter is not pressed, nothing is pasted again, there is no "sent" line and no time-out, and a restart of the relay keeps the hold. The strip says: "Check the coder's input. The relay did not press Enter and won't paste again."
+- **Enter pressed.** The receipt is still the turn whose prompt carries the delivery's exact words. A paste label on the screen is never a receipt.
+
+Enter is allowed only when all four of these hold:
+
+1. **The paste is safe to make.**
+   - The client is one the relay knows: Claude Code, Codex or OpenCode. Its program in the pane is identified by its process id and start time.
+   - The pane is not scrolled back, and it takes keys from no other pane.
+   - The text holds no control character that could end the paste early.
+   - tmux sends the paste in brackets, so a line break inside it cannot submit.
+2. **The box was seen empty.** The relay checks it once per loop step. It must stay empty and unchanged for a quiet interval of 2 seconds, then pass two more agreeing checks just before the paste. The quiet interval is an extra veto, not a proof.
+   - Each check reads the pane's fields before and after the capture. A torn reading is never used.
+   - The whole input box must be recognised.
+   - None of these may show: a dictation mark, a "↑ N more" in the box's border, or dim text other than the fresh Claude's exact `Try "…"` placeholder.
+3. **The box changed to exactly what was expected,** in two agreeing checks after the paste. There are two possible renderings:
+   - **The whole text, shown as typed.** It is wrapped only where the client wraps, with the cursor after it.
+   - **One paste label in the client's exact form.** It sits where the empty cursor was, with the expected count and the client's own trailing space, and nothing else is in the box.
+     - Claude: `[Pasted text #N +L lines]`.
+     - Codex: `[Pasted Content N chars]`.
+     - OpenCode: `[Pasted ~L lines] `.
+   - Claude's number counts every paste in the client process, the person's too, and only a new process resets it. The relay keeps the highest number it saw per process. That mark is saved before Enter, also for a paste that was then held, and it is never lowered.
+     - A later delivery's label must show a greater number. Numbers may skip.
+     - Within one delivery, the first number seen is latched and must stay the same up to Enter.
+     - A process with no mark yet may show any positive number.
+4. **Nothing vetoed in between.** A click that stops typing, such as Pause, Stop or a way out by hand, or an event of that agent that has not yet been applied, is read before each write.
+
+**The way out by hand,** in the relay's controls menu:
+
+- **"Paste once into the coder's input for me to check"** exists only while mail waits with nothing written. It pastes once, never presses Enter, and holds.
+- **"I discarded the paste in the coder's input"** takes a held paste as not delivered. That is ordinary uncertainty, never a retry.
+- Each click is bound to the work the menu showed, and does nothing once that work has changed.
+
+**The prompt that holds more than the relay's paste:**
+
+- **A combined submission.** If the person sends their own words together with the relay's whole paste, that is an observation, not a receipt. The delivery is uncertain, no lead is told, nothing is typed again, and the strip says so once.
+- **A second Claude submission.** A second submission under the open turn's own prompt id with other words is the person's addition, kept once, and the turn becomes theirs. A task notification is never such an addition.
+
+**Other changes:**
+
+- The pair's older loop no longer presses Enter a second time after 12 seconds.
+- The farewell is typed only into a box seen empty. An agent whose box was not empty is left out of those told. Once the relay stops it applies no more events, so for the farewell only an event that came in after the farewell began stops the typing; an older one, such as the end of a turn just before the stop, does not.
+- The relay counts how it decided each write (`typing_counts` in its status: queued, delay, raw, chip, held, manual, enter). The small Haiku trials judge them as `enter-decisions`: every paste got its one Enter, none was held, and nothing was pasted by hand.
+
+## Not caught
+
+- A different paste of the same size that replaces the relay's before the first check after the paste. Claude hides the words, so a different paste with the same line count can still be taken for the relay's if it replaces it before the first check. The turn it starts is not a receipt, because its words are not the delivery's.
+- A key pressed between the last check and Enter.
+- A change that leaves the screen as it was between two checks. "No change observed" is not "no change".
+- A space lost where a row wraps, or a space at the end of a row.
+- The client switched for another in the last instant.
+- Bracketed paste itself. tmux sends the brackets only when the client asks for them, and tmux shows no such flag. That the three clients ask for them was measured on their current versions, not read at each paste.
+- **Dictation is covered only as far as three marks:** dim text in the box, the "listening…" label, and "↑ N more" in the box's border. Two moments were not tested: the moment before "listening…" appears, and the moment the dim text turns bright. The dry run with the owner was not held.
+
+## Why
+
+The relay typed its message and pressed Enter whatever was in the box, and pressed Enter again 12 seconds later. A draft the person was typing or dictating could be sent with the relay's text, or sent alone.
+
+## Options considered
+
+- **Chosen:** the screen read around each write, three outcomes, never Enter after a doubt.
+- **Rejected:** clearing the box before pasting, because it would destroy the person's draft.
+- **Rejected:** accepting a label by its count alone, or any number on Claude's label. The count alone lets a person's equal paste through, and accepting any number is a wildcard.
+- **Rejected:** "exactly the next number" on Claude's label. It catches two more sequences, but every paste by the person would hold the next delivery for them to release by hand.
+- **Rejected:** turning Claude's prompt suggestions off in the agents' settings. Those settings are under the relay's own guard. A suggestion is dim text, and dim text vetoes unless it is the fresh placeholder's exact form.
+- **Rejected:** loosening how a turn's prompt proves a delivery, and any change to what agents read.
+
+A relay started before this release keeps its own release and its old typing (decision: relays-keep-their-release).

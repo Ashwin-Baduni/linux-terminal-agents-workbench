@@ -74,8 +74,10 @@ class Inbox:
         if attachments:
             return 'you', None
         attempt = self.in_flight_attempt(role)
-        if attempt and attempt['state'] == 'typed' and turns.carries(text, attempt['text']):
+        if attempt and attempt['state'] in ('typed', 'held') and turns.carries(text, attempt['text']):
             return 'relay', attempt['delivery']
+        if attempt and attempt['state'] in ('typed', 'held') and turns.holds(text, attempt['text']):
+            return 'combined', attempt['delivery']
         late = [a for _, a in sorted(self.attempts.items()) if a['role'] == role and a['state'] == 'uncertain'
                 and turns.carries(text, a['text'])]
         if late:
@@ -90,10 +92,12 @@ class Inbox:
         return turns.opened(event, origin, delivery, seq, now, transcript=self.agent(role) == 'claude')
 
     def prompt(self, role, event, key):
-        now, text, human, took = time.time(), event.get('prompt') or '', [], []
+        now, text, human, took, combined = time.time(), event.get('prompt') or '', [], [], []
         attachments = event.get('attachments') or 0
         rec = self.rec
         open_, unread = rec['turns'].get(role), None
+        if self.second_submit(role, event, open_, text):
+            return self.added_by_you(role, event, f'{key}:second:{turns.digest(text)}')
         if open_ and not turns.repeats_open(open_, event) and self.classify(role, text, attachments)[0] == 'you':
             offer = rec['offers'].get(role)   # the human takes the turn over: an urgent file still unclaimed comes back
             if offer and offer['seq'] == open_['seq'] and self.unclaimed(role, offer['delivery']):
@@ -105,6 +109,14 @@ class Inbox:
                 return []   # the same prompt again (two hook settings, or a resent hook): its turn is already open
             origin, delivery = self.classify(role, text, attachments)
             out = []
+            if origin == 'combined':
+                # The person's words and the relay's whole paste went in one prompt: an observation, never a receipt.
+                # It settles nothing, tells no lead and is never sent again; the turn is the person's (decision:
+                # the-relay-does-not-type-over-a-draft).
+                out += self.v4.combined(delivery)
+                self.touch(delivery, state='combined')
+                combined.append(delivery)
+                origin, delivery = 'you', None
             if open_ and event.get('turn_id') and open_.get('turn_id') and str(event['turn_id']) != open_['turn_id']:
                 out += self.close_unseen(role, 'a new turn started before its end was seen')
             elif open_:
@@ -124,6 +136,7 @@ class Inbox:
             seq = rec['seq'][role] = rec['seq'].get(role, 0) + 1
             rec['turns'][role] = self.opened(role, event, origin, delivery, seq, now)
             if origin == 'relay':
+                self.relay.typing_clear(role)   # a held paste the person sent: its turn is the receipt
                 self.v4.delivery_started(delivery, now)
                 self.touch(delivery, session=event.get('session_id') or '', turn=turns.turn_name(event), prompt=text)
             elif origin == 'you':
@@ -135,10 +148,43 @@ class Inbox:
             self.accepted(role, event)
             self.side[role] = 'working'
             self.relay.restarting.pop(role, None)
+        for delivery in combined if applied else ():
+            filed = 'saved to a file' in str((self.attempts.get(delivery) or {}).get('text') or '')
+            self.say("Your prompt included the relay's paste." if filed else
+                     'Your message and a relay delivery were submitted together. The whole delivery was in the prompt. '
+                     'Check your message before continuing. The relay will not send it again.', 'problem')
         for said in human if applied else ():
             self.relay.last_human = self.heard_human[role] = time.monotonic()
             conversation(self.dir, 'You → ' + role.title(), said)
             self.say('You messaged the ' + role + '.')
+
+    def second_submit(self, role, event, open_, text):
+        """Whether a Claude prompt is a second submission under the open turn's own prompt id with other words: the
+        person sent more while the turn ran, or sent the relay's held paste with words of their own. It is told apart
+        before the journal would take it for a copy of the first (decision: the-relay-does-not-type-over-a-draft). A
+        notification Claude starts by itself is never one."""
+        return bool(open_ and self.agent(role) == 'claude' and turns.agree(open_, event) and turns.decisive(open_, event)
+                    and turns.digest(text) != open_['digest'] and text.strip()
+                    and not turns.automatic(text, self.relay.crons.get(role, set())))
+
+    def added_by_you(self, role, event, key):
+        """A second submission in a running Claude turn: the person's addition, once. The turn is theirs from now:
+        the delivery that started it is never settled by it, and its Stop still ends it."""
+        now, text = time.time(), event.get('prompt') or ''
+
+        def change():
+            open_ = self.rec['turns'].get(role)
+            if not open_ or not turns.agree(open_, event):
+                return []
+            if open_['origin'] == 'you':
+                return []   # their own turn already: only the words are kept
+            open_.update(origin='you', delivery=None)
+            return self.v4.human_typed(role, text, now, self.busy())
+        _, applied = self.apply(key, 'added', role, event, change)
+        if applied:
+            self.relay.last_human = self.heard_human[role] = time.monotonic()
+            conversation(self.dir, 'You → ' + role.title() + ' · added', text)
+            self.say('You added to the ' + role + "'s turn.")
 
     def added(self, role, event, key):
         """The human added to a running Codex turn (Codex takes it into that turn): the turn is theirs now, so the

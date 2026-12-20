@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS attempts (delivery INTEGER PRIMARY KEY, role TEXT NOT
 """
 # An attempt's state as the trial checker reads it (journal_view): settled, or still open in some way; urgent mail's
 # own words (it is read inside a turn, never answered by one).
-VIEW_STATE = {'answered': 'settled', 'late': 'uncertain'}
+VIEW_STATE = {'answered': 'settled', 'late': 'uncertain', 'combined': 'uncertain'}
 URGENT_STATE = {'answered': 'read', 'late': 'read', 'offered': 'typed'}
 
 

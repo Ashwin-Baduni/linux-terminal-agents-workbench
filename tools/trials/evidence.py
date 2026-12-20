@@ -325,7 +325,8 @@ def journal_for(relay, view=None):
 def _end(relay):
     status = read_json(Path(relay, 'status.json'), {}) or {}
     return {'mode': status.get('mode'), 'reason': status.get('reason'), 'end_reason': status.get('end_reason'),
-            'by': status.get('done_by') or ('orchestrator' if status.get('reason') == 'done' else None)}
+            'by': status.get('done_by') or ('orchestrator' if status.get('reason') == 'done' else None),
+            'typing': status.get('typing_counts') if 'typing_counts' in status else None}
 
 
 def journal_legacy_pair(relay):

@@ -351,10 +351,41 @@ MAIL_WORDS = {'reply': ('reply', 'replies'), 'answer': ('answer', 'answers'), 'r
               'fyi': ('note', 'notes'), 'cancel': ('withdrawal', 'withdrawals')}
 
 
+TYPING_WORDS = {'waiting': "Clear or send the {role}'s input: the relay waits to type",
+                'held': "Check the {role}'s input: the relay did not press Enter",
+                'uncertain': "Check the {role}'s input: Enter may not have reached it"}
+
+
+def typing_lines(status):
+    """Why typing to a member waits or is held (decision: the-relay-does-not-type-over-a-draft), action first, shown
+    whatever the mail count: "Check the coder's input: the relay did not press Enter · the label changed"."""
+    lines = []
+    for role, entry in (status.get('typing') or {}).items():
+        words = TYPING_WORDS.get(entry.get('state')) if isinstance(entry, dict) else None
+        if words:
+            lines.append(words.format(role=role) + (f" · {entry['reason']}" if entry.get('reason') else ''))
+    return lines
+
+
+def typing_rows(status):
+    """The two ways out by hand, each bound to what the menu shows: Paste once for a wait before any write, I
+    discarded the paste for a held one."""
+    rows = []
+    for role, entry in (status.get('typing') or {}).items():
+        bound = str(entry.get('bound') or '') if isinstance(entry, dict) else ''
+        if entry.get('state') == 'waiting' and bound.startswith('mail:'):
+            rows.append(Row(f"Paste once into the {role}'s input for me to check",
+                            do=f'relay/paste-once/{role}/{bound}'))
+        elif entry.get('state') == 'held' and bound.startswith('held:'):
+            rows.append(Row(f"I discarded the paste in the {role}'s input", do=f'relay/discarded/{role}/{bound}'))
+    return rows
+
+
 def waiting_lines(status):
     """The mail that waits, one line per member (decision: mail-that-waits-is-shown): "1 reply waiting for the
-    orchestrator · turn in progress". Counts and the reason only, never the text; an older relay writes no such field."""
-    lines = []
+    orchestrator · turn in progress". Counts and the reason only, never the text; an older relay writes no such field.
+    Typing that waits or is held comes first (typing_lines)."""
+    lines = typing_lines(status)
     for role, count in (status.get('mail_waiting') or {}).items():
         if not isinstance(count, dict):
             continue
@@ -387,6 +418,8 @@ def relay_menu(path, rest, facts):
         elif mode in ('running', 'waiting'):
             rows.append(Row('Pause relay', do='relay/pause'))
         rows += retry_rows(status)
+        if mode != 'stopped':
+            rows += typing_rows(status)
         if question_text(status) and mode != 'stopped':
             rows.append(Row(f"Answer the {question_from(relay)[0]}'s question", do='relay/answer'))
         # Skip only for a pair's outstanding coder report (Codex's review: four agents have no rounds to skip).
@@ -1079,6 +1112,8 @@ def relay_action(ws, facts, what):
         ws.dialog('info', relay_label(relay) + ' · Status', text.strip(), '--width=560')
     elif parts[0] in ('pause', 'resume'):
         run_tool([tool, parts[0], directory])
+    elif parts[0] in ('paste-once', 'discarded') and len(parts) == 3 and not legacy:
+        run_tool([PAIR_BIN, 'control', directory, parts[0], '--role', parts[1], '--bound', parts[2]])
     elif parts[0] == 'skip':
         run_tool([PAIR_BIN, 'skip', directory])
     elif parts[0] == 'answer':

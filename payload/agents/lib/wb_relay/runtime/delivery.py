@@ -21,7 +21,7 @@ import uuid
 from .. import panes, system
 from ..legacy.settings import LONG
 from ..panes import SHELLS
-from ..system import AgentGone, Late, conversation
+from ..system import AgentGone, Held, Late, NotTyped, conversation
 from ..protocol import mail
 from . import protocol_api as api, turns
 
@@ -39,7 +39,7 @@ BUSY_NOTICE = 20   # seconds a brief waits behind a busy pane before the strip s
 class Deliveries:
     def in_flight_attempt(self, role):
         found = [a for _, a in sorted(self.attempts.items())
-                 if a['role'] == role and a['kind'] != 'urgent' and a['state'] in ('intent', 'typed')]
+                 if a['role'] == role and a['kind'] != 'urgent' and a['state'] in ('intent', 'typed', 'held')]
         return found[-1] if found else None
 
     def free(self, role):
@@ -56,7 +56,8 @@ class Deliveries:
         for role in self.order:
             waiting = [m for m in self.v4.state.messages.values() if m.to == role and m.state == 'queued']
             brief = any(m.kind == 'brief' for m in waiting)
-            if waiting and self.free(role) and not (brief and on_screen_question(self.relay.panes[role])):
+            if waiting and self.free(role) and not (brief and on_screen_question(self.relay.panes[role])) \
+                    and self.box_ready(role, waiting):
                 self.busy_since.pop(role, None)
                 self.deliver_to(role)
                 if self.status['mode'] == 'stopped':
@@ -65,6 +66,19 @@ class Deliveries:
                 self.brief_waits(role)
             else:
                 self.busy_since.pop(role, None)
+
+    def box_ready(self, role, waiting):
+        """Whether the member's input box was seen empty and still for the guard's quiet interval (one check per step;
+        decision: the-relay-does-not-type-over-a-draft). A joined Codex with a known conversation takes its mail through
+        Codex's own queue, which never touches the box. Mail the guard cannot check on this client waits, unchanged,
+        until the person acts or other mail comes."""
+        watcher = self.relay.watching.get(role)
+        if watcher and watcher.thread:
+            return True
+        if self.unsupported.get(role) == tuple(sorted(m.id for m in waiting)):
+            return False
+        self.unsupported.pop(role, None)
+        return self.relay.box_ready(role)
 
     def brief_waits(self, role):
         """A member's brief waits because its pane is busy (a turn of its own, a question on screen): after BUSY_NOTICE
@@ -163,18 +177,14 @@ class Deliveries:
         return 'queue'
 
     def paste(self, role, text):
-        """Paste the text into the member's pane and press Enter, once: 'paste'. Never Codex's queue, unlike the shared
+        """Paste the text into the member's pane and press Enter, once, under the guard: 'paste'. Never Codex's queue, unlike the shared
         send(): this is the fallback after the queue was refused before it ran, so a second queue invocation for the
         same attempt cannot follow. The caller has checked that the pane runs its agent."""
-        target = self.relay.panes[role]
-        buffer = 'pair-' + uuid.uuid4().hex
-        tmux('load-buffer', '-b', buffer, '-', input=text)
-        tmux('paste-buffer', '-p', '-d', '-b', buffer, '-t', target)
-        time.sleep(1.0)   # the TUI takes in the bracketed paste before Enter submits it
-        tmux('send-keys', '-t', target, 'Enter')
-        return 'paste'
+        return self.relay.guarded(role, text)
 
-    def deliver_to(self, role):
+    def deliver_to(self, role, by_hand=False):
+        """Type the member's next delivery. by_hand: the person's "Paste once for me to check": pasted once, Enter
+        never pressed, held for the person (decision: the-relay-does-not-type-over-a-draft)."""
         now, made = time.time(), {}
 
         def intent():
@@ -195,7 +205,21 @@ class Deliveries:
         if delivery is None:
             return
         try:
-            via = self.transmit(role, made['text'])
+            via = self.relay.paste_for_check(role, made['text']) if by_hand else self.transmit(role, made['text'])
+        except NotTyped as why:
+            # The guard wrote nothing: the transport proves it never arrived, so it waits again, first in line.
+            self.apply(f'untyped:{delivery.id}', 'untyped', role, {'delivery': delivery.id}, lambda: self.unsent(delivery.id))
+            if why.unsupported:
+                self.unsupported[role] = tuple(sorted(delivery.messages))
+            return
+        except Held as held:
+            # A paste may be in the box and Enter was not pressed: never typed again, never "sent", no timeout; the
+            # person checks it (Paste once / I discarded the paste in the relay controls).
+            self.apply(f'held:{delivery.id}', 'held', role, {'delivery': delivery.id},
+                       lambda: self.touch(delivery.id, state='held', via='paste', typed=time.time()) or [])
+            self.side[role] = 'delivering'
+            self.relay.told_held(role, held.reason)
+            return
         except AgentGone:
             # The pane was back at a shell before anything was typed: the transport proves it never arrived.
             self.apply(f'untyped:{delivery.id}', 'untyped', role, {'delivery': delivery.id}, lambda: self.unsent(delivery.id))
@@ -204,10 +228,55 @@ class Deliveries:
             return
         except subprocess.CalledProcessError:
             via = 'unknown'   # tmux failed part-way: the text may be in the pane, so it is never typed again
+        if by_hand:
+            self.apply(f'held:{delivery.id}', 'held', role, {'delivery': delivery.id, 'by_hand': True},
+                       lambda: self.touch(delivery.id, state='held', via='paste', typed=time.time()) or [])
+            self.side[role] = 'delivering'
+            self.relay.typing_waits(role, 'pasted once for you to check', 'held')
+            self.say(f"Pasted once into the {role}'s input for you to check. Press Enter there yourself if it is right; "
+                     'the relay will not.')
+            return
         self.apply(f'typed:{delivery.id}', 'typed', role, {'delivery': delivery.id, 'via': via},
                    lambda: self.touch(delivery.id, state='typed', via=via, typed=time.time()) or [])
         self.side[role] = 'delivering'
+        self.relay.typing_clear(role)
         self.said_typed(role, delivery, made['text'])
+
+    def typing_bound(self, role):
+        """What a hand-held click about the member's input box is bound to: the held delivery ('held:<id>'), or the
+        mail waiting for it ('mail:<ids>'); '' when neither. A click made on other work does nothing."""
+        attempt = self.in_flight_attempt(role)
+        if attempt and attempt['state'] == 'held':
+            return f"held:{attempt['delivery']}"
+        if attempt or mail.in_flight(self.v4.state, role):
+            return ''
+        ids = sorted(m.id for m in self.v4.state.messages.values() if m.to == role and m.state == 'queued')
+        return 'mail:' + ','.join(map(str, ids)) if ids else ''
+
+    def by_hand(self, command, data, key, now):
+        """The person's two ways out by hand. paste-once: before any write, the next delivery is pasted once and held
+        (never an automatic Enter). discarded: a held paste is taken as not delivered: ordinary uncertainty, never typed
+        again. Each is bound to the role, the relay's pane and the work the menu showed, and used once."""
+        role, bound = str(data.get('role') or ''), str(data.get('bound') or '')
+        self.relay.typing_count('manual')
+        if role not in self.order or not bound or bound != self.typing_bound(role):
+            self.say('That click was about work that has changed since, so the relay did nothing.', 'problem')
+            return
+        if command == 'discarded':
+            if not bound.startswith('held:'):
+                return
+            attempt = self.attempts[bound[5:]] if bound[5:] in self.attempts else self.in_flight_attempt(role)
+            self.apply(key, 'discarded', role, dict(data), lambda: self.not_started_now(attempt, now))
+            self.relay.typing_clear(role)
+            self.side[role] = 'idle'
+            self.say(f'The relay counts its paste to the {role} as not delivered and will not paste it again.')
+            return
+        if not bound.startswith('mail:') or self.status['mode'] != 'running' or self.rec['held'] \
+                or self.v4.state.life in ('paused', 'stopped') or not self.free(role):
+            self.say('Paste once was not done: the relay is paused, or the member is busy.', 'problem')
+            return
+        self.relay.event_id = key
+        self.deliver_to(role, by_hand=True)
 
     def unsent(self, delivery):
         self.touch(delivery, state='withdrawn')

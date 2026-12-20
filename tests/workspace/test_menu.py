@@ -686,6 +686,29 @@ class StepWords(unittest.TestCase):
         self.assertIn('3 messages waiting for the coder · paused until Resume', text.split('\n'))
         self.assertFalse(any('waiting for the' in row for row in rows))
 
+    def test_typing_that_waits_or_is_held_shows_first_with_its_way_out_by_hand(self):
+        """decision: the-relay-does-not-type-over-a-draft. Action first, whatever the mail count; each way out bound
+        to what the menu shows."""
+        relay = self.waiting_relay({})
+        relay['status']['typing'] = {
+            'coder': {'state': 'held', 'reason': 'the label changed', 'since': 1.0, 'bound': 'held:d7'},
+            'researcher': {'state': 'waiting', 'reason': 'the input box is not empty', 'since': 1.0, 'bound': 'mail:3,4'},
+            'orchestrator': {'state': 'waiting', 'reason': 'checking', 'since': 1.0, 'bound': ''}}
+        built = menu.build('relay', facts(4, relay=relay))
+        self.assertEqual(built.info.split('\n'), [
+            'On release v4.1.7',
+            "Check the coder's input: the relay did not press Enter · the label changed",
+            "Clear or send the researcher's input: the relay waits to type · the input box is not empty",
+            "Clear or send the orchestrator's input: the relay waits to type · checking"])
+        rows = {row.label: row.do for row in built.all_rows() if getattr(row, 'do', None)}
+        self.assertEqual(rows["I discarded the paste in the coder's input"], 'relay/discarded/coder/held:d7')
+        self.assertEqual(rows["Paste once into the researcher's input for me to check"],
+                         'relay/paste-once/researcher/mail:3,4')
+        self.assertFalse(any('orchestrator' in label for label in rows))   # nothing bound: no way out offered
+        relay['status']['mode'] = 'stopped'
+        self.assertFalse(any('paste' in row.label for row in menu.build('relay', facts(4, relay=relay)).all_rows()
+                             if row is not menu.SEP))
+
     def test_a_relay_that_writes_no_waiting_mail_or_a_broken_one_shows_only_its_release(self):
         for waiting in (None, {}, {'coder': 'three'}, {'coder': {'queued': 0, 'attempted': 0}}):
             with self.subTest(waiting=waiting):

@@ -35,6 +35,19 @@ class Moves:
         lost = self._unread_urgent(found, now)
         return lost + recovery.interrupted(st, self.topo, role, found, now, error, retry_at)
 
+    def combined(self, delivery_id):
+        """The person's message and this typed delivery were submitted together in one prompt: an observation, not a
+        receipt. The delivery and its messages are uncertain (the end counts them so), no lead is told and nothing is
+        typed again. Anything but a delivery only typed: nothing changes."""
+        found = self.state.deliveries.get(delivery_id)
+        if found is None or found.state != 'attempted':
+            return []
+        found.state = 'uncertain'
+        for message in mail.messages(self.state, found):
+            message.state = 'uncertain'
+            self.state.told.add(('uncertain', message.id))
+        return []
+
     def interrupted(self, delivery_id, now, why):
         """A turn that started with this delivery ended without its end being seen: the delivery is interrupted and
         never settled, its item stays open, and urgent mail typed into that turn unread is uncertain (as for a turn the

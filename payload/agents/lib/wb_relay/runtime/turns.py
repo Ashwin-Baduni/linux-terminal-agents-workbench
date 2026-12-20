@@ -53,6 +53,13 @@ def carries(prompt, typed):
     return bool(typed and typed.strip()) and payload(typed) == payload(prompt)
 
 
+def holds(prompt, typed):
+    """Whether a turn's prompt holds the whole typed text among other words: the person's draft and the relay's paste
+    submitted together. Read only to say so; never a receipt (decision: the-relay-does-not-type-over-a-draft)."""
+    whole, part = payload(prompt), payload(typed)
+    return bool(part) and part in whole and whole != part
+
+
 def identities(event):
     """The event's identities, each in its own namespace ('' when the provider gives none)."""
     return {'session': str(event.get('session_id') or ''), 'turn_id': str(event.get('turn_id') or ''),

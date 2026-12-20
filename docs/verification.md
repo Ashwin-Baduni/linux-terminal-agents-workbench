@@ -1,5 +1,16 @@
 # Verification record
 
+## Built and tested at its step — 2026-12-20, "Official release v4.1.8"
+
+The relay does not type over the person's draft (decision: the-relay-does-not-type-over-a-draft). This release is part of a batch with v4.1.9: it was committed locally and not installed or pushed on its own. Its live gate (the sealed small Haiku trials of every shape), the one wide run, the install and the push are recorded once, under v4.1.9. Earlier commits in a batch are recorded as tested together only.
+
+**At its step, only the scripts written or changed for it, run by name:**
+- `tests/relay/runtime/test_guard.py`: 33 replays of the guard on a stand-in screen, all passed. Among them: a stale empty box, a draft, dim dictated text, a second chip, a chip number not above the mark, a number that changes, the wrong line count, a moving cursor, copy mode, a shell, another program, an early submit, a veto between paste and Enter, tmux failures and tall Codex text. One case is entered on purpose: an equal-length substitution, the stated limit.
+- `tests/relay/runtime/test_typing.py`: 15 tests over the pair, the three and the four, all passed: a draft in the box, a held paste that stays reachable at zero mail, paste once, discarded, chip numbers across deliveries, a combined and a second submission, and no false receipt.
+- `tests/agents/test_offline.py`, the four tests this release changed, all passed: a lost Enter is never pressed again (the relay pauses instead), the brief after an interrupted turn, never typing into a shell, and the farewell on unpair.
+- `tests/workspace/test_menu.py` (the waiting and held lines first, with their ways out), `tests/qualification/test_check.py` (`enter-decisions`), and `tests/relay/legacy_split/test_traces.py` with its traces re-recorded: all passed.
+- `tools/ci/checks.py`, the colour check (one reviewed exception for the stand-in screen's OpenCode grey) and the clock check passed.
+
 ## Offline and live run and install — 2026-12-20, "Official release v4.1.7"
 
 A paused relay types only the checkpoint it asked for, mail that waits is counted for the person, and the Task step says it may be left empty (decisions: a-paused-relay-types-its-checkpoint, mail-that-waits-is-shown). No text that agents read changed; what they are sent while paused, and when, did.

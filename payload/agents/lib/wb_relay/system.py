@@ -239,6 +239,22 @@ class AgentGone(Exception):
     pass
 
 
+class NotTyped(Exception):
+    """The guard wrote nothing to the pane (decision: the-relay-does-not-type-over-a-draft): the message stays queued."""
+
+    def __init__(self, reason, unsupported=False):
+        super().__init__(reason)
+        self.reason, self.unsupported = reason, unsupported
+
+
+class Held(Exception):
+    """The guard may have pasted into the pane and did not press Enter: never pasted again; the person checks."""
+
+    def __init__(self, outcome):
+        super().__init__(outcome.reason)
+        self.reason, self.outcome = outcome.reason, outcome
+
+
 def screen_print(pane):
     """The agent's screen without its ticking timers and spinner glyphs, to tell a frozen turn from a working one."""
     lines = [line for line in tmux('capture-pane', '-p', '-t', pane, check=False).stdout.splitlines() if line.strip()]

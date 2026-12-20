@@ -75,6 +75,7 @@ class Route4(Inbox, Deliveries, Timers, Status, RelayView):
         self.next_tick, self.watched = 0.0, 0.0
         self.busy_seen, self.esc, self.idle_since, self.frozen, self.up = {}, {}, {}, {}, set()
         self.busy_since, self.busy_said = {}, set()   # a brief waiting behind a busy pane (Deliveries.brief_waits)
+        self.unsupported = {}   # role: the waiting mail the guard cannot check on its client (Deliveries.box_ready)
 
     # --- the journal -------------------------------------------------------------------------------------------------
     def reload(self):
@@ -135,7 +136,7 @@ class Route4(Inbox, Deliveries, Timers, Status, RelayView):
         """Each attempt's state as the protocol's delivery has it now (a delivery the protocol dropped was withdrawn)."""
         deliveries = self.v4.state.deliveries
         for delivery, attempt in self.attempts.items():
-            if attempt['state'] in ('withdrawn', 'late'):
+            if attempt['state'] in ('withdrawn', 'late', 'combined'):   # combined: an observation kept as such
                 continue
             found = deliveries.get(delivery)
             state = 'withdrawn' if found is None else FOLLOW.get(found.state, attempt['state'])
@@ -290,6 +291,8 @@ class Route4(Inbox, Deliveries, Timers, Status, RelayView):
             self.apply(key, 'stop', None, dict(data), lambda: self.v4.finish(now))
             self.status.update(mode='stopped', reason='by you')
             self.say('Relay stopped. Every agent keeps running as a normal chat.')
+        elif command in ('paste-once', 'discarded'):
+            self.by_hand(command, data, key, now)
         elif command == 'answer' and str(data.get('text') or '').strip():
             text, question = str(data['text']).strip(), data.get('question')
             if question is not None and type(question) is not int:

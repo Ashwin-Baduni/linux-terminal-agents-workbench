@@ -90,6 +90,7 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 | [a-wall-per-job](a-wall-per-job.md) | Each job's scope gets its own wall, claim + max(0.5 GiB, claim/4), booked in full under one lock and read back before the go; no wall on the pool, no throttle; the end line says only what the evidence supports; sizes are learned from the last five good runs; `measure` is the operator's way back. | accepted |
 | [a-paused-relay-types-its-checkpoint](a-paused-relay-types-its-checkpoint.md) | While paused a relay types only the current pause's checkpoint, bare; briefs queued by a compaction, a clear or a retry wait and go once on Resume, repeats merged; for every shape and transport. | accepted |
 | [mail-that-waits-is-shown](mail-that-waits-is-shown.md) | The status record and the relay's controls menu count, per member, the mail that waits for it and say why, never its text; `agent-pair status` is unchanged. | accepted |
+| [the-relay-does-not-type-over-a-draft](the-relay-does-not-type-over-a-draft.md) | The relay pastes only into an input box seen empty and presses Enter only when it shows exactly the expected paste; otherwise nothing is written, or the paste is held for the person. Best effort, with what is not caught listed. | accepted |
 
 ### Testing
 

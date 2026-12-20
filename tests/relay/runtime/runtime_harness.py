@@ -19,6 +19,7 @@ for path in (TESTS, HERE):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 import support  # noqa: E402
+from relay.fake_screen import FakeScreen  # noqa: E402
 from relay.legacy_split import relay_loader  # noqa: E402
 
 START = 1_800_000_000.0
@@ -120,6 +121,7 @@ class Team:
         for key, value in {'AGENT_PAIR_STATE': self.base / 'state', 'AGENT_PAIR_CLAIMS': self.base / 'claims'}.items():
             os.environ[key] = str(value)
         self.pair = pair or load()
+        self.screen = FakeScreen().install(self.pair)   # fresh screens for each team, kept across a relay restart
         self.directory = self.base / 'relay'
         if not (self.directory / 'config.json').exists():
             self.write_config(task)

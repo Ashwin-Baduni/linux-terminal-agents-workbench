@@ -41,9 +41,24 @@ class Status:
                      owes=next((role for role in self.order if view['holds'].get(role)), None),
                      **{role + '_ready': role in st.ready for role in self.order})
         shown['mail_waiting'] = self.mail_waiting()
+        shown['typing'] = self.typing_shown(status)
         if shown['mode'] == 'running' and any(q['blocking'] for q in questions):
             shown['mode'], shown['reason'] = 'waiting', 'needs you'
         shown['holds_pc'] = holds_pc(shown)
+        return shown
+
+    def typing_shown(self, status):
+        """Per member, why typing to it waits or is held (decision: the-relay-does-not-type-over-a-draft), shown
+        whatever the mail count: briefs are not counted as mail. A wait with nothing left to type is dropped; a held
+        paste stays until the person or its turn settles it. Each carries what a click about it is bound to."""
+        shown = {}
+        for role, entry in (status.get('typing') or {}).items():
+            if role not in self.order or not isinstance(entry, dict):
+                continue
+            bound = self.typing_bound(role)
+            if entry.get('state') == 'waiting' and not bound.startswith('mail:'):
+                continue
+            shown[role] = {**entry, 'bound': bound}
         return shown
 
     def mail_waiting(self):

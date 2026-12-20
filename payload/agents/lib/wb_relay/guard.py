@@ -1,0 +1,531 @@
+"""The guard on typing: the relay pastes into an agent's input box only when the box was seen empty, and presses Enter
+only when the box then shows exactly the paste it expected (decision: the-relay-does-not-type-over-a-draft).
+
+It is best effort, and says so. What it reads is the screen, twice, around each write; what it cannot see it cannot
+catch. Not caught:
+  - a different paste of the same size that replaces the relay's before the first check after the paste;
+  - a key pressed between the last check and Enter;
+  - a change that leaves the screen as it was between two checks ("no change observed" is not "no change");
+  - a space lost where a row wraps, or a space at the end of a row;
+  - the client switched for another in the last instant;
+  - bracketed paste itself: tmux sends the paste brackets only when the client asked for them, and that the three
+    supported clients ask for them was measured on their current versions, not read at each paste (tmux shows no
+    such flag).
+
+Three outcomes, and nothing in between:
+  queued   nothing was written to the pane: the message stays queued, with the reason;
+  held     a paste may be in the box and Enter was not pressed: the relay will not paste again, and the person checks;
+  entered  Enter was pressed after the expected paste was seen; the turn that carries it is still the receipt.
+
+The text is pasted with tmux's bracketed paste (paste-buffer -p): line breaks arrive inside the brackets, so the
+paste cannot submit by itself. What each client shows for a paste was pinned on the real clients from the exact text
+sent: a long paste becomes a label ("chip") with a count, a short one is shown as typed."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import os
+from pathlib import Path
+import re
+import subprocess
+import time as _time
+import unicodedata
+
+from .panes import SHELLS
+
+EMPTY_SECONDS = 2.0        # seconds: the box is seen empty and unchanged this long before a paste (an extra veto, not a proof)
+CHANGE_SECONDS = 6.0       # seconds: how long the relay looks for the expected change after a paste
+CHECK_EVERY = 0.25        # seconds between two checks
+CLIENTS = ('claude', 'codex', 'opencode')
+
+SGR = re.compile(r'\x1b\[([0-9;:]*)m')
+BORDER = re.compile(r'.*─{8,}.*')   # a border row; Claude writes '↑ N more' into it when rows are hidden
+HIDDEN = re.compile(r'[↑↓]\s*\d+\s*more')
+DICTATION = re.compile(r'listening|recording|transcrib', re.I)
+CLAUDE_PLACEHOLDER = re.compile(r'Try "[^"\n]*"')
+
+INTERPRETERS = ('python', 'node', 'bun')   # a client run as a script: its file has the client's name
+FIELDS = ('pane_width', 'pane_height', 'cursor_x', 'cursor_y', 'pane_in_mode', 'synchronize-panes',
+          'pane_current_command', 'pane_pid', 'pane_dead', 'alternate_on')
+
+
+class Unsupported(ValueError):
+    """The text cannot be checked on this client: it stays queued."""
+
+
+# --- what is on the screen -------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Frame:
+    """One reading of a pane: its rows (styled and plain), cursor and geometry, and what runs in it. Read between two
+    readings of the pane's fields; a capture whose fields changed meanwhile is torn and never used."""
+    styled: tuple
+    width: int
+    height: int
+    cx: int
+    cy: int
+    mode: bool = False
+    synced: bool = False
+    command: str = ''
+    instance: str = ''
+    dead: bool = False
+
+    @property
+    def plain(self):
+        return tuple(SGR.sub('', row).replace('\xa0', ' ').rstrip() for row in self.styled)
+
+    def place(self):
+        return (self.width, self.height, self.command, self.instance, self.mode, self.synced, self.dead)
+
+
+def cells(styled):
+    """(character, dim, foreground) for each character of a styled row; dim is SGR 2, foreground the last 38;… code."""
+    out, dim, fg, at = [], False, '', 0
+    for found in SGR.finditer(styled + '\x1b[m'):
+        for ch in styled[at:found.start()]:
+            out.append((ch, dim, fg))
+        at = found.end()
+        codes = found.group(1).replace(':', ';').split(';') if found.group(1) else ['0']
+        i = 0
+        while i < len(codes):
+            code = codes[i]
+            if code in ('0', ''):
+                dim, fg = False, ''
+            elif code == '2':
+                dim = True
+            elif code == '22':
+                dim = False
+            elif code == '39':
+                fg = ''
+            elif code == '38' and i + 2 < len(codes) and codes[i + 1] == '5':
+                fg, i = '5;' + codes[i + 2], i + 2
+            elif code == '38' and i + 4 < len(codes) and codes[i + 1] == '2':
+                fg, i = '2;' + ';'.join(codes[i + 2:i + 5]), i + 4
+            elif code in ('48',) and i + 1 < len(codes):
+                i += 2 if codes[i + 1] == '5' else 4
+            elif len(code) == 2 and code[0] == '3' and code[1] in '01234567':
+                fg = code
+            i += 1
+    return out
+
+
+def width_of(text):
+    return sum(2 if unicodedata.east_asian_width(ch) in 'WF' else 0 if unicodedata.combining(ch) else 1 for ch in text)
+
+
+def instance_of(pane_pid, client):
+    """The client process running in the pane, as 'pid:start' (its process id and start time, so a reused id is a
+    different instance), found from the pane's process down; '' when it cannot be read."""
+    todo, seen = [str(pane_pid)], 0
+    while todo and seen < 60:
+        pid, seen = todo.pop(), seen + 1
+        try:
+            argv = [Path(os.fsdecode(part)).name for part in Path('/proc', pid, 'cmdline').read_bytes().split(b'\0')[:2]]
+            if argv[0] == client or (argv[0].startswith(INTERPRETERS) and argv[1:] == [client]):
+                stat = Path('/proc', pid, 'stat').read_text()
+                return f'{pid}:{stat.rsplit(")", 1)[1].split()[19]}'
+            for task in Path('/proc', pid, 'task').iterdir():
+                todo += (task / 'children').read_text().split()
+        except (OSError, IndexError):
+            continue
+    return ''
+
+
+def read_frame(tmux, pane, client):
+    """A Frame of the pane, or None when it could not be read whole (torn: the fields changed during the capture)."""
+    form = '\t'.join('#{' + name + '}' for name in FIELDS)
+    try:
+        before = tmux('display-message', '-p', '-t', pane, form).stdout.rstrip('\n')
+        rows = tmux('capture-pane', '-p', '-e', '-N', '-t', pane).stdout.split('\n')
+        after = tmux('display-message', '-p', '-t', pane, form).stdout.rstrip('\n')
+    except (subprocess.CalledProcessError, OSError):
+        return None
+    if before != after:
+        return None
+    values = dict(zip(FIELDS, before.split('\t')))
+    try:
+        width, height = int(values['pane_width']), int(values['pane_height'])
+        cx, cy = int(values['cursor_x']), int(values['cursor_y'])
+    except (KeyError, ValueError):
+        return None
+    rows = (rows + [''] * height)[:height]
+    return Frame(tuple(rows), width, height, cx, cy, mode=values.get('pane_in_mode') == '1',
+                 synced=values.get('synchronize-panes') == '1', command=values.get('pane_current_command', ''),
+                 instance=instance_of(values.get('pane_pid', ''), client), dead=values.get('pane_dead') == '1')
+
+
+# --- each client's input box -----------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Box:
+    """The input region: its content rows (without the client's own marks), where its first row is on the screen, the
+    column its content starts at, and the styled rows."""
+    rows: tuple
+    top: int
+    left: int
+    styled: tuple
+
+
+@dataclass(frozen=True)
+class Expect:
+    kind: str            # 'raw' or 'chip'
+    text: str = ''       # raw: the text as the client shows it (tabs widened)
+    label: str = ''      # chip: the exact label; Claude's number is the one free part, written {n}
+    trail: int = 0       # chip: spaces the client adds after the label
+
+
+def _bordered(frame, mark):
+    """Claude's and Codex's box: the last row that starts with the mark, between two border rows."""
+    plain = frame.plain
+    starts = [i for i, row in enumerate(plain) if row.startswith(mark) or row == mark.rstrip()]
+    if not starts:
+        return None
+    top = starts[-1]
+    if top == 0 or not BORDER.fullmatch(plain[top - 1].strip() or 'x'):
+        return None
+    end = next((i for i in range(top + 1, len(plain)) if BORDER.fullmatch(plain[i].strip() or 'x')), None)
+    if end is None:
+        return None
+    rows = [plain[top][len(mark):]]
+    for row in plain[top + 1:end]:
+        if row and not row.startswith('  '):
+            return None
+        rows.append(row[2:])
+    return Box(tuple(rows), top, len(mark), frame.styled[top:end])
+
+
+class Client:
+    name = ''
+    tab = ' '
+
+    def box(self, frame):
+        raise NotImplementedError
+
+    def empty(self, frame, box):
+        raise NotImplementedError
+
+    def expect(self, text):
+        raise NotImplementedError
+
+    def shown(self, text):
+        return text.replace('\t', self.tab)
+
+    def chip_number(self, frame, box, expect):
+        """The chip's number when the box holds exactly the expected chip and the cursor after it; None otherwise."""
+        if len(box.rows) != 1:
+            return None
+        pattern = re.escape(expect.label).replace(re.escape('{n}'), r'([1-9][0-9]*)')
+        found = re.fullmatch(pattern, box.rows[0])
+        if not found:
+            return None
+        if (frame.cy, frame.cx) != (box.top, box.left + width_of(box.rows[0]) + expect.trail):
+            return None
+        return int(found.group(1)) if found.groups() else 0
+
+    def raw_shown(self, frame, box, expect):
+        """Whether the box shows exactly the text, wrapped by the client, with the cursor after its last character."""
+        if not fits(box.rows, expect.text, frame.width - box.left):
+            return False
+        last = len(box.rows) - 1
+        return (frame.cy, frame.cx) == (box.top + last, box.left + width_of(box.rows[last]))
+
+
+def fits(rows, text, width):
+    """The rows are the text, split only where the client wraps: each break takes one line break or one space of the
+    text, or (a row filled to the width) nothing. Nothing else is trimmed or skipped."""
+    def rest(i, at):
+        row = rows[i]
+        if text[at:at + len(row)] != row:
+            return False
+        at += len(row)
+        if i == len(rows) - 1:
+            return at == len(text)
+        if at < len(text) and text[at] in ' \n' and rest(i + 1, at + 1):
+            return True
+        return width_of(row) >= width - 2 and rest(i + 1, at)
+    return bool(rows) and rest(0, 0)
+
+
+class Claude(Client):
+    """Claude Code: '❯' and a no-break space, continuation rows indented two, between two border rows. A paste of three
+    or more line breaks becomes '[Pasted text #N +L lines]', N the client process's own count of chipped pastes
+    (pastes by anyone, kept or deleted; never reset but by a new process), L the line breaks sent. One line of more
+    than 800 characters becomes a label with no count, which the relay cannot check. A fresh client in a folder with
+    no history shows a dim 'Try "…"' placeholder in the empty box."""
+    name, tab = 'claude', '    '
+
+    def box(self, frame):
+        return _bordered(frame, '❯ ')
+
+    def empty(self, frame, box):
+        if len(box.rows) != 1 or (frame.cy, frame.cx) != (box.top, box.left):
+            return False
+        content = box.rows[0].strip()
+        if not content:
+            return True
+        if not CLAUDE_PLACEHOLDER.fullmatch(content):
+            return False
+        shown = [c for c in cells(box.styled[0])[box.left:] if not c[0].isspace()]
+        return bool(shown) and all(dim for _, dim, _ in shown)
+
+    def expect(self, text):
+        breaks = text.count('\n')
+        if breaks >= 3:
+            return Expect('chip', label=f'[Pasted text #{{n}} +{breaks} lines]')
+        if len(text) > 800:
+            raise Unsupported('a long text with few line breaks: Claude shows it as a label with no count')
+        return Expect('raw', text=self.shown(text))
+
+
+class Codex(Client):
+    """Codex: '›' and a space, continuation rows indented two, between two border rows; an empty box shows a dim
+    suggestion. A paste of more than 1,000 characters becomes '[Pasted Content N chars]'. A tall text shown as typed
+    scrolls its first rows out of the box, so it is never seen whole: held."""
+    name, tab = 'codex', ' '
+
+    def box(self, frame):
+        return _bordered(frame, '› ')
+
+    def empty(self, frame, box):
+        if len(box.rows) != 1 or (frame.cy, frame.cx) != (box.top, box.left):
+            return False
+        shown = [c for c in cells(box.styled[0])[box.left:] if not c[0].isspace()]
+        return all(dim for _, dim, _ in shown)
+
+    def expect(self, text):
+        if len(text) > 1000:
+            return Expect('chip', label=f'[Pasted Content {len(text)} chars]')
+        return Expect('raw', text=self.shown(text))
+
+
+class OpenCode(Client):
+    """OpenCode: a band of rows marked '┃' at one column; the input rows sit between the band's first (blank) row and
+    the blank row above its status row. An empty box shows a grey placeholder. A paste of three or more lines, or of
+    more than 150 UTF-16 units, becomes '[Pasted ~L lines] ' (one space after), L the lines of the trimmed text."""
+    name, tab = 'opencode', '  '
+    GREY = '5;8'
+
+    def box(self, frame):
+        plain = frame.plain
+        marked = [i for i, row in enumerate(plain) if row.lstrip().startswith('┃')]
+        if not marked:
+            return None
+        bottom = marked[-1]
+        column = plain[bottom].index('┃')
+        top = bottom
+        while top - 1 >= 0 and plain[top - 1][column:column + 1] == '┃':
+            top -= 1
+        band = [row[column + 1:] for row in plain[top:bottom + 1]]
+        if len(band) < 4 or band[0].strip() or band[-2].strip():
+            return None
+        rows = []
+        for row in band[1:-2]:
+            if row[:2].strip():
+                return None
+            rows.append(row[2:].rstrip())
+        return Box(tuple(rows), top + 1, column + 3, frame.styled[top + 1:bottom - 1])
+
+    def empty(self, frame, box):
+        if len(box.rows) != 1 or (frame.cy, frame.cx) != (box.top, box.left):
+            return False
+        shown = [c for c in cells(box.styled[0]) if not c[0].isspace()][1:]   # after the band's own mark
+        return all(fg == self.GREY for _, _, fg in shown)
+
+    def expect(self, text):
+        trimmed = text.strip()
+        lines = trimmed.count('\n') + 1
+        if lines >= 3 or len(trimmed.encode('utf-16-le')) // 2 > 150:
+            return Expect('chip', label=f'[Pasted ~{lines} lines]', trail=1)
+        return Expect('raw', text=self.shown(text))
+
+
+KNOWN = {'claude': Claude(), 'codex': Codex(), 'opencode': OpenCode()}
+
+
+def expectation(client, text):
+    """What the client will show for exactly this text, or Unsupported. A text that could end the paste early or that
+    carries control characters is never pasted."""
+    if client not in KNOWN:
+        raise Unsupported(f'the relay cannot check what {client or "this program"} shows')
+    if any(ch == '\x1b' or (ord(ch) < 0x20 and ch not in '\n\t') or ch == '\x7f' for ch in text):
+        raise Unsupported('the text holds control characters')
+    return KNOWN[client].expect(text)
+
+
+def unsafe(frame, client):
+    """Why the pane may not be pasted into now, or '' (the box itself is checked apart)."""
+    if frame is None:
+        return 'the screen could not be read whole'
+    if frame.dead or frame.command in SHELLS | {''}:
+        return 'the agent is not running'
+    if frame.mode:
+        return 'the pane is scrolled back or selecting'
+    if frame.synced:
+        return 'the pane takes keys from other panes'
+    if not frame.instance:
+        return f'the {client} program in the pane could not be identified'
+    return ''
+
+
+def dictating(frame, box):
+    """Whether the box's own border or the rows under it (the client's footer) show that dictation is on."""
+    return any(DICTATION.search(row) for row in frame.plain[max(0, box.top - 1):box.top]
+               + frame.plain[box.top + len(box.rows):])
+
+
+def hiding(frame, box):
+    """Whether the box's borders say some of its rows are not shown ('↑ 3 more')."""
+    return any(HIDDEN.search(row) for row in (frame.plain[max(0, box.top - 1)],
+                                               frame.plain[min(len(frame.plain) - 1, box.top + len(box.rows))]))
+
+
+# --- the guarded paste -------------------------------------------------------------------------------------------------
+
+def typing_wrote(pane, what, text=''):
+    """Told of each write the guard made ('paste' with its text, 'enter'): nothing in the relay; a test's stand-in
+    screen replaces it (with read_frame) to show the pane as a client would."""
+
+
+
+@dataclass
+class Outcome:
+    kind: str                    # 'queued', 'held' or 'entered'
+    reason: str = ''
+    instance: str = ''
+    number: int | None = None    # the chip's number, when the client numbers its chips
+    uncertain: bool = False      # entered: tmux failed while pressing Enter, so it may not have arrived
+    unsupported: bool = False    # queued: the client shows this text in a way the relay cannot check
+    shown: str = ''              # how the client was expected to show it: 'raw' or 'chip'
+    checks: list = field(default_factory=list)   # what was seen, as words only: never the screen
+
+
+class Guard:
+    """Types one text into one pane under the rule. tmux: a function like system.tmux (check=True raises);
+    read: Frame reader (tests give a fake screen); veto: () -> a reason or '' (a Pause, a Stop, new input);
+    mark: (instance) -> the highest chip number the relay saw for its own paste there, or None;
+    before_paste(instance) and before_enter(instance, number): the caller saves what it needs before each write."""
+
+    def __init__(self, tmux, read=read_frame, sleep=_time.sleep, clock=_time.monotonic, quiet=EMPTY_SECONDS, settle=CHANGE_SECONDS, step=CHECK_EVERY):
+        self.tmux, self.read, self.sleep, self.clock = tmux, read, sleep, clock
+        self.quiet, self.settle, self.step = quiet, settle, step
+
+    def type(self, pane, client, text, veto=lambda: '', mark=lambda instance: None,
+             before_paste=lambda instance: None, before_enter=lambda instance, number: None, buffer='pair-guard',
+             watched=None):
+        try:
+            expect = expectation(client, text)
+        except Unsupported as why:
+            return Outcome('queued', str(why), unsupported=True)
+        shape = KNOWN[client]
+        seen, reason = self.empty_box(pane, client, shape, watched)
+        if reason:
+            return Outcome('queued', reason)
+        reason = veto()
+        if reason:
+            return Outcome('queued', reason)
+        instance = seen.instance
+        try:
+            self.tmux('load-buffer', '-b', buffer, '-', input=text)
+        except (subprocess.CalledProcessError, OSError):
+            return Outcome('queued', 'tmux did not take the text', instance)
+        before_paste(instance)
+        try:
+            self.tmux('paste-buffer', '-p', '-d', '-b', buffer, '-t', pane)
+        except (subprocess.CalledProcessError, OSError):
+            return Outcome('held', 'tmux failed during the paste', instance)
+        typing_wrote(pane, 'paste', text)
+        number, reason = self.changed(pane, client, shape, expect, instance, mark(instance))
+        if reason:
+            return Outcome('held', reason, instance, number, shown=expect.kind)
+        reason = veto()
+        if reason:
+            return Outcome('held', reason, instance, number, shown=expect.kind)
+        before_enter(instance, number)
+        try:
+            self.tmux('send-keys', '-t', pane, 'Enter')
+        except (subprocess.CalledProcessError, OSError):
+            return Outcome('entered', 'tmux failed while pressing Enter', instance, number, uncertain=True,
+                           shown=expect.kind)
+        typing_wrote(pane, 'enter')
+        return Outcome('entered', '', instance, number, shown=expect.kind)
+
+    def look(self, pane, client):
+        """One check of the box before a paste: (what was seen, as a comparable key, and the frame; or the reason the
+        box is not ready). The relay calls it once per loop step, so the quiet interval never blocks other members."""
+        if client not in KNOWN:
+            return None, None, f'the relay cannot check what {client or "this program"} shows'
+        shape = KNOWN[client]
+        frame = self.read(self.tmux, pane, client)
+        reason = unsafe(frame, client)
+        if reason:
+            return None, frame, reason
+        box = shape.box(frame)
+        if box is None:
+            return None, frame, 'the input box was not recognised'
+        if dictating(frame, box):
+            return None, frame, 'dictation is on'
+        if hiding(frame, box):
+            return None, frame, 'some rows of the input box are hidden'
+        if not shape.empty(frame, box):
+            return None, frame, 'the input box is not empty'
+        return (frame.place(), box.rows, frame.cx, frame.cy), frame, ''
+
+    def empty_box(self, pane, client, shape, watched=None):
+        """The box seen empty in every check over the quiet interval, two at least, the last one now, and the same as
+        the relay watched before (watched); the frame or the reason it was not."""
+        first, count, needed = watched, 0, max(2, int(self.quiet / self.step + 0.999) + 1)
+        while True:   # counted, never timed: a stopped clock cannot hold the relay here
+            key, frame, reason = self.look(pane, client)
+            if reason:
+                return None, reason
+            if first is None:
+                first = key
+            elif key != first:
+                return None, 'the input box changed'
+            count += 1
+            if count >= needed:
+                return frame, ''
+            self.sleep(self.step)
+
+    def changed(self, pane, client, shape, expect, instance, mark):
+        """After the paste: two agreeing checks that show exactly the expected change, nothing vetoed between. Returns
+        (chip number or None, reason or '')."""
+        latched, agreed, last = None, 0, None
+        for _ in range(max(2, int(self.settle / self.step + 0.999))):   # counted, never timed
+            self.sleep(self.step)
+            frame = self.read(self.tmux, pane, client)
+            if frame is not None and frame.instance != instance:
+                return latched, 'another program is in the pane now'
+            reason = unsafe(frame, client) if frame is not None else ''
+            if reason and frame is not None:
+                return latched, reason
+            box = shape.box(frame) if frame is not None else None
+            ok = False
+            if box is not None and dictating(frame, box):
+                return latched, 'dictation is on'
+            if box is not None and hiding(frame, box):
+                return latched, 'some rows of the input box are hidden'
+            if box is not None and expect.kind == 'chip':
+                number = shape.chip_number(frame, box, expect)
+                if number is not None:
+                    if latched is None:
+                        if client == 'claude' and mark is not None and number <= mark:
+                            return number, f'the label shows #{number}, not a new paste'
+                        latched = number
+                    elif number != latched:
+                        return latched, 'the label changed'
+                    ok = True
+                elif latched is not None:
+                    return latched, 'the label changed or went away'
+            elif box is not None:
+                ok = shape.raw_shown(frame, box, expect)
+                if not ok and last is not None:
+                    return latched, 'the input box changed after the paste'
+            if not ok:
+                agreed, last = 0, None
+                continue
+            key = (frame.place(), box.rows, frame.cx, frame.cy)
+            agreed = agreed + 1 if key == last or last is None else 1
+            last = key
+            if agreed >= 2:
+                return latched, ''
+        return latched, 'the input box did not show exactly the message'

@@ -144,7 +144,10 @@ def main():
     choosing.add_argument('setting', nargs='?', choices=CHOICES)
     controlling = sub.add_parser('control', help='Send a control to a pair (the right-click menu uses this)')
     controlling.add_argument('pair', type=Path)
-    controlling.add_argument('name', choices=('pause', 'resume', 'skip', 'answer'))
+    controlling.add_argument('name', choices=('pause', 'resume', 'skip', 'answer', 'paste-once', 'discarded'))
+    controlling.add_argument('--role', help='For paste-once and discarded: the member whose input box it is')
+    controlling.add_argument('--bound', help='For paste-once and discarded: what the menu showed (the mail ids waiting, '
+                             'or the held delivery), so a click on changed work does nothing')
     controlling.add_argument('--text-file', help='The answer, for answer')
     controlling.add_argument('--question', type=question_argument, metavar='N',
                              help="For answer (four agents on version 3, either shape on version 4): the number of the "
@@ -281,8 +284,11 @@ def main():
                 # A pair's or a version 2 four's adapter would drop the number and give the answer to the orchestrator.
                 raise ValueError("This relay's questions have no numbers (a pair, or four agents on version 2): "
                                  'send the answer without --question.')
+            if args.name in ('paste-once', 'discarded') and not (args.role and args.bound):
+                raise ValueError(f'{args.name} needs --role and --bound.')
             send_control(args.pair, args.name, **({'text': text} if text else {}),
-                         **({'question': args.question} if args.question is not None else {}))
+                         **({'question': args.question} if args.question is not None else {}),
+                         **({'role': args.role, 'bound': args.bound} if args.role else {}))
         elif args.command == 'cancel-shutdown':
             send_control(args.pair, 'shutdown-cancel')
         elif args.command == 'status':

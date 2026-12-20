@@ -112,6 +112,20 @@ class Checker(unittest.TestCase):
         run.deliveries[-1]['attempts'][-1]['state'] = 'uncertain'
         self.assertFailsWith(run, 'open-at-done')
 
+    def test_4c_a_held_or_hand_pasted_message_fails_and_counts_are_shown(self):
+        # decision: the-relay-does-not-type-over-a-draft: each paste gets its one Enter, none is held or pasted by hand.
+        run = synthetic.pair_run()
+        run.end = dict(run.end, typing={'raw': 2, 'chip': 3, 'enter': 5, 'delay': 1})
+        report = self.judge(run)
+        self.assertEqual(report.verdict, 'PASS', report.text())
+        self.assertIn('raw 2, chip 3, held 0, manual 0, enter 5', report.text())
+        for change in ({'held': 1, 'enter': 4}, {'manual': 1}, {'enter': 4}):
+            with self.subTest(change=change):
+                run.end = dict(run.end, typing={'raw': 2, 'chip': 3, 'enter': 5, **change})
+                self.assertFailsWith(run, 'enter-decisions')
+        run.end = {key: value for key, value in run.end.items() if key != 'typing'}
+        self.assertFalse(any(f.check == 'enter-decisions' for f in self.judge(run).findings))   # an older relay
+
     def test_5_a_missing_real_hook_event_fails(self):
         run = synthetic.pair_run()
         run.hooks['coder'] = [e for e in run.hooks['coder']

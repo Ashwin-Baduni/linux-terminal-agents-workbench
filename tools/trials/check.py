@@ -122,6 +122,7 @@ def check(folder):
     _hints(ev, note)
     _pause(ev, note)
     _ending(ev, note)
+    _typing(ev, note)
     _ceiling(ev, note)
     _harness(ev, note)
     _fingerprints(ev, note)
@@ -626,6 +627,20 @@ def _hints(ev, note):
 
 def _prompt_events(events):
     return [e for e in events if e.get('hook_event_name') == 'UserPromptSubmit']
+
+
+def _typing(ev, note):
+    """How the relay decided each Enter (decision: the-relay-does-not-type-over-a-draft): every paste it made was
+    followed by its one Enter, none was held for the person, and nothing was pasted by hand. A relay from before the
+    guard keeps no counts and is not judged."""
+    counts = ((ev.journal or {}).get('end') or {}).get('typing')
+    if counts is None:
+        return
+    counts = {key: int(counts.get(key) or 0) for key in ('queued', 'delay', 'raw', 'chip', 'held', 'manual', 'enter')}
+    pasted = counts['raw'] + counts['chip']
+    ok = counts['enter'] > 0 and counts['held'] == 0 and counts['manual'] == 0 and counts['enter'] == pasted
+    note('enter-decisions', ok, ', '.join(f'{key} {value}' for key, value in counts.items())
+         + ('' if ok else ': a paste was held, pasted by hand, or left without its Enter'))
 
 
 def _pause(ev, note):

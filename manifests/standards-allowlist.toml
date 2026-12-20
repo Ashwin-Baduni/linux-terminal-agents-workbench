@@ -258,6 +258,14 @@ allow = [
 ]
 
 [[colour]]
+path = "tests/relay/fake_screen.py"
+kind = "fixture"
+reason = "A stand-in screen draws OpenCode's grey placeholder as OpenCode does, so the relay's empty-box check meets it."
+allow = [
+  "text = '\\x1b[38;5;8mAsk anything…\\x1b[38;5;15m' if placeholder else row",
+]
+
+[[colour]]
 path = "tests/*"
 kind = "fixture"
 reason = "Tests assert exact renderings; better to compare with palette constants than to write values."

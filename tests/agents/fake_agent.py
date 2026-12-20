@@ -237,7 +237,89 @@ def command(name):
         raise SystemExit(0)
 
 
+class Screen:
+    """The fake's input box, drawn like the client's at the foot of the screen (Claude: "❯" and a no-break space
+    between two borders; Codex: "›"), so the relay's guard on typing reads it as it reads the real one: a paste of
+    three or more line breaks is a numbered label in Claude, one of more than 1,000 characters a label in Codex, others
+    shown as typed; Enter empties it. The transcript scrolls above it."""
+
+    def __init__(self, real):
+        self.real, self.shown, self.chips, self.top = real, '', 0, None
+
+    def size(self):
+        try:
+            found = os.get_terminal_size(self.real.fileno())
+            return found.columns, found.lines
+        except OSError:
+            return 80, 24
+
+    def write(self, text):
+        width, height = self.size()
+        foot = height - 2 - len(self.rows(width, height))   # the box's top border; the transcript scrolls above it
+        self.real.write(f'\x1b[1;{foot - 1}r\x1b[{foot - 1};1H' + text)
+        self.draw()
+
+    def flush(self):
+        self.real.flush()
+
+    def fileno(self):
+        return self.real.fileno()
+
+    def pasted(self, text):
+        if CLAUDE and text.count('\n') >= 3:
+            self.chips += 1
+            self.shown += f"[Pasted text #{self.chips} +{text.count(chr(10))} lines]"
+        elif not CLAUDE and len(text) > 1000:
+            self.shown += f'[Pasted Content {len(text)} chars]'
+        else:
+            self.shown += text.replace('\t', '    ' if CLAUDE else ' ')
+        self.draw()
+
+    def typed(self, text):
+        self.shown += text
+        self.draw()
+
+    def clear(self):
+        self.shown = ''
+        self.draw()
+
+    def rows(self, width, height):
+        room, rows = max(10, width - 2), []
+        for line in self.shown.split('\n'):
+            while len(line) > room:
+                rows.append(line[:room])
+                line = line[room:]
+            rows.append(line)
+        return rows[-max(1, height - 6):]   # a box taller than the pane loses its first rows, as Codex's does
+
+    def draw(self):
+        width, height = self.size()
+        rows = self.rows(width, height)
+        mark = '❯\xa0' if CLAUDE else '› '
+        first = height - 1 - len(rows)
+        top, self.top = min(first - 1, self.top or first - 1), first - 1   # a box that shrank leaves no stale rows
+        out = f'\x1b[1;{first - 2}r' + ''.join(f'\x1b[{row};1H\x1b[2K' for row in range(max(1, top), height + 1))
+        out += f'\x1b[{first - 1};1H' + '─' * width
+        for i, row in enumerate(rows):
+            out += f'\x1b[{first + i};1H' + (mark if i == 0 else '  ') + row
+        out += f'\x1b[{height - 1};1H' + '─' * width + f'\x1b[{height};1H  ? for shortcuts'
+        out += f'\x1b[{height - 2};{3 + len(rows[-1])}H'
+        self.real.write(out)
+        self.real.flush()
+
+    def leave(self):
+        """On exit the box goes, as the clients' own input area does, so what the shell shows next is the shell's."""
+        width, height = self.size()
+        first = height - 1 - len(self.rows(width, height))
+        self.real.write('\x1b[r' + ''.join(f'\x1b[{row};1H\x1b[2K' for row in range(first - 1, height + 1))
+                        + f'\x1b[{first - 1};1H')
+        self.real.flush()
+
+
 def main():
+    sys.stdout = screen = Screen(sys.stdout)
+    # A pane split or resized after the start: the box is drawn again at the new foot, as the real clients do.
+    signal.signal(signal.SIGWINCH, lambda *_: screen.write(''))
     initial = sys.argv[-1] if RELAYED.match(sys.argv[-1]) else ''
     print(f'fake {ROLE} agent ready\r\n› ', end='', flush=True)
     if RESUMED:
@@ -249,15 +331,16 @@ def main():
     tty.setraw(0)
     sys.stdout.write('\x1b[?2004h')  # Ask for bracketed paste, like the real TUIs.
     sys.stdout.flush()
-    composer, pasting, buffer, enters = b'', False, b'', 0
+    composer, pasting, buffer, enters, start = b'', False, b'', 0, 0
     try:
         while True:
             buffer += os.read(0, 65536)
             while buffer:
                 if buffer.startswith(b'\x1b[200~'):
-                    pasting, buffer = True, buffer[6:]
+                    pasting, buffer, start = True, buffer[6:], len(composer)
                 elif buffer.startswith(b'\x1b[201~'):
                     pasting, buffer = False, buffer[6:]
+                    screen.pasted(composer[start:].decode('utf-8', 'replace'))
                 elif buffer[:1] == b'\x1b' and len(buffer) < 6:
                     break  # Wait for the rest of a possible paste marker.
                 elif buffer[:1] in (b'\r', b'\n') and pasting:
@@ -267,6 +350,7 @@ def main():
                     enters += 1
                     if PLAN.get('ignore_first_enter') and enters == 1:
                         continue
+                    screen.clear()
                     if composer.strip():
                         prompt, composer = composer.decode('utf-8', 'replace'), b''
                         if prompt.strip() in ('/clear', '/compact', '/quit'):
@@ -277,7 +361,10 @@ def main():
                     return
                 else:
                     composer, buffer = composer + buffer[:1], buffer[1:]
+                    if not pasting:
+                        screen.typed(composer[-1:].decode('utf-8', 'replace'))
     finally:
+        screen.leave()
         termios.tcsetattr(0, termios.TCSADRAIN, old)
 
 

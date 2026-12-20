@@ -156,4 +156,11 @@ def load(path, name='agent_pair'):
     package = sorted((module for key, module in sys.modules.items()
                       if isinstance(module, types.ModuleType) and key.split('.')[0] == PACKAGE),
                      key=lambda module: module.__name__)
-    return Namespace(program, [program, *package])
+    names = Namespace(program, [program, *package])
+    if 'read_frame' in dir(names):
+        # Every in-process relay types to stand-in screens that take a paste as the client would (fake_screen); a
+        # test reaches its screen as pair.read_frame.__self__ (decision: the-relay-does-not-type-over-a-draft).
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from fake_screen import FakeScreen
+        FakeScreen().install(names)
+    return names

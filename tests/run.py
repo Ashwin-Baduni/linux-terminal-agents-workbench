@@ -124,7 +124,8 @@ SUITES = {
                       'relay/runtime/test_codex.py', 'relay/runtime/test_hooks.py', 'relay/runtime/test_codex_fake.py',
                       'relay/runtime/test_review.py', 'relay/runtime/test_shutdown.py', 'relay/runtime/test_comeback.py',
                       'relay/runtime/test_three.py', 'relay/runtime/test_paused.py',
-                      'relay/runtime/test_waiting_mail.py'],
+                      'relay/runtime/test_waiting_mail.py', 'relay/runtime/test_guard.py',
+                      'relay/runtime/test_typing.py'],
     # The pure version 4 protocol (wb_relay.protocol): its rules, words, grammar, controls, topologies and saved state.
     'protocol': ['relay/protocol/test_rules.py', 'relay/protocol/test_registry.py', 'relay/protocol/test_grammar.py',
                  'relay/protocol/test_controls.py', 'relay/protocol/test_topology.py',

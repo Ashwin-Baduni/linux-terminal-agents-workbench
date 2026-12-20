@@ -210,15 +210,21 @@ options:
 $ agent-pair control --help
 exit 0
 --- stdout
-usage: agent-pair control [-h] [--text-file TEXT_FILE] [--question N]
-                          pair {pause,resume,skip,answer}
+usage: agent-pair control [-h] [--role ROLE] [--bound BOUND]
+                          [--text-file TEXT_FILE] [--question N]
+                          pair {pause,resume,skip,answer,paste-once,discarded}
 
 positional arguments:
   pair
-  {pause,resume,skip,answer}
+  {pause,resume,skip,answer,paste-once,discarded}
 
 options:
   -h, --help            show this help message and exit
+  --role ROLE           For paste-once and discarded: the member whose input
+                        box it is
+  --bound BOUND         For paste-once and discarded: what the menu showed
+                        (the mail ids waiting, or the held delivery), so a
+                        click on changed work does nothing
   --text-file TEXT_FILE
                         The answer, for answer
   --question N          For answer (four agents on version 3, either shape on

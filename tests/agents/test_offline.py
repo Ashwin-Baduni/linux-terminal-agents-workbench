@@ -211,9 +211,15 @@ class Relay(PairTest):
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved[0].read_text(), long_reply)
 
-    def test_relay_presses_enter_again_when_the_first_is_lost(self):
+    def test_a_lost_enter_is_never_pressed_again(self):
+        """decision: the-relay-does-not-type-over-a-draft. Until v4.1.8 the relay pressed Enter a second time after 12
+        seconds, which could send whatever was in the box by then. Enter is pressed once: a message whose Enter was
+        lost waits in the box, and the relay pauses and says so."""
         self.start({'ignore_first_enter': True})
-        self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE despite a lost Enter')
+        status = self.wait_for(lambda s: s.get('mode') == 'paused', timeout=90, what='the pause after a lost Enter')
+        self.assertEqual(status['reason'], 'delivery failed')
+        # The brief came with the coder's start; the first message pasted to it lost its Enter, which was not pressed again.
+        self.assertEqual([p for p in self.prompts('coder') if '· setup]' not in p], [])
 
     def test_agent_exit_stops_the_relay(self):
         self.start({'exit_after': {'coder': 2}, 'orchestrator': ['Create alpha.txt please.', 'Now write the beta notes.']})
@@ -477,7 +483,8 @@ class Join(Joined):
         self.assertEqual(self.option(orchestrator, '@workspace_turn'), 'working')
         self.env['AGENT_PAIR_TURN_FRESH'] = '4'
         self.join('--orchestrator-pane', orchestrator, '--coder-pane', coder)
-        self.wait_for(lambda s: s['orchestrator_ready'], timeout=20, what='the orchestrator briefed after an interrupted turn')
+        # 30 seconds: the brief also waits for the box to be seen empty and still (decision: the-relay-does-not-type-over-a-draft).
+        self.wait_for(lambda s: s['orchestrator_ready'], timeout=30, what='the orchestrator briefed after an interrupted turn')
         self.give_task(orchestrator)
         self.wait_for(lambda s: s.get('reason') == 'done', timeout=60, what='PAIR-DONE')
 

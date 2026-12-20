@@ -10,7 +10,6 @@ from pathlib import Path
 import shlex
 import subprocess
 import sys
-import uuid
 
 from .. import panes
 from .. import shutdown
@@ -18,11 +17,12 @@ from .. import system
 from ..dispatch import policy_for, setup_text
 from ..panes import PANE_FIELDS, SHELLS, busy, release
 from ..shutdown import job_ids, job_line, running_chains
-from ..system import AgentGone, BIN, HOME, Late, SEP, STATE, atomic_json, binary, clean, conversation, dated, read_json, screen_error
+from ..system import AgentGone, BIN, Held, NotTyped, HOME, Late, SEP, STATE, atomic_json, binary, clean, conversation, dated, read_json, screen_error
 from ..views import AMBER, BLUE, GREY, TIMES, WHITE, colour, paint, relay_label, strip_lines
 from .grammar import AUTOMATIC, RELAYED, clock, error_name, failure_kind, header, human_prompt_place, minutes, question_line, retry_wait, signature, transcript_origin, words
 from .pair_text import AWAY_NOTE, BACK_NOTE, FAREWELL_JOBS, FOREIGN_NOTE, FOREIGN_WORDS, REFUSED_DETAIL, REFUSED_EVENT, REFUSED_LINE, REFUSED_OTHER, REFUSED_WORDS, RULES
 from .settings import ENDED_SECONDS, FAILING_PARK, JOB_CPU, JOB_IDLE, LEAD, LOW_MEMORY, PARK_AFTER, PAUSE_REMINDER, RESTARTS_PER_HOUR, SHUTDOWN_DELAY, STUCK_ANSWER, STUCK_QUIET, STUCK_SECONDS, TIME_SCALE, UNREADABLE_AFTER, WAIT_ALERT, WAIT_DEFAULT, relay_members, relay_shape
+from .typed_box import TypedBox
 from .view import RelayView
 from .watch import CodexWatch
 
@@ -45,7 +45,7 @@ tmux = Late(system, 'tmux')
 
 # --- the relay ---------------------------------------------------------------
 
-class Relay:
+class Relay(TypedBox):
     """The relay runtime: one message in flight per member, replies matched to the message they answer. It does what
     every shape shares: delivery into the panes, hooks and Codex watching (one event source per member), timers, health
     checks, stalls, API errors, crash restarts, the strip, the border and its PC flag, controls, shutdown, reopening and
@@ -694,9 +694,10 @@ class Relay:
             self.say(f"The {role}'s conversation was {what}." + again)
 
     def send(self, role, text):
-        """Paste the message into the agent's pane and press Enter; returns 'paste'. A joined Codex whose
-        conversation is known gets it through Codex's own queue instead ('queue'): that never touches
-        what you may be typing in its composer, and never lands inside a running turn."""
+        """Paste the message into the agent's pane and press Enter, under the guard (guarded()); returns 'paste'. A
+        joined Codex whose conversation is known gets it through Codex's own queue instead ('queue'): that never
+        touches what you may be typing in its composer, and never lands inside a running turn. NotTyped: nothing was
+        written; Held: a paste may be in the box, Enter was not pressed."""
         target = self.panes[role]
         # Never type into a pane whose agent has quit back to the shell: the shell would run the text.
         if tmux('display-message', '-p', '-t', target, '#{pane_current_command}', check=False).stdout.strip() in SHELLS | {''}:
@@ -714,30 +715,24 @@ class Relay:
             except (OSError, ValueError) as exc:
                 problem = [str(exc)]
             self.say("Codex's queue did not take the message, so it is pasted instead", detail=problem[0][:160])
-        buffer = 'pair-' + uuid.uuid4().hex
-        tmux('load-buffer', '-b', buffer, '-', input=text)
-        tmux('paste-buffer', '-p', '-d', '-b', buffer, '-t', target)
-        time.sleep(1.0)  # Let the TUI take in the bracketed paste before Enter submits it.
-        tmux('send-keys', '-t', target, 'Enter')
-        return 'paste'
+        return self.guarded(role, text)
 
     def deliver(self):
         """Send each agent its next message once it is free, and make sure the message started a turn.
 
         A delivery is confirmed only by the turn whose prompt carries its first words. While the agent
-        is busy (its own turn, or one of yours) the delivery waits; once the screen has been quiet for
-        12 seconds a pasted message gets one more Enter, and after 45 seconds (90 for Codex's queue)
-        the relay pauses rather than lose it."""
+        is busy (its own turn, or one of yours) the delivery waits; after 45 seconds (90 for Codex's queue)
+        the relay pauses rather than lose it. Enter is pressed once, by the guard: never a second time
+        (decision: the-relay-does-not-type-over-a-draft). A paste the guard held waits for you, with no timeout."""
         now = time.monotonic()
         for role, item in list(self.pending.items()):
+            if item['via'] == 'held':
+                continue  # A paste may be in the box: you check it; it is never typed again.
             if screen_busy(self.panes[role]):
                 item['busy'] = now  # A turn is running; the message may still be waiting behind it.
                 continue
             quiet = now - max(item['since'], item.get('busy', 0))
-            if item['via'] == 'paste' and not item['retried'] and quiet >= 12:
-                tmux('send-keys', '-t', self.panes[role], 'Enter', check=False)
-                item['retried'] = True
-            elif quiet >= (45 if item['via'] == 'paste' else 90):
+            if quiet >= (45 if item['via'] == 'paste' else 90):
                 if self.policy.undelivered(role, item):
                     continue  # The policy took it (four agents: held, never typed again; the orchestrator decides).
                 del self.pending[role]
@@ -755,11 +750,23 @@ class Relay:
                 continue
             if screen_busy(self.panes[role]):
                 continue  # Still answering someone: a paste now would land inside that turn.
+            watcher = self.watching.get(role)
+            if not (watcher and watcher.thread) and not self.box_ready(role):
+                continue  # The input box is not seen empty and still yet: nothing is typed over a draft.
             item = self.queue[role][0]
             text = self.policy.compose(role, item)
             try:
                 via = self.send(role, text)
             except subprocess.CalledProcessError:
+                continue
+            except NotTyped:
+                continue  # Nothing was written: the message stays first in line.
+            except Held as held:
+                self.queue[role].pop(0)
+                self.pending[role] = {'since': time.monotonic(), 'retried': True, 'item': item, 'text': text,
+                                      'via': 'held', 'signature': signature(text)}
+                self.side[role] = 'delivering'
+                self.told_held(role, held.reason)
                 continue
             except AgentGone:
                 self.status['mode'], self.status['reason'] = 'stopped', role + ' is not running'
@@ -1243,7 +1250,21 @@ class Relay:
                 deadline = time.monotonic() + 10
                 while screen_busy(self.panes[role]) and time.monotonic() < deadline:
                     time.sleep(0.5)
+                self.events_from = time.time()   # events are no longer applied: only new ones stop the typing
+                watcher = self.watching.get(role)
+                if not (watcher and watcher.thread):
+                    # The farewell is typed only into a box seen empty and still, like any message; one that is not
+                    # is skipped, and the agent is left out of those told (decision: the-relay-does-not-type-over-a-draft).
+                    for _ in range(12):   # about three seconds of checks, counted: a stopped clock ends them too
+                        if self.box_ready(role):
+                            break
+                        time.sleep(0.25)
                 self.send(role, text)
+            except NotTyped:
+                continue
+            except Held as held:
+                self.told_held(role, held.reason)
+                continue
             except (AgentGone, OSError, subprocess.SubprocessError):
                 continue  # Gone with its pane, or back at the shell: nobody to tell.
             told.append(role)

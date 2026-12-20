@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""The guard on typing, replayed against stand-in screens (decision: the-relay-does-not-type-over-a-draft). Each case
+is a sequence of what the screen shows around the relay's two writes; asserted every time: no paste on a hold, no
+Enter after a doubtful paste, no second paste, and no screen content in what the guard reports."""
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1]))
+sys.path.insert(0, str(HERE.parents[2] / 'payload' / 'agents' / 'lib'))
+from relay.fake_screen import FakeScreen  # noqa: E402
+from wb_relay import guard  # noqa: E402
+
+PANE = '%1'
+MAIL = '\n'.join(f'[relay → coder] a made-up message, line {n}' for n in range(8))   # seven line breaks: a label
+SHORT = 'A made-up short message.\nSecond line.'                                    # shown as typed
+
+
+class Wire:
+    """tmux for the guard: records each write; the screen hears the paste and the Enter as a client would."""
+
+    def __init__(self, screen, fail=None):
+        self.screen, self.fail, self.writes, self.buffers = screen, fail or {}, [], {}
+
+    def __call__(self, *args, input=None, check=True):
+        what = args[0]
+        if what in self.fail:
+            raise subprocess.CalledProcessError(1, args)
+        if what == 'load-buffer':
+            self.buffers[args[args.index('-b') + 1]] = input
+        elif what == 'paste-buffer':
+            self.writes.append('paste')
+            self.screen.paste(PANE, self.buffers.pop(args[args.index('-b') + 1]))
+        elif what == 'send-keys':
+            self.writes.append('enter')
+            self.screen.pane(PANE)['shown'] = ''
+        return subprocess.CompletedProcess(args, 0, '', '')
+
+
+def typed(screen, text=MAIL, client='claude', mark=None, fail=None, veto=lambda: '', on_read=None):
+    screen.pane(PANE)['client'] = client
+    screen.on_read = on_read
+    wire = Wire(screen, fail)
+    seen = {}
+    out = guard.Guard(wire, read=screen.read_frame, sleep=lambda s: None, quiet=0.0).type(
+        PANE, client, text, veto=veto, mark=lambda instance: mark,
+        before_paste=lambda instance: seen.setdefault('paste', instance),
+        before_enter=lambda instance, number: seen.setdefault('enter', (instance, number)))
+    return out, wire.writes, seen
+
+
+def after_paste(change):
+    """An on_read hook that changes the screen from the given reading after the paste on (readings 1 and 2 are the
+    empty box before it)."""
+    return lambda pane, count: change(count - 2) if count > 2 else None
+
+
+class Clean(unittest.TestCase):
+    def check(self, out, writes):
+        self.assertNotIn('made-up', out.reason)   # never the screen's words
+        self.assertLessEqual(writes.count('paste'), 1)
+        if out.kind != 'entered':
+            self.assertNotIn('enter', writes)
+
+
+class Ordinary(Clean):
+    def test_a_label_with_the_expected_count_is_entered_and_its_number_kept(self):
+        screen = FakeScreen()
+        out, writes, seen = typed(screen)
+        self.assertEqual((out.kind, out.number, out.shown, writes), ('entered', 1, 'chip', ['paste', 'enter']))
+        self.assertEqual(seen['enter'][1], 1)
+
+    def test_a_short_text_shown_whole_is_entered(self):
+        out, writes, _ = typed(FakeScreen(), SHORT)
+        self.assertEqual((out.kind, out.shown, writes), ('entered', 'raw', ['paste', 'enter']))
+
+    def test_every_client_takes_its_own_label_and_its_own_raw_text(self):
+        for client in ('claude', 'codex', 'opencode'):
+            for text in (MAIL, SHORT, 'x' * 1200 + '\nend'):
+                with self.subTest(client=client, size=len(text)):
+                    out, writes, _ = typed(FakeScreen(), text, client)
+                    self.check(out, writes)
+                    # Claude shows a long text with few line breaks as a label with no count: never pasted
+                    unchecked = client == 'claude' and len(text) > 800 and text.count('\n') < 3
+                    self.assertEqual(out.kind, 'queued' if unchecked else 'entered', out.reason)
+
+    def test_a_number_above_the_mark_is_accepted_even_when_numbers_skipped(self):
+        screen = FakeScreen()
+        screen.pane(PANE)['chips'] = 8          # the person pasted in between
+        out, _, _ = typed(screen, mark=5)
+        self.assertEqual((out.kind, out.number), ('entered', 9))
+
+    def test_a_fresh_claudes_dim_placeholder_is_an_empty_box(self):
+        screen = FakeScreen()
+        screen.pane(PANE)['dim'] = True
+        out, _, _ = typed(screen)
+        self.assertEqual(out.kind, 'entered')
+
+
+class BeforeAnyWrite(Clean):
+    """Nothing is written: the mail stays queued, with the reason."""
+
+    def queued(self, screen, text=MAIL, client='claude', **kwargs):
+        out, writes, seen = typed(screen, text, client, **kwargs)
+        self.check(out, writes)
+        self.assertEqual((out.kind, writes, seen), ('queued', [], {}), out.reason)
+        return out
+
+    def test_a_draft(self):
+        screen = FakeScreen()
+        screen.type(PANE, 'a made-up draft')
+        self.assertIn('not empty', self.queued(screen).reason)
+
+    def test_dim_text_that_is_not_the_placeholder(self):
+        screen = FakeScreen()
+        screen.type(PANE, '\x1b[2mmade-up speech\x1b[0m')
+        self.queued(screen)
+
+    def test_dictation_listening(self):
+        screen = FakeScreen()
+        screen.pane(PANE)['dictation'] = True
+        self.assertIn('dictation', self.queued(screen).reason)
+
+    def test_copy_mode(self):
+        screen = FakeScreen()
+        screen.pane(PANE)['mode'] = True
+        self.queued(screen)
+
+    def test_a_shell_in_the_pane(self):
+        screen = FakeScreen()
+        screen.pane(PANE)['command'] = 'bash'
+        self.queued(screen)
+
+    def test_an_unknown_client_process(self):
+        screen = FakeScreen()
+        screen.pane(PANE)['instance'] = ''
+        self.queued(screen)
+
+    def test_the_box_changing_between_its_two_checks(self):
+        screen = FakeScreen()
+        self.queued(screen, on_read=lambda pane, count: screen.type(PANE, 'k') if count == 2 else None)
+
+    def test_a_torn_reading(self):
+        self.queued(FakeScreen(), on_read=lambda pane, count: 'torn')
+
+    def test_a_text_with_control_characters_or_a_long_line_claude_shows_without_a_count(self):
+        self.assertTrue(self.queued(FakeScreen(), 'a\x1b[201~b').unsupported)
+        self.assertTrue(self.queued(FakeScreen(), 'x' * 900).unsupported)
+
+    def test_a_veto_before_the_paste(self):
+        self.queued(FakeScreen(), veto=lambda: 'a click of yours came in')
+
+    def test_hidden_rows(self):
+        screen = FakeScreen()
+        original = screen.bordered
+
+        def bordered(mark, shown, dim):
+            rows, cx, cy = original(mark, shown, dim)
+            rows[cy + 1] = '─' * 20 + ' ↑ 2 more ' + '─' * 20
+            return rows, cx, cy
+        screen.bordered = bordered
+        self.assertIn('hidden', self.queued(screen).reason)
+
+
+class AfterAPossiblePaste(Clean):
+    """A paste may be in the box and Enter is not pressed: held."""
+
+    def held(self, on_read=None, text=MAIL, client='claude', **kwargs):
+        screen = FakeScreen()
+        out, writes, seen = typed(screen, text, client, on_read=on_read and on_read(screen), **kwargs)
+        self.check(out, writes)
+        self.assertEqual((out.kind, writes), ('held', ['paste']), out.reason)
+        self.assertNotIn('enter', seen)
+        return out
+
+    def test_a_stale_empty_frame_then_the_label_then_an_extra_space(self):
+        def change(screen):
+            state = screen.pane(PANE)
+
+            def at(n):
+                if n == 1:
+                    state['saved'], state['shown'] = state['shown'], ''
+                elif n == 2:
+                    state['shown'] = state.pop('saved')
+                elif n == 3:
+                    state['shown'] += ' '
+            return after_paste(at)
+        self.held(change)
+
+    def test_the_label_then_dim_speech(self):
+        self.held(lambda screen: after_paste(lambda n: screen.type(PANE, '\x1b[2m made-up\x1b[0m') if n == 2 else None))
+
+    def test_a_second_label(self):
+        self.held(lambda screen: after_paste(lambda n: screen.paste(PANE, MAIL) if n == 1 else None))
+
+    def test_a_number_not_above_the_mark(self):
+        self.assertIn('not a new paste', self.held(mark=1).reason)
+
+    def test_the_number_changing_within_the_delivery(self):
+        def change(screen):
+            state = screen.pane(PANE)
+            return after_paste(lambda n: state.update(shown=state['shown'].replace('#1 ', '#2 ')) if n == 2 else None)
+        self.held(change)
+
+    def test_a_wrong_count(self):
+        def change(screen):
+            state = screen.pane(PANE)
+            return after_paste(lambda n: state.update(shown=state['shown'].replace('+7 ', '+6 ')) if n == 1 else None)
+        self.held(change)
+
+    def test_the_cursor_moving_alone(self):
+        def change(screen):
+            original = screen.bordered
+
+            def at(n):
+                if n == 2:
+                    def bordered(mark, shown, dim):
+                        rows, cx, cy = original(mark, shown, dim)
+                        return rows, cx - 3, cy
+                    screen.bordered = bordered
+            return after_paste(at)
+        self.held(change)
+
+    def test_a_late_question_or_a_mode_switch(self):
+        self.held(lambda screen: after_paste(lambda n: screen.pane(PANE).update(mode=True) if n == 2 else None))
+        self.held(lambda screen: after_paste(lambda n: screen.pane(PANE).update(command='bash') if n == 2 else None))
+
+    def test_another_program_in_the_pane(self):
+        self.held(lambda screen: after_paste(lambda n: screen.restart(PANE) if n == 1 else None))
+
+    def test_an_early_submit(self):
+        self.held(lambda screen: after_paste(lambda n: screen.pane(PANE).update(shown='') if n == 2 else None))
+
+    def test_dictation_after_the_paste(self):
+        self.held(lambda screen: after_paste(lambda n: screen.pane(PANE).update(dictation=True) if n == 2 else None))
+
+    def test_a_veto_between_paste_and_enter(self):
+        calls = []
+        self.held(veto=lambda: '' if not calls.append(1) and len(calls) == 1 else 'paused')
+
+    def test_tmux_failing_during_the_paste(self):
+        screen = FakeScreen()
+        out, writes, seen = typed(screen, fail={'paste-buffer'})
+        self.assertEqual((out.kind, writes, 'paste' in seen), ('held', [], True))
+
+    def test_a_tall_codex_text_that_scrolls(self):
+        screen = FakeScreen(height=12)
+        out, writes, _ = typed(screen, '\n'.join(f'r{n}' for n in range(30)), 'codex')
+        self.assertEqual((out.kind, writes), ('held', ['paste']))
+
+
+class Enter(Clean):
+    def test_tmux_failing_on_enter_is_uncertain_never_sent_twice(self):
+        out, writes, seen = typed(FakeScreen(), fail={'send-keys'})
+        self.assertEqual((out.kind, out.uncertain, writes), ('entered', True, ['paste']))
+        self.assertIn('enter', seen)
+
+    def test_an_equal_count_substitution_before_the_first_check_is_not_caught(self):
+        """The stated limit: the person's own paste of the same size replacing the relay's before the first check is
+        entered. What proves a delivery is still the turn's own words (the runtime tests: no false receipt)."""
+        def change(screen):
+            state = screen.pane(PANE)
+            return after_paste(lambda n: state.update(shown=state['shown']) if n == 1 else None)
+        screen = FakeScreen()
+        out, _, _ = typed(screen, on_read=change(screen))
+        self.assertEqual(out.kind, 'entered')
+
+
+class Fits(unittest.TestCase):
+    def test_breaks_take_a_space_a_line_break_or_nothing_at_a_full_row(self):
+        text = 'aaaa bbbb cccc'
+        self.assertTrue(guard.fits(['aaaa', 'bbbb', 'cccc'], text, 10))
+        self.assertTrue(guard.fits(['aaaa bbb', 'b cccc'], text, 10))
+        self.assertFalse(guard.fits(['aaaa bb', 'bb cccc'], text, 10))   # a break mid-word in a row not full
+        self.assertFalse(guard.fits(['aaaa', '', 'bbbb cccc'], text, 10))
+        self.assertFalse(guard.fits(['aaaa', 'bbbb', 'cccc', 'x'], text, 10))
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)
