@@ -131,7 +131,8 @@ MEM_RESERVE_GB = 4.0          # MemAvailable below this: STOP; and what a new jo
 GPU_MARGIN_GB = 1.0           # GPU memory a new job must leave free for the desktop to grow (provisional)
 # The walls (decision: a-wall-per-job). A job's wall is its claim plus a quarter, at least BUFFER_MIN_MIB more; its swap
 # allowance a tenth of its claim. The walls of every starting and running job, what earlier jobs left charged to the
-# pool and a slack must fit the RAM budget; the swap allowances must fit SWAP_POOL_GB. SLACK_GB is provisional: the
+# pool less its estimated disposable file cache (credit_of; provisional until the owner confirms it), and a slack must
+# fit the RAM budget; the swap allowances must fit SWAP_POOL_GB. SLACK_GB is provisional: the
 # experiments' 32 MiB in 512, scaled to 20 GiB, not a measured need of the desktop.
 BUFFER_MIN_MIB = 512
 SLACK_GB = 1.25
@@ -543,12 +544,27 @@ def scope_procs(folder):
     return [p for p in pids if os.path.exists(f"/proc/{p}")]
 
 
-def child_scopes(folder):
-    """{unit: folder} of the job scopes in the pool now."""
+def list_children(folder):
+    """{name: inode} of the pool's direct subgroups, or None when the listing failed: a failed listing is never "no
+    job". Each entry is stat'ed explicitly, so an error reaches this handler instead of reading as "not a folder"."""
     try:
-        return {scope.name: scope for scope in folder.glob("*.scope") if scope.is_dir()}
+        found = {}
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                try:
+                    info = entry.stat(follow_symlinks=False)
+                except FileNotFoundError:
+                    continue             # gone since the listing began; the second listing tells
+                if (info.st_mode & 0o170000) == 0o040000:
+                    found[entry.name] = info.st_ino
+        return found
     except OSError:
-        return {}
+        return None
+
+
+def child_scopes(folder):
+    """{unit: folder} of the job scopes in the pool now, for the status's own lines ({} when they cannot be listed)."""
+    return {name: folder / name for name in (list_children(folder) or {}) if name.endswith(".scope")}
 
 
 def enclosing_limits():
@@ -564,16 +580,97 @@ def enclosing_limits():
     return found
 
 
-def residuals(folder):
-    """What the pool holds that no live job scope does: its charge minus the charges of all its job scopes, read as
-    close together as possible, never below zero; the same for swap. (ram, swap, live scopes) in bytes."""
-    scopes = child_scopes(folder)
-    children = [(read_number(s / "memory.current"), read_number(s / "memory.swap.current"), s) for s in scopes.values()]
-    pool_ram, pool_swap = read_number(folder / "memory.current"), read_number(folder / "memory.swap.current")
-    live = {s.name for _, _, s in children if scope_procs(s)}
-    ram = max(0, (pool_ram or 0) - sum(c or 0 for c, _, _ in children))
-    swap = max(0, (pool_swap or 0) - sum(w or 0 for _, w, _ in children))
-    return ram, swap, live
+# What ended jobs leave in the pool (decision: a-wall-per-job, update of v4.2.0). The pool's charge minus that of its
+# live job scopes is the raw residue. Of it, the estimated disposable file cache is not booked against the budget;
+# everything else stays booked in full. It is an estimate: the counters cannot show which pages are unused, pinned
+# or about to be read again. Nothing is reclaimed by this tool.
+CREDIT_FIELDS = ("anon", "file", "kernel", "shmem", "inactive_file", "file_mapped", "file_dirty", "file_writeback")
+
+
+def credit_of(residue, fields):
+    """(bytes, why none): the estimated disposable file cache in a residue of `residue` bytes whose memory.stat fields
+    (pool minus its subgroups) are `fields`. Clean, inactive file pages only: never shared memory, never more than the
+    charge left after anonymous, shared and kernel memory, and less the mapped, dirty and writeback file pages. None
+    is given when a field is missing or any residual figure is negative."""
+    if residue is None or any(fields.get(name) is None for name in CREDIT_FIELDS):
+        return 0, "a reading was missing"
+    if residue < 0 or any(fields[name] < 0 for name in CREDIT_FIELDS):
+        return 0, "the readings did not add up"
+    f = fields
+    cap = min(f["inactive_file"], f["file"] - f["shmem"], residue - f["anon"] - f["shmem"] - f["kernel"])
+    return max(0, min(residue, cap - f["file_mapped"] - f["file_dirty"] - f["file_writeback"])), ""
+
+
+def read_group(folder, procs=False):
+    """One group's figures: memory.current, memory.swap.current and the credit's memory.stat fields (None where they
+    cannot be read), and, for a job scope, its live processes (None when they cannot be read)."""
+    return {"current": read_number(folder / "memory.current"), "swap": read_number(folder / "memory.swap.current"),
+            "stat": read_pairs(folder / "memory.stat", CREDIT_FIELDS),
+            "procs": scope_procs(folder) if procs else None}
+
+
+def pool_snapshot(folder):
+    """One reading of the pool and every subgroup in it, between two listings of its subgroups. Subgroups that differ
+    between the listings (one gone, one new, one replaced): one fresh reading, never mixing figures of the two; still
+    unstable, no credit, and the newer reading's own figures are used. So are a pool whose charge cannot be read (read
+    once more), a failed listing, and an unreadable figure: missing accounting is never zero."""
+    for _attempt in (1, 2):
+        before = list_children(folder)
+        pool = read_group(folder)
+        kids = {name: read_group(folder / name, procs=name.endswith(".scope")) for name in (before or {})}
+        after = list_children(folder)
+        stable = before is not None and before == after
+        if stable and pool["current"] is not None and pool["swap"] is not None:
+            break
+    return residue_of(pool, kids, before is not None, stable)
+
+
+def residue_of(pool, kids, listed, stable):
+    """What ended jobs left, from one snapshot: {'raw', 'swap', 'credit', 'booked', 'why' (no credit), 'live' (job
+    scopes holding processes), 'problem' (the pool's own accounting could not be read)}, in bytes.
+
+    Live job scopes are booked by their walls, or by their charge when no reservation covers them, so their charge is
+    taken out of the raw residue. An ended scope that is still visible and a subgroup that is not a job scope are not
+    taken out: their charge is booked as residue, without credit. The credit is worked only on what the pool holds
+    outside every subgroup, the pages that ended scopes handed back to it."""
+    live, missing = set(), not listed
+    taken_ram = taken_swap = 0
+    for name, kid in kids.items():
+        if not name.endswith(".scope") or not kid["procs"]:
+            missing = missing or (name.endswith(".scope") and kid["procs"] is None)
+            continue
+        live.add(name)
+        if kid["current"] is None:
+            missing = True       # not taken out: it stays booked as residue
+        else:
+            taken_ram += kid["current"]
+        if kid["swap"] is None:
+            missing = True
+        else:
+            taken_swap += kid["swap"]
+    charges = {name: kids[name]["current"] for name in live if kids[name]["current"] is not None}
+    if pool["current"] is None or pool["swap"] is None:
+        return {"raw": 0, "swap": 0, "credit": 0, "booked": 0, "why": "a reading was missing", "live": live,
+                "charges": charges, "problem": "the pool's memory accounting could not be read"}
+    raw, swap = max(0, pool["current"] - taken_ram), max(0, pool["swap"] - taken_swap)
+    if not listed:
+        why = "the jobs could not be listed"
+    elif not stable:
+        why = "the jobs changed during the reading"
+    elif missing or any(k["current"] is None or k["swap"] is None for k in kids.values()):
+        why = "a reading was missing"
+    else:
+        why = ""
+    credit = 0
+    if not why:
+        outside = pool["current"] - sum(k["current"] for k in kids.values())
+        swap_outside = pool["swap"] - sum(k["swap"] for k in kids.values())
+        fields = {name: (None if pool["stat"].get(name) is None or any(k["stat"].get(name) is None for k in kids.values())
+                         else pool["stat"][name] - sum(k["stat"][name] for k in kids.values())) for name in CREDIT_FIELDS}
+        credit, why = credit_of(outside, fields) if swap_outside >= 0 else (0, "the readings did not add up")
+        credit = min(credit, raw)
+    return {"raw": raw, "swap": swap, "credit": credit, "booked": raw - credit, "why": why, "live": live,
+            "charges": charges, "problem": ""}
 
 
 def pool_reading():
@@ -624,8 +721,13 @@ def ledger_records():
             record["state"] = "running"
             live.append(record)
             continue
-        procs = scope_procs(pool_dir() / str(record.get("unit")))
-        if procs:
+        scope = pool_dir() / str(record.get("unit"))
+        procs = scope_procs(scope)
+        if procs is None and os.path.lexists(scope / "cgroup.procs"):
+            procs, unreadable = [], True     # there, but its processes cannot be read: kept whole, never deleted
+        else:
+            unreadable = False
+        if procs or unreadable:
             record["state"] = "orphan"
             record["procs"] = procs
             live.append(record)
@@ -880,16 +982,22 @@ def compute(sample=True, gpu=False, mode=None):
     # Job scopes in the pool that no reservation covers (a v4.1.5 run, or one started by hand): unprotected. Their
     # charge counts unless a claim above already counts their processes.
     reserved_units = {r.get("unit") for r in reservations}
-    residual_ram = residual_swap = 0
-    live_scopes = set()
-    if folder.is_dir():
-        residual_ram, residual_swap, live_scopes = residuals(folder)
+    try:
+        os.stat(folder)
+        residue = pool_snapshot(folder)
+    except FileNotFoundError:           # positively absent before the pool's first start: nothing was left in it
+        residue = {"raw": 0, "swap": 0, "credit": 0, "booked": 0, "why": "", "live": set(), "charges": {}, "problem": ""}
+    except OSError:
+        residue = {"raw": 0, "swap": 0, "credit": 0, "booked": 0, "why": "a reading was missing", "live": set(),
+                   "charges": {}, "problem": "the pool's memory accounting could not be read"}
+    live_scopes = residue["live"]
+    if live_scopes:
         for unit in sorted(live_scopes - reserved_units):
             members = scope_procs(folder / unit) or []
             if any(p in assigned for p in members):
                 continue
             assigned.update(members)
-            charge = read_number(folder / unit / "memory.current") or 0
+            charge = residue["charges"].get(unit) or 0   # the snapshot's figure; an unreadable one stayed in the residue
             jobs.append({"kind": "scope", "pid": members[0] if members else 0, "agent": "?", "what": unit,
                          "record": None, "nested": False, "live": (charge, 0, 0.0), "claimed": None, "swap": 0,
                          "ram": charge, "vram": 0, "threads": 0.0, "room": 0, "vram_room": 0})
@@ -928,9 +1036,14 @@ def compute(sample=True, gpu=False, mode=None):
     used = {"ram": sum(j["ram"] for j in counted) / GIB, "vram": sum(j["vram"] for j in counted) / GIB,
             "swap": sum(j["swap"] for j in counted) / GIB, "threads": sum(j["threads"] for j in counted)}
     walls = [j for j in counted if (j.get("record") or {}).get("wall")]
-    pool = {"residual_ram": residual_ram, "residual_swap": residual_swap, "live_scopes": live_scopes,
-            "swap_allowances": sum((j["record"].get("swap") or 0) for j in walls) + residual_swap,
-            "reserved": sum(j["ram"] for j in counted) + residual_ram}
+    # Four values from the one snapshot, read by status, the largest claim, the refusal, check and run alike: what
+    # jobs book, what ended jobs left (raw), its estimated disposable cache (credit) and what of it stays booked.
+    jobs_booked = sum(j["ram"] for j in counted)
+    pool = {"jobs_booked": jobs_booked, "residual_ram": residue["raw"], "credit": residue["credit"],
+            "booked_residue": residue["booked"], "no_credit": residue["why"], "problem": residue["problem"],
+            "residual_swap": residue["swap"], "live_scopes": live_scopes,
+            "swap_allowances": sum((j["record"].get("swap") or 0) for j in walls) + residue["swap"],
+            "reserved": jobs_booked + residue["booked"]}
     left = {k: LIMITS[k] - used[k] for k in LIMITS}
     if mode == "enforce":
         left["ram"] = LIMITS["ram"] - pool["reserved"] / GIB - SLACK_GB
@@ -954,6 +1067,9 @@ def compute(sample=True, gpu=False, mode=None):
         block.append("the free memory could not be read (no reading of /proc/meminfo): start no new job")
     elif avail < MEM_RESERVE_GB:
         stop.append(f"only {avail:.1f} GiB of RAM is available (reserve is {MEM_RESERVE_GB:.0f} GiB): {tell}.")
+    if pool["problem"]:
+        # Missing accounting is not zero: in enforce mode nothing starts until the pool can be read again.
+        (block if mode == "enforce" else warn).append(f"{pool['problem']} (read twice): start no new job until it can be read")
     for k, label in (("vram", "VRAM"), ("swap", "swap")):
         if used[k] > LIMITS[k] + 0.05:
             stop.append(f"jobs hold {used[k]:.1f} GB of {label}, over the {LIMITS[k]:.0f} GB budget: {tell}.")
@@ -1047,8 +1163,8 @@ def placement_of(job, runs):
 
 def refusal_reasons(st, a, gpu, effective=None, mode=None, count=1):
     """Why count jobs of a's size may not start now. measure: the booking of claims and what is really free, as in
-    v4.1.5. enforce: the walls of every starting and running job, what earlier jobs left in the pool and the slack
-    must fit the RAM budget; available memory less this job's wall and every running job's room up to its wall must
+    v4.1.5. enforce: the walls of every starting and running job, what earlier jobs left in the pool less its
+    estimated disposable file cache (the booked remainder) and the slack must fit the RAM budget; available memory less this job's wall and every running job's room up to its wall must
     leave the reserve; the swap allowances must fit; the GPU as before. A request that does not fit is refused with
     the sum, never squeezed into what is left (decision: a-wall-per-job)."""
     mode = mode or st.get("mode", "measure")
@@ -1065,10 +1181,12 @@ def refusal_reasons(st, a, gpu, effective=None, mode=None, count=1):
         reserved = pool["reserved"]
         if reserved + SLACK_GB * GIB + wall > LIMITS["ram"] * GIB + 1:
             why.append(f"the pool is full for this job: its wall is {gb_text(wall)} GB (claim {effective:g} GB and its buffer); "
-                       f"the walls and bookings of running jobs take {gb_text(reserved - pool['residual_ram'])} GB, earlier jobs "
-                       f"left {gb_text(pool['residual_ram'])} GB charged to the pool, and {SLACK_GB:g} GB is kept as slack "
-                       f"(provisional), against a budget of {LIMITS['ram']:g} GB, so a wall of "
-                       f"{gb_text(max(0, LIMITS['ram'] * GIB - SLACK_GB * GIB - reserved))} GB fits now")
+                       f"the walls and bookings of running jobs take {gb_text(pool['jobs_booked'])} GB, earlier jobs "
+                       f"left {gb_text(pool['residual_ram'])} GB charged to the pool, {left_words(pool)}, "
+                       f"and {SLACK_GB:g} GB is kept as slack (provisional), against a budget of {LIMITS['ram']:g} GB, so a "
+                       f"wall of {gb_text(max(0, LIMITS['ram'] * GIB - SLACK_GB * GIB - reserved))} GB fits now"
+                       + ("; what stays booked is freed only when the kernel lets go of it: this tool frees nothing"
+                          if pool["booked_residue"] >= GIB // 10 else ""))
         if avail is not None and avail * GIB - wall - pending["ram"] < MEM_RESERVE_GB * GIB - 1:
             why.append(f"its wall of {gb_text(wall)} GB does not fit what is free: {avail:.1f} GiB is available, running jobs "
                        f"may still grow into {gb_text(pending['ram'])} GiB up to their walls and bookings, and "
@@ -1101,6 +1219,16 @@ def refusal_reasons(st, a, gpu, effective=None, mode=None, count=1):
     return why
 
 
+def left_words(pool):
+    """What of the residue stays booked and why, in a few words, for the status and the refusal."""
+    if not pool["residual_ram"]:
+        return "none of it booked"
+    if pool["credit"]:
+        return (f"of which {gb_text(pool['credit'])} GB is estimated disposable file cache and not booked, "
+                f"and {gb_text(pool['booked_residue'])} GB stays booked")
+    return "all of it booked" + (f" (no cache credit: {pool['no_credit']})" if pool["no_credit"] else "")
+
+
 def largest_claim(st, count=1):
     """The largest RAM claim (GB, to a MiB) that count jobs could each take now, by every check; 0 when none fits."""
     probe = argparse.Namespace(ram=0.0, vram=0.0, threads=1)
@@ -1115,20 +1243,6 @@ def largest_claim(st, count=1):
         else:
             low = middle
     return low / 1024
-
-
-def try_reclaim(st):
-    """When only memory earlier jobs left charged to the pool stands in the way and no job runs in it: one bounded
-    reclaim of the idle pool alone, where the kernel offers it to this user. Never across live jobs."""
-    folder = pool_dir()
-    if st["pool"]["live_scopes"] or not st["pool"]["residual_ram"]:
-        return False
-    try:
-        with open(folder / "memory.reclaim", "w") as file:
-            file.write(str(st["pool"]["residual_ram"]))
-    except OSError:
-        pass                     # EAGAIN when not all could be reclaimed; what really fell is read again below
-    return True
 
 
 def test_seam(stage):
@@ -1182,10 +1296,7 @@ def admission(a, kind=None, publish=None):
             except OSError:
                 pass
         test_seam("check")
-        why = refusal_reasons(st, a, gpu, booking, mode)
-        if why and mode == "enforce" and try_reclaim(st):
-            st = compute(sample=False, gpu=gpu if a.vram > 0 else False, mode=mode)
-            why = refusal_reasons(st, a, gpu, booking, mode)
+        why = refusal_reasons(st, a, gpu, booking, mode)   # nothing is reclaimed: what stays booked waits for the kernel
         if not why and publish:
             test_seam("publish")
             publish(st, mode, booking)
@@ -1209,9 +1320,15 @@ def print_status(st, jobs_n=None):
         print(f"{label:8}{LIMITS[k]:>6.0f} GB{u[k]:>7.1f} GB{max(l[k], 0):>6.1f} GB")
     print(f"{'CPU':8}{LIMITS['threads']:>6} th{u['threads']:>7.1f} th{max(l['threads'], 0):>6.1f} th")
     if mode == "enforce":
-        print(f"RAM reserved: {gb_text(pool['reserved'] - pool['residual_ram'])} GB for jobs (walls of managed jobs), "
-              f"{gb_text(pool['residual_ram'])} GB left in the pool by earlier jobs, {SLACK_GB:g} GB slack (provisional); "
+        print(f"RAM reserved: {gb_text(pool['jobs_booked'])} GB for jobs (walls of managed jobs), "
+              f"{gb_text(pool['booked_residue'])} GB booked for what earlier jobs left, {SLACK_GB:g} GB slack (provisional); "
               f"swap allowances {pool['swap_allowances'] / MIB:.0f} MiB of {SWAP_POOL_GB:g} GiB")
+        if pool["problem"]:
+            print(f"left by earlier jobs: no reading ({pool['problem']})")
+        elif not pool["residual_ram"]:
+            print("left by earlier jobs: nothing charged to the pool")
+        else:
+            print(f"left by earlier jobs: {gb_text(pool['residual_ram'])} GB charged to the pool, {left_words(pool)}")
     avail = "no reading" if s["avail"] is None else f"{s['avail']:.1f} GiB"
     swap = "no reading" if s["swap_used"] is None else f"{s['swap_used']:.1f}/{s['swap_total']:.0f} GiB"
     print(f"system: MemAvailable {avail} (reserve {MEM_RESERVE_GB:.0f}), swap in use {swap}, "

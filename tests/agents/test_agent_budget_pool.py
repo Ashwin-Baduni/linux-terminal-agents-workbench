@@ -52,7 +52,7 @@ os.makedirs(scope, exist_ok=True)
 def put(folder, name, text):
     with open(os.path.join(folder, name), 'w') as file:
         file.write(text)
-for name, value in (('memory.current', '1048576'), ('memory.max', '1073741824' if mode == 'limit' else 'max'),
+for name, value in (('memory.current', '1048576'), ('memory.swap.current', '0'), ('memory.max', '1073741824' if mode == 'limit' else 'max'),
                     ('memory.high', 'max'), ('memory.swap.max', 'max'), ('memory.events', 'oom_kill 0\n'),
                     ('memory.events.local', 'oom_kill 0\n'), ('memory.stat', 'anon 4096\nfile 8192\n'),
                     ('memory.pressure', 'some avg10=0.00 avg60=0.00 avg300=0.00 total=12\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=3\n')):

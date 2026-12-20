@@ -72,3 +72,27 @@ Run `tests/run.py budget`. It covers:
 - the end line at each level, learning and its exclusions, a damaged history, the advice wording, the watcher's cost with walls on, and the relay readers of v4.1.1 and v4.1.3 in both modes.
 
 The real-systemd rehearsal of the release is recorded in `docs/verification.md`.
+
+## Update (2026-12-21, with v4.2.0): what ended jobs leave is booked less its estimated cache; the tool reclaims nothing
+
+**Provisional until the owner confirms.**
+
+On a night with two relays working, the status said a new job could claim 0 GB while the machine had 23 GiB available and no memory pressure. Ended jobs had left 6.0 GB charged to the pool, mostly clean file cache, and admission booked all of it. The tool's one remedy, a reclaim of the pool, ran only when no job was live, which two relays seldom allow. No refusal was on record.
+
+**The credit.** The estimated disposable file cache in what ended jobs left is no longer booked against the 20 GiB; everything else they left stays booked in full. With `R` the pool's charge outside its subgroups and each field the pool's `memory.stat` less its subgroups':
+
+`credit = max(0, min(inactive_file, file - shmem, R - anon - shmem - kernel) - file_mapped - file_dirty - file_writeback)`
+
+Shared memory, anonymous memory, all kernel memory (also its reclaimable part), and mapped, dirty and writeback file pages are never credited. No credit is given when a field is missing, a residual figure is negative, the listing failed, or the subgroups changed between the two listings of a reading (after one fresh reading). An ended scope that is still visible and a subgroup that is not a job scope stay booked in full. A pool whose own charge cannot be read refuses every start in enforce mode: missing accounting is not zero. Status, the largest claim, the refusal, `check` and `run` read one snapshot with four values: what jobs book, what ended jobs left, the credit, and what of it stays booked.
+
+It is an estimate. The counters cannot show which pages are unused, pinned or about to be read again. A rehearsal on the real kernel, in a scratch slice of its own, had one child write a 256 MiB file and exit while a second mapped it. The credit fell by exactly what the second child had mapped (64 MiB, then all 256), never covered a mapped page, and never fell back to no credit.
+
+**No reclaim by the tool.** The idle reclaim is removed: with the credit it could not be relied on to free booked capacity, since dropping credited cache lowers the charge and the credit together; it blocked under the shared lock; and "no live job" is true only at the instant it is read. A refusal for threads, GPU memory or STOP no longer drops the idle pool's cache either. Reclaim across live jobs stays rejected, because a page charged to an ended job can serve a live one. The trade-off: what stays booked (shared memory files, kernel memory, mapped pages of ended jobs) is not cleared by the tool, so a claim that needs the whole budget waits until the kernel lets go of it, and the refusal says so.
+
+**Unchanged:** every job's full wall, the slack, the swap checks, the pressure checks, the 4 GiB reserve against available memory, the GPU and thread checks, measure mode. The credit is never added to available memory.
+
+**Why provisional.** The 20 GiB changes in meaning: it no longer includes estimated disposable cache of ended jobs, so the jobs slice can show more than 20 GiB for a while, cache included. It was installed switched on because the worst case of anonymous memory the walls allow is the same with and without the credit, cache read by anything outside the pool was never counted, and one small release undoes it.
+
+**The way back:** a release that sets the credit to zero. There is no setting and no second code path, and measure mode is not offered as a switch for it.
+
+Enforced by `Credit`, `Readings` and the walls tests `test_the_staged_night_both_outcomes`, `test_an_unreadable_pool_charge_starts_nothing`, `test_a_reservation_whose_processes_cannot_be_read_is_kept` and `test_no_command_writes_to_memory_reclaim` in `tests/agents/test_agent_budget_walls.py`; failure rows R192 and R193.

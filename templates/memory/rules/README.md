@@ -5,7 +5,7 @@ The rules every agent follows on this machine, whatever folder it starts in. `..
 | Rule | In short |
 |---|---|
 | [memory-scopes](memory-scopes.md) | Global notes in `global/`, project notes in `projects/<name>/`, the structure only at the top level; an index line is a title and a short hook; read a note again before editing or relying on it |
-| [one-command-at-a-time](one-command-at-a-time.md) | One shell action per command; a delete alone, with a literal path you just listed |
+| [one-command-at-a-time](one-command-at-a-time.md) | One shell action per command, no loops or nested commands; a delete alone, with a literal path you just listed |
 | [heavy-and-long-jobs](heavy-and-long-jobs.md) | Heavy jobs through `agent-budget run`, by hand where it is not installed; long jobs watched with check-ins, never killed by a timer |
 | [plan-before-bigger-work](plan-before-bigger-work.md) | A plan scaled to the cost that predicts: expected results, what can go wrong and the turn for it, cheapest test first, when to stop and ask |
 | [choosing-between-options](choosing-between-options.md) | Within the task, a technical choice is settled by the records, a cheap test or a partner's advice, with the reasons written down; input only the person can give is asked for, and required approval is waited for |

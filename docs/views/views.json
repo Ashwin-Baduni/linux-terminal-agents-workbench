@@ -4,9 +4,9 @@
  "html": "docs/views/index.html",
  "seconds": {
   "texts": 0.5,
-  "tmux": 15.9,
-  "dialogs": 44.4,
-  "total": 62.5
+  "tmux": 15.8,
+  "dialogs": 43.9,
+  "total": 61.8
  },
  "slides": [
   {
@@ -1353,7 +1353,7 @@
    "payload/agents/lib/wb_relay/models.py": "f6e0f9760d3c7e85",
    "payload/agents/lib/wb_relay/panes.py": "4481c05853d443c8",
    "payload/agents/lib/wb_relay/pickers.py": "a00ec0c23e89f054",
-   "payload/agents/lib/wb_relay/release.py": "82206d90dfce928b",
+   "payload/agents/lib/wb_relay/release.py": "0535d73c8858adf6",
    "payload/agents/lib/wb_relay/selection.py": "78e4671e544b639c",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
    "payload/agents/lib/wb_relay/shutdown.py": "e79081cd0d1c4bfb",
@@ -1416,7 +1416,7 @@
    "docs/views/arch/steps.json": "5e1cfa88702d3693"
   },
   "tabs": {
-   "payload/agents/bin/agent-budget": "1a6a6cec9e566542",
+   "payload/agents/bin/agent-budget": "2356ffa026dbe9f7",
    "payload/agents/systemd/agentjobs.slice": "2e3f8bbf37803df3"
   },
   "clipboard": {
@@ -1426,10 +1426,10 @@
   "memory": {
    "templates/memory/AGENTS-reference.md": "ddce678e8e924b4d",
    "templates/memory/CLAUDE.md": "1eebd0846962d3f6",
-   "templates/memory/MEMORY.md": "82e84c62b3a2f93f",
+   "templates/memory/MEMORY.md": "635181a90fb8324f",
    "templates/memory/README.md": "78c314f42379a803",
    "templates/memory/global/README.md": "aacb7b1f33de26c9",
-   "templates/memory/managed-block.md": "23d7b161f6cee10a",
+   "templates/memory/managed-block.md": "59a1046eb5538980",
    "templates/memory/projects/README.md": "5f3df4d78764183a",
    "templates/memory/relay-controls/legacy/pair/coder/1-brief.md": "508c63eda26b92cc",
    "templates/memory/relay-controls/legacy/pair/orchestrator/1-brief.md": "ffaabdbc6ee4c0c5",
@@ -1492,7 +1492,7 @@
    "templates/memory/relay-controls/v4/three/researcher/3-examples.md": "de2611a53284c7d9",
    "templates/memory/relay-controls/v4/three/researcher/4-when-the-relay-writes-to-you.md": "a3aadfa4845ddcd8",
    "templates/memory/repo-visibility.md": "13e919d546af826d",
-   "templates/memory/rules/README.md": "40d3c54b77f1837c",
+   "templates/memory/rules/README.md": "bdd2af3bab5972e4",
    "templates/memory/rules/choosing-between-options.md": "8c53ac5e3c862bd8",
    "templates/memory/rules/debate-big-decisions.md": "5ea05afff05ea951",
    "templates/memory/rules/heavy-and-long-jobs.md": "8ae0132ed7f36b6e",
@@ -1500,7 +1500,7 @@
    "templates/memory/rules/live-tests-smallest-models.md": "df9076b6ed7d0f48",
    "templates/memory/rules/memory-scopes.md": "35a2a372bc44a6c1",
    "templates/memory/rules/menu-and-dialog-design.md": "c68a74fc6d898802",
-   "templates/memory/rules/one-command-at-a-time.md": "8509499d517d7a5b",
+   "templates/memory/rules/one-command-at-a-time.md": "806100dc5f78dbbc",
    "templates/memory/rules/plan-before-bigger-work.md": "3c5a5e13c0e14ee1",
    "templates/memory/rules/private-by-default.md": "9250c01586f6aadd",
    "templates/memory/rules/project-files-stay-in-project.md": "03339b4d93eff0ae",
@@ -4718,7 +4718,7 @@
     "labels": [
      "━━ watch ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     ],
-    "words": "012d2f38bf699e78",
+    "words": "3aeb5fc4d0790546",
     "colours": [
      "#000000",
      "#1c1c1c",
@@ -5194,7 +5194,7 @@
     "rules/visible-agents.md",
     "rules/workbench-development.md"
    ],
-   "about": "c13b0068d1bc1013",
+   "about": "7de154926e28390c",
    "links": {
     ".claude/CLAUDE.md": "imports @~/ai-memory/MEMORY.md",
     ".codex/AGENTS.md": "a link to ~/ai-memory/MEMORY.md"
@@ -5344,6 +5344,6 @@
    ]
   }
  },
- "bytes": 996125,
- "html_sha256": "a8bdba2cdde1f6b53232b0b4b7c9592d3c6b15abc151b4aba5b47c1174157ee6"
+ "bytes": 995989,
+ "html_sha256": "096e9f0a177108cd90b81f2e50ec011f287dc03ca46bd68c59ed85b2f73090bb"
 }

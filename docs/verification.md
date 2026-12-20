@@ -1,5 +1,47 @@
 # Verification record
 
+## Offline run, rehearsal and install — 2026-12-21, "Official release v4.2.0"
+
+What ended jobs left in the pool is booked less its estimated disposable file cache, and the tool reclaims nothing (decision: a-wall-per-job, an update, provisional). No relay rule, word or route changed, so no small Haiku trials were due.
+
+**The new tests, first on this checkout, then on v4.1.9:** 20 new tests in `tests/agents/test_agent_budget_walls.py`, all passed here. On a worktree of v4.1.9 all 20 failed: 16 errors (the credit and the snapshot do not exist there) and 4 failures.
+- *The credit, in exact bytes* (6 tests): clean inactive cache is credited in full; mapped, dirty and writeback pages are each taken off; shared memory is never credited, and anonymous and kernel memory stay booked; the reviewer's case of 100 MiB gives a credit of 40 MiB, not 50; a missing reading gives none. The night's figures: of 6 GiB left, 5,664,518,144 bytes are credited and 777,932,800 stay booked.
+- *The snapshot on a staged tree* (7 tests): a steady pool; an ended but visible scope and another subgroup stay booked; a listing that fails is never "no job"; a child that goes between the two listings gets one fresh reading, and a second change gives no credit; the fresh reading reuses no figure; an unreadable pool charge is said, never zero; a missing field or an unreadable live scope gives no credit.
+- *The staged night, both outcomes:* with an orphan's wall of 12.5 GiB and 6 GiB left, a claim of 4 GiB is admitted and a claim of 6 GiB refused, with "of which 5.3 GB is estimated disposable file cache and not booked, and 0.7 GB stays booked" and "this tool frees nothing". The 4 GiB kept free still refuses on its own, and a learned size is applied before the sums.
+- *Nothing writes to `memory.reclaim`:* refusals for the pool, threads, GPU memory and STOP, the status, an admitted start, and a booked job whose scope is empty.
+
+**The rehearsal on the real kernel,** through `agent-budget run` with a claim of 1.5 GB, in a disposable slice with children walled at 512 MiB and no swap. One job read a 256 MiB file and ended; a second mapped it.
+- At the start, 263 MiB was charged to the slice and 256 MiB of it was credited.
+- With 64 MiB of the file mapped, the credit fell by exactly 64, to 192 MiB. With the whole file mapped, it fell to 0.
+- The credit never covered a mapped page. No phase fell back to no credit, and there were no refaults, no limit events and no new major faults.
+- The verdict was as the estimate said. The slice was stopped and the file deleted.
+
+**The wide selection, once** (`tests/run.py --changed=b5b5fcd --wide`, through `agent-budget run` with a claim of 2 GB, with no display): 22 suites, none missing and none left out; not interrupted; the final cleanup found no safety problem. The report carries the label proof from v4.1.9 to v4.2.0.
+- **Totals:** 85 suite scripts: 81 passed, 1 was skipped and 3 failed. 2,160 tests passed, 19 failed, 13 known relay faults failed as expected, and 5 were skipped: two network checks that need `WORKBENCH_ONLINE=1`, the live menu branch not in use, OpenCode itself, and `agent-budget` while other jobs ran.
+- **The failures:**
+  - 15 in the memory starter's privacy check: the four memory texts that quote the one-command rule had changed since their reviewed digests. The texts were read again and their entries updated.
+  - 1 in the pool suite, a fault of this release: with no reading of the free memory, the status stopped with an error, because the new check of the pool's accounting had taken the place of the check that compares what is free with the reserve. Both checks now stand on their own.
+  - 3 in the wall tests: the staged pool counted the run's own other suites as unclaimed jobs, about 2 GB. All wall tests now ignore unclaimed processes through a scratch ignore list; none of them tests that detection.
+- **Run again by name** (`memory budget views`): 8 suite scripts; 269 tests passed, and 1 failed: the deck's record of its inputs still named the earlier `agent-budget`. The deck was rebuilt, and `views` then passed 60 of 60. `test_agent_budget.py` skipped again, since the rerun is itself a job. With the records written, `repo standards installer` passed: 11 suite scripts, 311 tests, 1 network check skipped.
+
+**Checks:** `tools/ci/checks.py` passed. The colour and clock checks found nothing in 555 files. The deck is 995,989 bytes, 48 slides. `scripts/check-public.py --history` with the private patterns found only the 3 known problems of the old merge commit `3b113f3`.
+
+**The install:** Before it, `./install.sh --check` listed 87 changes:
+- a new library generation `gen-d07837a2fbd26071` (76 files, 1 of them changed: the release label), with `lib/current` switching to it from `gen-72681b504df5ee1f`;
+- `agent-budget`;
+- the rule file and the rules index in the shared memory, and the rules block of its `MEMORY.md`;
+- 6 folders.
+
+It named `gen-29f819851d9ab73c` as held by the two running relays and said the installation goes ahead, because it changes only the new generation and the default for new relays. Nothing was forced. After `--install`, `--check` found everything in place.
+
+**On the real machine, right after the install,** `agent-budget status` read:
+- ended jobs left 3.7 GB charged to the pool;
+- 2.8 GB of it is estimated disposable file cache and not booked;
+- 0.9 GB stays booked;
+- no job was running, and one job may claim up to 14.3 GB of RAM (its wall 17.8 GB).
+
+**Not built:** a way to end a job at its wall without the desktop's own "Device memory is nearly full" message.
+
 ## Offline and live run and install for the batch — 2026-12-21, "Official release v4.1.9"
 
 A small release tests little, and a planned chain of releases is tested once (decision: a-small-release-tests-little). This entry records the batch of v4.1.8 (the relay does not type over the person's draft) and v4.1.9: one live gate, one wide run, one install and one push for both.

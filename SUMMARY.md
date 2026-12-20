@@ -45,21 +45,22 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest run, on 2026-12-21, tested the batch of v4.1.8 and v4.1.9 once. v4.1.8 makes the relay paste only into an empty input box and press Enter only on exactly its paste; v4.1.9 makes a small release test little. The run was the wide selection under the test-safety environment, which gives no route to the real screen, tmux, power-off or home, with suites inheriting only an allowlisted environment. Results:
-- 2,220 tests passed in 88 suite scripts, checked against the table of registered scripts, with no safety problem. Three tests failed:
-  - a paste label wrapped in a narrow pane was held by the new guard; fixed, and the 12 suites it reaches passed when run again (1,156 tests);
-  - an offline test still expected the second Enter that v4.1.8 removed; it now expects none;
-  - the budget wall test read another relay's live job; the batch does not touch `agent-budget`.
+The latest run, on 2026-12-21, tested v4.2.0. It stops cache that ended jobs left from refusing new jobs: that cache, estimated, is no longer booked, and `agent-budget` frees nothing itself. The run was the wide selection under the test-safety environment, which gives no route to the real screen, tmux, power-off or home, with suites inheriting only an allowlisted environment. Results:
+- 2,160 tests passed in 85 suite scripts, with no safety problem. 19 tests failed, in three scripts:
+  - 15 in the memory starter's privacy check, because the rule texts had changed since they were reviewed;
+  - 1 a fault of this release, when the free memory cannot be read;
+  - 3 wall tests that counted the run's own other suites as jobs.
+
+  Each was fixed, and the suites run again by name passed: `memory` and `budget`, then `views` after the deck was rebuilt.
 - 13 known relay faults failed as expected (the conformance suite records them in advance).
-- Sealed small Haiku trials of the pair, the three and the four passed on the released candidate, with every paste entered and none held.
-- On the candidate before it, the four failed three verdicts on the small model's choices while every delivery was typed; it was accepted on that evidence.
+- The new tests fail on v4.1.9, and one rehearsal on the real kernel showed the estimate falling by exactly what a job mapped.
 - `tools/ci/checks.py`, the colour and clock checks and the publication scan passed.
 
-The run before it (v4.1.7) passed 2,182 tests in 86 suite scripts.
+The batch before it (v4.1.8 and v4.1.9) passed 2,220 tests in 88 suite scripts, and sealed small Haiku trials of the pair, the three and the four passed. The run before that (v4.1.7) passed 2,182 tests in 86 suite scripts.
 
 The batch before it (v4.0.8 to v4.1.1) passed 2,052 tests in one wide run, and its trials and the sealed mode's proving run passed.
 
-The skips that count against release mode are two network checks that need `WORKBENCH_ONLINE=1` (the official CLI installers and the OpenCode proxy), and `agent-budget` when other jobs run (it ran in full in this batch). The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
+The skips that count against release mode are two network checks that need `WORKBENCH_ONLINE=1` (the official CLI installers and the OpenCode proxy), and `agent-budget` when other jobs run (in v4.2.0's runs it was skipped, since each run is itself a job). The real VM rehearsal of 2026-10-11 passed installation, repeat installation, desktop menus, clipboard, memory rename/relink and snapshots, Park/restore (since removed), rollback and reinstall. See [the verification record](docs/verification.md) for counts, versions and scope.
 
 Sign-ins and a pair of authenticated agents still need your accounts. Hardware-specific display and voice behavior were not tested in the VM. Only Ubuntu 26.04, GNOME 50, Wayland and amd64 are currently accepted for a real install.
 
@@ -68,6 +69,9 @@ Sign-ins and a pair of authenticated agents still need your accounts. Hardware-s
 ## Known and left open
 
 These are known and not fixed yet:
+
+- When a job is ended at its memory wall, the desktop shows its own "Device memory is nearly full" message. The tool cannot prevent that without weakening the wall, so the message stays.
+- The cache credit of v4.2.0 is an estimate, provisional until the owner confirms it. What stays booked is freed only when the kernel lets go of it; the tool frees nothing ([a-wall-per-job](docs/decisions/a-wall-per-job.md)).
 
 - A relay keeps its release (v4.1.1) for library changes only. The update to v4.1.1 itself, a legacy relay, a relay started before v4.1.1, and a release that changes an entry program, the hook settings or what relays share still need running relays ended. Not built: a check at the moment of writing that a pane still holds its agent, a shared lock between a start and an install, a check of the whole generation at a relay's start and reopen, the palette and plugins inside the generation, a notice that a newer release exists, a second look under that lock right before power-off, tests across three releases, and frozen reference copies for a relay with an OpenCode member.
 

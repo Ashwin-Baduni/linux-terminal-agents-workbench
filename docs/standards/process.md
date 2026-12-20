@@ -60,7 +60,7 @@ One commit holds all of it. Review checks it with this list.
 ## Commits and releases
 
 - Commits go to `main` once checks pass; this repository has one maintainer, so it needs no review branch.
-- A pushed commit is named **`Official release vX.Y.Z`**. Take the last release from `git log` and add one to the last number. A bigger jump (v2.1.0, v3) is made only on the owner's word.
+- A pushed commit is named **`Official release vX.Y.Z`**. Take the last release from `git log` and add one to the last number. The last number stops at 9: after it, the middle number goes up and the last starts again at 0, so v4.1.9 is followed by v4.2.0. A bigger jump (v3) is made only on the owner's word.
 - The commit body lists what changed by part, and for relay changes `Shapes: both` or `Shapes: four only (decision: <slug>)` and `Relay-compatible: yes|no`.
 - No `Co-Authored-By`, no "Generated with" line, no other attribution. The author is the repository's GitHub no-reply identity.
 - Each release adds an entry to `.agent_log.md`, refreshes `SUMMARY.md`, and puts the real counts from the test log at the top of `docs/verification.md`.
@@ -87,7 +87,7 @@ The repository is public. Private notes, private scan patterns, plans with priva
 
 ## Working on a shared machine
 
-- Run one shell action per command. Give a delete its own command, with a literal path you have just listed.
+- Run one shell action per command, with no loops or nested commands, also when it only reads. Give a delete its own command, with a literal path you have just listed.
 - Open no window on the real display that nobody asked for (S16 in [AGENTS.md](../../AGENTS.md)): run tests, scripted runs, menus, dialogs and relay pickers with `DISPLAY` unset and `WAYLAND_DISPLAY` pointing at a name with no socket, or on a virtual display you started. Opening a finished result for the person who asked to see it (`xdg-open` on a page, picture or document) is allowed and expected. Run no tmux command against the socket `workspace`, which holds the person's live sessions; trials use a socket of their own.
 - Write times from `date`, never from memory or estimate. Where the time is already past, write "about" and its source.
 - Background work gets a check-in and a way to wake you on failure, not a timer that kills it.

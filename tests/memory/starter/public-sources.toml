@@ -23,7 +23,7 @@ sha256 = "1eebd0846962d3f6cd07097d2c3fb95cd275b3210e9d8a21aaa3fd6bba642966"
 [[source]]
 path = "templates/memory/MEMORY.md"
 origin = "written"
-sha256 = "82e84c62b3a2f93f7d969754918abfb871658553670677d57cc432533acd0f6b"
+sha256 = "635181a90fb8324f5a05cb7740447d3a6d8d419ec9c3eb067e538a408403db7b"
 
 [[source]]
 path = "templates/memory/README.md"
@@ -38,7 +38,7 @@ sha256 = "aacb7b1f33de26c99e1170102d2ec68dbdc6293cd14543406565a86e6927c9e9"
 [[source]]
 path = "templates/memory/managed-block.md"
 origin = "written"
-sha256 = "23d7b161f6cee10aced7095374b282ba2343522b5737058c6ddf4c519f7e5feb"
+sha256 = "59a1046eb55389805e597a28c7dc738dda58b6745903c5e16822df7d02441633"
 
 [[source]]
 path = "templates/memory/projects/README.md"
@@ -353,7 +353,7 @@ sha256 = "13e919d546af826d90bb03e8a4fdc4392ad09f3f6791beaeb53458223b575db0"
 [[source]]
 path = "templates/memory/rules/README.md"
 origin = "written"
-sha256 = "40d3c54b77f1837c5f48893df35e4e4cf19d4dac8259f018b18ece32e4bf68d9"
+sha256 = "bdd2af3bab5972e4dc9a310835e880821689b9a1f43ce4e37897f5088854e75b"
 
 [[source]]
 path = "templates/memory/rules/choosing-between-options.md"
@@ -393,7 +393,7 @@ sha256 = "c68a74fc6d8988027f99ca6604e3adbb6e87921e7854ccf0ca44807a5f12ebee"
 [[source]]
 path = "templates/memory/rules/one-command-at-a-time.md"
 origin = "written"
-sha256 = "8509499d517d7a5bbc109e70e052cc1b7755f4ba91577d4c51be4132f8dddea8"
+sha256 = "806100dc5f78dbbc8e53ddd1cc2c673e191a235e66a75f6513cd6774e56d8961"
 
 [[source]]
 path = "templates/memory/rules/plan-before-bigger-work.md"

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import select
+import shutil
 import signal
 import stat
 import subprocess
@@ -15,6 +16,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -23,6 +25,8 @@ import test_agent_budget_pool as pool_fakes  # noqa: E402
 GIB = 1024 ** 3
 MIB = 1024 ** 2
 TOOL = pool_fakes.TOOL
+CALM_PSI_HIGH = ('some avg10=50.00 avg60=0.00 avg300=0.00 total=0\n'
+                 'full avg10=20.00 avg60=0.00 avg300=0.00 total=0\n')   # pressure past STOP
 
 # A job that finds its own stand-in scope (the fake lists the job's pid in it) and writes a counter file there.
 FIND_SCOPE = ('import glob, os, sys, time\nroot = os.environ["AGENT_BUDGET_CGROUP_ROOT"]\n'
@@ -110,11 +114,12 @@ class Sums(unittest.TestCase):
     def setUpClass(cls):
         cls.tool = pool_fakes.load_tool()
 
-    def st(self, avail=60, reserved=0, residual=0, swap=0, pending=0):
+    def st(self, avail=60, reserved=0, residual=0, swap=0, pending=0, credit=0):
         return {'stop': [], 'block': [], 'mode': 'enforce', 'left': {'ram': 20, 'vram': 20, 'swap': 20, 'threads': 14},
                 'pending': {'ram': pending * GIB, 'vram': 0}, 'sys': {'avail': avail, 'gpu': None},
-                'pool': {'reserved': (reserved + residual) * GIB, 'residual_ram': residual * GIB, 'swap_allowances': swap * GIB,
-                         'live_scopes': set()}}
+                'pool': {'reserved': (reserved + residual - credit) * GIB, 'jobs_booked': reserved * GIB,
+                         'residual_ram': residual * GIB, 'credit': credit * GIB, 'booked_residue': (residual - credit) * GIB,
+                         'no_credit': '', 'problem': '', 'swap_allowances': swap * GIB, 'live_scopes': set()}}
 
     def ask(self, ram):
         return types.SimpleNamespace(ram=ram, vram=0.0, threads=1)
@@ -152,12 +157,182 @@ class Sums(unittest.TestCase):
         self.assertEqual(self.tool.refusal_reasons(st, self.ask(8), None), [])   # no wall in measure
 
 
+# The night of the fault, as read from the jobs slice (decision: a-wall-per-job, update of v4.2.0): what two ended jobs
+# left in the pool outside its live scopes. anon, kernel and mapped are stand-ins of the order measured that night.
+NIGHT_RESIDUE = 6 * GIB
+NIGHT = {'anon': 50 * MIB, 'file': 6_243_303_424, 'kernel': 100 * MIB, 'shmem': 21_868_544,
+         'inactive_file': 5_815_517_184, 'file_mapped': 144 * MIB, 'file_dirty': 4096, 'file_writeback': 0}
+NIGHT_CREDIT = 5_815_517_184 - 144 * MIB - 4096          # inactive file is the smallest cap; less mapped and dirty
+
+
+def stat_text(fields):
+    return ''.join(f'{name} {value}\n' for name, value in fields.items())
+
+
+def group(folder, current, fields, swap=0, procs=None):
+    """A stand-in control group: its charge, swap, memory.stat and (a job scope) its processes."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'memory.current').write_text(f'{current}\n')
+    (folder / 'memory.swap.current').write_text(f'{swap}\n')
+    (folder / 'memory.stat').write_text(stat_text(fields))
+    if procs is not None:
+        (folder / 'cgroup.procs').write_text(''.join(f'{p}\n' for p in procs))
+    return folder
+
+
+def plus(*parts):
+    return {name: sum(part.get(name, 0) for part in parts) for name in NIGHT}
+
+
+class Credit(unittest.TestCase):
+    """The cache credit with exact bytes: only clean inactive file pages that ended jobs left are not booked."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tool = pool_fakes.load_tool()
+
+    def credit(self, residue, **mib):
+        fields = {name: mib.get(name, 0) * MIB for name in NIGHT}
+        return self.tool.credit_of(residue * MIB, fields)
+
+    def test_clean_cache_only_gives_full_credit(self):
+        self.assertEqual(self.credit(500, file=500, inactive_file=500), (500 * MIB, ''))
+
+    def test_mapped_dirty_and_writeback_are_each_taken_off(self):
+        for name in ('file_mapped', 'file_dirty', 'file_writeback'):
+            with self.subTest(name):
+                self.assertEqual(self.credit(500, file=500, inactive_file=500, **{name: 30}), (470 * MIB, ''))
+        self.assertEqual(self.credit(500, file=500, inactive_file=500, file_mapped=30, file_dirty=20, file_writeback=10),
+                         (440 * MIB, ''))
+
+    def test_shared_memory_is_never_credited_and_anon_and_kernel_stay_booked(self):
+        self.assertEqual(self.credit(500, file=500, shmem=200, inactive_file=500), (300 * MIB, ''))
+        self.assertEqual(self.credit(500, anon=100, kernel=50, file=350, inactive_file=350), (350 * MIB, ''))
+        self.assertEqual(self.credit(400, anon=100, kernel=50, file=350, inactive_file=350), (250 * MIB, ''))
+
+    def test_the_reviewers_case(self):
+        # 100 MiB charged, 40 anon, 70 file, 70 inactive file, 20 mapped: 40, not 50 (the cap comes before the cuts)
+        self.assertEqual(self.credit(100, anon=40, file=70, inactive_file=70, file_mapped=20), (40 * MIB, ''))
+
+    def test_no_credit_without_every_reading(self):
+        self.assertEqual(self.credit(100, anon=150, file=10, inactive_file=10), (0, ''))          # a negative cap
+        fields = {name: 0 for name in NIGHT}
+        del fields['file_writeback']
+        self.assertEqual(self.tool.credit_of(GIB, fields), (0, 'a reading was missing'))
+        self.assertEqual(self.tool.credit_of(None, {name: 0 for name in NIGHT}), (0, 'a reading was missing'))
+        self.assertEqual(self.credit(100, file=-1, inactive_file=50), (0, 'the readings did not add up'))
+        self.assertEqual(self.credit(-1, file=50, inactive_file=50), (0, 'the readings did not add up'))
+
+    def test_the_nights_figures(self):
+        credit, why = self.tool.credit_of(NIGHT_RESIDUE, NIGHT)
+        self.assertEqual((credit, why), (NIGHT_CREDIT, ''))
+        self.assertLess(NIGHT_RESIDUE - credit, GIB)                       # what stays booked: under 1 GiB
+        self.assertEqual(NIGHT_RESIDUE - credit, 777_932_800)
+
+
+class Readings(unittest.TestCase):
+    """One snapshot of a staged pool: what is credited, what stays booked, and every reading that fails."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tool = pool_fakes.load_tool()
+
+    def setUp(self):
+        self.pool = Path(tempfile.mkdtemp(prefix='agent-budget-readings-'))
+        self.addCleanup(shutil.rmtree, self.pool, True)
+        self.addCleanup(os.chmod, self.pool, 0o700)          # runs first: a test may take the listing away
+        self.job = {name: 0 for name in NIGHT} | {'anon': 2 * GIB, 'file': 10 * MIB, 'inactive_file': 5 * MIB}
+        self.job_charge = 2 * GIB + 10 * MIB
+        group(self.pool / 'agentjob-live.scope', self.job_charge, self.job, procs=[os.getpid()])
+        self.write_pool()
+
+    def write_pool(self, *extra, extra_charge=0):
+        group(self.pool, self.job_charge + NIGHT_RESIDUE + extra_charge, plus(self.job, NIGHT, *extra))
+
+    def test_a_steady_pool_credits_the_cache_ended_jobs_left(self):
+        r = self.tool.pool_snapshot(self.pool)
+        self.assertEqual((r['raw'], r['credit'], r['booked'], r['why'], r['live']),
+                         (NIGHT_RESIDUE, NIGHT_CREDIT, NIGHT_RESIDUE - NIGHT_CREDIT, '', {'agentjob-live.scope'}))
+
+    def test_an_ended_but_visible_scope_and_another_subgroup_stay_booked(self):
+        cache = {name: 0 for name in NIGHT} | {'file': GIB, 'inactive_file': GIB}
+        group(self.pool / 'agentjob-ended.scope', GIB, cache, procs=[])
+        group(self.pool / 'something-else', GIB, cache)
+        self.write_pool(cache, cache, extra_charge=2 * GIB)
+        r = self.tool.pool_snapshot(self.pool)
+        self.assertEqual((r['raw'], r['credit'], r['live']), (NIGHT_RESIDUE + 2 * GIB, NIGHT_CREDIT, {'agentjob-live.scope'}))
+        self.assertEqual(r['booked'], NIGHT_RESIDUE - NIGHT_CREDIT + 2 * GIB)
+
+    def test_a_failed_listing_is_never_no_job(self):
+        os.chmod(self.pool, 0o100)                       # its files can be read by name, the folder not listed
+        r = self.tool.pool_snapshot(self.pool)
+        self.assertEqual((r['raw'], r['credit'], r['why']), (self.job_charge + NIGHT_RESIDUE, 0, 'the jobs could not be listed'))
+
+    def test_a_child_that_goes_between_the_listings(self):
+        real, calls = self.tool.list_children, []
+
+        def listing(folder, gone_from=(2,)):
+            calls.append(1)
+            if len(calls) in gone_from:
+                return {'agentjob-live.scope': 1}        # the second listing misses a child the first saw
+            return real(folder)
+
+        with mock.patch.object(self.tool, 'list_children', side_effect=listing):
+            r = self.tool.pool_snapshot(self.pool)       # one fresh reading, then the credit
+        self.assertEqual((len(calls), r['credit'], r['why']), (4, NIGHT_CREDIT, ''))
+        calls.clear()
+        with mock.patch.object(self.tool, 'list_children', side_effect=lambda f: listing(f, (2, 4))):
+            r = self.tool.pool_snapshot(self.pool)       # still unstable: no credit, all of it booked
+        self.assertEqual((len(calls), r['credit'], r['why'], r['raw']),
+                         (4, 0, 'the jobs changed during the reading', NIGHT_RESIDUE))
+
+    def test_the_fresh_reading_never_reuses_a_figure_of_the_first(self):
+        real, calls = self.tool.list_children, []
+
+        def listing(folder):
+            calls.append(1)
+            if len(calls) == 2:
+                self.write_pool(extra_charge=GIB)        # the pool's charge moves while the children changed
+                return {}
+            return real(folder)
+
+        with mock.patch.object(self.tool, 'list_children', side_effect=listing):
+            r = self.tool.pool_snapshot(self.pool)
+        self.assertEqual(r['raw'], NIGHT_RESIDUE + GIB)  # the second attempt's own figures
+
+    def test_an_unreadable_pool_charge_is_said_never_zero(self):
+        (self.pool / 'memory.current').unlink()
+        r = self.tool.pool_snapshot(self.pool)
+        self.assertEqual(r['problem'], "the pool's memory accounting could not be read")
+        self.assertEqual(r['live'], {'agentjob-live.scope'})
+        self.assertEqual(self.tool.residue_of({'current': 5, 'swap': None, 'stat': {}}, {}, True, True)['problem'],
+                         "the pool's memory accounting could not be read")
+
+    def test_a_missing_field_or_a_live_scope_that_cannot_be_read_gives_no_credit(self):
+        stat = self.pool / 'memory.stat'
+        stat.write_text(stat.read_text().replace('file_writeback', 'something_else'))
+        self.assertEqual(self.tool.pool_snapshot(self.pool)['why'], 'a reading was missing')
+        self.write_pool()
+        (self.pool / 'agentjob-live.scope' / 'memory.current').unlink()
+        r = self.tool.pool_snapshot(self.pool)            # its charge cannot be taken out, so it stays in the residue
+        self.assertEqual((r['raw'], r['credit'], r['why']), (self.job_charge + NIGHT_RESIDUE, 0, 'a reading was missing'))
+
+
 class Walls(pool_fakes.Pool):
     MODE = 'enforce'
     # Pool's own tests run in its file, in measure mode; only its fixtures are used here.
     for _name in [n for n in dir(pool_fakes.Pool) if n.startswith('test_')]:
         locals()[_name] = None
     del _name
+
+    def setUp(self):
+        super().setUp()
+        # These tests assert bookings, walls and refusals, never the detection of unclaimed processes: every unclaimed
+        # process on the machine (the other suites of a wide run, another relay's job) is ignored through a scratch
+        # ignore list, never the host's, so the sums are the staged ones alone.
+        everything = self.work / 'ignore-everything'
+        everything.write_text('.\n')
+        self.env['AGENT_BUDGET_IGNORE'] = str(everything)
 
     def ledger(self):
         folder = self.work / 'state' / 'agent-budget-reservations'
@@ -296,7 +471,7 @@ class Walls(pool_fakes.Pool):
         self.assertEqual(self.tool('claim', '--pid', str(proc.pid), '--ram', '0', '--threads', '0').returncode, 1)
         self.claims()[0].unlink()                                     # even a claim file removed by hand
         self.assertEqual(self.tool('prune').returncode, 0)
-        status = self.tool('status', '--quick').stdout
+        status = self.tool('status', '--quick').stdout                  # unclaimed processes are ignored (setUp)
         self.assertIn('asked RAM 3, booked 3, wall 3.8 GB', status)
         self.assertIn('(protected: its own wall)', status)
         self.assertIn('RAM reserved: 3.8 GB for jobs', status)
@@ -316,6 +491,7 @@ class Walls(pool_fakes.Pool):
         for name in ('memory.max', 'memory.high', 'memory.swap.max'):
             (root / name).write_text('max\n')
         (root / 'memory.current').write_text(str(GIB))
+        (root / 'memory.swap.current').write_text('0')
         (scope / 'memory.current').write_text(str(GIB))
         (scope / 'cgroup.procs').write_text(f'{worker.pid}\n')
         folder = self.work / 'state' / 'agent-budget-reservations'
@@ -363,6 +539,106 @@ class Walls(pool_fakes.Pool):
         _, err = result.communicate(timeout=30)
         self.assertEqual(result.returncode, 128 + signal.SIGINT, err)
         self.assertEqual((self.markers(), self.claims(), self.ledger()), (0, [], []))
+
+    # --- what ended jobs left (decision: a-wall-per-job, update of v4.2.0) -------------------------------------------------
+    def pool_root(self):
+        return self.work / 'cgroup' / f'user.slice/user-{pool_fakes.UID}.slice/user@{pool_fakes.UID}.service/{pool_fakes.SLICE}'
+
+    def stage_night(self):
+        """The night: a 10 GB job whose wrapper is gone (wall 12.5 GiB) still running, and 6.0 GiB that ended jobs
+        left in the pool, of which about 0.7 stays booked."""
+        worker = subprocess.Popen(['sleep', '60'])
+        self.addCleanup(worker.wait)
+        self.addCleanup(worker.kill)
+        gone = subprocess.Popen(['true'])
+        gone.wait()
+        root = self.pool_root()
+        job = {name: 0 for name in NIGHT} | {'anon': 2 * GIB, 'file': 10 * MIB}
+        group(root / 'agentjob-night.scope', 2 * GIB + 10 * MIB, job, procs=[worker.pid])
+        group(root, 2 * GIB + 10 * MIB + NIGHT_RESIDUE, plus(job, NIGHT))
+        for name in ('memory.max', 'memory.high', 'memory.swap.max'):
+            (root / name).write_text('max\n')
+        folder = self.work / 'state' / 'agent-budget-reservations'
+        folder.mkdir(parents=True)
+        (folder / 'agentjob-night.scope.json').write_text(json.dumps(
+            {'unit': 'agentjob-night.scope', 'pid': gone.pid, 'start': 1, 'mode': 'enforce', 'requested_gb': 10,
+             'effective_gb': 10, 'wall': 12800 * MIB, 'swap': 1024 * MIB}))
+        return self.settings(ram=20, slack=1.25)
+
+    def test_the_staged_night_both_outcomes(self):
+        env = self.stage_night()
+        admitted = self.tool('check', '--ram', '4', '--threads', '1', env=env)       # 12.5 + 0.7 + 1.25 + 5 fits 20
+        self.assertEqual(admitted.returncode, 0, admitted.stdout)
+        status = self.tool('status', '--quick', env=env).stdout
+        self.assertIn('left by earlier jobs: 6.0 GB charged to the pool, of which 5.3 GB is estimated disposable file '
+                      'cache and not booked, and 0.7 GB stays booked', status)
+        refused = self.tool('check', '--ram', '6', '--threads', '1', env=env)        # the walls and the slack alone
+        self.assertEqual(refused.returncode, 3, refused.stdout)                      # leave no room for 7.5
+        self.assertIn('earlier jobs left 6.0 GB charged to the pool, of which 5.3 GB is estimated disposable file '
+                      'cache and not booked, and 0.7 GB stays booked', refused.stdout)
+        self.assertIn('this tool frees nothing', refused.stdout)
+        # The 4 GiB kept free still holds: the pool has room after the credit, the free memory has not.
+        self.meminfo(avail_gb=20)
+        tight = self.tool('check', '--ram', '4', '--threads', '1', env=env)
+        self.assertEqual(tight.returncode, 3, tight.stdout)
+        self.assertIn('does not fit what is free', tight.stdout)
+        self.assertNotIn('the pool is full', tight.stdout)
+        # A learned size is applied before the sums: 5.2 GB learned books 5.5 (wall 6.9), which no longer fits.
+        self.meminfo(avail_gb=60)
+        kind = pool_fakes.load_tool().job_kind([], str(self.work), 'night')[0]
+        now = time.time()
+        (self.work / 'state' / 'agent-budget-history.json').write_text(json.dumps(
+            {'schema': 1, 'kinds': {kind: {'obs': [{'t': now - 3 + i, 'gb': 5.2} for i in range(3)]}}}))
+        learned = self.tool('check', '--ram', '4', '--threads', '1', '--kind', 'night', env=env, cwd=self.work)
+        self.assertEqual(learned.returncode, 3, learned.stdout)
+        self.assertIn('booking 5.5 GB', learned.stdout)
+        self.assertIn('the pool is full for this job: its wall is 6.9 GB', learned.stdout)
+
+    def test_an_unreadable_pool_charge_starts_nothing(self):
+        env = self.stage_night()
+        (self.pool_root() / 'memory.current').unlink()
+        refused = self.tool('check', '--ram', '1', '--threads', '1', env=env)
+        self.assertEqual(refused.returncode, 3, refused.stdout)
+        self.assertIn("the pool's memory accounting could not be read (read twice)", refused.stdout)
+        self.assertIn('left by earlier jobs: no reading', self.tool('status', '--quick', env=env).stdout)
+
+    def test_a_reservation_whose_processes_cannot_be_read_is_kept(self):
+        env = self.stage_night()
+        procs = self.pool_root() / 'agentjob-night.scope' / 'cgroup.procs'
+        procs.chmod(0)
+        self.addCleanup(procs.chmod, 0o644)
+        if os.access(procs, os.R_OK):
+            self.skipTest('the processes file can be read anyway (run as root)')
+        self.tool('check', '--ram', '1', '--threads', '1', env=env)
+        self.assertEqual([p.name for p in self.ledger()], ['agentjob-night.scope.json'])   # never deleted on a read error
+        self.assertIn('its wrapper has ended', self.tool('status', '--quick', env=env).stdout)
+
+    def test_no_command_writes_to_memory_reclaim(self):
+        root = self.pool_root()
+        anon = {name: 0 for name in NIGHT} | {'anon': 16 * GIB}
+        group(root, 16 * GIB, anon)                   # an idle pool that ended jobs left full
+        for name in ('memory.max', 'memory.high', 'memory.swap.max'):
+            (root / name).write_text('max\n')
+        reclaim = root / 'memory.reclaim'
+        refusals = [('the pool', ['--ram', '4', '--threads', '1']), ('threads', ['--ram', '0', '--threads', '99']),
+                    ('GPU memory', ['--ram', '0', '--vram', '99', '--threads', '1'])]
+        for name, args in refusals:
+            with self.subTest(name):
+                self.assertEqual(self.tool('check', *args).returncode, 3)
+        (self.work / 'psi').write_text(CALM_PSI_HIGH)
+        self.assertEqual(self.tool('check', '--ram', '0', '--threads', '1').returncode, 3)          # STOP
+        (self.work / 'psi').write_text(pool_fakes.CALM_PSI)
+        self.tool('status', '--quick')
+        self.assertEqual(self.run_marked(code=0).returncode, 0)            # a plain start: 16 + 1.25 + 1.5 fits
+        group(root, GIB, {name: 0 for name in NIGHT} | {'anon': GIB})
+        proc = self.start('run', '--agent', 't', '--ram', '1', '--threads', '1', '--', 'sleep', '20')
+        self.assertTrue(self.wait_for(lambda: self.ledger() and self.scopes()))
+        (self.scopes()[-1] / 'cgroup.procs').write_text('')                # booked, its scope still empty
+        group(root, 18 * GIB, {name: 0 for name in NIGHT} | {'anon': 18 * GIB})
+        self.assertEqual(self.tool('check', '--ram', '4', '--threads', '1').returncode, 3)
+        proc.terminate()
+        proc.communicate(timeout=30)
+        self.assertFalse(reclaim.exists(), 'something wrote to memory.reclaim')
 
     # --- the end line ------------------------------------------------------------------------------------------------------
     def ended(self, job, **env):

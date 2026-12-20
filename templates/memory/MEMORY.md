@@ -9,7 +9,7 @@
 - Both agents write here: read a note again right before editing it or relying on its index line. A local git history, committed every 15 minutes, can restore a lost note.
 
 **Working rules** (each in full in `rules/`, listed in [rules/README.md](rules/README.md)):
-- One shell action per command; a delete is its own command with a literal path you just listed. [rule](rules/one-command-at-a-time.md)
+- One shell action per command, with no loops or nested commands; a delete is its own command with a literal path you just listed. [rule](rules/one-command-at-a-time.md)
 - Heavy jobs start through `agent-budget run`, never around a refusal; where it is not installed, check what is free and ask before a big job. Long jobs get check-ins and a failure path that wakes you, never a timer that kills them. [rule](rules/heavy-and-long-jobs.md)
 - Bigger than a quick fix: write a plan first, scaled to the cost of the work: what you expect at each step, what could go wrong and the turn for it, the cheapest test first, and when to stop and ask. A planning agent stops at the plan. [rule](rules/plan-before-bigger-work.md)
 - A good default: within your task, technical choices are yours to settle. Use the records, a quick reversible test or a partner's advice, and explain why. Ask for input only the person can give. Wait for required approval, including for destructive, outward-facing or hard-to-undo actions. [rule](rules/choosing-between-options.md)
