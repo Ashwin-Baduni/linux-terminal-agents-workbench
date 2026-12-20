@@ -386,6 +386,26 @@ class Trial(Session):
         self.say(f'typed to the {role}: {text[:70]}')
         return True
 
+    def control(self, command):
+        """Pause or Resume as the person does, through agent-pair in the run's home. The harness notes how many events
+        each member had then, so the checker can judge what was typed in between (decision:
+        a-paused-relay-types-its-checkpoint)."""
+        events = {role: len(found) for role, found in self.events().items()}
+        result = subprocess.run([str(self.layout.home / '.local/bin/agent-pair'), command, str(self.relay)],
+                                env=self.env, cwd=self.layout.home, capture_output=True, text=True, timeout=30)
+        self.scripted.append({'at': time.strftime('%H:%M:%S'), 'control': command, 'events': events})
+        self.say(f'agent-pair {command}: exit {result.returncode}')
+        return not result.returncode or self.halt('control-refused', (result.stderr or result.stdout).strip()[-300:])
+
+    def compact(self, role):
+        """Type /compact to a member, as the person does, and wait for its SessionStart with source compact."""
+        def compactions():
+            return sum(1 for e in self.events().get(role, []) if e.get('hook_event_name') == 'SessionStart'
+                       and e.get('source') == 'compact')
+        before = compactions()
+        return self.type_into(role, '/compact') and self.watch(lambda: compactions() > before,
+                                                                f'the {role} to be compacted')
+
     def watch(self, until, what):
         """Poll until the condition holds, or a stop rule ends the run (False)."""
         quiet, deadline = self.args.quiet_minutes * 60, self.started + self.args.max_minutes * 60
@@ -423,13 +443,22 @@ class Trial(Session):
             time.sleep(1)
 
     def run_steps(self):
-        for step in scripts.steps(self.script):
+        for step in scripts.steps(self.script, self.relay_kind):
             if step['do'] == 'join':
                 ok = self.join(step['task'])
             elif step['do'] == 'type':
                 ok = self.type_into(step['role'], step['text'])
             elif step['do'] == 'shutdown':
                 ok = self.shutdown(step['on'])
+            elif step['do'] == 'control':
+                ok = self.control(step['command'])
+            elif step['do'] == 'wait-mode':
+                ok = self.watch(lambda s=step: self.status().get('mode') == s['mode'], f"the relay to be {step['mode']}")
+            elif step['do'] == 'compact':
+                ok = self.compact(step['role'])
+            elif step['do'] == 'quiet':
+                until = time.monotonic() + step['seconds']
+                ok = self.watch(lambda u=until: time.monotonic() >= u, f"{step['seconds']} seconds of a paused relay")
             elif step['do'] == 'wait-responses':
                 ok = self.watch(lambda s=step: self.responses(self.events()).get(s['role'], 0) >= s['count']
                                 and self.idle(s['role']), f"{step['count']} responses from the {step['role']}")

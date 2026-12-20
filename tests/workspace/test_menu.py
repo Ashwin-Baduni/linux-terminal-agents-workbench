@@ -597,6 +597,26 @@ class RelayFolders(unittest.TestCase):
                                    '--orchestrator-pane', '%2', '--researcher-pane', '%3', '--coder-pane', '%1'])
 
 
+    def test_the_task_step_says_in_grey_that_it_may_be_left_empty_for_every_shape(self):
+        """A relay meant to stay open starts best with no task (the Task step of pairing, every shape)."""
+        shown = []
+
+        class Ws:
+            markup_lines = markup = staticmethod(lambda text: text)
+            grey = staticmethod(lambda text: '<grey>' + text + '</grey>')
+
+        def form(ws, title, text, fields, ok, **kwargs):
+            shown.append((title, text, fields))
+            return ''
+        with mock.patch.object(menu, 'run_tool', lambda args, **kw: ''), mock.patch.object(menu, 'form', form):
+            menu.start_relay(Ws, facts(4), 'four', ['%4', '%2', '%1', '%3'])
+            menu.start_relay(Ws, facts(4), 'pair', ['%1', 'n~codex~gpt-5.6-luna~low'])
+            menu.start_relay(Ws, facts(4), 'three', ['%2', '%3', '%1'])
+        self.assertEqual([title for title, _, _ in shown], ['Four agents · Task', 'Pair · Task', 'Three agents · Task'])
+        for title, text, fields in shown:
+            self.assertEqual(text.split('\n')[0], '<grey>Leave it empty to give instructions as you go.</grey>', title)
+            self.assertEqual(fields, ['Task (optional)'])
+
 class StepWords(unittest.TestCase):
     """The lines above a step's rows (decision: plain-and-true-views). New in v4.1.3: the first step said its own title a
     second time, and a relay's release was a row that could not be chosen, listed among the absent choices."""
@@ -642,6 +662,35 @@ class StepWords(unittest.TestCase):
         self.assertIn('On release v4.1.1', text.split('\n'))
         self.assertFalse(any('release' in line for line in text.split('\n') if line.startswith('Not here')))
         self.assertNotIn('On release v4.1.1', rows)
+
+    def waiting_relay(self, waiting):
+        return {'shape': 'three', 'legacy': False, 'number': 2, 'dir': '/x', 'config': {}, 'joined': True,
+                'position': 'bottom', 'notes': False,
+                'status': {'mode': 'running', 'release': 'v4.1.7', 'mail_waiting': waiting}}
+
+    def test_mail_that_waits_is_said_per_member_with_its_reason_and_never_its_text(self):
+        """decision: mail-that-waits-is-shown."""
+        waiting = {'orchestrator': {'queued': 1, 'paused': 0, 'attempted': 0, 'kinds': {'reply': 1},
+                                    'why': 'your turn in progress'},
+                   'coder': {'queued': 3, 'paused': 3, 'attempted': 0, 'kinds': {'request': 1, 'fyi': 2},
+                             'why': 'paused until Resume'},
+                   'researcher': {'queued': 0, 'paused': 0, 'attempted': 1, 'kinds': {}, 'why': 'being typed'}}
+        given = facts(4, relay=self.waiting_relay(waiting))
+        built = menu.build('relay', given)
+        self.assertEqual(built.info.split('\n'), [
+            'On release v4.1.7',
+            '1 reply waiting for the orchestrator · your turn in progress',
+            '3 messages waiting for the coder · paused until Resume',
+            '1 message typed to the researcher, its turn not started yet'])
+        _, text, rows = self.walk('relay', given, [])[0]
+        self.assertIn('3 messages waiting for the coder · paused until Resume', text.split('\n'))
+        self.assertFalse(any('waiting for the' in row for row in rows))
+
+    def test_a_relay_that_writes_no_waiting_mail_or_a_broken_one_shows_only_its_release(self):
+        for waiting in (None, {}, {'coder': 'three'}, {'coder': {'queued': 0, 'attempted': 0}}):
+            with self.subTest(waiting=waiting):
+                built = menu.build('relay', facts(4, relay=self.waiting_relay(waiting)))
+                self.assertEqual(built.info, 'On release v4.1.7')
 
     def test_a_relay_with_no_release_says_nothing_of_one(self):
         relay = {'shape': 'four', 'legacy': False, 'number': 2, 'dir': '/x', 'config': {}, 'joined': True,

@@ -45,13 +45,13 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-The latest run, on 2026-12-20, tested release v4.1.6 (a wall per agent job; no relay text): the wide selection against v4.1.5 under the test-safety environment, which gives no route to the real screen, tmux, power-off or home, with suites inheriting only an allowlisted environment. Results:
-- 2,157 tests passed in 83 suite scripts, none failed, with no safety problem; `agent-budget`'s older script ran in full;
+The latest run, on 2026-12-20, tested release v4.1.7 (a paused relay types only its checkpoint; mail that waits is counted; the Task step's hint): the wide selection under the test-safety environment, which gives no route to the real screen, tmux, power-off or home, with suites inheriting only an allowlisted environment. Results:
+- 2,182 tests passed in 86 suite scripts, with no safety problem; one test, the release label against this log, failed only because the log entry was written during the run, and passed when run again;
 - 13 known relay faults failed as expected (the conformance suite records them in advance);
-- a rehearsal on the real user manager, six runs, passed 19 of 19 checks twice: a job over its claim but inside its buffer is untouched, an overrun ends alone at its own wall beside a healthy neighbour, a full pool refuses with the sum, a reading job and a loader survive walls smaller than their file, learning books more after good runs, and a job ended after a checkpoint resumes by hand;
+- sealed small Haiku trials of the pair, the open-ended pair, the three and the four passed, the last three with a pause, a compaction and a Resume in which nothing was typed while paused and the compacted member was briefed once after Resume;
 - `tools/ci/checks.py`, the colour and clock checks, the memory starter check and the publication scan passed.
 
-The run before it (v4.1.5) passed 2,098 tests in 82 suite scripts.
+The run before it (v4.1.6) passed 2,157 tests in 83 suite scripts.
 
 The batch before it (v4.0.8 to v4.1.1) passed 2,052 tests in one wide run, and its trials and the sealed mode's proving run passed.
 

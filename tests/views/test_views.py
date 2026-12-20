@@ -486,20 +486,20 @@ class Deck(unittest.TestCase):
         found = re.search(r'<script type="application/json" id="xdata">(.*?)</script>', self.page, re.S)
         self.assertIsNotNone(found, 'the explorer data is not in the page')
         packed = json.loads(found[1].replace('<\\/', '</'))
-        shared, mark = packed['S'], '\u00a4'
+        mark = '\u00a4'
 
-        def back(value):   # the page's own unpacking (decision: views-deck-packing), written again here
+        def unpacked(shared, value):   # the page's own unpacking (decision: views-deck-packing), written again here
             if isinstance(value, str):
                 if value.startswith(mark):
                     cut = value.index(';')
                     return shared[int(value[1:cut])] + value[cut + 1:]
                 return value
             if isinstance(value, list):
-                return [back(item) for item in value]
+                return [unpacked(shared, item) for item in value]
             if isinstance(value, dict):
-                return {key: back(item) for key, item in value.items()}
+                return {key: unpacked(shared, item) for key, item in value.items()}
             return value
-        return back(packed['D'])
+        return unpacked(unpacked(packed.get('R') or [], packed['S']), packed['D'])
 
     def test_the_explorer_data_holds_each_repeated_text_once(self):
         """Packing is lossless and earns its place: every shared text is used at least twice, and no text of the
@@ -507,9 +507,12 @@ class Deck(unittest.TestCase):
         found = re.search(r'<script type="application/json" id="xdata">(.*?)</script>', self.page, re.S)
         raw = found[1].replace('<\\/', '</')
         packed = json.loads(raw)
-        for number, text in enumerate(packed['S']):
-            with self.subTest(shared=text[:40]):
-                self.assertGreaterEqual(raw.count(f'\u00a4{number};'), 2)
+        # Two levels: the data refers to 'S', and the shared texts to 'R'.
+        for level, refers in (('S', json.dumps(packed['D'], ensure_ascii=False)),
+                              ('R', json.dumps(packed['S'], ensure_ascii=False))):
+            for number, text in enumerate(packed.get(level) or []):
+                with self.subTest(level=level, shared=text[:40]):
+                    self.assertGreaterEqual(refers.count(f'\u00a4{number};'), 2)
         self.assertNotIn('\u00a4', json.dumps(self.explorer(), ensure_ascii=False))
 
     def test_every_explorer_path_has_a_target(self):

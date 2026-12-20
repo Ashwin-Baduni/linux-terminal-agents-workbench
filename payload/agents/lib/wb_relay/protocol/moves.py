@@ -84,6 +84,11 @@ class Moves:
         if st.life == 'stopped' or role not in st.briefs:
             return out
         st.remind.discard(role)  # the brief again says what it holds
+        # A clear replaces a brief and restatements still waiting (one paused relay, two clears: one brief, one
+        # restatement per item; decision: a-paused-relay-types-its-checkpoint).
+        for message in st.messages.values():
+            if message.to == role and message.state == 'queued' and message.kind in ('brief', 'reconcile'):
+                message.state = 'dropped'
         mail.queue(st, role, 'relay', 'brief', st.briefs[role] + '\n\n' + notes.CLEARED, now)
         mine = requests.held(st, role)
         for item in mine:
@@ -95,7 +100,9 @@ class Moves:
         st = self.state
         if mid_turn:
             st.remind.add(role)
-        elif role in st.briefs:
+        elif role in st.briefs and not any(m.to == role and m.kind == 'brief' and m.state == 'queued'
+                                           for m in st.messages.values()):
+            # One brief waits at a time: repeated compactions, while paused above all, refresh the member once.
             mail.queue(st, role, 'relay', 'brief', st.briefs[role] + '\n\n' + notes.AGAIN, now)
         return [Effect('compacted', role)]
 

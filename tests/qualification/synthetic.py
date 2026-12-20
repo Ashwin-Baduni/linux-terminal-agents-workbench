@@ -38,7 +38,7 @@ class Run:
         self.before = self.after = {'items': {'agent-pair': 'sha256:aaaa', 'pairs listing': ['20261213-010101-abcdef']}}
         self.stop = {'reason': 'done'}
         self.end = {'mode': 'stopped', 'reason': 'done', 'end_reason': 'done', 'by': 'orchestrator'}
-        self.repairs = 0
+        self.repairs, self.scripted = 0, []
         # What each transcript says about tools: one request record, nothing given, nothing called.
         self.tools = {role: {'requests': 1, 'offered': [], 'called': []} for role in self.roles}
 
@@ -89,7 +89,7 @@ class Run:
         write_json(folder / 'harness.json', {
             'format': 1, 'agent': 'claude', 'standins': ['notify-send'], 'repairs': self.repairs, 'stop': self.stop,
             'panes': {role: {'pane': f'%{i + 1}', 'name': self.names[role], 'visible': True} for i, role in enumerate(self.roles)},
-            'responses': self.responses()})
+            'responses': self.responses(), 'scripted': self.scripted})
         for role in self.roles:
             write_jsonl(folder / 'received' / f'{role}.jsonl', self.received[role])
             write_jsonl(folder / 'hooks' / f'{role}.jsonl', self.hooks[role])
@@ -104,6 +104,21 @@ class Run:
         write_json(folder / 'fingerprints' / 'after.json', self.after)
         (folder / 'traps.log').write_text(''.join(line + '\n' for line in self.traps))
         return folder
+
+    def mark(self, command):
+        self.scripted.append({'at': '00:00:00', 'control': command,
+                              'events': {role: len(found) for role, found in self.hooks.items()}})
+
+    def paused(self):
+        """The pause step as it should go: Pause, the coder compacted (a SessionStart, no prompt), nothing typed,
+        Resume, then the coder's brief again, answered READY."""
+        role = scripts.COMPACTED
+        self.mark('pause')
+        self.hooks[role].append({'hook_event_name': 'SessionStart', 'source': 'compact', 'role': role,
+                                 'session_id': self.session(role), 'event_id': f'0999-{role}-compact.json'})
+        self.mark('resume')
+        self.turn(role, f'[relay → {role} · setup · synthetic:{role}]\n\n{scripts.AGAIN_MARK} Carry on where you were.',
+                  'READY')
 
     def copy(self):
         return copy.deepcopy(self)
@@ -142,6 +157,7 @@ def four_run():
         run.turn(role, setup(role), 'READY')
     run.turn('orchestrator', f'[relay → orchestrator · Agent 1 · the relay is ready]\n\n{scripts.V4_ACTIVATION}', 'PAIR-NOTHING')
     run.activations = 1
+    run.paused()
     run.turn('orchestrator', scripts.PRIVATE_QUESTION, 'A clear daytime sky is blue to my eyes.')
     run.turn('orchestrator', scripts.FOUR_TASK, 'PAIR-REQUEST researcher\nHow many legs does a spider have? Reply with the number.')
     run.items = [{'id': 1, 'kind': 'task', 'parent': None, 'from': 'human', 'to': 'orchestrator', 'state': 'done'},
@@ -174,6 +190,7 @@ def open_end_run(reminded=False):
         run.turn(role, setup(role), 'READY')
     run.turn('orchestrator', f'[relay → orchestrator · Agent 1 · the relay is ready]\n\n{scripts.V4_ACTIVATION}', 'PAIR-NOTHING')
     run.activations = 1
+    run.paused()
     run.turn('orchestrator', scripts.OPEN_END_TASK, 'PAIR-REQUEST coder\nDouble 21 and reply with the number.')
     run.items = [{'id': 1, 'kind': 'request', 'parent': None, 'from': 'orchestrator', 'to': 'coder', 'state': 'answered'}]
     run.deliver('d1', 'orchestrator', 'coder', 1, 'request', 'request #1 · a reply is expected',

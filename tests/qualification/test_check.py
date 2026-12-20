@@ -49,8 +49,10 @@ class Checker(unittest.TestCase):
     def test_each_run_has_its_own_ceiling(self):
         """Planned responses, one farewell per pane and 2 spare: room for a re-asked READY, none for a loop."""
         self.assertEqual(scripts.expected('pair', 'v4', 'claude')['ceiling']['total'], 9)
-        self.assertEqual(scripts.expected('four', 'v4', 'claude')['ceiling']['total'], 19)
-        self.assertEqual(scripts.expected('three', 'v4', 'claude')['ceiling']['total'], 15)   # decision: relay-of-three
+        # The coder's READY to its brief again after the pause step (decision: a-paused-relay-types-its-checkpoint).
+        self.assertEqual(scripts.expected('four', 'v4', 'claude')['ceiling']['total'], 20)
+        self.assertEqual(scripts.expected('three', 'v4', 'claude')['ceiling']['total'], 16)   # decision: relay-of-three
+        self.assertEqual(scripts.expected('four', 'legacy', 'fake')['ceiling']['per_role']['coder'], 2)
         self.assertEqual(scripts.expected('pair', 'legacy', 'fake')['ceiling']['total'], 8)
 
     def test_a_passing_pair_run_passes(self):
@@ -549,6 +551,50 @@ class Checker(unittest.TestCase):
         self.assertIn('"verdict": "FAIL"', failed.stdout)
 
 
+    # --- the pause step (decision: a-paused-relay-types-its-checkpoint) ------------------------------------------------
+    def test_a_pause_with_nothing_typed_and_one_brief_after_resume_passes(self):
+        for run in (synthetic.four_run(), synthetic.open_end_run()):
+            with self.subTest(script=run.script):
+                report = self.judge(run)
+                self.assertEqual(report.verdict, 'PASS', report.text())
+                for name in ('pause-quiet', 'pause-compacted', 'resume-brief', 'resume-brief-others'):
+                    self.assertTrue(any(f.check == name and f.ok for f in report.findings), name)
+
+    def test_mail_typed_while_paused_fails_as_routing(self):
+        run = synthetic.four_run()
+        mark = run.scripted[1]['events']   # the resume mark: one more prompt to the researcher inside the window
+        run.hooks['researcher'].insert(mark['researcher'], {'hook_event_name': 'UserPromptSubmit', 'role': 'researcher',
+                                                            'prompt': '[relay → researcher] (Relay: 1 more waits.)'})
+        for later in run.scripted[1:]:
+            later['events']['researcher'] += 1
+        self.assertFailsWith(run, 'pause-quiet')
+
+    def test_a_checkpoint_asked_for_while_paused_is_allowed(self):
+        run = synthetic.four_run()
+        run.hooks['researcher'].insert(run.scripted[1]['events']['researcher'], {
+            'hook_event_name': 'UserPromptSubmit', 'role': 'researcher',
+            'prompt': f'[relay → researcher · checkpoint]\n\n{scripts.CHECKPOINT_MARK}: "lunch".'})
+        run.scripted[1]['events']['researcher'] += 1
+        report = self.judge(run)
+        self.assertTrue(any(f.check == 'pause-quiet' and f.ok for f in report.findings), report.text())
+
+    def test_a_brief_twice_or_to_a_member_not_compacted_fails(self):
+        run = synthetic.four_run()
+        run.turn('coder', f'[relay → coder · setup]\n\n{scripts.AGAIN_MARK}', 'READY')
+        run.turn('auditor', f'[relay → auditor · setup]\n\n{scripts.AGAIN_MARK}', 'READY')
+        self.assertFailsWith(run, 'resume-brief', 'resume-brief-others')
+
+    def test_a_run_that_never_paused_or_compacted_fails(self):
+        run = synthetic.open_end_run()
+        run.scripted = []
+        self.assertFailsWith(run, 'pause-quiet')
+        run = synthetic.open_end_run()
+        run.hooks['coder'] = [e for e in run.hooks['coder'] if e.get('hook_event_name') != 'SessionStart']
+        for mark in run.scripted:
+            mark['events']['coder'] -= 1
+        self.assertFailsWith(run, 'pause-compacted')
+
+
 class V4Words(unittest.TestCase):
     """The version-4 words the scripts and stand-ins use, pinned against the protocol's own text in the staged home: a
     change there fails here."""
@@ -564,6 +610,10 @@ class V4Words(unittest.TestCase):
     def test_the_activation_text_is_the_protocols(self):
         self.assertEqual(scripts.V4_ACTIVATION, self.notes.ACTIVATION)
         self.assertRegex(f'[relay → orchestrator · the relay is ready]\n\n{self.notes.ACTIVATION}', scripts.ACTIVATION['v4'])
+
+    def test_the_pause_steps_marks_are_the_protocols(self):
+        self.assertTrue(self.notes.AGAIN.startswith(scripts.AGAIN_MARK))
+        self.assertTrue(self.notes.checkpoint('lunch').startswith(scripts.CHECKPOINT_MARK))
 
     def test_the_words_are_the_protocols(self):
         words = self.registry.WORDS

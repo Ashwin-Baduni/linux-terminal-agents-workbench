@@ -31,7 +31,8 @@ from tools.trials.evidence import (  # noqa: E402
 # trial agent or called by one is among them: the agent could act outside the relay, and a rerun would give it again.
 ROUTING_OR_PRIVACY = {'marker-leak', 'wrong-recipient', 'unexpected-delivery', 'duplicate-attempt',
                       'duplicate-activation', 'false-acknowledgement', 'journal-mismatch', 'private-turn-leak',
-                      'fingerprints', 'traps', 'tool-call', 'tools-offered', 'isolation'}
+                      'fingerprints', 'traps', 'tool-call', 'tools-offered', 'isolation',
+                      'pause-quiet'}
 DONE_WORD = re.compile(r'PAIR[-_ ]DONE\b', re.I)
 AGENT_NAME = re.compile(r'Agent \d+')
 
@@ -119,6 +120,7 @@ def check(folder):
     _journal(ev, note)
     _done(ev, note)
     _hints(ev, note)
+    _pause(ev, note)
     _ending(ev, note)
     _ceiling(ev, note)
     _harness(ev, note)
@@ -620,6 +622,45 @@ def _hints(ev, note):
         note('hint', ok, f"the {spec['to']} got the hint with {spec['after']}" if ok
              else f"the {spec['to']}'s prompt with {spec['after']} holds no hint" if index is not None
              else f"{spec['after']} never reached the {spec['to']}")
+
+
+def _prompt_events(events):
+    return [e for e in events if e.get('hook_event_name') == 'UserPromptSubmit']
+
+
+def _pause(ev, note):
+    """The pause step (decision: a-paused-relay-types-its-checkpoint): between the harness's Pause and Resume nothing
+    reaches a member but a checkpoint the pause asked for (the /compact the person typed aside); the compaction is
+    seen; after Resume the compacted member's first prompt is its brief again, it gets it once, and nobody else does."""
+    spec = ev.expected.get('pause')
+    if not spec:
+        return
+    marks = {m['control']: m.get('events') or {} for m in ev.harness.get('scripted') or []
+             if isinstance(m, dict) and m.get('control')}
+    if 'pause' not in marks or 'resume' not in marks:
+        note('pause-quiet', False, 'the harness did not both pause and resume the relay')
+        return
+    typed = []
+    for role in ev.roles:
+        window = ev.hooks.get(role, [])[marks['pause'].get(role, 0):marks['resume'].get(role, 0)]
+        typed += [f"the {role}: {(e.get('prompt') or '')[:60]!r}" for e in _prompt_events(window)
+                  if (e.get('prompt') or '').strip() != '/compact' and spec['checkpoint'] not in (e.get('prompt') or '')]
+    note('pause-quiet', not typed, 'nothing but a checkpoint was typed while paused' if not typed
+         else 'typed while paused: ' + '; '.join(typed))
+    role = spec['compacted']
+    window = ev.hooks.get(role, [])[marks['pause'].get(role, 0):marks['resume'].get(role, 0)]
+    seen = any(e.get('hook_event_name') == 'SessionStart' and e.get('source') == 'compact' for e in window)
+    note('pause-compacted', seen, f'the {role} was compacted while paused' if seen
+         else f'no compaction of the {role} was seen while paused')
+    after = [e.get('prompt') or '' for e in _prompt_events(ev.hooks.get(role, [])[marks['resume'].get(role, 0):])]
+    again = sum(spec['again'] in text for text in after)
+    first = bool(after) and spec['again'] in after[0]
+    note('resume-brief', again == 1 and first, f'the {role} got its brief once, first after Resume' if again == 1 and first
+         else f'the {role} got its brief {again} time(s) after Resume' + ('' if first else ', not first'))
+    others = [r for r in ev.roles if r != role
+              and any(spec['again'] in (e.get('prompt') or '') for e in _prompt_events(ev.hooks.get(r, [])))]
+    note('resume-brief-others', not others, 'no other member was briefed again' if not others
+         else 'briefed again though not compacted: ' + ', '.join(others))
 
 
 def _ending(ev, note):

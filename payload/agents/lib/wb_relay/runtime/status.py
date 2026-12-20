@@ -1,14 +1,16 @@
 """What a version 4 relay shows (Status, part of Route4): the status.json the menu, the hooks, the Workspace and
 `agent-pair status` read, and the views they ask a policy for without a running relay. The keys are the ones the menu
 reads today (the status contract): shape, protocol, order, question, questions, notes, holds, open, paused, life,
-end_reason, check_ins, phase, owes and each member's <role>_ready. Questions have numbers (NUMBERED_QUESTIONS), in
+end_reason, check_ins, phase, owes, mail_waiting and each member's <role>_ready. Questions have numbers (NUMBERED_QUESTIONS), in
 both shapes."""
 from __future__ import annotations
+
+import time
 
 from .. import release
 from ..legacy.grammar import clock, question_line
 from ..legacy.settings import LEAD
-from ..protocol import grammar, notes as protocol_notes, topology
+from ..protocol import grammar, mail, notes as protocol_notes, topology
 
 PARTNER = {'orchestrator': 'coder', 'coder': 'orchestrator', 'researcher': 'orchestrator', 'auditor': 'orchestrator'}
 PAUSE_LINE = ('(Relay: the human asks to pause the work. Finish only what is already running and start nothing new; '
@@ -38,9 +40,34 @@ class Status:
                      phase={'setup': 'setup', 'stopped': 'done'}.get(st.life, 'running'),
                      owes=next((role for role in self.order if view['holds'].get(role)), None),
                      **{role + '_ready': role in st.ready for role in self.order})
+        shown['mail_waiting'] = self.mail_waiting()
         if shown['mode'] == 'running' and any(q['blocking'] for q in questions):
             shown['mode'], shown['reason'] = 'waiting', 'needs you'
         shown['holds_pc'] = holds_pc(shown)
+        return shown
+
+    def mail_waiting(self):
+        """Per member, the mail that waits for it and why (decision: mail-that-waits-is-shown): counts and a reason,
+        never a message's text. A member with nothing waiting is left out."""
+        st, now, shown = self.v4.state, time.time(), {}
+        for role in self.order:
+            count = mail.waiting(st, role, now)
+            if not (count['queued'] or count['attempted']):
+                continue
+            turn = self.rec['turns'].get(role)
+            if count['paused'] and count['paused'] == count['queued'] and not count['attempted']:
+                why = 'paused until Resume'
+            elif turn:
+                why = 'your turn in progress' if turn.get('origin') == 'you' else 'turn in progress'
+            elif count['attempted'] or mail.in_flight(st, role) or self.side.get(role) == 'delivering':
+                why = 'being typed'
+            elif self.side.get(role) == 'starting':
+                why = 'agent starting'
+            elif self.side.get(role) == 'gone':
+                why = 'agent not running'
+            else:
+                why = 'next to be typed'
+            shown[role] = {**count, 'why': why}
         return shown
 
     def held_count(self):

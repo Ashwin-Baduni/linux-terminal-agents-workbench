@@ -23,3 +23,7 @@ The deck must stay under 1,000,000 bytes, the limit `scripts/check-public.py` se
 ## Consequences
 
 The deck has 4,180 bytes to spare. The next slide or menu path that adds more needs a new saving first; the next candidates are the explorer's inline colour spans (about 6,000 bytes as classes) and the commands of the pairing walks, which differ only in their pane numbers.
+
+## Update: a second level (v4.1.7)
+
+The Task step of pairing gained a grey line before its roles, and the explorer holds about 80 task boxes. The first level kept that line once per set of roles, in 36 shared texts, and the page came to 1,013,681 bytes. The shared texts are now packed once more, the same way, against a list `R`: `{'R': …, 'S': …, 'D': …}`, where `S` refers to `R` and `D` to `S`. That saves about 11,500 bytes. Fewer colours per picture was the other way, and it was rejected: at 36 colours the rose of "you" already drifts toward grey. A page without `R` still unpacks.

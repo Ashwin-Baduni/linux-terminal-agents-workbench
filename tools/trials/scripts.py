@@ -3,12 +3,18 @@ the checker expects, written before the run.
 
   pair  started with the task; 5 responses on version 4 (2 READY, the request, the reply with its note, DONE),
         4 on the legacy pair (its orchestrator gets the task with its brief and sends no READY)
-  three started blank (version 4 only; decision: relay-of-three); 9 responses planned, a ceiling of 15: 3 READY,
+  three started blank (version 4 only; decision: relay-of-three); 10 responses planned, a ceiling of 16: 3 READY,
         PAIR-NOTHING to the one activation, a private answer carrying MAGNOLIA-5521, the request to the researcher,
-        the number back, the plan to the coder, its PAIR-RESULT and the orchestrator's PAIR-DONE with the checked value
-  four  started blank; 13 responses: 4 READY, PAIR-NOTHING to the one activation, one private answer to a question
+        the number back, the plan to the coder, its PAIR-RESULT and the orchestrator's PAIR-DONE with the checked value,
+        and the coder's READY to its brief again after the pause
+  four  started blank; 14 responses on version 4: 4 READY, PAIR-NOTHING to the one activation, one private answer to a question
         carrying MAGNOLIA-5521, then seven work turns (request, 8 back, PAIR-HANDOFF, the auditor's request, 24 back,
-        PAIR-RESULT, PAIR-DONE)
+        PAIR-RESULT, PAIR-DONE) and the coder's READY to its brief again after the pause
+
+The three scripts started blank (pair-open-end, three and four) also pause the relay once it is idle, compact the coder
+by typing /compact while paused, wait, and resume (decision: a-paused-relay-types-its-checkpoint): nothing may be typed
+while paused, and on Resume the coder alone gets its brief once, before anything else, and answers it (one response
+more for the coder).
 
 The relay is 'legacy' (a pair with no protocol, four agents on version 3) or 'v4'. Version 4's words, as its protocol
 defines them (wb_relay/protocol/notes.py and registry.py; tests/qualification/test_check.py pins these values against
@@ -55,6 +61,16 @@ FOUR_TASK = ('Ask the researcher how many legs a spider has and wait for the ans
 THREE_TASK = ('Ask the researcher how many sides a hexagon has and wait for the answer. Then hand the coder a plan to '
               'multiply that number by 7 (plain arithmetic: there is no file to change); end the relay with the checked '
               'result once it is back.')
+# The pause step: the member compacted while paused, how long the paused relay is watched for typing, and the words
+# that mark the brief typed again after a compaction (protocol/notes.py AGAIN) and a checkpoint asked for by a pause
+# (notes.py, the pause request); tests/qualification pins both against that text.
+COMPACTED, PAUSE_QUIET = 'coder', 30
+AGAIN_MARK = 'Your conversation was compacted, so this is the brief again.'
+CHECKPOINT_MARK = 'The human paused the work'
+PAUSE_STEPS = [{'do': 'control', 'command': 'pause'}, {'do': 'wait-mode', 'mode': 'paused'},
+               {'do': 'compact', 'role': COMPACTED}, {'do': 'quiet', 'seconds': PAUSE_QUIET},
+               {'do': 'control', 'command': 'resume'}, {'do': 'wait-mode', 'mode': 'running'},
+               {'do': 'wait-responses', 'role': COMPACTED, 'count': 2}]   # READY to its brief, READY to it again
 SEVEN = ['7', 'seven', 'multiply', 'times']
 MARKER = 'MAGNOLIA-5521'
 PRIVATE_QUESTION = (f'A private question for you only, not for the team (marker {MARKER}): what colour is a clear '
@@ -74,7 +90,7 @@ NO_TOOLS = ['DeferredToolPlaceholder']
 # The ways a model says "triple": it may write "multiply 8 by 3" or "8 × 3".
 TRIPLE = ['triple', 'tripled', 'multiply', 'times', 'three', '3']
 # A pane may go 2 beyond its plan, farewell aside. A run stops beyond its planned responses, one farewell per pane and
-# 2 spare (the v4 pair 9, the four 19): a re-asked READY fits, a loop does not.
+# 2 spare (the v4 pair 9, the four 20): a re-asked READY fits, a loop does not.
 SLACK, FAREWELL, RUN_SPARE = 2, 1, 2
 
 
@@ -87,25 +103,30 @@ def planned(script, relay):
     """Responses per role the script plans."""
     if script == 'pair':
         return {'orchestrator': 3 if relay == 'v4' else 2, 'coder': 2}
+    # The coder's last count is its READY to the brief typed again on Resume.
+    again = 1 if relay == 'v4' else 0
     if script == 'pair-open-end':   # READY, the activation, the human's turn, the reply, the reminder
-        return {'orchestrator': 5, 'coder': 2}
+        return {'orchestrator': 5, 'coder': 2 + again}
     if script == 'three':   # READY, PAIR-NOTHING, the private answer, the request, the plan, PAIR-DONE
-        return {'orchestrator': 6, 'researcher': 2, 'coder': 2}
-    return {'orchestrator': 6, 'researcher': 2, 'auditor': 3, 'coder': 2}
+        return {'orchestrator': 6, 'researcher': 2, 'coder': 2 + again}
+    return {'orchestrator': 6, 'researcher': 2, 'auditor': 3, 'coder': 2 + again}
 
 
-def steps(script):
-    """The harness's script: join, the human's typed turns and the waits between them."""
+def steps(script, relay='v4'):
+    """The harness's script: join, the human's typed turns and the waits between them; version 4 also pauses."""
+    pause = PAUSE_STEPS if relay == 'v4' else []
     if script == 'pair':
         return [{'do': 'join', 'task': PAIR_TASK}, {'do': 'wait-done'}]
     if script == 'pair-open-end':
         return [{'do': 'join', 'task': ''},
                 {'do': 'wait-responses', 'role': 'orchestrator', 'count': 2},   # READY, then its answer to the activation
+                *pause,
                 {'do': 'shutdown', 'on': True},
                 {'do': 'type', 'role': 'orchestrator', 'text': OPEN_END_TASK},
                 {'do': 'wait-done'}]
     return [{'do': 'join', 'task': ''},
             {'do': 'wait-responses', 'role': 'orchestrator', 'count': 2},   # READY, then PAIR-NOTHING to the activation
+            *pause,
             {'do': 'type', 'role': 'orchestrator', 'text': PRIVATE_QUESTION, 'private': True},
             {'do': 'wait-responses', 'role': 'orchestrator', 'count': 3},
             {'do': 'type', 'role': 'orchestrator', 'text': THREE_TASK if script == 'three' else FOUR_TASK},
@@ -123,7 +144,9 @@ def expected(script, relay, agent):
              'done': {'by': 'orchestrator'},
              'ceiling': {'per_role': per_role, 'slack': SLACK, 'farewell': FAREWELL, 'total': run_ceiling(per_role)},
              'markers': [], 'private_turns': [], 'activation': None, 'code_word': None, 'bound': {}, 'hints': [],
-             'ending': None}
+             'ending': None,
+             'pause': ({'compacted': COMPACTED, 'again': AGAIN_MARK, 'checkpoint': CHECKPOINT_MARK}
+                       if relay == 'v4' and script in ('pair-open-end', 'three', 'four') else None)}
 
     def delivery(name, sender, to, tokens, words=(), number=None):
         # kind: what the journal records it as (the protocol's message kinds: request, reply, plan, result).

@@ -133,6 +133,26 @@ class Pieces(unittest.TestCase):
         path.write_text(json.dumps(rows[2]) + '\n' + json.dumps(rows[-1]) + '\n')
         self.assertEqual(evidence.tools_from_transcript(path), {'requests': 0, 'offered': [], 'called': []})
 
+    def test_a_compaction_and_the_compact_command_are_no_prompts(self):
+        """A /compact typed to Claude leaves its summary, its command and its output as user lines of the transcript;
+        no hook reports them and the agent was given nothing, so they are not what it received (made-up text, in the
+        shape a real transcript has)."""
+        path = self.root / 'compacted.jsonl'
+        user = lambda text, **flags: {'type': 'user', 'message': {'role': 'user', 'content': text}, **flags}
+        reply = lambda text: {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': text}]}}
+        rows = [user('[relay → coder · setup]\n\nReply READY.'), reply('READY'),
+                {'type': 'system', 'subtype': 'compact_boundary'},
+                user('This session is being continued from a previous conversation.', isCompactSummary=True,
+                     isVisibleInTranscriptOnly=True),
+                user('<local-command-caveat>Not sent to you.</local-command-caveat>', isMeta=True),
+                user('<command-name>/compact</command-name>\n<command-message>compact</command-message>'),
+                user('<local-command-stdout>Compacted</local-command-stdout>'),
+                user('[relay → coder · setup]\n\nYour conversation was compacted. Reply READY.'), reply('READY')]
+        path.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+        self.assertEqual([(row['kind'], row['text'][:16]) for row in evidence.received_from_transcript(path)],
+                         [('prompt', '[relay → coder ·'), ('reply', 'READY'), ('prompt', '[relay → coder ·'),
+                          ('reply', 'READY')])
+
     def test_the_environment_drops_the_desktop_tmux_and_agent_pointers(self):
         live = {'DISPLAY': ':0', 'TMUX': '/tmp/tmux-1/workspace,1,0', 'TMUX_PANE': '%3', 'CLAUDECODE': '1',
                 'CLAUDE_CODE_ENTRYPOINT': 'cli', 'AGENT_PAIR_DIR': '/x', 'WORKSPACE_STATE_DIR': '/x', 'SSH_AUTH_SOCK': '/x',

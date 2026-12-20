@@ -131,6 +131,40 @@ class CodexMember(unittest.TestCase):
                 team.step()
                 self.assertIn('Relay reminder', self.queued[-1])
 
+    def test_a_paused_relay_queues_only_the_checkpoint_to_codex_and_resume_queues_the_waiting_request_once(self):
+        """decision: a-paused-relay-types-its-checkpoint. The queue is a transport too: while paused only the
+        checkpoint it asked for goes into it; the request waiting behind the running turn goes on Resume, once."""
+        for shape in SHAPES:
+            with self.subTest(shape):
+                team, worker = self.joined(shape)
+                team.reply('orchestrator', f'PAIR-REQUEST {worker}\nCount the rows. MARK-A')
+                team.step()
+                running = self.api.turn('t2', self.queued[-1])
+                team.later(2, steps=2)
+                team.take('orchestrator')
+                team.reply('orchestrator', f'PAIR-REQUEST {worker}\nAnd the columns. MARK-B')
+                team.step()
+                before = len(self.queued)
+                team.relay.event_id = 'control:pause.json'
+                team.relay.apply_control('pause', {})
+                team.step()
+                number = team.item('MARK-A').number
+                running.update(status='completed', items=running['items'] + [agent(f'PAIR-REPLY #{number}\nForty.')])
+                team.later(3600, steps=6)
+                paused = self.queued[before:]
+                self.assertEqual(len(paused), 1, paused)                  # the checkpoint, and nothing else
+                self.assertNotIn('MARK-B', paused[0])
+                self.assertNotIn('more wait for you', paused[0])
+                checkpoint = self.api.turn('t3', paused[0])
+                team.later(2, steps=2)
+                checkpoint.update(status='completed', items=checkpoint['items'] + [agent('Stopped at a clean point.')])
+                team.later(2, steps=2)
+                self.assertEqual(self.queued[before + 1:], [])
+                team.relay.event_id = 'control:resume.json'
+                team.relay.apply_control('resume', {})
+                team.later(2, steps=3)
+                self.assertEqual(sum('MARK-B' in q for q in self.queued[before:]), 1, self.queued[before:])
+
     def test_an_interrupted_turn_settles_nothing_and_the_ladder_follows(self):
         for shape in SHAPES:
             with self.subTest(shape):

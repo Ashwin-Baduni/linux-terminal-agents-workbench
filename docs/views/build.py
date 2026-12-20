@@ -1632,6 +1632,9 @@ class Scenes:
                 # 'release': the release a running relay keeps, said in its controls as information (a sample).
                 'status': ({'shape': 'four', 'mode': 'running', 'phase': 'build', 'life': 'running', 'notes': 2,
                             'release': 'v4.1.1',
+                            # Mail that waits, counted (decision: mail-that-waits-is-shown; a sample).
+                            'mail_waiting': {'orchestrator': {'queued': 1, 'paused': 0, 'attempted': 0,
+                                                              'kinds': {'reply': 1}, 'why': 'your turn in progress'}},
                             'open': [{'kind': 'plan'}], 'holds': {'auditor': ['plan #5']}, 'shutdown': True,
                             'question': {'text': FOUR_QUESTION, 'by': 'auditor', 'id': 1},
                             'questions': [{'by': 'auditor', 'text': FOUR_QUESTION.split('\n')[0]}]} if four else

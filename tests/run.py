@@ -123,11 +123,13 @@ SUITES = {
                       'relay/runtime/test_turns.py', 'relay/runtime/test_route4.py', 'relay/runtime/test_urgent.py',
                       'relay/runtime/test_codex.py', 'relay/runtime/test_hooks.py', 'relay/runtime/test_codex_fake.py',
                       'relay/runtime/test_review.py', 'relay/runtime/test_shutdown.py', 'relay/runtime/test_comeback.py',
-                      'relay/runtime/test_three.py'],
+                      'relay/runtime/test_three.py', 'relay/runtime/test_paused.py',
+                      'relay/runtime/test_waiting_mail.py'],
     # The pure version 4 protocol (wb_relay.protocol): its rules, words, grammar, controls, topologies and saved state.
     'protocol': ['relay/protocol/test_rules.py', 'relay/protocol/test_registry.py', 'relay/protocol/test_grammar.py',
                  'relay/protocol/test_controls.py', 'relay/protocol/test_topology.py',
-                 'relay/protocol/test_state_io.py', 'relay/protocol/test_comeback.py', 'relay/protocol/test_three.py'],
+                 'relay/protocol/test_state_io.py', 'relay/protocol/test_comeback.py', 'relay/protocol/test_three.py',
+                 'relay/protocol/test_paused.py'],
     # agent-pair as a thin launcher over its wb_relay package: the same help, output, files, briefs and names as the
     # one file had (differential traces), its entry points, version 3 under a qualified name, and the legacy fixes.
     'legacy-split': ['relay/legacy_split/test_traces.py', 'relay/legacy_split/test_entry_points.py',

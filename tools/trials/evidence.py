@@ -220,17 +220,22 @@ def _content_text(content):
     return None
 
 
+LOCAL_COMMAND = ('<command-name>', '<local-command-stdout>', '<local-command-stderr>', '<local-command-caveat>')
+
+
 def received_from_transcript(path):
     """A real Claude's transcript (JSONL): each prompt it was given and the text of each reply, in order. Tool results,
     meta lines and the agent's own helper turns are left out; the text blocks of one reply are joined."""
     rows, reply = [], None
     for entry in read_jsonl(path):
-        if entry.get('isSidechain') or entry.get('isMeta'):
+        # A compaction's summary and a command typed to Claude Code itself (/compact: its name and its output) are
+        # no prompt: no hook reports them, and the agent was given nothing.
+        if entry.get('isSidechain') or entry.get('isMeta') or entry.get('isCompactSummary'):
             continue
         message = entry.get('message') or {}
         if entry.get('type') == 'user' and message.get('role') == 'user':
             text = _content_text(message.get('content'))
-            if text is None or not text.strip():
+            if text is None or not text.strip() or text.lstrip().startswith(LOCAL_COMMAND):
                 continue
             if reply is not None:
                 rows.append(reply)

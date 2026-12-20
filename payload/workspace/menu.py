@@ -346,6 +346,28 @@ def power_menu(path, rest, facts):
     return Menu('When all relays finish', rows, back='resources' if rest == 'r' else 'pairing')
 
 
+MAIL_WORDS = {'reply': ('reply', 'replies'), 'answer': ('answer', 'answers'), 'request': ('request', 'requests'),
+              'result': ('result', 'results'), 'task': ('task', 'tasks'), 'plan': ('plan', 'plans'),
+              'fyi': ('note', 'notes'), 'cancel': ('withdrawal', 'withdrawals')}
+
+
+def waiting_lines(status):
+    """The mail that waits, one line per member (decision: mail-that-waits-is-shown): "1 reply waiting for the
+    orchestrator · turn in progress". Counts and the reason only, never the text; an older relay writes no such field."""
+    lines = []
+    for role, count in (status.get('mail_waiting') or {}).items():
+        if not isinstance(count, dict):
+            continue
+        queued, attempted, kinds = int(count.get('queued') or 0), int(count.get('attempted') or 0), count.get('kinds') or {}
+        if queued:
+            kind = next(iter(kinds)) if len(kinds) == 1 else None
+            one, many = MAIL_WORDS.get(kind, ('message', 'messages'))
+            lines.append(f"{queued} {one if queued == 1 else many} waiting for the {role} · {count.get('why') or 'waiting'}")
+        if attempted:
+            lines.append(f"{attempted} message{'s' if attempted != 1 else ''} typed to the {role}, its turn not started yet")
+    return lines
+
+
 def relay_menu(path, rest, facts):
     relay = facts.get('relay')
     if not relay:
@@ -359,7 +381,7 @@ def relay_menu(path, rest, facts):
         rows = [Row('Status', do='relay/status')]
         # The release it keeps running on (decision: relays-keep-their-release) is said about the step, never offered
         # as a row that cannot be chosen (decision: plain-and-true-views).
-        info = f"On release {status['release']}" if status.get('release') else None
+        info = '\n'.join(([f"On release {status['release']}"] if status.get('release') else []) + waiting_lines(status)) or None
         if resumable(status):
             rows.append(Row('Resume relay', do='relay/resume'))
         elif mode in ('running', 'waiting'):
@@ -855,7 +877,7 @@ def dialogs(ws, pane_id, ctx, path):
         # already (decision: plain-and-true-views).
         text = ws.markup(' / '.join(trail + [menu.title])) if trail else ''
         if menu.info:
-            text += ('\n' if text else '') + ws.markup(menu.info)
+            text += ('\n' if text else '') + (ws.markup_lines if hasattr(ws, 'markup_lines') else ws.markup)(menu.info)
         if unavailable:
             text += ('\n' if text else '') + ws.grey('Not here: ' + ', '.join(unavailable))
         if facts['models'].get('error'):
@@ -904,10 +926,17 @@ def place_agent(ws, facts, command):
     ws.tmux('select-pane', '-t', target)
 
 
+TASK_HINT = 'Leave it empty to give instructions as you go.'
+
+
 def task_box(ws, title, text, required):
     """The task, typed in a box; None = cancelled, '' = no task (only where it is optional)."""
     while True:
         shown = ws.markup_lines(text) if hasattr(ws, 'markup_lines') else ws.markup(text)  # The roles, one a line.
+        if not required and hasattr(ws, 'grey'):
+            # A relay meant to stay open starts best with no task: no item at the top to check in on or to end. First,
+            # under the title: the views deck shares a common start across its many task boxes, never a common end.
+            shown = ws.grey(TASK_HINT) + '\n' + shown
         task = form(ws, title, shown, ['Task' + ('' if required else ' (optional)')], 'Start', height=380)
         if task is None:
             return None

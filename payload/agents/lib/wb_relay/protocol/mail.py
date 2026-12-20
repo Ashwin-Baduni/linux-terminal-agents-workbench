@@ -83,7 +83,7 @@ def select(st, role, now):
             continue
         waiting.append(message)
     if st.life == 'paused':
-        waiting = [m for m in waiting if m.kind in ('checkpoint', 'brief')]
+        waiting = [m for m in waiting if eligible_paused(st, role, m)]
     if all(m.not_before is not None and m.not_before > now for m in waiting):
         return []
     waiting.sort(key=lambda m: (0 if m.kind == 'brief' else PRIORITY.get(m.kind, 1 if m.urgent else 2), m.id))
@@ -102,6 +102,40 @@ def select(st, role, now):
     return batch
 
 
+def eligible_paused(st, role, message):
+    """What a paused relay may type (decision: a-paused-relay-types-its-checkpoint): the checkpoint of the current
+    pause, and the brief of a member still being set up. Every other message, a brief queued again by a compaction, a
+    clear or a retry included, waits in the saved state for Resume."""
+    if message.kind == 'checkpoint':
+        return message.pause == (st.pause or {}).get('number')
+    return message.kind == 'brief' and role not in st.ready
+
+
+def waiting(st, role, now):
+    """The mail from a member or the human that waits for this one, counted for the person (decision:
+    mail-that-waits-is-shown), read only: never through select, which drops what is withdrawn. 'queued' is mail not
+    typed yet that could be typed, a pause aside (closed work and a remark not yet due are left out); 'paused' says
+    how much of it waits for Resume; 'attempted' is mail typed whose turn has not started. A message counts once."""
+    real = lambda m: (m.sender in st.members or m.sender == 'human') and m.kind != 'brief'
+    queued = []
+    for message in st.messages.values():
+        if message.to != role or message.state != 'queued' or not real(message):
+            continue
+        item = st.items.get(message.about) if message.about else None
+        if message.kind in ('request', 'plan') and item and item.state != 'open':
+            continue
+        if message.not_before is not None and message.not_before > now:
+            continue
+        queued.append(message)
+    typed = {m for d in st.deliveries.values() if d.to == role and d.state == 'attempted' for m in d.messages}
+    attempted = [st.messages[m] for m in sorted(typed) if m in st.messages and real(st.messages[m])]
+    held = st.life == 'paused' and [m for m in queued if not eligible_paused(st, role, m)]
+    kinds = {}
+    for message in queued:
+        kinds[message.kind] = kinds.get(message.kind, 0) + 1
+    return {'queued': len(queued), 'paused': len(held or ()), 'attempted': len(attempted), 'kinds': kinds}
+
+
 def dispatch(st, topo, role, now, big, folder):
     """The Delivery to type to this agent now, or None (one at a time; nothing after the end; nothing while its
     typing is paused because its brief started no turn after the one repeat)."""
@@ -114,7 +148,11 @@ def dispatch(st, topo, role, now, big, folder):
         return None
     text = '\n\n'.join(notes.bracket(st, m) + '\n\n' + m.body for m in batch)
     prefaces, holds = tuple(st.prefaces.get(role, ())), None
-    if batch[0].kind == 'brief':
+    if batch[0].kind == 'checkpoint':
+        # Bare: its bracket and body only. Prefaces, a resume remark, a compaction reminder, the count of waiting mail
+        # and the footer stay owed for the first delivery after Resume.
+        prefaces = ()
+    elif batch[0].kind == 'brief':
         prefaces = ()
         if st.life != 'setup':
             holds = tuple(i.number for i in requests.held(st, role))
@@ -128,10 +166,11 @@ def dispatch(st, topo, role, now, big, folder):
         if role in st.remind:
             holds = tuple(i.number for i in requests.held(st, role))
             text += f'\n\n[relay → {role}] ' + notes.reminder(topo, role, holds, folder, small=not big)
+    bare = batch[0].kind in ('brief', 'checkpoint')
     left = sum(1 for m in st.messages.values() if m.to == role and m.state == 'queued' and m not in batch)
-    if left and batch[0].kind != 'brief':
+    if left and not bare:
         text += f'\n\n({left} more wait for you; they come after this.)'
-    line = footer.footer(st, topo, role, batch, big, lambda r: requests.held(st, r)) if batch[0].kind != 'brief' else ''
+    line = footer.footer(st, topo, role, batch, big, lambda r: requests.held(st, r)) if not bare else ''
     if line:
         text += f'\n\n[relay → {role}] {line}'
     for message in batch:

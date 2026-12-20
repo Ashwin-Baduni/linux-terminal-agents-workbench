@@ -450,7 +450,19 @@ def _starts(text):
 
 
 def pack(data):
-    """{'S': shared texts, 'D': data with references}; see MARK. Dict keys stay as they are."""
+    """{'R': texts the shared ones start with, 'S': shared texts, 'D': data with references}; see MARK. Dict keys stay
+    as they are. The shared texts are packed once more against 'R': many share a long start (the Task step's grey line
+    before each set of roles), which the first level keeps once per set."""
+    first = _pack_once(data)
+    second = _pack_once(first['S'])
+    packed = {'R': second['S'], 'S': second['D'], 'D': first['D']}
+    if unpack(packed) != data:
+        raise RuntimeError('the packed explorer data does not give the data back')
+    return packed
+
+
+def _pack_once(data):
+    """{'S': shared texts, 'D': data with references}; see MARK."""
     every = _strings(data, [])
     if any(text.startswith(MARK) for text in every):
         raise RuntimeError(f'a text of the explorer starts with {MARK!r}, the packing mark')
@@ -511,8 +523,11 @@ def pack(data):
 
 def unpack(packed):
     """The data pack() was given (the page's script does the same)."""
-    shared = packed['S']
+    shared = _unpacked(packed.get('R') or [], packed['S'])
+    return _unpacked(shared, packed['D'])
 
+
+def _unpacked(shared, data):
     def back(value):
         if isinstance(value, str):
             if value.startswith(MARK):
@@ -524,7 +539,7 @@ def unpack(packed):
         if isinstance(value, dict):
             return {key: back(item) for key, item in value.items()}
         return value
-    return back(packed['D'])
+    return back(data)
 
 def click_paths(data):
     """Every reachable menu step of every context with the rows clicked to reach it from the right-click: the inventory
@@ -622,9 +637,11 @@ JS = r"""
   var node=document.getElementById('xdata'); if(!node) return;
   var P=JSON.parse(node.textContent), byId={};
   // the data with each repeated text once (deck_explorer.pack): MARK, the shared text's index, ';', the rest
-  function back(v){if(typeof v==='string'){if(v.charAt(0)==='\u00a4'){var k=v.indexOf(';');return P.S[+v.slice(1,k)]+v.slice(k+1);}return v;}
+  // and the shared texts packed once more against P.R the same way
+  function unpacked(S,v){function back(v){if(typeof v==='string'){if(v.charAt(0)==='\u00a4'){var k=v.indexOf(';');return S[+v.slice(1,k)]+v.slice(k+1);}return v;}
     if(Array.isArray(v))return v.map(back);if(v&&typeof v==='object'){var o={};for(var key in v)o[key]=back(v[key]);return o;}return v;}
-  var D=back(P.D);
+    return back(v);}
+  var D=unpacked(unpacked(P.R||[],P.S),P.D);
   D.contexts.forEach(function(c){byId[c.id]=c;});
   function plain(h){var t=document.createElement('div');t.innerHTML=h;return t.textContent;}
   function figure(label){var p=document.querySelector('pre[aria-label="'+label+'"]');if(!p)return null;
