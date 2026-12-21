@@ -5,8 +5,8 @@
  "seconds": {
   "texts": 0.5,
   "tmux": 15.8,
-  "dialogs": 43.9,
-  "total": 61.8
+  "dialogs": 43.6,
+  "total": 61.5
  },
  "slides": [
   {
@@ -1298,13 +1298,13 @@
  },
  "inputs": {
   "builder": {
-   "docs/views/build.py": "8ba32e2c5c9dd7ce",
+   "docs/views/build.py": "94fd72484b26e203",
    "docs/views/deck_arch.py": "a5d90c4dd1d8848c",
-   "docs/views/deck_explorer.py": "e83edf90a0255336",
+   "docs/views/deck_explorer.py": "fe9aa979d680a8cc",
    "docs/views/deck_v4.py": "39a00e42a490dbd7"
   },
   "palette": {
-   "payload/workspace/palette.py": "60100f1d2349a90f",
+   "payload/workspace/palette.py": "73cac52cd83053ee",
    "payload/shared/roles.toml": "fcfceea6c7d575b4",
    "payload/terminal/ghostty/themes/amoled-black": "c2183e0eb8943ce2"
   },
@@ -1319,16 +1319,16 @@
    "payload/workspace/lib/wb_workspace/api.py": "90339afbb9b1f5e4",
    "payload/workspace/lib/wb_workspace/appserver.py": "aef98d1b0c1335ae",
    "payload/workspace/lib/wb_workspace/cli.py": "9ea2b3b2ebb94813",
-   "payload/workspace/lib/wb_workspace/dialogs.py": "ff58e4ea58172d60",
+   "payload/workspace/lib/wb_workspace/dialogs.py": "e06d1264d9a24360",
    "payload/workspace/lib/wb_workspace/files.py": "7b0842e96a7f80b8",
    "payload/workspace/lib/wb_workspace/hooks.py": "548a322a4300c3d6",
    "payload/workspace/lib/wb_workspace/layout.py": "d8c3b1073c224ccd",
    "payload/workspace/lib/wb_workspace/monitor.py": "bb359da726ad386f",
    "payload/workspace/lib/wb_workspace/panes.py": "7e85356f207062b0",
    "payload/workspace/lib/wb_workspace/processes.py": "67b72942daa9a22c",
-   "payload/workspace/lib/wb_workspace/restore.py": "24bef2841053a928",
+   "payload/workspace/lib/wb_workspace/restore.py": "62bcd715342b665f",
    "payload/workspace/lib/wb_workspace/session_files.py": "29034b911d3eaf03",
-   "payload/workspace/lib/wb_workspace/storage.py": "049d530c55dca7c9",
+   "payload/workspace/lib/wb_workspace/storage.py": "e460e57ea4b684ee",
    "payload/workspace/lib/wb_workspace/system.py": "f43a26d983c9c297",
    "payload/workspace/lib/wb_workspace/transcripts.py": "668979b546e251a5",
    "payload/workspace/bin/agent-terminal": "d897505638510da7",
@@ -1338,8 +1338,8 @@
    "payload/workspace/bin/workspace-control": "bb3c14f3878a79bd"
   },
   "dialogs": {
-   "payload/workspace/listbox.py": "0969723f5c4af65b",
-   "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "d41c2916339bea14",
+   "payload/workspace/listbox.py": "b29e4f2fc54a93f9",
+   "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "11e959ce53da9e83",
    "tests/support.py": "b319095a98fe5a1c"
   },
   "relay": {
@@ -1353,7 +1353,7 @@
    "payload/agents/lib/wb_relay/models.py": "f6e0f9760d3c7e85",
    "payload/agents/lib/wb_relay/panes.py": "4481c05853d443c8",
    "payload/agents/lib/wb_relay/pickers.py": "a00ec0c23e89f054",
-   "payload/agents/lib/wb_relay/release.py": "0535d73c8858adf6",
+   "payload/agents/lib/wb_relay/release.py": "9bdba85e31f845c5",
    "payload/agents/lib/wb_relay/selection.py": "78e4671e544b639c",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
    "payload/agents/lib/wb_relay/shutdown.py": "e79081cd0d1c4bfb",
@@ -1510,7 +1510,7 @@
    "templates/memory/rules/times-from-the-clock.md": "1251faddd0dec876",
    "templates/memory/rules/visible-agents.md": "e3f593f5fb1e077b",
    "templates/memory/rules/workbench-development.md": "da8db0927afcfd76",
-   "manifests/files.toml": "8c0f5f85ebc13273",
+   "manifests/files.toml": "f8ce5d0f1fb3291a",
    "manifests/components.toml": "5915faa76e0410f6",
    "installer/__init__.py": "e3b0c44298fc1c14",
    "installer/__main__.py": "13a1a5b340cdcfc1",
@@ -4934,7 +4934,7 @@
   "palette": "b56a4e8de3b4c4cf",
   "explorer": {
    "steps": "25a24235d249c6b4",
-   "dialogs": "8de75acf48a6e800",
+   "dialogs": "479322b3af0d1589",
    "targets": "46321bd3b0f9d91f",
    "contexts": "57ed1c50e7f2c7ed",
    "guides": "383c8f60ede142cc",
@@ -4959,8 +4959,10 @@
       "go": "rgba(137,180,250,0.42)",
       "yes": "rgba(166,227,161,0.42)",
       "hold": "rgba(249,226,175,0.42)",
-      "plain": "#2f2f2f"
+      "plain": "#2f2f2f",
+      "pin": "rgba(203,166,247,0.42)"
      },
+     "star": "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2216%22 height=%2216%22 viewBox=%220 0 16 16%22%3E %3Cpolygon points=%228.00,2.40 10.29,5.44 13.90,6.68 11.71,9.81 11.64,13.62 8.00,12.50 4.36,13.62 4.29,9.81 2.10,6.68 5.71,5.44%22 fill=%22%23f5c451%22 stroke=%22%23f5c451%22 stroke-width=%223.4%22 stroke-linejoin=%22round%22/%3E %3C/svg%3E",
      "hover": "#ff91c8",
      "hover_bg": "rgba(255,145,200,0.14)",
      "entry_bg": "#0e0e0e"
@@ -5344,6 +5346,6 @@
    ]
   }
  },
- "bytes": 995989,
- "html_sha256": "096e9f0a177108cd90b81f2e50ec011f287dc03ca46bd68c59ed85b2f73090bb"
+ "bytes": 962186,
+ "html_sha256": "36b5325b6558083bb361c46076c20f0afd06ec0dfae564b384f309a9aa27a9d1"
 }

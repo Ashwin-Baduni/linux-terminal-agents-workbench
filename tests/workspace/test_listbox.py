@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -140,6 +141,10 @@ class Listbox(unittest.TestCase):
         self.assertEqual(found, {'Cancel': 'hold', 'Open': 'go', 'New': 'yes'})
         found = self.buttons_of({'title': 'Step', 'rows': [['a', 'A']], 'ok': 'Choose', 'extra': ['Back']})
         self.assertEqual(found, {'Cancel': 'hold', 'Choose': 'go', 'Back': 'plain'})
+        # The Workspaces list's four (decision: workspaces-kept-and-pinned): Pin and Unpin purple.
+        for label in ('Pin', 'Unpin'):
+            found = self.buttons_of({'title': 'Workspaces', 'rows': [['a', 'A']], 'ok': 'Open', 'extra': ['New', label]})
+            self.assertEqual(found, {'Cancel': 'hold', 'Open': 'go', 'New': 'yes', label: 'pin'})
 
     def test_the_chosen_row_reads_in_rose_and_the_others_in_white(self):
         # The plain words of the chosen row are rose on its clearer fill, as the standard and the README demos show. The
@@ -224,6 +229,195 @@ class Listbox(unittest.TestCase):
         result = subprocess.run([sys.executable, str(LISTBOX)], env=self.env, input=json.dumps(spec),
                                 text=True, capture_output=True, timeout=20)
         self.assertEqual((result.returncode, result.stdout), (3, ''), result.stderr)
+
+
+TALL = (1280, 1000)   # the pin cases: a list 468 px high in a window that grows to hold it
+
+
+def pin_spec(count=4, pinned=(0, 2), eligible=None, select=None, **more):
+    """The Workspaces list's shape: rows r00 … with three cells, New, then the Pin / Unpin button (pin_action)."""
+    ids = [f'r{n:02d}' for n in range(count)]
+    eligible = ids if eligible is None else [ids[n] for n in eligible]
+    first = select if select is not None else ids[0]
+    spec = {'title': 'Workspaces', 'window_title': 'Workspaces', 'text': 'Pick one.', 'ok': 'Open', 'width': 980,
+            'height': 470, 'list_max': 468,
+            'rows': [[i, f'project-{i}', '2 hours ago', '~/projects'] for i in ids],
+            'extra': ['New', 'Unpin' if ids.index(first) in pinned else 'Pin'],
+            'pin_action': {'extra': 1, 'pinned': [ids[n] for n in pinned], 'eligible': eligible, 'select': select}}
+    spec.update(more)
+    return spec
+
+
+@unittest.skipUnless(shutil.which('Xvfb') and shutil.which('xdotool'), 'needs Xvfb and xdotool')
+class PinList(unittest.TestCase):
+    """The Workspaces list's one opt-in entry (decision: workspaces-kept-and-pinned): the fourth button follows the
+    chosen row and reads Pin or Unpin, prints what it means, and each pinned row shows the star."""
+
+    @classmethod
+    def setUpClass(cls):
+        global DISPLAY
+        DISPLAY = cls.enterClassContext(support.virtual_display(f'{TALL[0]}x{TALL[1]}x24')).name
+        cls.env = themed_env()
+
+    def open(self, spec):
+        """Show the spec with reports on; returns (process, report file, xdotool environment)."""
+        report = Path(tempfile.mkstemp(prefix='listbox-report-')[1])
+        self.addCleanup(report.unlink, True)
+        err = report.open('w')
+        self.addCleanup(err.close)
+        proc = subprocess.Popen([sys.executable, str(LISTBOX)], env=dict(self.env, LISTBOX_REPORT='1'),
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        proc.stdin.write(json.dumps(spec))
+        proc.stdin.close()
+        xenv = dict(os.environ, DISPLAY=DISPLAY)
+        subprocess.run(['xdotool', 'mousemove', str(TALL[0] - 1), str(TALL[1] - 1)], env=xenv, check=False)
+        deadline = time.time() + 15
+        while time.time() < deadline and not self.reports(report, 'list_at'):
+            time.sleep(0.1)
+        time.sleep(0.3)
+        return proc, report, xenv
+
+    def reports(self, report, what):
+        return [json.loads(line[len(what) + 2:]) for line in report.read_text().splitlines()
+                if line.startswith(what + ': ')]
+
+    def key(self, xenv, *keys):
+        for name in keys:
+            subprocess.run(['xdotool', 'key', name], env=xenv, check=False)
+            time.sleep(0.3)
+
+    def click(self, xenv, x, y, double=False):
+        subprocess.run(['xdotool', 'mousemove', str(x), str(y), 'click', *(['--repeat', '2'] if double else []), '1'],
+                       env=xenv, check=False)
+        time.sleep(0.4)
+        subprocess.run(['xdotool', 'mousemove', str(TALL[0] - 1), str(TALL[1] - 1)], env=xenv, check=False)
+
+    def window(self, xenv):
+        found = subprocess.run(['xdotool', 'search', '--sync', '--name', 'Workspaces', 'getwindowgeometry', '--shell'],
+                               env=xenv, capture_output=True, text=True, timeout=10).stdout
+        return {key: int(value) for key, value in (line.split('=') for line in found.split() if '=' in line)}
+
+    def row_at(self, report, xenv, n):
+        """The screen point of the nth row (0 the first), from the list's place in the window and 33 px rows."""
+        g, at = self.window(xenv), self.reports(report, 'list_at')[0]
+        return g['X'] + at[0] + 120, g['Y'] + at[1] + 33 * n + 17
+
+    def button_at(self, xenv, n, buttons=4):
+        """The screen point of the nth answer button: equal widths across the bottom of the window."""
+        g = self.window(xenv)
+        width = (g['WIDTH'] - 48 - 10 * (buttons - 1)) / buttons
+        return g['X'] + round(24 + n * (width + 10) + width / 2), g['Y'] + g['HEIGHT'] - 47
+
+    def end(self, proc, *keys, xenv=None):
+        if keys:
+            self.key(xenv, *keys)
+        try:
+            out, _ = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            self.fail('the dialog did not close')
+        return proc.returncode, out.strip()
+
+    def test_the_button_follows_the_row_by_keys_and_by_click(self):
+        proc, report, xenv = self.open(pin_spec(eligible=(0, 1, 2)))
+        self.key(xenv, 'Down', 'Down', 'Down')                     # keys: r01, r02 (pinned), r03 (not eligible)
+        self.click(xenv, *self.row_at(report, xenv, 1))           # then a click on r01
+        self.key(xenv, 'Up')                                       # then a key again: r00
+        states = [(r['label'], r['enabled']) for r in self.reports(report, 'pin')]
+        self.assertEqual(states, [('Unpin', True), ('Pin', True), ('Unpin', True), ('Pin', False), ('Pin', True),
+                                  ('Unpin', True)])
+        self.assertEqual({tuple(r['classes']) for r in self.reports(report, 'pin')}, {('tint-pin',)})
+        self.assertEqual(self.end(proc, 'Escape', xenv=xenv), (1, ''))
+        print('PASS: the fourth button reads Pin or Unpin by the chosen row, by keys, by click and keys after a click, '
+              'is off on a row that cannot be pinned, and keeps its purple class both ways', flush=True)
+
+    def test_the_button_prints_what_it_means(self):
+        for keys, expected in (((), 'unpin:r00'), (('Down',), 'pin:r01')):
+            proc, report, xenv = self.open(pin_spec())
+            self.key(xenv, *keys)
+            self.click(xenv, *self.button_at(xenv, 3))
+            self.assertEqual(self.end(proc), (1, expected))
+        proc, report, xenv = self.open(pin_spec(eligible=(0,)))
+        self.key(xenv, 'Down')                                     # r01 cannot be pinned: the click does nothing
+        self.click(xenv, *self.button_at(xenv, 3))
+        self.assertIsNone(proc.poll())
+        self.assertEqual(self.end(proc, 'Escape', xenv=xenv), (1, ''))
+        print('PASS: Pin prints pin:<row>, Unpin prints unpin:<row>, both with exit 1; switched off, it does nothing',
+              flush=True)
+
+    def test_open_new_cancel_enter_and_double_click_are_unchanged(self):
+        proc, report, xenv = self.open(pin_spec())
+        self.assertEqual(self.end(proc, 'Down', 'Return', xenv=xenv), (0, 'r01'))
+        proc, report, xenv = self.open(pin_spec())
+        self.click(xenv, *self.row_at(report, xenv, 2), double=True)
+        self.assertEqual(self.end(proc), (0, 'r02'))
+        proc, report, xenv = self.open(pin_spec())
+        self.click(xenv, *self.button_at(xenv, 2))
+        self.assertEqual(self.end(proc), (1, 'New'))
+        proc, report, xenv = self.open(pin_spec())
+        self.click(xenv, *self.button_at(xenv, 1))
+        self.assertEqual(self.end(proc), (0, 'r00'))
+        proc, report, xenv = self.open(pin_spec())
+        self.click(xenv, *self.button_at(xenv, 0))
+        self.assertEqual(self.end(proc), (1, ''))
+        print('PASS: with the pin button, Enter, a double click, Open, New and Cancel answer as before', flush=True)
+
+    def test_the_row_chosen_again_is_in_view_and_where_the_keys_start(self):
+        proc, report, xenv = self.open(pin_spec(30, pinned=(20,), select='r20'))
+        self.assertEqual(self.reports(report, 'pin')[0]['label'], 'Unpin')
+        self.assertEqual(self.end(proc, 'Down', 'Return', xenv=xenv), (0, 'r21'))
+        drawn = self.reports(report, 'stars')[-1]
+        chosen = [row for row in drawn if row[2]]
+        self.assertEqual([row[0] for row in chosen], ['project-r21'])
+        self.assertTrue(0 <= chosen[0][3] <= 468 - 33, chosen)      # in view, not past the list's bottom
+        print('PASS: the row chosen again (the 21st) is scrolled into view and the arrow keys start there', flush=True)
+
+    def test_no_star_is_left_on_a_reused_row(self):
+        pinned = tuple(n for n in range(40) if n % 3 == 0)
+        proc, report, xenv = self.open(pin_spec(40, pinned=pinned))
+        self.key(xenv, 'End', 'Page_Up', 'Up', 'Up')
+        self.assertEqual(self.end(proc, 'Escape', xenv=xenv), (1, ''))
+        drawn = self.reports(report, 'stars')[-1]
+        expected = {f'project-r{n:02d}' for n in pinned}
+        self.assertGreater(len(drawn), 14)
+        wrong = [row for row in drawn if row[1] != (row[0] in expected)]
+        self.assertEqual(wrong, [], 'a star on the wrong row after scrolling')
+        print(f'PASS: after scrolling a list of 40, each of {len(drawn)} drawn rows has a star exactly when pinned',
+              flush=True)
+
+    def test_fourteen_rows_fit_and_the_fifteenth_scrolls(self):
+        for count, fits in ((14, True), (15, False)):
+            proc, report, xenv = self.open(pin_spec(count))
+            self.assertEqual(self.end(proc, 'Escape', xenv=xenv), (1, ''))
+            drawn = self.reports(report, 'stars')[-1]
+            inside = [row for row in drawn if row[3] + 33 <= 468]
+            self.assertEqual(len(inside) == count, fits, (count, drawn))
+        print('PASS: 14 rows show without scrolling, the 15th scrolls', flush=True)
+
+    @unittest.skipUnless(shutil.which('ffmpeg'), 'needs ffmpeg to photograph the virtual display')
+    def test_the_star_keeps_its_gold_on_the_chosen_row(self):
+        proc, report, xenv = self.open(pin_spec())
+        frame = subprocess.run(
+            ['ffmpeg', '-loglevel', 'error', '-f', 'x11grab', '-video_size', f'{TALL[0]}x{TALL[1]}', '-draw_mouse', '0',
+             '-i', DISPLAY, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+            env=xenv, capture_output=True, timeout=30, check=True).stdout
+        g, at = self.window(xenv), self.reports(report, 'list_at')[0]
+        self.assertEqual(self.end(proc, 'Escape', xenv=xenv), (1, ''))
+        at = (g['X'] + at[0], g['Y'] + at[1])
+        gold, fill = palette.rgb(palette.PINNED), palette.rgb(pinned_chosen_fill())
+
+        def at_(x, y):
+            return tuple(frame[(y * TALL[0] + x) * 3:(y * TALL[0] + x) * 3 + 3])
+
+        def near(pixel, colour, tolerance):
+            return sum(abs(a - b) for a, b in zip(pixel, colour)) <= tolerance
+        for n, chosen in ((0, True), (2, False)):
+            top = at[1] + 33 * n
+            band = [at_(x, y) for y in range(top + 2, top + 31) for x in range(at[0], at[0] + 60)]
+            self.assertGreater(sum(near(p, gold, 40) for p in band), 20, f'row {n}: no gold star')
+            self.assertEqual(any(near(p, fill, 3) for p in band), chosen, f'row {n}: the chosen fill')
+        print('PASS: the star is gold on the chosen row and on another one', flush=True)
 
 
 # A question longer than any label could show (decision: plain-and-true-views): prose, an indented list, a long token

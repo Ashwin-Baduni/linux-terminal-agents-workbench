@@ -19,11 +19,12 @@ from .system import atomic_json, CONFIG, HOME, home_path, option, run, SELF, SEP
 from .session_files import claude_transcript, codex_session
 from .processes import AGENTS
 from .panes import free_label, label_number, new_pane, panes, sessions, workspace_label
-from .dialogs import active_label, choose, grey, last_used, pick_folder
+from .dialogs import (
+    active_label, ask, choose, Coloured, grey, info, last_used, markup, pick_folder, PIN_OR_UNPIN)
 from .layout import layout_text, parse_layout
 from .storage import (
-    _written, catalog, legacy_relay, PAIR_ORDER, PLACEHOLDER, read_record, RECENT, relay_members, remember,
-    save_records, saved_folder, saved_workspaces)
+    _written, catalog, change_pin, kept_closed, legacy_relay, PAIR_ORDER, PLACEHOLDER, read_pins, read_record,
+    relay_members, remember, save_records, saved_folder, saved_workspaces)
 
 
 def run_command(item):
@@ -210,29 +211,91 @@ def tell_relay_not_back(directory, problem):
 
 
 HINT = ('Open brings a workspace back as you left it: the same panes, agents and conversations. '
-        'Closing its window saves it.')
+        'Closing its window saves it. A starred workspace is pinned: it stays until you unpin it.')
+PINS_UNKNOWN = 'Pinning is off for now: {why}, so every saved workspace is shown and none is forgotten.'
+STILL_SAVING = 'This workspace is still being saved. Try again in a moment.'
 
 
-def workspace_entries():
-    """Open workspaces first, then the last five closed ones, and what each row opens."""
+def workspace_list():
+    """The Workspaces list: (rows, selections, pin). Open workspaces first, then the closed ones the counting rule keeps
+    (kept_closed: every pinned one, and the most recent others), ranked first and only then those whose folder is
+    missing hidden. selections: what each row opens, with its workspace key. pin: the rows shown pinned, the rows that
+    can be pinned or unpinned (a saved record under their key), and why pinning is off ('' when it is on)."""
     save_records()
     live = sessions()
     saved = saved_workspaces()
+    pins, problem = read_pins()
     rows, selections = [], {}
     # Most recently used first: open ones are in use now (the latest opened on top), then closed ones by when they closed.
     for s in sorted(live, key=lambda s: (-float(s['session_created'] or 0), -int(s['session_id'][1:]))):
         folder, identifier = s['session_path'], 'session:' + s['session_id']
-        selections[identifier] = {'folder': folder, 'session': s['session_id']}
+        selections[identifier] = {'folder': folder, 'session': s['session_id'], 'key': s['@workspace_key']}
         # Last used: an open one is Active, with the number its window title shows (two in one folder stay apart).
         rows.append((identifier, Path(folder).name, active_label(workspace_label(s)), parent(folder)))
-    open_keys = {s['@workspace_key'] for s in live}
-    closed = sorted((r for r in saved if r['key'] not in open_keys and r.get('closed') and Path(r['folder']).is_dir()),
-                    key=lambda r: -r['closed'])
-    for record in closed[:RECENT]:
+    open_keys = {s['@workspace_key'] for s in live if s['@workspace_key']}
+    for record in kept_closed(saved, open_keys, pins):
+        if not Path(record['folder']).is_dir():
+            continue                 # kept, and counted, while its drive is away; shown again when it is back
         identifier = 'saved:' + record['key']
-        selections[identifier] = {'folder': record['folder'], 'restore': record['key']}
+        selections[identifier] = {'folder': record['folder'], 'restore': record['key'], 'key': record['key']}
         rows.append(closed_row(record))
+    recorded = {r['key'] for r in saved}
+    pinned = {i for i, s in selections.items() if pins and s['key'] in pins}
+    eligible = {i for i, s in selections.items() if pins is not None and s['key'] in recorded}
+    return rows, selections, {'pinned': pinned, 'eligible': eligible, 'problem': problem}
+
+
+def workspace_entries():
+    """Open workspaces first, then the kept closed ones, and what each row opens."""
+    rows, selections, _ = workspace_list()
     return rows, selections
+
+
+def unpin_question(name, victims):
+    """The question before an unpin that would forget a workspace at once: the one unpinned and, for each workspace
+    that would go (that one itself, when it is the oldest), its whole folder and when it was last used."""
+    lines = [markup(f'Unpin {name}?')]
+    for record in victims:
+        age = last_used(record['closed'])
+        lines.append(markup(f'This will forget the saved layout of the workspace for {home_path(record["folder"])}, '
+                            'last used ') + (age.markup if isinstance(age, Coloured) else markup(age)) + '.')
+    return '\n'.join(lines)
+
+
+def change_from_list(verb, row, selections, pin):
+    """Pin or unpin the workspace of a row the list showed; the workspace key to choose again, or None. The verb and
+    the row are checked against what the list showed, and the change is made by key under the lock (change_pin), so
+    a refreshed or changed list never moves the change to a neighbour."""
+    selection = selections.get(row)
+    key = selection['key'] if selection else ''
+    if not selection or row not in pin['eligible'] or (verb == 'unpin') != (row in pin['pinned']):
+        return key or None                     # not what the list showed: show it again, change nothing
+    outcome, victims, agreed = None, [], None
+    while True:
+        outcome, victims = change_pin(key, verb == 'pin', agreed)
+        if outcome != 'ask':
+            break
+        if not ask(unpin_question(Path(selection['folder']).name, victims)):
+            return key                         # No, Esc or X: the pin stays
+        agreed = [record['key'] for record in victims]
+    if outcome == 'gone' and selection.get('session'):
+        info(STILL_SAVING)
+    return key
+
+
+def pin_step(rows, selections, pin):
+    """zenity only (the own dialog changes a pin from the list itself): the rows that can be pinned or unpinned, a
+    pinned one saying so in words. Returns 'cancel', 'back', or the key to choose again after a change."""
+    shown = [(row[0], ('Pinned · ' if row[0] in pin['pinned'] else '') + str(row[1]), *row[2:])
+             for row in rows if row[0] in pin['eligible']]
+    result = choose(PIN_OR_UNPIN, shown, ('Project', 'Last used', 'Directory'), ('--extra-button=Back',),
+                    ok_label=PIN_OR_UNPIN, text=grey('Choose a workspace here to pin or unpin it.'), width=980,
+                    list_max=468)
+    if result == 'Back':
+        return 'back'
+    if result not in {row[0] for row in shown}:
+        return 'cancel'
+    return change_from_list('unpin' if result in pin['pinned'] else 'pin', result, selections, pin) or 'back'
 
 
 def closed_row(record):
@@ -263,15 +326,30 @@ def new_folder():
 
 
 def picker():
-    """Cancel, Open or New: a window closes with its X, and New covers any folder."""
+    """Cancel, Open, New or Pin / Unpin: a window closes with its X, New covers any folder, and a pin is changed from
+    the list itself, which then comes back with the same workspace chosen."""
+    again = None    # the workspace key to choose when the list comes back
     while True:
-        rows, selections = workspace_entries()
-        result = choose('Workspaces', rows, ('Project', 'Last used', 'Directory'),
-                        ('--extra-button=New',), text=grey(HINT), width=980)
+        rows, selections, pin = workspace_list()
+        chosen = next((row for row, s in selections.items() if again and s['key'] == again), None)
+        hint = HINT + (' ' + PINS_UNKNOWN.format(why=pin['problem']) if pin['problem'] else '')
+        # 14 rows fit without scrolling (33 px each and the frame), the 15th scrolls.
+        result = choose('Workspaces', rows, ('Project', 'Last used', 'Directory'), ('--extra-button=New',),
+                        text=grey(hint), width=980, list_max=468, pin={**pin, 'select': chosen})
         if result == 'New':
             folder = new_folder()
             if folder:
                 return {'folder': folder, 'new': True}
+            continue
+        if result == PIN_OR_UNPIN:                 # zenity: the second list
+            step = pin_step(rows, selections, pin)
+            if step == 'cancel':
+                return None
+            again = None if step == 'back' else step
+            continue
+        verb, _, row = (result or '').partition(':')
+        if verb in ('pin', 'unpin') and row:
+            again = change_from_list(verb, row, selections, pin)
             continue
         return selections.get(result)
 

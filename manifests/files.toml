@@ -266,6 +266,12 @@ component = "workspace"
 source = "payload/workspace/listbox.py"
 target = ".local/share/workspace/listbox.py"
 
+# The star of a pinned workspace, read by listbox.py from beside itself.
+[[file]]
+component = "workspace"
+source = "payload/workspace/pinned-star.svg"
+target = ".local/share/workspace/pinned-star.svg"
+
 [[file]]
 component = "workspace"
 source = "payload/workspace/tmux/workspace.conf"

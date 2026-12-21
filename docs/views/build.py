@@ -80,6 +80,7 @@ import sys
 import tempfile
 import time
 import unicodedata
+import urllib.parse
 import uuid
 
 REPO = Path(__file__).resolve().parents[2]
@@ -1792,15 +1793,19 @@ class Scenes:
 
 
 def sample_workspaces(home):
-    """Three closed workspaces (2 hours, 26 hours and 5 days ago) and four recent folders under ~/projects, for the
+    """Three closed workspaces (2 hours, 26 hours and 5 days ago, the second pinned) and four recent folders under ~/projects, for the
     Workspaces list and New workspace: the menu explorer records them and the dialogs photograph them."""
     saved = home / '.local/state/workspace/workspaces'
     saved.mkdir(parents=True, exist_ok=True)
     now = time.time()
+    pinned = []
     for folder, ago in (('projects/notes', 2 * 3600), ('dotfiles', 26 * 3600), ('projects/recipes-app', 5 * 86400)):
         key = uuid.uuid4().hex
         (saved / f'{key}.json').write_text(json.dumps({'key': key, 'folder': str(home / folder), 'windows': [],
                                                        'closed': now - ago}))
+        pinned += [key] if folder == 'dotfiles' else []
+    # dotfiles is pinned: its row has the star, and the list's fourth button reads Pin or Unpin by the chosen row.
+    (home / '.local/state/workspace/pinned.json').write_text(json.dumps(pinned))
     (home / '.local/state/workspace/projects.json').write_text(json.dumps({'projects': [
         {'path': str(home / p), 'last_opened': now - i}
         for i, p in enumerate(('projects/demo-site', 'projects/notes', 'dotfiles', 'projects/recipes-app'))]}))
@@ -2083,7 +2088,7 @@ class Dialogs:
                   'wb_relay.pickers.dialog("--question") with the arguments its relay controls pass')
         self.take('rename', [control, 'menu-do', ws4, ctx, 'rename'], 'workspace dialog("entry") for Rename')
         self.take('workspaces', [control, 'action', ws4, 'projects'], 'workspace picker(): the Workspaces list',
-                  hovers=(('hover-new', (0.83, bottom)),))
+                  hovers=(('hover-new', (0.62, bottom)),))   # New, the third of four buttons
         self.take('new-workspace', [control, 'menu-do', ws4, ctx, 'new-workspace'], 'workspace new_folder()')
         self.take('new-pair-window', [s.home / '.local/bin/agent-pair', 'new-pair-window', sc.panes['ws2'][0]],
                   'agent-pair new-pair-window: zenity, since the own dialog has no combo box')
@@ -2110,15 +2115,33 @@ def scans():
     return _SCANS[0]
 
 
-def png(image, colours=40):
-    """A 2x photograph as a small PNG (a dark interface keeps its look in a few dozen colours), shown at 1x. Base64 can
-    spell a word by chance (a 12-hour time between a slash and a plus, a user name between two slashes) that the
+# Photographs whose small areas of a palette colour would otherwise merge with a larger neighbour: in the Workspaces
+# list median cut gives the gold star no slot of its own (it came out coral at 40, 56 and 64 colours) and pulls the
+# green age towards white. Those palette colours are added to the photograph's own colours, so they stay exact
+# (decision: workspaces-kept-and-pinned).
+PHOTO_COLOURS = {'workspaces': 56, 'workspaces-hover-new': 56}
+PHOTO_KEEP = {'workspaces': (palette.PINNED, palette.AGE_TODAY, palette.AGE_OLDER)}
+# Photographs shown as a detail, the dialog's button row only: its height in photographed (2x) pixels from the bottom,
+# the 36 px buttons, the 24 px margin under them and a little room above. Its slide says so.
+PHOTO_DETAIL = {'workspaces-hover-new': 170}
+
+
+def png(image, colours=40, keep=()):
+    """A 2x photograph as a small PNG (a dark interface keeps its look in a few dozen colours), shown at 1x. keep: palette
+    colours added exactly to the ones median cut chooses (then every pixel takes its nearest colour, undithered). Base64
+    can spell a word by chance (a 12-hour time between a slash and a plus, a user name between two slashes) that the
     repository's text checks would refuse:
     then one colour fewer gives other bytes."""
     from PIL import Image
     for count in range(colours, colours - 12, -1):
         buffer = io.BytesIO()
-        image.quantize(colors=count, method=Image.Quantize.MEDIANCUT).save(buffer, 'PNG', optimize=True)
+        quantized = image.quantize(colors=count - len(keep), method=Image.Quantize.MEDIANCUT)
+        if keep:
+            chosen = quantized.getpalette()[:3 * (count - len(keep))] + [v for c in keep for v in palette.rgb(c)]
+            table = Image.new('P', (1, 1))
+            table.putpalette(chosen + chosen[:3] * (256 - count))   # the rest repeats the first colour
+            quantized = image.quantize(palette=table, dither=Image.Dither.NONE)
+        quantized.save(buffer, 'PNG', optimize=True)
         data = base64.b64encode(buffer.getvalue()).decode()
         if not scans()(data):
             return data, image.width // 2
@@ -2282,7 +2305,10 @@ class Deck:
         d = self.dg.shots[sid]
         groups = ['builder', 'palette', 'workspace', 'dialogs'] + (['relay'] if sid in RELAY_VIEWS else [])
         self.views.setdefault(sid, {'kind': 'capture', 'producer': d['producer'], 'inputs': groups})
-        data, width = self.encoded.setdefault(sid, png(d['image']))
+        picture = d['image']
+        if sid in PHOTO_DETAIL:
+            picture = picture.crop((0, picture.height - PHOTO_DETAIL[sid], picture.width, picture.height))
+        data, width = self.encoded.setdefault(sid, png(picture, PHOTO_COLOURS.get(sid, 40), PHOTO_KEEP.get(sid, ())))
         if sid in self.placed:
             return f'<img alt="{esc(alt)}" width="{width}" data-same="img-{sid}">'
         self.placed.add(sid)
@@ -2421,10 +2447,10 @@ class Deck:
         self.slide('buttons', 'Chapter 4 · Dialogs and their colours',
                    'A button\'s faint edge says what it does',
                    'Blue for the action the box offers, green for New, Create, OK and Yes, amber for Cancel, No, Close '
-                   'and Keep (held back; red is kept for "needs you"), plain for Back and Other. The first word of the '
-                   'label decides.',
+                   'and Keep (held back; red is kept for "needs you"), purple for Pin and Unpin, plain for Back and '
+                   'Other. The first word of the label decides.',
                    f'<div class="legend wide">{legend}</div><div class="cols2 tight">'
-                   f'{self.live_shot("step-agents", "Cancel, Choose and Back")}{self.live_shot("workspaces", "Cancel, Open and New")}'
+                   f'{self.live_shot("step-agents", "Cancel, Choose and Back")}{self.live_shot("workspaces", "Cancel, Open, New and Pin")}'
                    f'{self.live_shot("rename", "Cancel and OK")}{self.live_shot("question", "Keep the relay and Unpair")}</div>',
                    'Photo: listbox.py on a private Xvfb at GDK_SCALE=2; button classes from palette.button_kind(), edges '
                    'from dialog-theme/gtk-4.0/gtk.css. Legend from palette.BUTTON_COLOURS and its word lists.' + self.LIVE_FOOT,
@@ -2434,9 +2460,10 @@ class Deck:
                    'Rose is "you" in the palette: the thing your pointer is on. At rest no button is rose. Point at a '
                    'button of a live dialog, or switch to its photograph, taken with the real pointer on it.',
                    f'<div class="cols3">{self.live_shot("step-agents-hover-main", "Choose under the pointer")}'
-                   f'{self.live_shot("workspaces-hover-new", "New under the pointer")}'
+                   f'{self.live_shot("workspaces-hover-new", "New under the pointer, the button row of the Workspaces list")}'
                    f'{self.live_shot("answer-hover-main", "Send answer under the pointer")}</div>',
-                   'Photo: xdotool moved the pointer on the private Xvfb, then the dialog was photographed.' + self.LIVE_FOOT,
+                   'Photo: xdotool moved the pointer on the private Xvfb, then the dialog was photographed; the Workspaces '
+                   'photograph is a detail, the button row of the same dialog.' + self.LIVE_FOOT,
                    ['step-agents-hover-main', 'workspaces-hover-new', 'answer-hover-main',
                     'live-step-agents', 'live-workspaces', 'live-answer'])
         self.slide('select', 'Chapter 4 · Dialogs and their colours',
@@ -2453,7 +2480,8 @@ class Deck:
         self.slide('workspaces', 'Chapter 4 · Dialogs and their colours',
                    'The Workspaces list colours how long ago each was used',
                    'Open workspaces say Active in blue; closed ones keep their age in one colour, green under a day, coral '
-                   'from a day on. New offers recent folders first.',
+                   'from a day on. A gold star marks a pinned one, and the fourth button reads Pin or Unpin by the chosen '
+                   'row. New offers recent folders first.',
                    f'<div class="cols2 wide-left">{self.live_shot("workspaces", "the Workspaces list")}'
                    f'{self.live_shot("new-workspace", "New workspace")}</div>',
                    'Photo: workspace picker() and new_folder() with sample folders under ~/projects; the open rows are this '
@@ -3784,10 +3812,18 @@ def replica_look():
                    'button_bg': prop(button, 'background-color'),
                    'edges': {kind: css_colour(prop(f'{button}.tint-{kind}', 'border-color'))
                              for kind in palette.BUTTON_COLOURS},
+                   'star': pinned_star(),
                    'hover': prop(f'{button}:hover', 'color'),
                    'hover_bg': css_colour(prop(f'{button}:hover', 'background-color')),
                    'entry_bg': prop('entry, textview, dropdown > button, combobox > box > button, spinbutton',
                                     'background-color')}}
+
+
+def pinned_star():
+    """The Workspaces list's star as shipped (payload/workspace/pinned-star.svg, a declared copy of palette.PINNED), as
+    a data URL for the replicas' stylesheet."""
+    svg = re.sub(r'<!--.*?-->', '', (REPO / 'payload/workspace/pinned-star.svg').read_text(), flags=re.S)
+    return 'data:image/svg+xml,' + urllib.parse.quote(' '.join(svg.split()), safe='=:/ ,.')
 
 
 EXPLORER_PLACES = [  # (id, where you right-click, the scene and pane, the captured first list it is compared with)

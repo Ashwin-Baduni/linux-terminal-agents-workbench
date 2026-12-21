@@ -127,27 +127,65 @@ def dialog(kind, title, text='', *extra):
     return result.stdout.rstrip('\n') if result.returncode == 0 else None
 
 
-def choose(title, rows, columns=('Action',), extra=(), ok_label='Open', text='', width=850):
+PIN_OR_UNPIN = 'Pin or unpin'   # zenity's fixed button, which opens a second list (decision: workspaces-kept-and-pinned)
+
+
+def choose(title, rows, columns=('Action',), extra=(), ok_label='Open', text='', width=850, list_max=None, pin=None):
     """A list to pick from; text (markup) goes above it. Short lists get a short dialog. The heading and every row show
-    role words and times in their colours (the Workspace's own dialog); zenity, without colour, if that cannot run."""
-    height = min(470, 150 + 33 * max(len(rows), 3) + (35 if text else 0))
+    role words and times in their colours (the Workspace's own dialog); zenity, without colour, if that cannot run.
+    list_max: the list's own height in pixels before it scrolls (the own dialog's default otherwise).
+    pin (the Workspaces list only): {'pinned': row ids, 'eligible': row ids, 'select': a row id or None}. The own
+    dialog then has one more button, Pin or Unpin by the chosen row, a star on each pinned row, and prints
+    'pin:<row id>' or 'unpin:<row id>' for that button; zenity has the fixed button PIN_OR_UNPIN and the word Pinned."""
+    # A list_max lets the window grow with it (zenity has no list height of its own: its window sets it).
+    height = min(470 if not list_max else 185 + int(list_max), 150 + 33 * max(len(rows), 3) + (35 if text else 0))
+    pinned = set(pin['pinned']) if pin else set()
     if PALETTE:
         buttons = [option.split('=', 1)[1] for option in extra if option.startswith('--extra-button=')]
-        found = own_dialog({'title': PALETTE.pango(clean(title)), 'window_title': clean(title), 'text': text,
-                            'rows': [[clean(row[0])] + [value.markup if isinstance(value, Coloured) else PALETTE.pango(clean(value))
-                                                        for value in row[1:]] for row in rows],
-                            'ok': ok_label, 'extra': buttons, 'width': width, 'height': height})
+        spec = {'title': PALETTE.pango(clean(title)), 'window_title': clean(title), 'text': text,
+                'rows': [[clean(row[0])] + [value.markup if isinstance(value, Coloured) else PALETTE.pango(clean(value))
+                                            for value in row[1:]] for row in rows],
+                'ok': ok_label, 'extra': buttons, 'width': width, 'height': height}
+        if list_max:
+            spec['list_max'] = int(list_max)
+        if pin:
+            ids = [clean(row[0]) for row in rows]
+            first = pin.get('select') if pin.get('select') in ids else (ids[0] if ids else None)
+            spec['extra'] = buttons + ['Unpin' if first in pinned else 'Pin']
+            spec['pin_action'] = {'extra': len(buttons), 'pinned': [i for i in ids if i in pinned],
+                                  'eligible': [i for i in ids if i in set(pin['eligible'])], 'select': first}
+        found = own_dialog(spec)
         if found is not None:
             return found[1] or None
     # Without words of its own, zenity says "Select items from the list below."; a one-pixel line says nothing.
+    if pin and pin['eligible']:
+        extra = (*extra, '--extra-button=' + PIN_OR_UNPIN)
+    if list_max:
+        height += 20                                  # zenity's frame is taller than the own dialog's
     args = ['zenity', '--list', '--title=' + title, f'--width={width}', f'--height={height}',
             '--text=' + (text or '<span size="1">\u200c</span>'), '--column=ID', *['--column=' + c for c in columns],
             '--hide-column=1', '--print-column=1', '--hide-header', '--ok-label=' + ok_label, *extra]
     for row in rows:
-        args.extend(clean(value) for value in row)
+        values = [clean(value) for value in row]
+        if clean(row[0]) in pinned and len(values) > 1:
+            values[1] = 'Pinned · ' + values[1]       # zenity cannot draw the star: the word says it
+        args.extend(values)
     result = run(args, check=False, env=themed())
     # Zenity also prints the label of a clicked extra button.
     return result.stdout.rstrip('\n') or None
+
+
+def ask(text, yes='Yes', no='No', title='Workspace', width=640):
+    """A question with two buttons, in the Workspace's own dialog (zenity's question when that cannot run). text is
+    markup, its words already painted. True only for an explicit yes: exit code 0, whatever was printed (a yes prints
+    nothing); No, Esc, the window's X or a dialog that could not be shown all answer no."""
+    if PALETTE:
+        found = own_dialog({'title': '', 'window_title': title, 'text': text, 'ok': yes, 'cancel': no, 'width': width})
+        if found is not None:
+            return found[0] == 0
+    result = run(['zenity', '--question', '--title=' + title, '--text=' + text, '--ok-label=' + yes,
+                  '--cancel-label=' + no, f'--width={width}'], check=False, env=themed())
+    return result.returncode == 0
 
 
 def info(text):

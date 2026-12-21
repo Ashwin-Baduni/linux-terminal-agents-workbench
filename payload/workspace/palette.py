@@ -53,17 +53,21 @@ ACTIVE = TIME             # "Active" / "Working": the same blue in the pane labe
 # colour, free in a list where no role names show; a clock time (17:35) stays blue everywhere.
 AGE_TODAY = DONE
 AGE_OLDER = ROLE_COLOURS['coder']
+# A pinned workspace's star in the Workspaces list: the auditor's gold, free there by the same rule as AGE_OLDER
+# (decision: workspaces-kept-and-pinned).
+PINNED = ROLE_COLOURS['auditor']
 
 # Dialog buttons by what they do: a faint edge of this colour at rest, all rose on hover.
 # The first word of the label decides; anything else is the action the box offers (Open, Choose, Start, Send...).
-BUTTON_COLOURS = {'go': TIME, 'yes': DONE, 'hold': PAUSED, 'plain': None}
+# Pin and Unpin (the Workspaces list's fourth button) take the orchestrator's purple, free there by the same rule.
+BUTTON_COLOURS = {'go': TIME, 'yes': DONE, 'hold': PAUSED, 'plain': None, 'pin': ROLE_COLOURS['orchestrator']}
 _BUTTON_WORDS = {'yes': ('new', 'create', 'yes', 'ok'), 'hold': ('cancel', 'no', 'close', 'keep'),
-                 'plain': ('back', 'other')}
+                 'plain': ('back', 'other'), 'pin': ('pin', 'unpin')}
 
 
 def button_kind(label):
-    """'go' (blue), 'yes' (green), 'hold' (amber: leaves things as they are, never red, which means needs you) or
-    'plain', for a dialog button's label."""
+    """'go' (blue), 'yes' (green), 'hold' (amber: leaves things as they are, never red, which means needs you), 'pin'
+    (purple: Pin and Unpin) or 'plain', for a dialog button's label."""
     first = (str(label).replace('_', '').split() or [''])[0].lower()
     return next((kind for kind, words in _BUTTON_WORDS.items() if first in words), 'go')
 

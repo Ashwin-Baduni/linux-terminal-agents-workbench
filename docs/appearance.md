@@ -22,7 +22,7 @@ The repository contains the actual configuration files. They remain readable so 
 | PC shutdown after the relays, and a paused relay | Pale amber `#f9e2af` | The relay strip, its label and the pane labels |
 | Right-click menus | The item under the pointer rose `#ff91c8` and bold on a dark row `#1c1c1c` | Both tmux configs |
 | Directory buttons | Up green, Actions rose, Close amber (as the dialogs' Close: it leaves things as they are, and red means needs you), bold, along the bottom row | `payload/workspace/yazi-sidebar/init.lua` |
-| Dialogs | Pure black, bold; the chosen row of a list a lighter dark grey with rose words and no bar; buttons dark with a faint edge by what they do (blue go, green yes, amber hold back, plain back) and rose only under the pointer; the Workspace's own list and form dialog colours role words and times inside its rows too; Workspaces ages green under a day, coral after | `payload/workspace/dialog-theme/gtk-4.0/gtk.css`, `payload/workspace/listbox.py` |
+| Dialogs | Pure black, bold; the chosen row of a list a lighter dark grey with rose words and no bar; buttons dark with a faint edge by what they do (blue go, green yes, amber hold back, purple Pin and Unpin, plain back) and rose only under the pointer; the Workspace's own list and form dialog colours role words and times inside its rows too; Workspaces ages green under a day, coral after, and a gold star in front of a pinned workspace | `payload/workspace/dialog-theme/gtk-4.0/gtk.css`, `payload/workspace/listbox.py`, `payload/workspace/pinned-star.svg` |
 | GNOME style | Dark Yaru blue, blue accent | `payload/gnome-look/gsettings.json` |
 | Dock | Bottom, 64 px icons, hides when appropriate | GNOME look settings |
 

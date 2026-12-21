@@ -28,9 +28,9 @@ Super+V opens your clipboard history: your copies on the left, newest first, and
 
 ## Workspaces that come back
 
-![The Workspaces list: open workspaces, then the last five closed, each age in one colour](docs/media/workspaces.svg)
+![The Workspaces list: open workspaces, then the last seven closed, a gold star on each pinned one, each age in one colour](docs/media/workspaces.svg)
 
-Close a workspace and it is saved. Open it again and everything is where you left it.
+Close a workspace and it is saved. Open it again and everything is where you left it. Pin one and it stays in the list until you unpin it.
 
 ## One meaning per colour
 

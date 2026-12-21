@@ -306,6 +306,22 @@ def live_dialogs(page, url, run):
     crumbs = page.locator('#explorer .xcrumbs').inner_text()
     run.check('a live step: Choose opens the explorer at its rose row', page.locator('.slide.on').get_attribute('id')
               == 'explorer' and 'New conversation' in crumbs, crumbs)
+    # The live Workspaces list (decision: workspaces-kept-and-pinned): a star on the pinned row only, and the fourth
+    # button reading Pin or Unpin by the chosen row, on the first display, after a click and after a key.
+    fresh(page, url, 'workspaces')
+    box = page.locator('#workspaces figure.dlg.live').first.locator('.lv')
+    pin, starred = box.locator('.xb button').last, box.locator('.xl .row.p2')
+    stars = page.evaluate('''() => [...document.querySelectorAll('#workspaces .lv .xl .row')].map(r =>
+        getComputedStyle(r.querySelector('span'), '::before').backgroundImage.includes('svg'))''')
+    labels = [pin.inner_text()]
+    starred.first.click()
+    labels.append(pin.inner_text())
+    box.focus()
+    page.keyboard.press('ArrowDown')
+    labels.append(pin.inner_text())
+    run.check('the live Workspaces list: one starred row, and its fourth button reads Pin, Unpin on the starred row '
+              'after a click, Pin again after Down', starred.count() == 1 and stars.count(True) == 1
+              and labels == ['Pin', 'Unpin', 'Pin'], f'{stars} {labels}')
 
 
 def live_menus(page, url, run):

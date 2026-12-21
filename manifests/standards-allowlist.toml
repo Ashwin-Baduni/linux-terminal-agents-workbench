@@ -143,6 +143,13 @@ allow = [
 ]
 
 [[colour]]
+path = "payload/workspace/pinned-star.svg"
+kind = "copy"
+reason = "The star of a pinned workspace is a picture drawn in the palette's PINNED (decision: workspaces-kept-and-pinned)."
+verified_by = "tests/workspace/test_palette.py CopiesMeanTheSame.test_the_pinned_star_is_the_palettes_gold"
+allow = []
+
+[[colour]]
 path = "payload/workspace/icons/workspace-agents.svg"
 kind = "copy"
 reason = "The dock icon is a picture drawn in the palette's colours."

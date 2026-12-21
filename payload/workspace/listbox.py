@@ -19,6 +19,13 @@ lines and indentation kept and markup never read. The heading and the buttons st
 printed value stay with the fields (decision: plain-and-true-views).
 A message (zenity --info, --error, --question): neither "rows" nor "fields"; the main button exits 0, Cancel 1.
 "cancel": null leaves out the Cancel button (a message with only OK).
+"list_max": the list's own height in pixels before it scrolls (560 by default).
+"pin_action" (the Workspaces list only; decision: workspaces-kept-and-pinned): {"extra": the index in "extra" of the
+button that reads Pin or Unpin by the chosen row, "pinned": [row ids], "eligible": [row ids], "select": a row id or
+null}. The button follows the chosen row, by mouse and by keys, is switched off on a row that is not eligible, and
+prints "pin:<row id>" or "unpin:<row id>" with exit 1; each pinned row shows the star pinned-star.svg (beside this file)
+in a 16 x 16 slot in front of its first cell, the slot kept empty on the others. "select" is chosen and scrolled to at
+the start. A spec without "pin_action" behaves and prints exactly as before.
 
 Buttons: each gets the class tint-go / tint-yes / tint-hold / tint-plain from its label
 (palette.button_kind: Open blue, New and OK green, Cancel amber, Back plain), a faint edge in the stylesheet, and rose
@@ -108,6 +115,51 @@ def question_report(dialog, asked, fields):
             'focus_on_answer': bool(fields) and fields[0].has_focus(), 'height': dialog.get_height()}
 
 
+STAR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pinned-star.svg')
+
+
+def star_paintable():
+    """The pinned star, one paintable shared by every row: a picture in its own colours (not a symbolic icon), so it
+    keeps its gold on the chosen row and under the pointer. Drawn at 64 px and shown at 16, sharp at any scale. A star
+    that cannot be loaded stops the dialog (exit 3): the caller then shows zenity, whose rows say Pinned in words,
+    rather than a list that silently shows no pin."""
+    gi.require_version('GdkPixbuf', '2.0')
+    from gi.repository import GdkPixbuf
+    return Gdk.Texture.new_for_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size(STAR, 64, 64))
+
+
+def drawn_rows(view):
+    """For the tests (LISTBOX_REPORT): each row widget of the list, top to bottom, as [first label's text, starred,
+    selected, y in the list's own coordinates]: GTK reuses row widgets while a list scrolls, so this is what is drawn,
+    not what the store holds."""
+    found = []
+
+    def walk(widget, row):
+        if widget.get_css_name() == 'row' and row is None:
+            row = {'text': None, 'starred': False, 'selected': bool(widget.get_state_flags() & Gtk.StateFlags.SELECTED),
+                   'y': widget.compute_point(view, Graphene.Point()).out_point.y if Graphene else 0}
+            found.append(row)
+        if row is not None:
+            if isinstance(widget, Gtk.Image) and widget.get_paintable() is not None:
+                row['starred'] = True
+            if isinstance(widget, Gtk.Label) and row['text'] is None:
+                row['text'] = widget.get_text()
+        child = widget.get_first_child()
+        while child is not None:
+            walk(child, row)
+            child = child.get_next_sibling()
+    walk(view, None)
+    return [[r['text'], r['starred'], r['selected'], round(r['y'])]
+            for r in sorted(found, key=lambda r: r['y']) if r['text'] is not None]
+
+
+try:
+    gi.require_version('Graphene', '1.0')
+    from gi.repository import Graphene
+except (ImportError, ValueError):
+    Graphene = None
+
+
 def run(spec):
     outcome = {'code': 1, 'printed': ''}
     app = Adw.Application(application_id=None, flags=Gio.ApplicationFlags.NON_UNIQUE)
@@ -121,6 +173,9 @@ def run(spec):
         message = 'rows' not in spec and 'fields' not in spec
         dialog.set_default_size(int(spec.get('width', 440 if message else 520)), int(spec.get('height', -1 if message else 300)))
         rows = spec.get('rows', [])
+        pin = spec.get('pin_action') if 'rows' in spec else None
+        pinned = set(map(str, pin.get('pinned', []))) if pin is not None else set()
+        eligible = set(map(str, pin.get('eligible', []))) if pin is not None else set()
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         # The words above the list or fields sit left, like zenity's (not centred like a message's body).
         if spec.get('text'):
@@ -170,16 +225,34 @@ def run(spec):
             view = Gtk.ColumnView(model=selection, show_column_separators=False, show_row_separators=False,
                                   single_click_activate=False, reorderable=False)
             columns = max((len(row) - 1 for row in rows), default=1)
+            star = star_paintable() if pin is not None else None
             for index in range(columns):
                 factory = Gtk.SignalListItemFactory()
 
-                def setup(_factory, item):
+                def setup(_factory, item, index=index):
                     label = Gtk.Label(xalign=0, use_markup=True, ellipsize=3)  # 3: end, like a long zenity row.
-                    item.set_child(label)
+                    if pin is not None and index == 0:
+                        # A 16 x 16 slot in front of the first cell, kept empty on an unpinned row so names line up.
+                        slot = Gtk.Image(pixel_size=16, valign=Gtk.Align.CENTER)
+                        slot.set_size_request(16, 16)
+                        holder = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+                        label.set_hexpand(True)
+                        holder.append(slot)
+                        holder.append(label)
+                        item.set_child(holder)
+                    else:
+                        item.set_child(label)
 
                 def bind(_factory, item, index=index):
                     cells = item.get_item().cells
-                    item.get_child().set_markup(cells[index] if index < len(cells) else '')
+                    child = item.get_child()
+                    if pin is not None and index == 0:
+                        # Both states on every bind: GTK reuses a row's widgets for another row while the list scrolls.
+                        slot, child = child.get_first_child(), child.get_last_child()
+                        starred = item.get_item().key in pinned
+                        slot.set_from_paintable(star if starred else None)
+                        slot.update_property([Gtk.AccessibleProperty.DESCRIPTION], ['Pinned' if starred else ''])
+                    child.set_markup(cells[index] if index < len(cells) else '')
                 factory.connect('setup', setup)
                 factory.connect('bind', bind)
                 column = Gtk.ColumnViewColumn(title='', factory=factory)
@@ -206,10 +279,45 @@ def run(spec):
         tinted = tint(dialog, labels)
         if os.environ.get('LISTBOX_REPORT'):  # For the tests: which class each button got.
             print('buttons: ' + json.dumps({label: tinted.get(label, '-') for label in labels}), file=sys.stderr, flush=True)
+        pin_response = f'extra{int(pin["extra"])}' if pin is not None and selection is not None else None
+
+        def pin_report():
+            """For the tests: the button's words, whether it can be clicked, and its colour class as drawn now."""
+            label = dialog.get_response_label(pin_response)
+            classes = next((sorted(c for c in b.get_css_classes() if c.startswith('tint-'))
+                            for b in buttons(dialog) if b.get_label() == label), None)
+            return {'label': label, 'enabled': dialog.get_response_enabled(pin_response), 'classes': classes}
+
+        def follow(*_args):
+            # The one button follows the chosen row: its words changed in place (the response, and so its colour
+            # class, is registered once), switched off where nothing can be pinned.
+            chosen = selection.get_selected_item()
+            dialog.set_response_label(pin_response, 'Unpin' if chosen is not None and chosen.key in pinned else 'Pin')
+            dialog.set_response_enabled(pin_response, chosen is not None and chosen.key in eligible)
+            if os.environ.get('LISTBOX_REPORT'):
+                print('pin: ' + json.dumps(pin_report()), file=sys.stderr, flush=True)
+
+        start_at = None
+        if pin_response is not None:
+            start_at = next((n for n, row in enumerate(rows) if str(row[0]) == str(pin.get('select'))), None)
+            if start_at is not None:
+                selection.set_selected(start_at)
+            selection.connect('notify::selected', follow)
+            follow()
 
         def finish(response):
             if os.environ.get('LISTBOX_REPORT') and asked is not None:  # For the tests: what of the question was shown.
                 print('question: ' + json.dumps(question_report(dialog, asked, fields)), file=sys.stderr, flush=True)
+            if os.environ.get('LISTBOX_REPORT') and pin_response is not None:  # For the tests: the stars as drawn.
+                print('stars: ' + json.dumps(drawn_rows(view)), file=sys.stderr, flush=True)
+            if pin_response is not None and response == pin_response:
+                chosen = selection.get_selected_item()
+                if chosen is None or chosen.key not in eligible:
+                    return
+                # Made at click time from the chosen row and the pin state the dialog was given.
+                outcome.update(code=1, printed=('unpin:' if chosen.key in pinned else 'pin:') + chosen.key)
+                app.quit()
+                return
             if response == 'ok' and fields:
                 values = []
                 for widget in fields:
@@ -236,6 +344,8 @@ def run(spec):
         dialog.present()
         if fields or view is not None:
             (fields[0] if fields else view).grab_focus()
+        if start_at is not None:   # The row chosen again after a pin changed: in view, and where the arrow keys start.
+            view.scroll_to(start_at, None, Gtk.ListScrollFlags.FOCUS | Gtk.ListScrollFlags.SELECT, None)
         if os.environ.get('LISTBOX_REPORT') and view is not None:  # For the tests: each drawn row's text colour.
             tries = iter(range(40))
 
@@ -243,6 +353,10 @@ def run(spec):
                 colours = row_colours(view)
                 if any(selected for selected, _ in colours) or next(tries, None) is None:
                     print('rows: ' + json.dumps(colours), file=sys.stderr, flush=True)
+                    if pin_response is not None and Graphene:   # where the list is drawn, for clicks on its rows
+                        point = view.compute_point(dialog, Graphene.Point())
+                        print('list_at: ' + json.dumps([round(point.out_point.x), round(point.out_point.y)]),
+                              file=sys.stderr, flush=True)
                     return GLib.SOURCE_REMOVE
                 return GLib.SOURCE_CONTINUE  # The rows are drawn a frame or two after the window maps.
             GLib.timeout_add(50, report)

@@ -475,7 +475,8 @@ class Deck(unittest.TestCase):
             with self.subTest(picture=alt):
                 image = Image.open(io.BytesIO(base64.b64decode(data))).convert('RGB')
                 # Only the answer buttons, the dialog's bottom strip: rose words in its text ("asks you") do not count.
-                buttons = image.crop((0, int(image.height * 0.8), image.width, image.height))
+                # A detail captioned as the button row is that strip already (build.py PHOTO_DETAIL).
+                buttons = image if 'button row' in alt else image.crop((0, int(image.height * 0.8), image.width, image.height))
                 raw = buttons.tobytes()
                 close = sum(1 for i in range(0, len(raw), 3)
                             if sum((a - b) ** 2 for a, b in zip(raw[i:i + 3], rose)) < 40 ** 2)

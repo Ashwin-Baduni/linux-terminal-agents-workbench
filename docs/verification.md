@@ -1,5 +1,26 @@
 # Verification record
 
+## Offline run — 2026-12-21, "Official release v4.2.1"
+
+Seven closed workspaces are kept in all and a pinned one stays until it is unpinned (decision: workspaces-kept-and-pinned). No relay rule, word or route changed, so no small Haiku trials were due. Built and tested here; the install waits for the owner's word, since a relay was running.
+
+**The new tests:** `tests/workspace/test_pins.py`, 19 tests: the counting rule's table of five cases, an unreadable and a damaged pins file, an offline folder, equal closing times, the rule as a capacity, the three unpin cases and their wording, yes and no, a different workspace asked again, a stale or vanished row, a warm monitor and two pickers at once in a second process, the picker choosing the same workspace again, zenity's second step and its window growing to 14 rows, and only an explicit Yes counting. `PinList` in `test_listbox.py`, 7 tests on a virtual display: the button follows the row by keys and clicks, prints what it means, leaves Open, New, Cancel, Enter and a double click unchanged, chooses the row again in view, leaves no star on a reused row in a list of 40, fits 14 rows and scrolls the 15th, and keeps the star gold on the chosen row in a photograph. `test_reopen.py`: seven closed rows, and a pin through close, reopen and more closures than the list holds. `test_palette.py`: the kinds and tints, and the star as the palette's gold.
+
+**The palette only adds:** comparing the v4.2.0 and the new `palette.py`, 23 public values are equal, every old key of the button colours and words keeps its value, 36 painter and role calls give the same text, and 119 labels keep their kind; `PINNED`, the kind `pin` and its words are added. The v4.1.7 library generation prints the same views and colours with either file.
+
+**Pictures,** taken from the real picker on a private virtual display: Pin and Unpin chosen, the pointer on Unpin, the list after an unpin, the question, 14 and 15 rows with a long name, and zenity's two steps. They showed zenity's window cut the list at 8 rows; it now grows with it (a new test).
+
+**The deck:** 962,186 bytes, 48 slides. Measured in the built photograph against the palette: the star and the green age exact, the coral age 2.4 apart, the Pin edge the stylesheet's purple at 0.42 exactly; the button-row detail shows New's rose exactly. `tests/views/browser_check.py` passed 232 checks each in Firefox 155 and Chromium 153, a new one for the live Workspaces list among them.
+
+**The wide selection, once** (`tests/run.py --changed=6304371 --wide`, through `agent-budget run` with a claim of 2 GB, with no display): 23 suites, none missing and none left out; not interrupted; the final cleanup found no safety problem.
+- **Totals:** 89 suite scripts: 86 passed, 1 was skipped and 2 failed. 2,268 tests passed, 7 failed, 13 known relay faults failed as expected, and 5 were skipped: two network checks that need `WORKBENCH_ONLINE=1`, the live menu branch not in use, OpenCode itself, and `agent-budget` while other jobs run.
+- **The failures, both of this release:** 6 in `test_repo.py`: the README drawing's star was a nested group, which ended each frame early for the test that reads the frames; it is now a polygon with its own transform. 1 in `test_views.py`: the deck was built before the release label changed; it was rebuilt.
+- **Run again by name** (`repo views`): 7 suite scripts, 166 tests passed.
+
+**Checks:** `tools/ci/checks.py` passed. The colour and clock checks found nothing in 558 files. `scripts/check-public.py --history` with the private patterns found only the 3 known problems of the old merge commit `3b113f3`.
+
+**The install check:** `./install.sh --check` lists 87 changes: a new library generation (76 files, 4 of them changed), `palette.py`, `listbox.py`, the stylesheet, the new star picture, 6 folders and one restart of `workspace-monitor.service`. It stops at the relay guard while a relay runs.
+
 ## Offline run, rehearsal and install — 2026-12-21, "Official release v4.2.0"
 
 What ended jobs left in the pool is booked less its estimated disposable file cache, and the tool reclaims nothing (decision: a-wall-per-job, an update, provisional). No relay rule, word or route changed, so no small Haiku trials were due.

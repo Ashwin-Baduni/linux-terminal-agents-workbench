@@ -81,6 +81,7 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 | Record | Decision | Status |
 |---|---|---|
 | [wrapped-path-open](wrapped-path-open.md) | Right-click Open joins a path the pane wrapped, works the file out once when the menu opens, and opens that file; a local `file://` address opens the one file it names, or nothing. | accepted |
+| [workspaces-kept-and-pinned](workspaces-kept-and-pinned.md) | Every pinned closed workspace and the `max(3, 7 - P)` most recent others are kept, by one function; pins live in `pinned.json`; a gold star marks a pinned row and the fourth button reads Pin or Unpin by the chosen row, with a purple edge; an unpin that would forget a workspace asks first, naming its folder and last use. | accepted |
 
 ### Agent jobs
 

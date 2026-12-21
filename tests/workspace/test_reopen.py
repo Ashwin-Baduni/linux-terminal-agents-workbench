@@ -276,24 +276,26 @@ class Reopen(unittest.TestCase):
         self.assertEqual(len(w.panes(reopened)), 5)
         print('PASS: a conversation that is gone starts fresh; History is not reopened and its room goes to a neighbour', flush=True)
 
-    def test_last_five_and_labels(self):
+    def test_last_seven_and_labels(self):
         w = self.w
+        self.assertEqual((w.RECENT, sys.modules['wb_workspace.storage'].RECENT_MIN), (7, 3))
+        created, closing = w.RECENT + 2, w.RECENT + 1
         keys = []
-        for _ in range(7):
+        for _ in range(created):
             session = w.ensure_session(self.project, new=True)
             keys.append(w.tmux('show-option', '-v', '-t', session, '@workspace_key').stdout.strip())
             w.save_records()
         labels = sorted(r['label'] for r in w.saved_workspaces())
-        self.assertEqual(labels, sorted(f'Workspace {n}' for n in range(1, 8)))
+        self.assertEqual(labels, sorted(f'Workspace {n}' for n in range(1, created + 1)))
         by_key = {s['@workspace_key']: s['session_id'] for s in w.sessions()}
-        for key in keys[:6]:
+        for key in keys[:closing]:
             w.tmux('kill-session', '-t', by_key[key])
             w.save_records()
             time.sleep(0.05)
         rows, selections = w.workspace_entries()
-        # Open ones always, then the last five closed, newest first; the sixth closed one is forgotten.
-        self.assertEqual([row[2] for row in rows], ['Active · Workspace 7'] + ['1 minute ago'] * 5)
-        self.assertEqual([row[0] for row in rows[1:]], ['saved:' + key for key in reversed(keys[1:6])])
+        # Open ones always, then the last seven closed (nothing pinned), newest first; the eighth closed one is forgotten.
+        self.assertEqual([row[2] for row in rows], [f'Active · Workspace {created}'] + ['1 minute ago'] * w.RECENT)
+        self.assertEqual([row[0] for row in rows[1:]], ['saved:' + key for key in reversed(keys[1:closing])])
         self.assertFalse((w.saved_folder() / (keys[0] + '.json')).exists())
         # A new workspace takes the lowest number no open one uses (closed ones hold none).
         session = w.ensure_session(self.project, new=True)
@@ -307,9 +309,47 @@ class Reopen(unittest.TestCase):
         with mock.patch.object(w, 'choose', return_value='New'), mock.patch.object(w, 'new_folder', return_value=str(self.project)):
             self.assertEqual(w.picker(), {'folder': str(self.project), 'new': True})
         with mock.patch.object(w, 'choose', return_value=rows[1][0]):
-            self.assertEqual(w.picker()['restore'], keys[5])
-        print('PASS: the list shows open ones and the last five closed (older ones are forgotten); Open and New answer',
+            self.assertEqual(w.picker()['restore'], keys[closing - 1])
+        print('PASS: the list shows open ones and the last seven closed (older ones are forgotten); Open and New answer',
               flush=True)
+
+    def test_a_pin_lives_through_close_reopen_and_many_closures(self):
+        """Pin, close, reopen, close, then more closures than the list holds: the same key throughout, never forgotten,
+        and a second workspace in the same folder stays apart (decision: workspaces-kept-and-pinned)."""
+        w = self.w
+        storage = sys.modules['wb_workspace.storage']
+        session = w.ensure_session(self.project)
+        key = w.tmux('show-option', '-v', '-t', session, '@workspace_key').stdout.strip()
+        w.save_records()
+        self.assertEqual(storage.change_pin(key, True), ('done', []))
+        w.tmux('kill-session', '-t', session)
+        w.save_records()
+        reopened = w.restore_workspace(key)
+        self.assertEqual(w.tmux('show-option', '-v', '-t', reopened, '@workspace_key').stdout.strip(), key)
+        twin = w.ensure_session(self.project, new=True)                 # a second workspace in the same folder
+        twin_key = w.tmux('show-option', '-v', '-t', twin, '@workspace_key').stdout.strip()
+        self.assertNotEqual(twin_key, key)
+        w.save_records()
+        _, selections, pin = sys.modules['wb_workspace.restore'].workspace_list()
+        self.assertEqual({selections[row]['key'] for row in pin['pinned']}, {key})   # the open one, by its key
+        w.tmux('kill-session', '-t', reopened)
+        w.tmux('kill-session', '-t', twin)
+        w.save_records()
+        for _ in range(w.RECENT + 2):
+            time.sleep(0.05)
+            s = w.ensure_session(self.project, new=True)
+            w.save_records()
+            w.tmux('kill-session', '-t', s)
+            w.save_records()
+        self.assertTrue((w.saved_folder() / (key + '.json')).exists())
+        self.assertFalse((w.saved_folder() / (twin_key + '.json')).exists())   # unpinned, it aged out
+        rows, selections = w.workspace_entries()
+        closed = [row for row in rows if row[0].startswith('saved:')]
+        self.assertEqual(len(closed), w.RECENT)
+        self.assertIn('saved:' + key, [row[0] for row in closed])
+        self.assertEqual(storage.read_pins(), ({key}, ''))
+        print('PASS: a pinned workspace keeps its key through close and reopen and outlives more closures than the '
+              'list holds; its twin in the same folder ages out on its own', flush=True)
 
     def test_times_read_naturally(self):
         w = self.w

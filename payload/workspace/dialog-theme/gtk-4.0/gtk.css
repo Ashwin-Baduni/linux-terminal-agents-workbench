@@ -72,6 +72,7 @@ scrolledwindow undershoot { background: none; box-shadow: none; }
 /* Buttons: dark, plain text, a FAINT edge in the colour of what they do, all rose on hover.
      blue  the action the box offers (Open, Choose, Start, Send)   green  New, Create, OK, Yes
      amber Cancel, No, Close, Keep (held back; red means needs you) plain  Back, Other
+     purple Pin, Unpin (the Workspaces list's fourth button; palette BUTTON_COLOURS['pin'])
    The Workspace's own dialog (window class "own") names each button's kind (tint-*, palette.button_kind); zenity's
    are told by place: its first button holds back, a lone one is OK, the second goes ahead. Every rule below has the
    same weight on purpose, so the later one wins: place, then kind, then hover. */
@@ -93,6 +94,7 @@ window.messagedialog .response-area > button.tint-go { border-color: alpha(#89b4
 window.messagedialog .response-area > button.tint-yes { border-color: alpha(#a6e3a1, 0.42); }
 window.messagedialog .response-area > button.tint-hold { border-color: alpha(#f9e2af, 0.42); }
 window.messagedialog .response-area > button.tint-plain { border-color: #2f2f2f; }
+window.messagedialog .response-area > button.tint-pin { border-color: alpha(#cba6f7, 0.42); }
 window.messagedialog .response-area > button:hover { background-color: alpha(#ff91c8, 0.14); border-color: #ff91c8; color: #ff91c8; }
 window.messagedialog .response-area > button:focus:focus-visible { outline: 2px solid #4a4a4a; outline-offset: 1px; }
 

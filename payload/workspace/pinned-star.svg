@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- A pinned workspace in the Workspaces list (decision: workspaces-kept-and-pinned): a five-point star with wide
+       inner corners and a thick round-joined edge in the same colour, palette.PINNED (the auditor's gold). -->
+  <polygon points="8.00,2.40 10.29,5.44 13.90,6.68 11.71,9.81 11.64,13.62 8.00,12.50 4.36,13.62 4.29,9.81 2.10,6.68 5.71,5.44" fill="#f5c451" stroke="#f5c451" stroke-width="3.4" stroke-linejoin="round"/>
+</svg>

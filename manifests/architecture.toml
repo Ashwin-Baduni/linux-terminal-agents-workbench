@@ -50,7 +50,7 @@ uses = {}
 [component.dialogs]
 install = "workspace"
 layer = 1
-paths = ["payload/workspace/listbox.py", "payload/workspace/dialog-theme/**"]
+paths = ["payload/workspace/listbox.py", "payload/workspace/dialog-theme/**", "payload/workspace/pinned-star.svg"]
 tests = ["tests/workspace/test_listbox.py"]
 public = ["python3 listbox.py with a JSON spec on stdin (exit 0 or 1; 3 = cannot run)", "the dialog theme folder"]
 uses = { palette = "import" }
@@ -125,8 +125,8 @@ paths = ["payload/workspace/workspace.py", "payload/workspace/lib/**", "payload/
          "payload/workspace/yazi-sidebar/**", "payload/workspace/systemd/**", "payload/workspace/applications/**",
          "payload/workspace/nautilus/**", "payload/workspace/icons/**", "payload/workspace/gsettings.json",
          "vendor/yazi-plugins/**", "licenses/yazi-plugins.LICENSE", "licenses/tabler-icons.LICENSE"]
-tests = ["tests/workspace/check_workspace.py", "tests/workspace/test_reopen.py", "tests/workspace/test_agent_names.py",
-         "tests/workspace/test_open_path.py", "tests/workspace/test_foreign_agent.py",
+tests = ["tests/workspace/check_workspace.py", "tests/workspace/test_reopen.py", "tests/workspace/test_pins.py",
+         "tests/workspace/test_agent_names.py", "tests/workspace/test_open_path.py", "tests/workspace/test_foreign_agent.py",
          "tests/workspace/test_copy_everything.py", "tests/workspace/workspace_loader.py",
          "tests/workspace/package_api/**", "tests/workspace/v4/**"]
 public = ["commands work, workspace-control, open-path, agent-terminal",
@@ -367,6 +367,7 @@ menu-live = ["payload/workspace/menu.py", "payload/workspace/palette.py", "paylo
              "payload/workspace/tmux/**", "payload/workspace/lib/wb_workspace/**", "payload/shared/roles.toml",
              "tests/workspace/menu_harness.py", "tests/workspace/workspace_loader.py"]
 palette = ["tests/relay/fake_screen.py", "payload/workspace/palette.py", "payload/workspace/listbox.py", "payload/workspace/dialog-theme/**",
+           "payload/workspace/pinned-star.svg",
            "payload/shared/roles.toml", "payload/terminal/**", "payload/clipboard/**", "payload/workspace/tmux/**",
            "payload/workspace/yazi-sidebar/init.lua", "payload/workspace/icons/**", "payload/agents/lib/wb_relay/views.py",
            "payload/agents/v3/words.py", "payload/agents/v3/controls.py", "payload/workspace/menu.py",

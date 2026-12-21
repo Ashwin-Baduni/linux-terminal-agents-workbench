@@ -364,6 +364,11 @@ def dialog_page(spec, kind_of):
              'x': pango_html(spec.get('text') or ''), 'b': button_list(spec, kind_of)}
     if 'rows' in spec:
         shown['r'] = [[pango_html(str(cell)) for cell in row[1:]] for row in spec['rows']]
+    if 'rows' in spec and spec.get('pin_action'):
+        # The Workspaces list's pins, one flag a row in order: 2 pinned (a star, Unpin), 1 can be pinned (Pin), 0 not
+        # (the button greyed); the page sets the last button's label from it (decision: workspaces-kept-and-pinned).
+        pin = spec['pin_action']
+        shown['p'] = [2 if row[0] in pin['pinned'] else 1 if row[0] in pin['eligible'] else 0 for row in spec['rows']]
     if 'fields' in spec:
         # Each field: its label, whether it is a box of several lines, its text as the dialog opens, the sample text
         # the explorer shows typed in (a task, an answer), and a drop-down's values (zenity only).
@@ -597,6 +602,10 @@ def css(look):
         f'.xd .xl .row:hover{{background:{d["row_hover"]}}}'
         # the chosen row: the stylesheet's clearer fill and rose words, no bar (decision: chosen-row-fill)
         f'.xd .xl .row.sel{{background:{d["row_sel_bg"]};color:{d["row_sel_fg"]}}}'
+        # a pinned row's star, the shipped picture, in a slot every row of a list with pins keeps
+        f'.xd .xl .row[class*=" p"]>span:first-child::before{{content:"";display:inline-block;width:1em;height:1em;'
+        f'margin-right:.45em;vertical-align:-.15em}}.xd .xl .row.p2>span:first-child::before{{background:url("{d["star"]}") '
+        f'center/contain no-repeat}}.xd .xb button:disabled{{opacity:.45}}'
         f'.xd .xf{{margin:6px 0}}.xd .xf .xfl{{margin-bottom:4px}}.xd .xf .xfv{{background:{d["entry_bg"]};border:1px solid {d["edge"]};'
         f'border-radius:10px;padding:8px 10px;color:{d["text"]};font-weight:400;min-height:1.2em;white-space:pre-wrap}}'
         f'.xd .xf .xfv.multi{{min-height:4.5em}}'
@@ -703,11 +712,13 @@ JS = r"""
     var h=(x.t?'<div class="xh">'+x.t+'</div>':'<div class="xw">'+x.w+'</div>');
     d.innerHTML=h+(x.x?'<div class="xx'+(x.r||x.f?'':' msg')+'">'+x.x+'</div>':'');
     if(x.r){var l=document.createElement('div');l.className='xl';x.r.forEach(function(r,i){var e=document.createElement('div');
-      e.className='row'+(i===0?' sel':'');e.innerHTML=r.map(function(c){return '<span>'+c+'</span>';}).join('');
-      e.addEventListener('click',function(){[].forEach.call(l.children,function(o){o.classList.remove('sel');});e.classList.add('sel');});
+      e.className='row'+(i===0?' sel':'')+(x.p?' p'+x.p[i]:'');e.innerHTML=r.map(function(c){return '<span>'+c+'</span>';}).join('');
+      e.addEventListener('click',function(){[].forEach.call(l.children,function(o){o.classList.remove('sel');});e.classList.add('sel');if(d.xf)d.xf(i);});
       l.appendChild(e);});d.appendChild(l);}
     if(x.f){x.f.forEach(function(f){d.appendChild(field(f,live));});}
     d.appendChild(buttons(x.b,{'*':function(){}}));
+    // the Workspaces list: its last button reads Pin or Unpin by the chosen row, greyed on a row that cannot be pinned
+    if(x.p){d.xf=function(i){var b=d.lastChild.lastChild;b.textContent=x.p[i]>1?'Unpin':'Pin';b.disabled=!x.p[i];};d.xf(0);}
     return d;
   }
   function outcome(t){
@@ -823,7 +834,7 @@ JS = r"""
     function rows(){return [].slice.call(box.querySelectorAll('.xl .row'));}
     function current(){var r=rows();for(var k=0;k<r.length;k++){if(r[k].classList.contains('sel'))return k;}return 0;}
     function pick(i){var r=rows();if(!r.length)return;i=Math.max(0,Math.min(r.length-1,i));
-      r.forEach(function(e,k){e.classList.toggle('sel',k===i);});
+      r.forEach(function(e,k){e.classList.toggle('sel',k===i);});if(el&&el.xf)el.xf(i);
       var l=r[i].parentNode, top=r[i].offsetTop, bottom=top+r[i].offsetHeight;
       if(top<l.scrollTop)l.scrollTop=top;else if(bottom>l.scrollTop+l.clientHeight)l.scrollTop=bottom-l.clientHeight;}
     if(ref.s){var ctx=byId[ref.s], s=D.steps[ctx.paths[ref.p]];

@@ -23,6 +23,8 @@ A person reads this setup by colour: who said it, when, and whether it needs the
 | Faint edges | `EDGE` | `#2f2f2f` |
 | Background | `BACKGROUND` | `#000000` |
 
+The Workspaces list shows no role names, so its own meanings borrow role colours there, by name: `AGE_OLDER` (an age from a day on) is the coder's light coral, `PINNED` (the star in front of a pinned workspace) is the auditor's gold, and `BUTTON_COLOURS['pin']` (the edge of Pin and Unpin) is the orchestrator's purple. No new hue is added for them (decision: [workspaces-kept-and-pinned](../decisions/workspaces-kept-and-pinned.md)).
+
 The terminal's 16 colours carry the same meanings (`palette.TERMINAL`), so any program that prints in colour agrees: red problem, green finished, yellow paused, blue time, magenta orchestrator, cyan researcher, bright red coder, bright yellow auditor, bright magenta you.
 
 ## The roles
@@ -53,17 +55,18 @@ To add a role: give it a colour in `ROLE_COLOURS` (rule 4 below), add its entry 
   - blue for the action the box offers (Open, Choose, Start, Send, Pair, Unpair, Stop);
   - green for New, Create, OK and Yes;
   - amber for Cancel, No, Close and Keep: amber means held back, and red is kept for needs you;
+  - purple for Pin and Unpin, in the Workspaces list only (the button follows the chosen row);
   - plain for Back and Other.
 - Under the pointer a button is fully rose. It is never rose at rest.
 - List rows are faint grey under the pointer and rose only when selected, so it is never in doubt which row Enter picks.
-- A new label: choose its kind by the rule above and add its first word to `_BUTTON_WORDS` in `palette.py`. `tests/workspace/test_palette.py` lists every label's kind.
+- A new label: choose its kind by the rule above and add its first word to `_BUTTON_WORDS` in `palette.py`. A label meant to be blue needs no entry, since blue is the default; it needs only its line in the test. `tests/workspace/test_palette.py` lists every label's kind.
 
 Decision: [buttons-by-kind](../decisions/README.md).
 
 ## Menus and dialogs
 
 1. **Inventory first.** Before a menu or dialog is built or rearranged, its plan lists every action in every situation, then groups them.
-2. **A short first list.** It holds only the everyday one-click actions plus groups whose names say where they lead. Rows carry no arrows or marks.
+2. **A short first list.** It holds only the everyday one-click actions plus groups whose names say where they lead. Rows carry no arrows or marks. One exception, set by the owner: in the Workspaces list a pinned workspace has a gold star in front of its name, a picture (`pinned-star.svg`) that cannot be clicked, in a slot every row keeps so names line up (decision: [workspaces-kept-and-pinned](../decisions/workspaces-kept-and-pinned.md)).
 3. **One decision per step.** Each later step asks one thing about one aspect, and choices already made drop out. When only one choice is left, it is not asked.
 4. **You always know where you are.** Every step after the first list is one dialog in the middle of the screen. It shows the steps so far as a path, with Back and Cancel. Steps are not tmux submenus beside the list, which moved with the layout and vanished.
 5. **Nothing is cut off,** with few or many agents and in a narrow pane. Tests run each path.

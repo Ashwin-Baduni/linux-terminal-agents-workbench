@@ -293,6 +293,22 @@ class CopiesMeanTheSame(unittest.TestCase):
         self.assertEqual((prompts, dots), (pair, pair))
         self.assertIn(f'stroke="{palette.TEXT}"', svg)   # The message passing between them.
 
+    def test_the_pinned_star_is_the_palettes_gold(self):
+        # The star of a pinned workspace, beside the dialog that shows it (decision: workspaces-kept-and-pinned): one
+        # polygon, filled and edged in palette.PINNED, round-joined, the sample's five points with wide inner corners.
+        svg = (HOME / '.local/share/workspace/pinned-star.svg').read_text()
+        self.assertEqual(set(re.findall(r'#[0-9a-fA-F]{6}', svg)), {palette.PINNED})
+        shape = re.search(r'<polygon points="([^"]+)" fill="(#\w+)" stroke="(#\w+)" stroke-width="([\d.]+)" '
+                          r'stroke-linejoin="round"/>', svg)
+        self.assertIsNotNone(shape, svg)
+        points = [tuple(map(float, p.split(','))) for p in shape[1].split()]
+        radii = [((x - 8) ** 2 + (y - 8.6) ** 2) ** 0.5 for x, y in points]
+        self.assertEqual(len(points), 10)
+        self.assertEqual({round(r, 1) for r in radii[0::2]}, {6.2})          # the tips
+        self.assertEqual({round(r, 1) for r in radii[1::2]}, {3.9})          # the wide inner corners
+        self.assertEqual((shape[2], shape[3], shape[4]), (palette.PINNED, palette.PINNED, '3.4'))
+        self.assertIn('viewBox="0 0 16 16"', svg)
+
 
 class TwentyFourHourClock(unittest.TestCase):
     """Times only on the 24-hour clock, everywhere ("17:35", no other format)."""
@@ -400,18 +416,22 @@ class ButtonsAndAges(unittest.TestCase):
     def test_each_label_has_its_kind(self):
         kinds = {label: palette.button_kind(label) for label in (
             'Open', 'Choose', 'Start', 'Send answer', 'Pair', 'Unpair', 'Stop both agents', 'New', 'Create', 'OK',
-            'Yes', 'Cancel', 'No', 'Close', 'Keep the relay', 'Back', 'Other folder')}
+            'Yes', 'Cancel', 'No', 'Close', 'Keep the relay', 'Back', 'Other folder', 'Pin', 'Unpin', 'Pin or unpin')}
         self.assertEqual({k for k, v in kinds.items() if v == 'go'},
                          {'Open', 'Choose', 'Start', 'Send answer', 'Pair', 'Unpair', 'Stop both agents'})
         self.assertEqual({k for k, v in kinds.items() if v == 'yes'}, {'New', 'Create', 'OK', 'Yes'})
         self.assertEqual({k for k, v in kinds.items() if v == 'hold'}, {'Cancel', 'No', 'Close', 'Keep the relay'})
         self.assertEqual({k for k, v in kinds.items() if v == 'plain'}, {'Back', 'Other folder'})
+        self.assertEqual({k for k, v in kinds.items() if v == 'pin'}, {'Pin', 'Unpin', 'Pin or unpin'})
         self.assertEqual(palette.BUTTON_COLOURS['hold'], palette.PAUSED)  # Amber, never red (red = needs you).
+        # Purple for Pin and Unpin: the orchestrator's, free in the Workspaces list (decision: workspaces-kept-and-pinned).
+        self.assertEqual(palette.BUTTON_COLOURS['pin'], palette.ROLES['orchestrator'])
+        self.assertEqual(palette.PINNED, palette.ROLES['auditor'])
 
     def test_the_stylesheet_tints_at_rest_and_turns_rose_on_hover(self):
         css = (WS / 'dialog-theme/gtk-4.0/gtk.css').read_text()
         rules = [line for line in css.splitlines() if line.startswith('window.messagedialog .response-area > button')]
-        tints = {kind: next(l for l in rules if f'button.tint-{kind} ' in l) for kind in ('go', 'yes', 'hold')}
+        tints = {kind: next(l for l in rules if f'button.tint-{kind} ' in l) for kind in ('go', 'yes', 'hold', 'pin')}
         for kind, rule in tints.items():
             self.assertIn(f'alpha({palette.BUTTON_COLOURS[kind]}, ', rule)
         hover = next(i for i, l in enumerate(rules) if 'button:hover' in l)

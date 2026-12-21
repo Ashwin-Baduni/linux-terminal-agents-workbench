@@ -7,6 +7,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import time
 import uuid
 
@@ -17,9 +18,12 @@ from .panes import number_workspaces, panes, sessions, tool_window, workspace_la
 from .layout import layout_text, leaves, parse_layout, prune
 
 
-# Workspaces closed with X (or by the PC going off) come back as they were: the Workspaces list shows the
-# open ones and the last five closed; older ones are forgotten.
-RECENT = 5
+# Workspaces closed with X (or by the PC going off) come back as they were: the Workspaces list shows the open ones
+# and seven closed ones in all, pinned ones included and never fewer than three unpinned; older ones are forgotten
+# (decision: workspaces-kept-and-pinned). It is a capacity: a record once forgotten does not come back.
+RECENT = 7
+RECENT_MIN = 3
+PIN_KEY = re.compile(r'[A-Za-z0-9_-]{1,64}')   # a workspace key as the Workspace writes one (uuid4().hex)
 
 
 def catalog(update=None):
@@ -82,6 +86,94 @@ def saved_workspaces():
     folder = saved_folder()
     found = [r for r in (read_record(p) for p in folder.glob('*.json')) if r] if folder.is_dir() else []
     return sorted(found, key=lambda r: -(r.get('closed') or r.get('last_seen') or 0))
+
+
+# --- Pins (decision: workspaces-kept-and-pinned) -------------------------------------------------------------------
+# A pinned workspace is never forgotten for age. The pins live in a file of their own beside saved.lock, never inside a
+# record: the monitor rewrites an open workspace's record from its own cache, which would drop a mark kept there.
+
+def pins_path():
+    return STATE / 'pinned.json'
+
+
+def read_pins():
+    """(the pinned keys, ''), an empty set when there is no file yet; (None, why) when the file cannot be read or is
+    not a list of keys. Unknown is never read as none: nothing is forgotten while the pins are unknown."""
+    try:
+        data = json.loads(pins_path().read_bytes())
+    except FileNotFoundError:
+        return set(), ''
+    except OSError:
+        return None, 'the file of pinned workspaces cannot be read'
+    except ValueError:
+        return None, 'the file of pinned workspaces is damaged'
+    if not isinstance(data, list) or not all(isinstance(key, str) and PIN_KEY.fullmatch(key) for key in data):
+        return None, 'the file of pinned workspaces is damaged'
+    return set(data), ''
+
+
+def write_pins(keys):
+    atomic_json(pins_path(), sorted(keys))
+
+
+def ranked_closed(records_now, live_keys):
+    """Every closed record outside the open workspaces, most recently closed first; equal times by key, so the same
+    records always come out in the same order."""
+    return sorted((r for r in records_now if r['key'] not in live_keys and r.get('closed')),
+                  key=lambda r: (-r['closed'], r['key']))
+
+
+def kept_closed(records_now, live_keys, pins):
+    """The closed records kept, in rank order: every pinned one, and the max(RECENT_MIN, RECENT - P) most recently closed
+    unpinned ones, P being the closed pinned ones. With the pins unknown (None), every one. The one rule for the
+    deletion, the Workspaces list and the question before an unpin; a folder that is offline still counts here, and the
+    list hides it only after."""
+    ranked = ranked_closed(records_now, live_keys)
+    if pins is None:
+        return ranked
+    pinned = [r for r in ranked if r['key'] in pins]
+    others = [r for r in ranked if r['key'] not in pins]
+    kept = {r['key'] for r in pinned} | {r['key'] for r in others[:max(RECENT_MIN, RECENT - len(pinned))]}
+    return [r for r in ranked if r['key'] in kept]
+
+
+def forgotten_by_unpin(records_now, live_keys, pins, key):
+    """The closed records unpinning key would forget at once, newest first: kept now, not kept after."""
+    before = {r['key'] for r in kept_closed(records_now, live_keys, pins)}
+    after = {r['key'] for r in kept_closed(records_now, live_keys, pins - {key})}
+    return [r for r in ranked_closed(records_now, live_keys) if r['key'] in before - after]
+
+
+def change_pin(key, wanted, agreed=None):
+    """Pin (wanted True) or unpin (False) one workspace, read again and written under saved.lock. Returns (outcome,
+    records): 'done'; 'same' (already so); 'gone' (no saved record under that key: an open workspace still being saved,
+    or one forgotten meanwhile); 'unknown' (the pins cannot be read; nothing is written); 'ask' with the records the
+    unpin would forget, when they differ from agreed (the records the person already said yes to, by key). No lock
+    is held while the caller asks. After an agreed unpin, what it forgets goes in the same locked snapshot."""
+    folder = saved_folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    with (STATE / 'saved.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        pins, _ = read_pins()
+        if pins is None:
+            return 'unknown', []
+        if not PIN_KEY.fullmatch(key) or read_record(folder / (key + '.json')) is None:
+            return 'gone', []
+        if (key in pins) == wanted:
+            return 'same', []
+        if wanted:
+            write_pins(pins | {key})
+            return 'done', []
+        live = {s['@workspace_key'] for s in sessions() if s['@workspace_key']}
+        records_now = saved_workspaces()
+        victims = forgotten_by_unpin(records_now, live, pins, key)
+        if victims and [r['key'] for r in victims] != list(agreed or []):
+            return 'ask', victims          # asked for the first time, or what would go changed while it was asked
+        write_pins(pins - {key})
+        for record in victims:
+            (folder / (record['key'] + '.json')).unlink(missing_ok=True)
+            _written.pop(record['key'], None)
+        return 'done', victims
 
 
 def legacy_relay(directory, config):
@@ -266,10 +358,14 @@ def save_records():
             record['closed'] = now if record['key'] in _written and now - seen < 90 else seen
             atomic_json(folder / (record['key'] + '.json'), record)
             _written[record['key']] = record
-        closed = sorted((r for r in records_now if r['key'] not in alive and r.get('closed')), key=lambda r: -r['closed'])
-        for record in closed[RECENT:]:
-            (folder / (record['key'] + '.json')).unlink(missing_ok=True)
-            _written.pop(record['key'], None)
+        pins, _ = read_pins()
+        if pins is None:
+            return      # The pins are unknown: forget nothing until they can be read again.
+        kept = {r['key'] for r in kept_closed(records_now, alive, pins)}
+        for record in ranked_closed(records_now, alive):
+            if record['key'] not in kept:
+                (folder / (record['key'] + '.json')).unlink(missing_ok=True)
+                _written.pop(record['key'], None)
 
 
 def snapshot():

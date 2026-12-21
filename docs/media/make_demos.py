@@ -206,8 +206,10 @@ def dialog(title, trail, rows, chosen):
 # Dialog buttons by what they do (palette.button_kind and the dialog stylesheet): dark, white words, a faint edge in
 # the colour of what they do: amber holds back (Cancel, No, Close, Keep), green says yes (New, Create, OK, Yes), plain
 # goes back (Back, Other), blue is the action the box offers. Rose only under the pointer, which these pictures omit.
-BUTTON_EDGE = {'hold': AMBER, 'yes': GREEN, 'plain': None, 'go': BLUE}
-BUTTON_WORDS = {'hold': ('cancel', 'no', 'close', 'keep'), 'yes': ('new', 'create', 'yes', 'ok'), 'plain': ('back', 'other')}
+# Purple (the orchestrator's) edges Pin and Unpin in the Workspaces list, where no role names show.
+BUTTON_EDGE = {'hold': AMBER, 'yes': GREEN, 'plain': None, 'go': BLUE, 'pin': ROLE['orchestrator']}
+BUTTON_WORDS = {'hold': ('cancel', 'no', 'close', 'keep'), 'yes': ('new', 'create', 'yes', 'ok'), 'plain': ('back', 'other'),
+                'pin': ('pin', 'unpin')}
 
 
 def buttons(left, top, span, labels):
@@ -247,15 +249,26 @@ def workspace_svg():
 
 
 # --- workspaces.svg: the Workspaces list ---------------------------------------------------------------------------
-# workspace.py: open ones first ("Active" blue, the window's number white), then the last five closed by age, the
-# whole age in one colour: green under a day, coral from "1 day ago" on, dates too (last_used, active_label).
-WORKSPACES = [('demo-site', [('Active', BLUE), (' · Workspace 2', WHITE)], '~/projects'),
-              ('notes', [('Active', BLUE), (' · Workspace 1', WHITE)], '~/projects'),
-              ('demo-site', [('2 hours ago', GREEN)], '~/projects'),
-              ('dotfiles', [('1 day ago', ROLE['coder'])], '~'),
-              ('recipes-app', [('25 October', ROLE['coder'])], '~/projects')]
+# restore.workspace_list(): open ones first ("Active" blue, the window's number white), then the closed ones the
+# counting rule keeps, by age, the whole age in one colour: green under a day, coral from "1 day ago" on, dates too
+# (last_used, active_label). A pinned row has the shipped star in front of its name; the fourth button reads Unpin on
+# it and Pin on the others (decision: workspaces-kept-and-pinned).
+WORKSPACES = [(True, 'demo-site', [('Active', BLUE), (' · Workspace 2', WHITE)], '~/projects'),
+              (False, 'notes', [('Active', BLUE), (' · Workspace 1', WHITE)], '~/projects'),
+              (False, 'demo-site', [('2 hours ago', GREEN)], '~/projects'),
+              (True, 'dotfiles', [('1 day ago', ROLE['coder'])], '~'),
+              (False, 'recipes-app', [('25 October', ROLE['coder'])], '~/projects')]
 HINT = ('Open brings a workspace back as you left it: the same panes, agents and conversations.',
-        'Closing its window saves it.')
+        'Closing its window saves it. A starred workspace is pinned: it stays until you unpin it.')
+# The star as shipped: the polygon and stroke of payload/workspace/pinned-star.svg, one shape for both.
+STAR_SVG = (HERE.parents[1] / 'payload/workspace/pinned-star.svg').read_text()
+STAR = re.search(r'<polygon\b[^>]*/>', STAR_SVG).group(0)
+
+
+def star(left, top):
+    """The pinned star in its 16 x 16 slot, its top left corner at (left, top); a transform on the polygon itself, as a
+    nested group would end a frame's group early for anything that reads the frames."""
+    return STAR.replace('<polygon', f'<polygon transform="translate({left} {top})"', 1)
 
 
 def workspaces_frame(selected):
@@ -263,23 +276,25 @@ def workspaces_frame(selected):
     for number, line in enumerate(HINT):
         out.append(sans_spans(24, 62 + 18 * number, paint(line, GREY)))
     out.append(f'<rect x="24.5" y="98.5" width="711" height="180" rx="10" fill="none" stroke="{EDGE}"/>')
-    for number, (name, last, folder) in enumerate(WORKSPACES):
+    for number, (pinned, name, last, folder) in enumerate(WORKSPACES):
         top = 100 + 36 * number
         lit = number == selected
         if lit:
             # The chosen row: the stylesheet's clearer fill, no bar (decision: chosen-row-fill).
             out.append(f'<rect x="26" y="{top}" width="708" height="32" fill="#2a2a2a"/>')
         plain = ROSE if lit else WHITE  # A selected row's plain words turn rose; coloured cells keep their colour.
-        out.append(sans(40, top + 21, name, colour=plain, size=14))
+        if pinned:
+            out.append(star(40, top + 8))   # gold on the chosen row too
+        out.append(sans(64, top + 21, name, colour=plain, size=14))
         out.append(sans_spans(330, top + 21, [(t, plain if c == WHITE else c) for t, c in last], size=14))
         out.append(sans(560, top + 21, folder, colour=plain, size=14))
-    out.append(buttons(24, 302, 712, ('Cancel', 'Open', 'New')))
+    out.append(buttons(24, 302, 712, ('Cancel', 'Open', 'New', 'Unpin' if WORKSPACES[selected][0] else 'Pin')))
     return '\n'.join(out)
 
 
 def workspaces_svg():
     frames = [(2.0, workspaces_frame(number)) for number in range(len(WORKSPACES))]
-    title = 'The Workspaces list: open workspaces, then the last five closed, each age in one colour'
+    title = 'The Workspaces list: open workspaces, then the last seven closed, a gold star on each pinned one, each age in one colour'
     return animate(frames, 760, 360, title, poster=0).replace('rx="12"', 'rx="16"', 1)
 
 
