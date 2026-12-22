@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-import re
 import shlex
 import subprocess
 import sys
@@ -66,7 +65,7 @@ class Sender:
     def __init__(self, log=None):
         self.command = helper_command() if box.question_mode() == 'banner' else None
         self.log = log         # where the helper's error output goes
-        self.process, self.buffer, self.shown = None, b'', None
+        self.process, self.buffer, self.shown, self.words = None, b'', None, ()
         self.seen = set()      # clicked, dismissed or gone: never offered again while this process runs
         self.broken = self.away = False
 
@@ -129,10 +128,11 @@ class Sender:
         return clicks, why
 
     def offer(self, key, title='', body=''):
-        """The banner that should be up now (key None: none). Returns why the helper could not be started, or ''."""
-        if self.broken or key == self.shown:
+        """The banner that should be up now (key None: none), shown again when its words change. Returns why the helper
+        could not be started, or ''."""
+        if self.broken or (key, title, body) == (self.shown, *self.words):
             return ''
-        if self.shown is not None:
+        if self.shown not in (None, key):
             self.tell(op='close', key=self.shown)
             self.shown = None
         if key is None or self.away or self.broken:
@@ -142,7 +142,7 @@ class Sender:
             if why:
                 return why
         if self.tell(op='show', key=key, title=title, body=body):
-            self.shown = key
+            self.shown, self.words = key, (title, body)
         return ''
 
     def close(self):
@@ -182,6 +182,7 @@ class Banners:
         best, others = self.pressing(sender.seen)
         if best is None:
             sender.offer(None)
+            sender.words = ()
         else:
             why = sender.offer(best.id, *banner_words(best, others, self.config.get('number'))) or why
         if why:
@@ -210,15 +211,32 @@ class Banners:
             opener.waiting = None
             return
         opener.wait_for(best.id)
-        name = re.sub(r'[^A-Za-z0-9_-]', '_', str(self.relay_id()))
-        if box.lock_taken(f'answer-{name}-q{best.id}.lock'):
-            opener.done.add(best.id)   # he has this question's box open already
+        if box.was_shown(self.relay_id(), best.id):
+            opener.done.add(best.id)   # its box has been in front of him
         elif not box.screen_reachable():
             self.no_box('this relay has no screen to open it on')
         elif not (self.config.get('relay_pane') or os.environ.get('TMUX_PANE')):
             self.no_box('this relay has no strip to open it from')
-        elif opener.quiet() and not (box.lock_taken(box.OPENING_LOCK) or box.lock_taken(box.BOXES_LOCK)):
-            self.open_answer(best.id, '', opened=True)
+        else:
+            self.open_when_free(best.id)
+
+    def open_when_free(self, key):
+        """Opens the box once no other is in front of him and he has paused. A box for this question that is open or
+        starting is waited for in silence; any other is named in the strip, once."""
+        opener = self.opener
+        try:
+            own = box.lock_taken(box.question_file(self.relay_id(), key, 'lock'))
+            other = not own and (box.lock_taken(box.OPENING_LOCK) or box.lock_taken(box.BOXES_LOCK))
+        except OSError as error:
+            self.no_box(f'its lock files cannot be used: {error.strerror}')
+            return
+        if own or other:
+            opener.drop_reading()    # his input is read afresh once that box has gone
+            if other and opener.behind != key:
+                opener.behind = key
+                self.say(f'Q{key} is waiting for another answer box to close')
+        elif opener.quiet():
+            self.open_answer(key, '', opened=True)
 
     def no_box(self, why):
         """The box cannot be opened here: said once, and every open question gets the ten-second notice it did not get,

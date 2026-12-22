@@ -83,12 +83,12 @@ def revived(team):
 
 class Settles(unittest.TestCase):
     def test_a_plain_exact_correction_settles_the_simple_conflict_in_every_shape_both_orders_any_length(self):
-        self.assertEqual(RULES, 5)
+        self.assertGreaterEqual(RULES, 5)
         for body in (SHORT, LONG):
             for wait_first in (False, True):
                 for label, team, top, holder, number, word in fixtures():
                     with self.subTest(label, body=body[:5], wait_first=wait_first):
-                        self.assertEqual(team.state.rules, 5)
+                        self.assertGreaterEqual(team.state.rules, 5)
                         draft = hold(team, holder, number, word, body, wait_first=wait_first)
                         self.assertEqual(draft.conflict, {'kind': word.lower(), 'item': number, 'body': body,
                                                           'simple': True})

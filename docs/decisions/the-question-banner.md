@@ -58,3 +58,18 @@ The person chose this after seeing a real banner: he wants the answer box itself
 **Seen live once, before the release:** an answer box opened from a background process, with no activation token, came up where he could see and use it. **Not seen live:** a relay opening one, what happens to keys typed as it appears, and the reading of the real idle monitor by a relay.
 
 **To turn it:** `AGENT_PAIR_QUESTION=banner` or `none` in the relay's environment.
+
+## Update 2026-12-23: the weak spots of the box
+
+The rules above stand. What changes is what may count as shown, gone or free.
+
+- **Shown means shown.** A question counts as shown only when its box was on the screen and the relay still wrote its status: the box leaves a mark, and a held lock alone is no proof. A pause, a display that fails or a passing lock keeps the question open for a later box; a box the person closed is not opened again. While another box holds the desktop, the strip says that this question waits for it.
+- **The box's relay is checked, not assumed.** The status carries the identity of the relay's process (boot, process id and start time). A box closes, or keeps its words with **Send** off, only when the status is old **and** that process is confirmed dead. Anything that cannot be read is unknown, and unknown changes nothing. A revived relay writes its own identity and the box goes on watching.
+- **A lock error is not a free lock.** Only real contention means busy. A lock that cannot be used makes a self-opened box unavailable, and the notice comes; a person's click never passes a box known to be open.
+- **A self-opened box that cannot reach its display** says that it cannot show, never that the person cancelled.
+- **Pause, identity and the question are read again under the lock** before the box is shown.
+- **The idle reading is fresh:** one older than a second is thrown away and taken again, without waiting on it.
+- **The relay's log says what was seen:** that a box opened by itself and how it ended (closed, submitted, gone), with the question's number and never the answer. Submitted is not accepted.
+- **The banner,** where chosen, follows the count of others that wait, and one question keeps one banner when it is withdrawn and offered again at once.
+
+**Limits.** One box per desktop holds while the Workspace process that opened it lives. A display that failed is not tried again by that relay process. None of this update has been seen on the real desktop.

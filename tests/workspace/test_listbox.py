@@ -222,6 +222,10 @@ class Listbox(unittest.TestCase):
                                 text=True, capture_output=True, timeout=10)
         self.assertEqual((result.returncode, result.stdout), (1, ''))
         self.assertIn('cannot be reached', result.stderr)
+        # A box nobody asked for says instead that it was not shown (3): "Cancel" would mean he had closed it.
+        result = subprocess.run([sys.executable, str(LISTBOX)], env=env, input=json.dumps({**spec, 'opened': True}),
+                                text=True, capture_output=True, timeout=10)
+        self.assertEqual((result.returncode, result.stdout), (3, ''), result.stderr)
 
     def test_a_window_that_fails_to_build_on_a_real_screen_exits_3_not_cancel(self):
         # A failure inside the window's building ended as exit 1, read as Cancel, so an answer box that never appeared
@@ -711,6 +715,61 @@ class WatchState(unittest.TestCase):
         self.assertEqual(self.state(), ('gone', 'Q1 is no longer open.'))
         status_of(self.folder, questions=[{'id': 1, 'by': 'auditor', 'asked': 1000.0}])   # another's Q1
         self.assertEqual(self.state()[0], 'gone')
+
+    def writer(self, **changes):
+        """This process, as a relay names itself in its status."""
+        stat = Path('/proc/self/stat').read_text().rsplit(')', 1)[1].split()
+        return {'boot': Path('/proc/sys/kernel/random/boot_id').read_text().strip(), 'pid': os.getpid(),
+                'start': int(stat[19]), **changes}
+
+    def dead(self):
+        """Writers that are certainly gone: no such process, its id now another's, another boot, ended."""
+        ended = subprocess.Popen(['true'])
+        self.addCleanup(ended.wait)
+        for _ in range(500):
+            if Path(f'/proc/{ended.pid}/stat').read_text().rsplit(')', 1)[1].split()[0] == 'Z':
+                break
+            time.sleep(0.01)
+        gone = subprocess.Popen(['true'])
+        gone.wait()
+        stat = Path(f'/proc/{ended.pid}/stat').read_text().rsplit(')', 1)[1].split()
+        return {'no such process': self.writer(pid=gone.pid), 'another start': self.writer(start=1),
+                'another boot': self.writer(boot='an-earlier-boot'),
+                'ended, not collected': self.writer(pid=ended.pid, start=int(stat[19]))}
+
+    def test_a_dead_relay_is_gone_only_once_its_status_is_stale_too(self):
+        for name, writer in self.dead().items():
+            with self.subTest(name):
+                status_of(self.folder, writer=writer)
+                self.assertEqual(self.state(), ('open', ''))                 # just written: still its word
+                self.assertEqual(self.state(later=60), ('gone', 'The relay has stopped.'))
+
+    def test_a_stale_status_alone_or_a_writer_it_cannot_judge_is_only_checking(self):
+        whole = self.writer()
+        for name, writer in (('alive and slow', whole), ('none named', None), ('words missing', {'pid': 1}),
+                             ('not numbers', {**whole, 'pid': 'x'}), ('no boot', {**whole, 'boot': ''})):
+            with self.subTest(name):
+                status_of(self.folder, **({'writer': writer} if writer else {}))
+                self.assertEqual(self.state(later=60), ('checking', ''))
+
+    def test_a_status_gone_missing_counts_only_after_a_confirmed_death(self):
+        for name, writer, found in (('dead', self.dead()['another start'], ('gone', 'The relay has stopped.')),
+                                    ('alive', self.writer(), ('checking', '')), ('unnamed', None, ('checking', ''))):
+            with self.subTest(name):
+                status_of(self.folder, **({'writer': writer} if writer else {}))
+                watch = watch_of(self.folder)
+                self.listbox.watch_state(watch, time.time())
+                (self.folder / 'status.json').unlink()
+                self.assertEqual(self.listbox.watch_state(watch, time.time()), found)
+
+    def test_a_revived_relay_names_itself_and_the_box_watches_on(self):
+        status_of(self.folder, writer=self.dead()['another start'])
+        watch = watch_of(self.folder)
+        self.listbox.watch_state(watch, time.time())
+        status_of(self.folder, mode='paused')                    # revive writes, naming no writer yet
+        self.assertEqual(self.listbox.watch_state(watch, time.time() + 60), ('checking', ''))
+        status_of(self.folder, writer=self.writer())
+        self.assertEqual(self.listbox.watch_state(watch, time.time()), ('open', ''))
 
     def test_a_stopped_relay_is_the_last_word_however_old_or_full(self):
         for changes in ({'mode': 'stopped'}, {'life': 'stopped'}):

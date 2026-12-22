@@ -53,7 +53,8 @@ def wait_item(st, turn, left):
     if bound is not None and bound.number in left:
         return bound.number, None
     if bound is not None:
-        yours = ', '.join(f'#{n}' for n in left) or 'none'
+        from . import receipt   # here: it reaches this module
+        yours = receipt.listed(st, [st.items[n] for n in left])
         return None, Fault('wait-target', 0, f'PAIR-WAIT: #{bound.number}, the item this turn was about, is closed; '
                                              f'name the item you wait on (yours: {yours}), or leave the number out for '
                                              'your own job only when you hold nothing')
@@ -72,7 +73,8 @@ def repair_faults(st, turn, reading, leaf):
     if not (set(turn.kinds) & (set(EXPECTS_REPLY) | {'cancel'})):
         return []
     unnamed = [p for p in reading.parts if p.word in ('REPLY', 'RESULT') and p.number is None]
-    plain = leaf and reading.preamble.strip() and not [p for p in reading.parts if p.word != 'DRAFT']
+    spare = ('DRAFT', 'NOTHING') if st.rules >= 6 else ('DRAFT',)   # revision 6: text above PAIR-NOTHING answers too
+    plain = leaf and reading.preamble.strip() and not [p for p in reading.parts if p.word not in spare]
     drafts = sorted({d for d in st.drafts if st.drafts[d].role == turn.role and st.drafts[d].state == 'open'})
     if not unnamed and not plain:
         return []
@@ -174,3 +176,66 @@ def correction(ids, conflict):
             f'that, keep the other intended parts. If finished, keep PAIR-{word} #{n} and its {what}, leaving out the '
             f'wait. If the job is still running, keep PAIR-WAIT #{n} with its time and leave out the '
             f'{conflict["kind"]}. For progress use PAIR-FYI {conflict["issuer"]} #{n}.')
+
+
+# --- the parts of a reply that name no item --------------------------------------------------------------------------
+def bind_waits(st, turn, effects):
+    """A wait belongs to one item: the one it names, else the one this turn is about, else the only one left once
+    this reply's own closures are counted, else the agent's own job (0). (faults, effects) for requests.decide."""
+    from . import grammar, receipt   # here, both: they reach this module
+    from .requests import WAIT_DEFAULT, WAIT_MAX, WAIT_MIN, held
+    faults, closing = [], {e.get('closes') for e in effects}
+    left = [i.number for i in held(st, turn.role) if i.number not in closing]
+    for effect in [e for e in effects if e['do'] == 'wait']:
+        part = effect.pop('part')
+        conflict = closing_conflict(st, turn, effects, part)
+        if conflict:
+            faults.append(conflict)
+            continue
+        if part.number is not None and part.number not in left:
+            had = [n for n in left if not receipt.untyped(st, st.items[n])]
+            faults.append(Fault('wait-target', part.line, f'PAIR-WAIT #{part.number}: you hold no open item '
+                                                          f'#{part.number} (yours: {", ".join(f"#{n}" for n in had) or "none"})'))
+            continue
+        if part.number is not None and receipt.untyped(st, st.items[part.number]):
+            faults.append(receipt.fault(st, 'WAIT', part, st.items[part.number]))
+            continue
+        bound = turn.bound.number if turn.bound else None
+        number = part.number if part.number is not None else bound if bound in left else left[0] if len(left) == 1 else 0
+        if part.number is None and applies(st):
+            number, fault = wait_item(st, turn, left)
+            if fault:
+                faults.append(fault)
+                continue
+        if part.number is None and number and receipt.unreceived(st, st.items[number]):
+            number = 0   # revision 6: an implied wait needs received work, else it is for the member's own job
+        estimate = st.items[number].estimate if number else None
+        seconds = grammar.seconds(part.span) or (min(estimate, WAIT_MAX) if estimate else WAIT_DEFAULT)
+        effect.update(item=number, seconds=min(max(seconds, WAIT_MIN), WAIT_MAX), reason=part.body)
+    return faults, effects
+
+
+def leaf(st, topo, turn, reading):
+    """What a worker's plain text is (requests module: the leaf rule)."""
+    from . import receipt   # here, both: they reach this module
+    from .requests import held, issued
+    body, lead, target = reading.preamble.strip(), topo.lead(turn.role), turn.bound
+    waits = any(p.word == 'WAIT' for p in reading.parts)
+    if target and target.holder == turn.role and turn.origin == 'relay' and target.kind in EXPECTS_REPLY:
+        if receipt.unreceived(st, target):
+            return []   # revision 6: the text answers nothing it has not read, and stays in its own chat
+        if target.state != 'open':
+            return [{'do': 'send', 'to': target.issuer, 'kind': 'fyi', 'body': body, 'about': target.number, 'how': 'late'}]
+        if waits or issued(st, turn.role, parent=target.number) or plain_on_plan(st, topo, turn, target):
+            return [{'do': 'send', 'to': target.issuer, 'kind': 'fyi', 'body': body, 'about': target.number,
+                     'how': 'progress' if waits else 'update'}]
+        return [{'do': 'send', 'to': target.issuer, 'kind': 'reply', 'body': body, 'about': target.number,
+                 'closes': target.number}]
+    mine = [i for i in held(st, turn.role) if i.issuer == lead]
+    if not mine or all(receipt.unreceived(st, i) for i in mine):
+        return []  # It owes its lead nothing: the text stays in its own chat.
+    send = {'do': 'send', 'to': lead, 'kind': 'fyi', 'body': body}
+    if len(mine) == 1 and not (applies(st) and turn.bound is not None) \
+            and not receipt.unreceived(st, mine[0]):   # revision 3: no item started it
+        send.update(about=mine[0].number, how='progress')
+    return [send]

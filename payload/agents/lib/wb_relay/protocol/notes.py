@@ -55,7 +55,7 @@ def label(item):
 def leaf_rule(topo, role):
     lead = topo.lead(role)
     # U3: what plain text does, above PAIR-NOTHING too, without promising that nothing is ever lost: its routing
-    # depends on the turn (requests._leaf; decision: relay-texts-v4-0-4). A reply and a wait are alternatives for the
+    # depends on the turn (answers.leaf; decision: relay-texts-v4-0-4). A reply and a wait are alternatives for the
     # same work, and news goes up only when the lead needs it (decision: relay-sizes-and-purpose).
     return (f'When you finish a request, put PAIR-REPLY #41 on its own line and the answer under it. Own job still '
             f'running? Use PAIR-WAIT #41 instead. Plain text can answer the request that started your turn, even above '
@@ -78,11 +78,13 @@ def reminder(topo, role, holds, folder, small):
     return text + ')'
 
 
-def human_line(topo, role):
+def human_line(topo, role, rules=1, paused=False):
     """Added to what the human types to an agent: their talk stays private, and how an agent passes something on."""
     partners = topo.partners(role)
-    example = f'PAIR-FYI {partners[0]}'
-    how = (f'put it under PAIR-FYI {partners[0]}' if len(partners) == 1 else f'put it under its header, for example {example}')
+    if rules >= 6:   # decision: rules-revision-6: what such a turn can do, and nothing it cannot
+        share = '' if paused else f' To share news, use PAIR-FYI {partners[0]}.'
+        return f'(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note.{share})'
+    how = f'put it under {"" if len(partners) == 1 else "its header, for example "}PAIR-FYI {partners[0]}'
     return f'(Relay: this message is from the human, not another agent. Your answer stays with them. To pass something on, {how}.)'
 
 
@@ -100,8 +102,17 @@ def repair(draft, faults, parts, ids=None, again=False, partners=()):
         return (f'{head}: {"; ".join(f.detail for f in faults)}. No part of it was delivered. '
                 f'{answers.correction(ids or [draft.id], conflict)}' + (f' {others}' if others else ''))
     fixes = ' '.join(dict.fromkeys(f.fix or registry.FAULTS[f.code] for f in faults))
-    end = loose_steps(draft, partners) if draft.loose else resend(ids or [draft.id])
-    return f'{head}: {"; ".join(f.detail for f in faults)}. No part of it was delivered. {fixes} {end}'
+    asked = next((f.question for f in faults if f.question), None)
+    if all(f.unseen for f in faults):   # revision 6: nothing to resend until it has read the work
+        end = ''
+    elif asked and len(faults) == 1 and len(draft.text.strip().splitlines()) == 1:
+        # Revision 6: the whole form, its real id and question, only when that line was the whole reply: copied as it
+        # stands, the form would otherwise drop what else the reply held.
+        end = (f'Send it like this, or give it up with PAIR-DRAFT {draft.id} drop:\n\n'
+               f'PAIR-DRAFT {draft.id}\n---\nPAIR-ASK\n{asked}')
+    else:
+        end = loose_steps(draft, partners) if draft.loose else resend(ids or [draft.id])
+    return f'{head}: {"; ".join(f.detail for f in faults)}. No part of it was delivered. {fixes} {end}'.rstrip()
 
 
 def resend(ids):
@@ -151,12 +162,6 @@ def uncertain(st, message, item):
 def reconcile(item, why):
     return (f'Your turn on {label(item)} ended before you answered it ({why}). {label(item).capitalize()} is still yours: '
             'carry on, or answer it if you had finished.')
-
-
-def restate(item):
-    """An item its holder lost with its conversation, in the words it was given (they were addressed to it)."""
-    return (f'Your conversation was cleared while you held {label(item)} from the {item.issuer}. It is still yours. It '
-            f'said:\n\n{item.body}')
 
 
 def loop(a, b, count, items, via=None):
@@ -281,8 +286,9 @@ def checkpoint(reason):
 RESUMED = 'The human lifted the pause: the relay runs again.'
 
 
-def resumed(held):
-    return RESUMED + ' You hold: ' + ', '.join(label(i) for i in held) + '.'
+def resumed(held, ahead=()):
+    held, way = ', '.join(map(label, held)) or 'nothing', ', '.join(map(label, ahead))
+    return f'{RESUMED} You hold: {held}.' + (f' Not yet with you: {way}.' if way else '')
 
 
 def failed_left(role, failure):

@@ -65,8 +65,8 @@ def repairs(team, role):
 
 
 class OlderRevisions(unittest.TestCase):
-    def test_the_saved_samples_of_revisions_1_to_4_come_out_byte_for_byte(self):
-        for rules in (1, 2, 3, 4):   # revision 4's three, recorded with v4.2.2's code (decision: rules-revision-5)
+    def test_the_saved_samples_of_revisions_1_to_5_come_out_byte_for_byte(self):
+        for rules in (1, 2, 3, 4, 5):   # each revision's three, recorded with the last code that wrote it
             for shape in SHAPES:
                 with self.subTest(rules=rules, shape=shape):
                     path = SAVED / f'golden-r{rules}-{shape}.json'

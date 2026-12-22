@@ -17,7 +17,7 @@ from .types import (COUNTERS, KNOWN_PROTOCOLS, KNOWN_RULES, PROTOCOL, Delivery, 
                     ProtocolError, Question, State, Timer)
 
 FORMAT = 1
-FORMATS = {1: 1, 2: 2, 3: 3, 4: 4, 5: 5}   # the format each revision of the rules is saved in
+FORMATS = {1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6}   # the format each revision of the rules is saved in
 # State fields that hold records keyed by one of their own fields: (field, record class, that field).
 RECORDS = (('items', Item, 'number'), ('messages', Message, 'id'), ('deliveries', Delivery, 'id'),
            ('drafts', Draft, 'id'), ('questions', Question, 'id'), ('incidents', Incident, 'item'))
@@ -28,7 +28,7 @@ SETS = ('ready', 'remind', 'brief_paused')
 # hold their default, so a relay under an older revision dumps byte for byte as it did before they existed, and load
 # gives them their default.
 LATER = {Question: ('limit', 'used', 'since', 'seen', 'closed', 'reason', 'notice_id'), Message: ('question',),
-         Draft: ('conflict',)}
+         Draft: ('conflict', 'waits_on')}
 
 
 def _row(record):

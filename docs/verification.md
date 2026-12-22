@@ -1,11 +1,24 @@
 # Verification record
 
+## Received work only, the answer box and errors — 2026-12-23, "Official release v4.3.1"
+
+All on one machine, with no display.
+- **The relay and Workspace suites, in the pool** (`protocol relay-runtime relay four safety conformance legacy-split selection menu palette workspace`): 67 suite scripts, 1,535 tests passed, 13 known faults failed as expected, and 1 failed, the recorded list of the relay's names, which was recorded again for four functions this release changes and then passed.
+- **The new tests of the answer box, of the errors and of the reopen list** failed first on the code before them, then passed.
+- **Seven real journals** of 2026-12-22 and 23 (rules revisions 4 and 5), read privately in memory and replayed decision by decision under their own revision and under 6: 270 agree (164 of them turn-end replies, 80 closes, reports and waits of a holder, 17 parents of new work, 9 implied updates and waits), 2 differ and none could not be judged. Both differences are implied matches on work typed 0.1 and 2.9 seconds after the turn ended. Not counted: 4 decisions of members that did not hold the item, and 16 turns the person started.
+- **Seen live on 2026-12-22 and 23, with releases before this one:** four briefs typed into Codex members by paste and answered; eight later deliveries through Codex's queue; a numbered question answered 41 seconds after it was asked, on a day the person saw a box open by itself (the record does not tell which box took that answer).
+- **Sealed small Haiku trials,** from a frozen copy: the open-end pair (9 responses), the three (14) and the four (19) passed every check. The new line under a typed message reached the orchestrator in each, and the strip once named a `PAIR-WAIT` it had not acted on. One reply was held, under an existing rule, and its author resent it. A first run of the three, from a copy whose request was changed to provoke a one-line `PAIR-ASK`, failed the two hint checks: the researcher wrote the question correctly, it stayed open to the end, and no hint is shown while a question is open.
+- **Not shown live:** a held one-line `PAIR-ASK`, work that is not yet with its holder, the reminder after a compaction in mid-turn, and anything of this release on the real desktop.
+
+**The gate,** one run for both releases of the batch: `tests/run.py --changed=<v4.2.9> --wide`, which the change to the runner makes the whole set, no display, 12 threads offered, a pool of 36, through `agent-budget run`: **passed**. 98 of 98 scripts; 2,553 tests passed, none failed, 13 failed as expected, 4 were skipped (two need the network, two are optional), in 3 min 44 s. v4.3.0 is recorded as tested together with this release.
+
 ## The pool of test runners — 2026-12-23, "Official release v4.3.0"
 
 No small Haiku trials: no text an agent reads changed. All on one machine, through `agent-budget run`, with no display.
 - **The whole set, once** (`tests/run.py`, 12 threads offered, a pool of 36): 97 suite scripts in 3 min 45 s (224 s); 96 passed and 1 failed; 2,491 tests passed, 1 failed, 13 failed as expected, 4 were skipped. The failure is the views deck's digest of `tests/support.py`, which this release changes; the deck is built once, at the end of this batch.
 - **Split against unsplit:** the seven scripts split for the first time, each also run with no split at all, side by side, and compared by test id (`tools/ci/pool.py compare`): the qualification harness 34 outcomes, `test_changed.py` 68, the v4 sessions 8, the own dialog 39, the budget tool's walls 42, pool 20 and contract 4, all the same.
 - **Before:** the gate of v4.2.8, in lanes and 4 shards, took 16 min 14 s for 90 scripts.
+- **A two-file change** (one relay protocol module and its test, `--changed`, 8 threads offered, the same 55 suite scripts): 4 min 40 s (280.3 s) at v4.2.9 and 54 s (53.7 s) at v4.3.0, with 1,087 tests passed and the same 1 failed, the deck digest above.
 - **Not shown:** a machine with fewer threads, or one without bubblewrap.
 
 ## The track of the question's scroll bar — 2026-12-22, "Official release v4.2.9"

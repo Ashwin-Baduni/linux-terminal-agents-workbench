@@ -84,7 +84,7 @@ class FakeScreen:
         if state['dictation'] and client != 'codex':
             rows[-1] = '  listening…'
         return Frame(tuple(rows), self.width, self.height, cx, cy, mode=state['mode'], command=command,
-                     instance=state['instance'], cursor=state['cursor'])
+                     instance=state['instance'], cursor=state['cursor'], sure=state.get('sure', True))
 
     def wrapped(self, text, room):
         rows = []

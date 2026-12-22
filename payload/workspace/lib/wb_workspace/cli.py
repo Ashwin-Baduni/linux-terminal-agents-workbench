@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from .appserver import AppServer
-from .dialogs import error
+from .dialogs import dialog, error
 from .storage import snapshot
 from .restore import open_workspace
 from .files import forget_click, render_preview
@@ -52,6 +52,8 @@ def main(entry, load_menu):
     ending = sub.add_parser('shell-done')
     ending.add_argument('pane')
     ending.add_argument('code', type=int)
+    telling = sub.add_parser('tell')   # one message box, for a caller that must not wait for its button
+    telling.add_argument('text')
     history = sub.add_parser('show-history')
     history.add_argument('pane')
     for name in ('menu', 'menu-do'):  # The right-click menu (menu.py, 2026-12-09).
@@ -75,6 +77,8 @@ def main(entry, load_menu):
             shell_start(args.pane)
         elif args.command == 'shell-done':
             shell_done(args.pane, args.code)
+        elif args.command == 'tell':
+            dialog('info', 'Workspace', args.text)
         elif args.command == 'show-history':
             show_history(args.pane)
         elif args.command in ('menu', 'menu-do'):

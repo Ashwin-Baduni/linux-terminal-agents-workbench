@@ -288,7 +288,7 @@ header def 7ea6b8174cd3fc97
 heartbeat def a222c9cf5039c1e6
 hook def 825eefaff5f6242b
 hook_target def 4253194b419e101d
-human_context def d21dae6b5f8b6aa8
+human_context def 98cd5d6a13e2df57
 human_prompt_place def a3be48dd2e8591ce
 job_line def acd1cf3d0b52ffce
 join def e3cb5c2c56f3c3ba
@@ -298,7 +298,7 @@ join_locked def d7cfb3261c6126c8
 label_pair def def0ed631ea2f721
 last_line def 8fa49b27ce97f99a
 log_row def 08d037f897e44dbd
-main def 32370416e918a81d
+main def af1d88ba23ba34b4
 marker def eeb8e778eedd3f68
 markup def 6206209aeaa3930b
 memory_available def 0f7954aa90206749
@@ -319,7 +319,7 @@ parse_spec def 73342cb5f62ec979
 partner_dialog def 7c2c42c316d55981
 place_relay def 0d156eb93f491ce0
 plain_title def f8a05d454f913f1b
-policy_for def 8c4dc07b384a4899
+policy_for def aa7139d72a9cbfc6
 process_table def d340c9cd64c653bb
 public_data_folders def 12218a247af3fe25
 public_entries def b80a6662b1b5929f
@@ -336,7 +336,7 @@ relay_split def 7234de50ed70b862
 relay_title def 95bfbd83c6a7ec90
 release def d0cc351f778a1ded
 retry_wait def 1d2728b7f7183634
-revive def 31f100b73d01cff8
+revive def a0070108cd72a25e
 role_brief def d91c35c089a8a157
 run def d82889f394a352ac
 run_agent def 3985b844e094421c

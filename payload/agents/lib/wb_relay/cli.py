@@ -15,7 +15,6 @@ import subprocess
 import sys
 
 from . import lifecycle
-from . import pickers
 from . import release
 from . import shutdown
 from . import system
@@ -28,13 +27,12 @@ from .legacy.settings import MEMBER_ROLES, ROLES, SHAPE_ORDER, relay_members, re
 from .lifecycle import create, end, join, join_four, revive, run_agent
 from .models import CLAUDE_MODELS, VISIBILITY_NOTE, choices, codex_models, parse_spec, public_data_folders, public_root
 from .panes import RELAY_POSITIONS, move_relay, send_control
-from .pickers import action, markup, start_dialog, start_from_pane
+from .pickers import action, start_dialog, start_from_pane
 from .selection import CHOICES, choice_line, is_v4, set_setting, tell_once
 from .system import HOME, Late, read_json
 from .views import WHITE, colour, strip_lines, view
 
 attach = Late(lifecycle, 'attach')
-dialog = Late(pickers, 'dialog')
 option = Late(system, 'option')
 print = Late(system, 'print')
 set_shutdown = Late(shutdown, 'set_shutdown')
@@ -369,10 +367,8 @@ def main():
     except (ValueError, OSError, subprocess.SubprocessError, NotImplementedError) as exc:
         if args.command in ('hook', 'human-context'):
             return 0
-        # Always printed: a caller whose screen variables lead nowhere (a sandbox, a test, a trial) would otherwise lose
-        # the reason in a dialog that cannot open. A person at a screen also gets the dialog.
+        # Printed, never shown in a window: agents run these commands too. Whoever ran one for a person shows it.
         print('agent-pair: ' + str(exc), file=sys.stderr)
-        if not sys.stdin.isatty() and (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
-            dialog('--error', '--title=Agent pair', '--text=' + markup(str(exc)))
-        return 1
+        # The menu's relay controls end with 4, nothing shown: a release from before ends with 1, after its own box.
+        return 4 if args.command == 'action' else 1
     return 0

@@ -618,7 +618,7 @@ def revive(directory, panes, relay, sessions=None):
     status.update(mode='paused', reason='by you', shutdown=False, restored=time.time(), sessions=known)
     if waiting['events'] or waiting['controls']:
         status['unapplied'] = waiting
-    for key in ('shutdown_due', 'alerted', 'paused_at'):
+    for key in ('shutdown_due', 'alerted', 'paused_at', 'writer'):   # writer: nobody, until the new relay writes
         status.pop(key, None)
     status['footnotes'] = [note for note in status.get('footnotes', []) if note != AWAY_NOTE]
     for role in relay_members(config):

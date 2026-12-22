@@ -63,8 +63,8 @@ def accept(st, topo, turn, effect, parent):
     item, role = st.items[effect['number']], turn.role
     mail.close_item(st, item.number, 'accepted', turn.now)
     item.accepted_by, item.evidence = role, effect['evidence']
-    seen = any(m.about == item.number and m.kind == 'request' and m.state not in ('queued', 'dropped')
-               for m in st.messages.values())
+    seen = item.delivered is not None or any(
+        m.about == item.number and m.kind == 'request' and m.state not in ('queued', 'dropped') for m in st.messages.values())
     for m in st.messages.values():
         if m.about == item.number and m.kind == 'request' and m.state == 'queued':
             m.state = 'dropped'
@@ -82,10 +82,11 @@ def cancel(st, topo, turn, effect, parent):
     for m in st.messages.values():   # never typed: given up now, so nothing waits on it
         if m.about == item.number and m.kind in ('request', 'plan') and m.state == 'queued':
             m.state = 'dropped'
-    if typed:  # a plan's bracket says plan (decision: relay-texts-v4-0-4)
+    if typed or item.delivered is not None:  # a plan's bracket says plan (decision: relay-texts-v4-0-4)
         mail.queue(st, item.holder, turn.role, 'cancel', notes.cancelled(item.number, turn.role), turn.now, about=item.number,
                    what=f'plan #{item.number} withdrawn' if item.kind == 'plan' else None)
-    return [Effect('cancelled', turn.role, f'#{item.number}' + ('' if typed else ' (never typed)'), item=item.number)]
+    said = '' if typed or item.delivered is not None else ' (never typed)'
+    return [Effect('cancelled', turn.role, f'#{item.number}' + said, item=item.number)]
 
 
 def supersede(st, topo, old, now):

@@ -29,6 +29,7 @@ ITEM = re.compile(r'(?:for\s+|on\s+|about\s+)?(?:request\s+|plan\s+)?#\s*(\d+)\b
 BARE_NUMBER = re.compile(r'#?\s*(\d+)\b[.,]?')
 DRAFT_LINE = re.compile(r'[:\s]*D\d+(?:\s*(?:,|and\b|&|\+)?\s*D\d+)*(?:\s*[:,;–—-]?\s*(?P<drop>drop))?\s*[.!]?\s*', re.I)
 ALONE = ('ASK', 'STUCK', 'DONE')
+ASK_LINE = re.compile(r'PAIR[-_]ASK[*_`]*[ \t]+(?![:\s])(.+)$')
 
 
 def fold(name):
@@ -98,6 +99,21 @@ def header(line, number, topology, author, names, rules=RULES):
     return part
 
 
+def one_line_ask(line, number):
+    """Revision 6 (decision: rules-revision-6): PAIR-ASK with its question on the same line, where a header would stand,
+    as a Fault; None for anything else. It is held with the form to send, never asked by guess."""
+    bare = line.strip()
+    if bare.startswith(('>', '`')) or line.startswith(('    ', '\t')):
+        return None
+    found = ASK_LINE.match(DRESS.sub('', bare))
+    if not found:
+        return None
+    asked = found[1].strip().strip('*_`').strip()
+    if '?' not in asked:
+        return None
+    return Fault('ask-line', number, f'line {number}: PAIR-ASK has its question on the same line', question=asked)
+
+
 def receiver(part, rest, number, topology, author, names):
     """Fill part.to from the text after a word that takes a receiver; returns what is left, a Fault, or None (prose)."""
     word = f'PAIR-{part.word}'
@@ -156,6 +172,9 @@ def read(text, topology, author, members, rules=RULES):
             continue
         elif not fenced:
             head = header(line, index, topology, author, names, rules)
+            first = current is None and not any(text.strip() for text in preamble)
+            if head is None and rules >= 6 and (after_rule or first):
+                head = one_line_ask(line, index)
         if head is not None:
             ends = current is not None and WORDS.get(current.word) is not None and WORDS[current.word].body == 'none'
             r1 = isinstance(head, Part) and head.word == 'WAIT' and index == last

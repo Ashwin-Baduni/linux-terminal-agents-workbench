@@ -15,7 +15,7 @@ What a recovery queues, decided when it is made, from the state then:
   the item closed, or a withdrawal or checkpoint nothing; the record is cleared
 The same rule serves the end of the human's own turn with the member (recovery.human_done): every interruption it
 covers is marked together, a note already waiting is reused, and an automatic retry of the same failure is cancelled."""
-from . import mail, notes, questions, recovery, requests
+from . import mail, notes, questions, receipt, recovery, requests
 from .types import EXPECTS_REPLY, Effect
 
 NOTHING = ('cancel', 'checkpoint')   # a delivery of only these kinds leaves nothing to recover
@@ -189,15 +189,16 @@ def remark(st, role, pause):
     st.resumes[role] = pause
 
 
-def rendered(st, role):
-    """The resume remark owed to role, as it reads now; None when none is owed (dropped when it holds nothing)."""
+def rendered(st, role, batch=()):
+    """The resume remark owed to role, as it reads now; None when none is owed (dropped when it holds nothing). batch:
+    the delivery it rides on."""
     if role not in st.resumes:
         return None
     held = requests.held(st, role)
     if not held:
         del st.resumes[role]
         return None
-    return notes.resumed(held)
+    return notes.resumed(*receipt.split(st, held, batch))
 
 
 # --- what Resume and Try again did, for the strip ---------------------------------------------------------------------

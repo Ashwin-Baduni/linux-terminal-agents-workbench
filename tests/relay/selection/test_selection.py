@@ -285,6 +285,25 @@ class Program(unittest.TestCase):
         self.assertEqual(refused.returncode, 1, refused.stdout + refused.stderr)
         self.assertIn('agent-pair: ', refused.stderr)
 
+    def test_a_failing_command_opens_no_window_even_at_a_screen(self):
+        """An agent runs these commands too: the reason is printed, and whoever ran one for a person shows it. The
+        screen named is nobody's and both ways to open a window are stand-ins that record being called."""
+        opened = self.tmp / 'opened'
+        for name in ('zenity', 'listbox'):
+            stub = self.tmp / name
+            stub.write_text(f'#!{sys.executable}\nfrom pathlib import Path\nPath({str(opened)!r}).touch()\n')
+            stub.chmod(0o755)
+        screen = {'DISPLAY': ':99', 'WORKSPACE_LISTBOX': str(self.tmp / 'listbox'),
+                  'PATH': str(self.tmp) + os.pathsep + self.env['PATH']}
+        # 4 from the menu's relay controls: nothing was shown, so the Workspace shows it (an older release's 1 had).
+        for args, code in ((('status', str(self.tmp / 'no-such-relay')), 1), (('action', '%999'), 4)):
+            with self.subTest(args[0]):
+                refused = subprocess.run([sys.executable, str(PAIR), *args], capture_output=True, text=True, timeout=60,
+                                         env=dict(self.env, **screen), stdin=subprocess.DEVNULL)
+                self.assertEqual(refused.returncode, code, refused.stdout + refused.stderr)
+                self.assertIn('agent-pair: ', refused.stderr)
+                self.assertFalse(opened.exists())
+
     def test_it_prints_and_sets_the_choice_for_new_sessions(self):
         shown = self.cli('protocol')
         self.assertEqual(shown.returncode, 0, shown.stderr)

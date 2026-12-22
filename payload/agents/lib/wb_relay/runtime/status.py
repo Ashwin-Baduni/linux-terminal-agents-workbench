@@ -5,6 +5,9 @@ end_reason, check_ins, phase, owes, mail_waiting and each member's <role>_ready.
 both shapes."""
 from __future__ import annotations
 
+import functools
+import os
+from pathlib import Path
 import time
 
 from .. import release
@@ -16,6 +19,18 @@ from .banner import CAPABILITY
 PARTNER = {'orchestrator': 'coder', 'coder': 'orchestrator', 'researcher': 'orchestrator', 'auditor': 'orchestrator'}
 PAUSE_LINE = ('(Relay: the human asks to pause the work. Finish only what is already running and start nothing new; '
               'the relay asks you for a short checkpoint if you have work running.)')
+
+
+@functools.lru_cache(maxsize=1)
+def writer(pid):
+    """The process that writes the status, so that a box watching it can tell a dead relay from a slow one: the boot,
+    its id and when it started. None where the system will not say."""
+    try:
+        boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        start = int(Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+    return {'boot': boot, 'pid': pid, 'start': start}
 
 
 class Status:
@@ -41,7 +56,8 @@ class Status:
                      phase={'setup': 'setup', 'stopped': 'done'}.get(st.life, 'running'),
                      owes=next((role for role in self.order if view['holds'].get(role)), None),
                      **{role + '_ready': role in st.ready for role in self.order})
-        shown.update(relay_id=self.relay_id(), capabilities=[CAPABILITY])   # additive (decision: the-question-banner)
+        shown.update(relay_id=self.relay_id(), capabilities=[CAPABILITY],   # additive (decision: the-question-banner)
+                     writer=writer(os.getpid()))
         shown['mail_waiting'] = self.mail_waiting()
         shown['typing'] = self.typing_shown(status)
         if shown['mode'] == 'running' and any(q['blocking'] for q in questions):
@@ -151,14 +167,16 @@ class Status:
         """The line added to what the human types to a member: private talk, or the pause it asks for."""
         if grammar.pause_reason(text) is not None and not status.get('paused'):
             return PAUSE_LINE
-        line = protocol_notes.human_line(topology.get(status.get('shape') or 'pair'), role)
-        if not isinstance(status.get('v4_rules'), int) or status['v4_rules'] < asked_rules.REVISION:
+        rules = status['v4_rules'] if isinstance(status.get('v4_rules'), int) else 1
+        line = protocol_notes.human_line(topology.get(status.get('shape') or 'pair'), role, rules,
+                                         status.get('life') == 'paused')
+        if rules < asked_rules.REVISION:
             return line
         # Revision 4 (decision: rules-revision-4): the truth while paused, else how this member settles its question.
         paused = status.get('life') == 'paused'
         ids = [n for n in ((status.get('settle') or {}).get(role) or []) if isinstance(n, int)]
         hint = asked_rules.human_hint(ids, paused)
-        if paused:
+        if paused and rules < 6:   # from revision 6 the line is written for a paused relay (notes.human_line)
             line = line.replace(' To pass something on, ' + line.split(' To pass something on, ')[-1], ')')
         return line[:-1] + ' ' + hint + ')' if hint else line
 

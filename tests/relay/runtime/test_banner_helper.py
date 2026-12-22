@@ -186,6 +186,30 @@ class Helper(unittest.TestCase):
         self.assertEqual((closed['id'], closed['mine']), (sent['id'], True))
         helper.quiet()   # never reported as shown
 
+    def test_new_words_for_a_banner_replace_it(self):
+        fake, helper, sent = self.shown()
+        helper.write(op='show', key='1', title='Agent relay — the coder asks you', body='Relay 2 · Q1 and 1 more.')
+        again = fake.expect('notify')
+        self.assertEqual((again['body'], again['replaces']), ('Relay 2 · Q1 and 1 more.', sent['id']))
+        helper.expect('shown')
+        helper.write(op='close', key='1')
+        self.assertEqual(fake.expect('close')['id'], again['id'])
+
+    def test_a_banner_withdrawn_and_offered_again_before_its_id_came_stays_one(self):
+        fake, helper = self.service(), self.helper()
+        helper.expect('ready')
+        fake.write(cmd='hold')
+        fake.expect('done')
+        helper.write(op='show', key='1', title='t', body='b')
+        sent = fake.expect('notify')
+        helper.write(op='close', key='1')
+        helper.write(op='show', key='1', title='t', body='b and 1 more')
+        fake.quiet(0.3)                                     # one question is on its way at a time
+        fake.write(cmd='release')
+        fake.until('done')
+        again = fake.until('notify')
+        self.assertEqual((again['replaces'], again['body']), (sent['id'], 'b and 1 more'))
+
     def test_a_click_is_reported_with_the_token_that_came_before_it(self):
         self.click_with_token('answer')
 

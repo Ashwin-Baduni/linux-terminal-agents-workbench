@@ -3,7 +3,7 @@ once the person has given no keyboard or pointer input for a moment, one self-op
 
 The relay only decides when. The box is the Workspace's own, started the way a click on a banner starts it, and it
 says with its exit code whether it was shown. The locks that keep one self-opened box per desktop are here, shared with
-`agent-pair action`; the Workspace's menu takes the same files."""
+`agent-pair action`, with the mark a box that was shown leaves; the Workspace's menu takes the same files."""
 from __future__ import annotations
 
 import contextlib
@@ -76,18 +76,36 @@ def box_folder():
     return Path(os.environ.get('XDG_RUNTIME_DIR') or tempfile.gettempdir()) / f'agent-relay-{os.getuid()}'
 
 
+def question_file(relay_id, number, kind):
+    """The name of a question's own file: its answer box's lock ('lock'), or the mark that its box was shown."""
+    name = re.sub(r'[^A-Za-z0-9_-]', '_', str(relay_id))
+    return f'answer-{name}-q{number}.{kind}'
+
+
 def lock_taken(name):
-    """Whether someone holds this lock file now; False when there is none."""
+    """Whether someone holds this lock file now; False when there is none. Raises OSError when that cannot be asked:
+    such a lock is neither free nor held."""
     try:
         handle = open(box_folder() / name)
-    except OSError:
+    except FileNotFoundError:
         return False
     with handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        except BlockingIOError:
             return True
     return False
+
+
+def was_shown(relay_id, number):
+    """Whether this question's box has been in front of the person, however it was opened."""
+    return (box_folder() / question_file(relay_id, number, 'shown')).exists()
+
+
+def mark_shown(relay_id, number):
+    with contextlib.suppress(OSError):
+        box_folder().mkdir(mode=0o700, parents=True, exist_ok=True)
+        (box_folder() / question_file(relay_id, number, 'shown')).touch()
 
 
 def shared_box_lock():
@@ -103,16 +121,26 @@ def shared_box_lock():
     return handle
 
 
+def first_output(stream):
+    """What a reader that has ended wrote, at most 4 KB, never waiting for more: a process it started may still hold
+    its output open."""
+    with contextlib.suppress(OSError, ValueError):
+        os.set_blocking(stream.fileno(), False)
+    return stream.read(4096) or b''
+
+
 class Opener:
     """The relay's side of the self-opened box: which question waits, since when, and the box now showing."""
 
     def __init__(self):
         self.mode = question_mode()
-        self.done = set()      # opened, or already in front of him: never opened again while this process runs
+        self.done = set()      # its box was shown: never opened again
         self.waiting, self.since, self.unread = None, 0.0, False
+        self.behind = None     # the question said to be waiting for another answer box
         self.child = None      # (question id, the process of the box started for it)
         self.failed = False    # it cannot be shown here: a question keeps the ten-second notice
         self.reading, self.asked_at = None, float('-inf')
+        self.retired = []      # killed readers that have not ended yet: collected later, never waited for
         self.clock = lambda: time.monotonic()
 
     @property
@@ -143,26 +171,32 @@ class Opener:
 
     def drop_reading(self):
         process, self.reading = self.reading, None
+        self.retired = [old for old in self.retired if old.poll() is None]
         if process is None:
             return
         with contextlib.suppress(OSError):
             process.kill()
-            process.wait(timeout=1)
         process.stdout.close()
+        if process.poll() is None:
+            self.retired.append(process)
 
     def read_idle(self):
-        """(whether a reading ended now, its milliseconds or None), without waiting for one."""
+        """(whether a reading ended now, its milliseconds or None), without waiting for one. A reading that ended but
+        was taken longer ago than a second says nothing about now: it is thrown away and another is taken."""
         now = self.clock()
         if self.reading is not None:
-            code = self.reading.poll()
+            code, old = self.reading.poll(), now - self.asked_at >= READ_TIMEOUT
             if code is None:
-                if now - self.asked_at < READ_TIMEOUT:
+                if not old:
                     return False, None
                 self.drop_reading()
                 return True, None
-            found = re.search(rb'uint64 (\d+)', self.reading.stdout.read()) if code == 0 else None
+            found = re.search(rb'uint64 (\d{1,12})\b', first_output(self.reading.stdout)) if code == 0 else None
             self.drop_reading()
-            return True, int(found[1]) if found else None
+            if found is None:
+                return True, None
+            if not old:
+                return True, int(found[1])
         if now - self.asked_at >= READ_EVERY:
             self.asked_at = now
             command = idle_command()

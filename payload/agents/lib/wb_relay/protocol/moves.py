@@ -11,7 +11,7 @@ by the runtime itself.
   cleared, compacted, brief_again   a member's conversation cleared or compacted, or its brief perhaps lost
 
 Each method needs self.state, self.topo and self.folder (set by Relay)."""
-from . import mail, notes, recovery, requests
+from . import mail, notes, receipt, recovery, requests
 from .types import Effect
 
 BRIEF_REPEATS = 1  # a brief that started no turn is queued once more; missed again, typing to the member pauses
@@ -105,7 +105,10 @@ class Moves:
         mail.queue(st, role, 'relay', 'brief', st.briefs[role] + '\n\n' + notes.CLEARED, now)
         mine = requests.held(st, role)
         for item in mine:
-            mail.queue(st, role, 'relay', 'reconcile', notes.restate(item), now, about=item.number)
+            if receipt.untyped(st, item):   # revision 6: work still on its way arrives once, by its own message
+                continue
+            full = f'#{item.number} {receipt.FULL}' if receipt.applies(st) else None   # and its turn is its receipt
+            mail.queue(st, role, 'relay', 'reconcile', receipt.restate(item), now, about=item.number, what=full)
         return out + [Effect('cleared', role, f'the brief again, then {len(mine)} item(s) it holds')]
 
     def compacted(self, role, now, mid_turn):

@@ -25,12 +25,14 @@ A message (zenity --info, --error, --question): neither "rows" nor "fields"; the
 "watch" (a form only; decision: the-question-banner): {"status": the relay's status file, "record": its questions
 file, "relay": its id, "question": the number, "by": who asked, "asked": when}. The dialog rereads them every half
 second. While it cannot be sure the question is open (a file unreadable, another relay's, not rewritten lately) it is
-"checking": the main button is off. Once the question is no longer open, an untouched form closes as Cancel; one with
+"checking": the main button is off. A status not rewritten lately counts as the relay stopped only when the process it
+names ("writer": boot id, process id, start time) is confirmed dead. Once the question is no longer open, an untouched
+form closes as Cancel; one with
 words in it stays, says what happened, turns the main button off for good, keeps the words to select but not to edit,
 and offers Close. Nothing is sent or copied by itself.
 "opened" (a form only): nobody asked for this window, the relay opened it, so a stray key must do nothing. There is no
 default button and no button takes the keyboard; the main one is pressed by a click or by Ctrl+Enter; Escape closes
-it only while it is untouched.
+it only while it is untouched. On a screen that cannot be reached it exits 3 (not shown), never 1 (cancelled).
 "pin_action" (the Workspaces list only; decision: workspaces-kept-and-pinned): {"extra": the index in "extra" of the
 button that reads Pin or Unpin by the chosen row, "pinned": [row ids], "eligible": [row ids], "select": a row id or
 null}. The button follows the chosen row, by mouse and by keys, is switched off on a row that is not eligible, and
@@ -69,6 +71,8 @@ except (ImportError, ValueError) as exc:  # No GTK 4 for Python: exit 3, and the
 
 FRESH_SECONDS = 10.0   # a running relay rewrites its status several times a second
 CHECKING = 'Checking whether the question is still open'
+STOPPED = 'The relay has stopped.'
+BOOT_ID = '/proc/sys/kernel/random/boot_id'
 
 
 def read_object(path):
@@ -93,18 +97,58 @@ def outcome(watch):
     return f"Q{watch.get('question')} is no longer open."
 
 
+def writer_dead(writer):
+    """True only when the process that wrote the status is confirmed gone: another boot, no such process, one that has
+    ended, or its id now another's. Words missing, a refused look or a failed read leave it unknown (False)."""
+    try:
+        boot, pid, start = str(writer['boot']), int(writer['pid']), int(writer['start'])
+        with open(BOOT_ID) as file:
+            booted = file.read().strip()
+    except (KeyError, TypeError, ValueError, OSError):
+        return False
+    if not boot or not booted or pid <= 0:
+        return False
+    if boot != booted:
+        return True
+    try:
+        with open(f'/proc/{pid}/stat') as file:
+            fields = file.read().rsplit(')', 1)[1].split()
+        return fields[0] in ('Z', 'X', 'x') or int(fields[19]) != start
+    except (FileNotFoundError, ProcessLookupError):
+        return True
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def missing(path):
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return True
+    except (OSError, TypeError):
+        return False
+    return False
+
+
 def watch_state(watch, now):
     """('open' | 'checking' | 'gone', the words for gone). Gone only on evidence: a status of this relay that no longer
-    lists the question, or says the relay has stopped (its last word, however old). Anything unsure is checking."""
+    lists the question, or says the relay has stopped (its last word, however old), or one gone stale or missing whose
+    writer is confirmed dead. Anything unsure is checking. The writer last named is kept in watch."""
     status = read_object(watch.get('status'))
-    if status is None or status.get('relay_id') != watch.get('relay'):
+    if status is None:
+        dead = missing(watch.get('status')) and writer_dead(watch.get('writer'))
+        return ('gone', STOPPED) if dead else ('checking', '')
+    if status.get('relay_id') != watch.get('relay'):
         return 'checking', ''
     if status.get('mode') == 'stopped' or status.get('life') == 'stopped':
-        return 'gone', 'The relay has stopped.'
+        return 'gone', STOPPED
+    watch['writer'] = status.get('writer')   # a revived relay names itself; while revive writes, nobody is named
     try:
         age = now - os.stat(watch['status']).st_mtime
     except (OSError, KeyError):
         return 'checking', ''
+    if age > FRESH_SECONDS and writer_dead(status.get('writer')):
+        return 'gone', STOPPED
     asked = status.get('questions')
     if status.get('mode') == 'restored' or age > FRESH_SECONDS or not isinstance(asked, list) \
             or not all(isinstance(q, dict) and isinstance(q.get('id'), int) for q in asked):
@@ -575,10 +619,11 @@ def main():
         sys.exit(3)
     if Gdk.Display.get_default() is None:
         # A screen named that cannot be reached (init_check() can still say yes): zenity could not show anything there
-        # either, so nothing is shown and nothing is collected, as Cancel. A failure while building the window on a
-        # screen that answers exits 3 instead (start() in run()), so the caller falls back to zenity.
+        # either, so nothing is shown and nothing is collected, as Cancel. A box that opens by itself says instead that
+        # it was not shown (3): "Cancel" would mean the person had closed it. A failure while building the window on a
+        # screen that answers exits 3 too (start() in run()), so the caller falls back to zenity.
         print('listbox: the display named cannot be reached', file=sys.stderr)
-        sys.exit(1)
+        sys.exit(3 if spec.get('opened') else 1)
     try:
         outcome = run(spec)
     except Exception as exc:  # noqa: BLE001 - any failure: exit 3, and the caller shows zenity instead.

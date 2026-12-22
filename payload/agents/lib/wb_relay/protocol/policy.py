@@ -5,7 +5,8 @@ moves on deliveries and members (typing, failures, interruptions, urgent mail, c
 which Relay mixes in; the turns, the human's controls and time are here."""
 import re
 
-from . import answers, comeback, effects, finish, grammar, mail, notes, questions, recovery, requests, state_io, topology, unattended
+from . import (answers, comeback, effects, finish, grammar, mail, notes, questions, receipt, recovery, requests, state_io,
+               topology, unattended)
 from .moves import Moves
 from .types import KNOWN_PROTOCOLS, KNOWN_RULES, PROTOCOL, RULES, Effect, ProtocolError, State
 
@@ -20,9 +21,7 @@ def says_ready(text):
     return bool(SETUP_READY.match(text) or HEADED_READY.fullmatch(text.strip()))
 ASK_READY = 3  # notes asking a member for READY; after that only the human is told
 HUMAN_WROTE = 'the human wrote to you'
-# What may leave a turn the human started: the parts the agent addressed on purpose, the top's PAIR-DONE (with the
-# confirmation it may need first) and, under revision 4, a settlement of the agent's own question (requests.HUMAN_EFFECTS).
-HUMAN_TURN_EFFECTS = requests.HUMAN_EFFECTS
+HUMAN_TURN_EFFECTS = requests.HUMAN_EFFECTS  # what may leave a turn the human started (the reasons stand there)
 
 
 class Relay(Moves):
@@ -107,7 +106,7 @@ class Relay(Moves):
     def _agent_turn(self, role, text, now, origin, found):
         """The rest of turn_ended for a turn the agent's own work or a relay delivery (found, answered now) started."""
         st = self.state
-        kinds = tuple(m.kind for m in mail.messages(st, found)) if found else ()
+        kinds = tuple(receipt.kind(st, m) for m in mail.messages(st, found)) if found else ()
         if 'brief' in kinds:
             if st.life == 'setup':
                 return self._setup_reply(role, text, now)
@@ -145,6 +144,7 @@ class Relay(Moves):
             recovery.resolve(st, [draft], 'resent')
             outcomes.append(Effect('resolved', role, f'{draft} resent'))
         st.repairs.pop(role, None)
+        receipt.settle_drafts(st)
         if not any(part.word == 'STUCK' for part in reading.parts):
             unattended.end_notice(st, role)
         return outcomes
@@ -170,10 +170,10 @@ class Relay(Moves):
         reading = grammar.read(text, self.topo, role, st.members, st.rules)
         turn = requests.Turn(role, 'you', now)
         faults, todo = requests.decide(st, self.topo, turn, reading, human=True, settle=settle)
-        out = [Effect('private', role, 'its parts for the team were not valid: ' + '; '.join(f.detail for f in faults)
-                      if faults else '')]
+        out = [Effect('private', role, requests.human_said(st, reading, faults, settle))]
         if not faults and todo:
             out += effects.apply(st, self.topo, turn, [e for e in todo if e['do'] in HUMAN_TURN_EFFECTS])
+            receipt.settle_drafts(st)
         return out + (recovery.human_done(st, self.topo, role, now) if st.life == 'running' else [])
 
     # --- the human ------------------------------------------------------------------------------------------------------------
@@ -285,7 +285,7 @@ class Relay(Moves):
                 for d in self.state.drafts.values() if d.state == state]
 
     def human_line(self, role):
-        return notes.human_line(self.topo, role)
+        return notes.human_line(self.topo, role, self.state.rules, self.state.life == 'paused')
 
     def status(self):
         st = self.state

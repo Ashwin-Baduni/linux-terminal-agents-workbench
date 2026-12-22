@@ -103,10 +103,10 @@ class Crashes(unittest.TestCase):
         from wb_relay.protocol import ProtocolError
         for shape in SHAPES:
             with self.subTest(shape):
-                for rules in (6, '2', 0):          # revision 5 is known since v4.2.4 (decision: rules-revision-5)
+                for rules in (7, '2', 0):          # revision 6 is known since v4.3.1 (decision: rules-revision-6)
                     with self.assertRaises(dispatch.UnknownProtocol):
                         dispatch.policy_for({'shape': shape, 'protocol': 4, 'v4_rules': rules})
-                for rules in (None, 1, 2, 3, 4, 5):
+                for rules in (None, 1, 2, 3, 4, 5, 6):
                     self.assertEqual(dispatch.policy_for({'shape': shape, 'protocol': 4, 'v4_rules': rules}).__name__,
                                      'Route4')
                 team = self.running(shape)

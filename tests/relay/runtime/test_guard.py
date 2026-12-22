@@ -133,11 +133,30 @@ class BeforeAnyWrite(Clean):
     def test_a_codex_box_with_an_image_another_hint_or_no_cursor(self):
         for change, reason in (({'above': ['[Image #1]']}, 'not recognised'),
                                ({'dim': 'Ask something else'}, 'not the one this release knows'),
-                               ({'cursor': False}, 'not empty')):
+                               ({'cursor': False}, 'not empty'), ({'sure': False}, 'not empty')):
             with self.subTest(change=change):
                 screen = FakeScreen()
                 screen.pane(PANE).update(change)
                 self.assertIn(reason, self.queued(screen, client='codex').reason)
+
+    def test_codex_takes_the_cursor_only_from_a_flag_that_says_exactly_one(self):
+        def frame(flag):
+            values = {name: '0' for name in guard.FIELDS} | {'pane_width': '40', 'pane_height': '3', 'cursor_flag': flag}
+            answer = '\t'.join(values[name] for name in guard.FIELDS if flag is not None or name != 'cursor_flag')
+            return guard.read_frame(lambda *args: subprocess.CompletedProcess(args, 0, answer, ''), PANE, 'codex')
+        for flag, shown, sure in (('1', True, True), ('0', False, False), ('', True, False), ('on', True, False),
+                                  (None, True, False)):
+            with self.subTest(flag=flag):
+                read = frame(flag)
+                self.assertEqual((read.cursor, read.sure), (shown, sure))
+
+    def test_a_codex_paste_is_not_entered_once_the_cursor_flag_turns_unsure(self):
+        screen = FakeScreen()
+        out, writes, _ = typed(screen, SHORT, 'codex',
+                               on_read=after_paste(lambda n: screen.pane(PANE).update(sure=False)))
+        self.check(out, writes)
+        self.assertNotEqual(out.kind, 'entered', out.reason)
+        self.assertEqual(writes, ['paste'])
 
     def test_dim_text_that_is_not_the_placeholder(self):
         screen = FakeScreen()

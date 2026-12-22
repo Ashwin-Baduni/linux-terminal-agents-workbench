@@ -18,8 +18,9 @@ once, then the human; while any blocking question is open and not expired, that 
 escalation states the item, holder, time and check-ins; it may quote only a part the holder addressed to that reader
 on that item and that reached it. The loop notice states facts only."""
 import difflib
+import re
 
-from . import answers, mail, notes, requests, unattended
+from . import answers, mail, notes, receipt, requests, unattended
 from .topology import HUMAN
 from .types import MINUTE, WORK_KINDS, Draft, Effect, Incident, Timer
 
@@ -50,6 +51,11 @@ def hold(st, topo, role, text, faults, parts, now, preamble=''):
         st.drafts[draft.id] = draft
         ids = named + [draft.id]
         draft.conflict = answers.conflict_of(faults, parts, preamble, named)
+    purpose = receipt.sole_purpose(draft, faults, parts, preamble)   # revision 6: what the draft is good for
+    if purpose and (purpose == 'drop' or st.items[faults[0].unseen].state != 'open'):
+        draft.state = 'dropped'
+    elif purpose:
+        draft.waits_on = faults[0].unseen
     code, count = st.repairs.get(role, (None, 0))
     count = count + 1 if code == faults[0].code else 1
     st.repairs[role] = (faults[0].code, count)
@@ -72,8 +78,10 @@ def loose(st, topo, role, text, now):
 def corrects(draft, bodies):
     """Whether text sent in reply to a draft's note is that draft corrected: some part carries the draft's words
     (contained in them, containing them, or nearly the same). Another success is no evidence about the draft."""
-    held = ' '.join(line for line in draft.text.lower().split('\n')
-                    if not line.strip().startswith(('pair-', 'pair_')) and line.strip() != '---')
+    lines = draft.text.lower().split('\n')
+    if 'ask-line' in draft.codes:   # revision 6: the question stands on its header's own line
+        lines = [re.sub(r'^\W*pair[-_]ask\b[*_`]*', '', line) for line in lines]
+    held = ' '.join(line for line in lines if not line.strip().startswith(('pair-', 'pair_')) and line.strip() != '---')
     held = ' '.join(held.split())
     for body in [*bodies, ' '.join(bodies)] if len(bodies) > 1 else bodies:   # the parts alone, then together
         sent = ' '.join(body.lower().split())
@@ -196,7 +204,7 @@ def covered(st, topo, item, busy):
     holder = item.holder
     return bool(busy.get(holder) or mail.in_flight(st, holder) or (holder, item.number) in st.timers
                 or (holder, 'retry') in st.timers
-                or ((holder, 0) in st.timers and len(requests.held(st, holder)) == 1)
+                or ((holder, 0) in st.timers and len(requests.held(st, holder)) == 1 and not receipt.unreceived(st, item))
                 or requests.issued(st, holder, parent=item.number)
                 or any(q.role == holder and q.blocking and q.state == 'open' for q in st.questions.values()))
 
@@ -231,7 +239,8 @@ def climb(st, topo, item, incident, now, shutdown_on):
         return []
     incident.stage, incident.acted = incident.stage + 1, now
     if target == item.holder:  # counted as an attempt when it is typed (mail.dispatch), not here
-        mail.queue(st, target, 'relay', 'check-in', notes.checkin(item, incident.stage - 1, minutes), now, about=item.number)
+        words = receipt.checkin_unseen(item) if receipt.untyped(st, item) else notes.checkin(item, incident.stage - 1, minutes)
+        mail.queue(st, target, 'relay', 'check-in', words, now, about=item.number)
         return [Effect('check-in', target, f'quiet for {minutes} minutes with #{item.number} open', item=item.number)]
     if target == HUMAN:
         # The last rung: the human is told and the relay stops as stuck, what is left going into the notes first. The

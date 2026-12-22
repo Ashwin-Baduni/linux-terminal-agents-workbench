@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 import shutil
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -1222,7 +1223,7 @@ class WatchedAnswer(unittest.TestCase):
         specs, calls, _ = self.run_box(directory)
         self.assertEqual(len(calls), 1)
 
-    def opened_box(self, directory, own=(0, 'Main'), runtime=None):
+    def opened_box(self, directory, own=(0, 'Main'), runtime=None, during=None):
         """The box a relay opens by itself, through the menu's entry as the relay starts it: (what the process ends
         with, the dialog specs, agent-pair calls, message boxes, other programs run)."""
         specs, calls, boxes, ran = [], [], [], []
@@ -1236,7 +1237,9 @@ class WatchedAnswer(unittest.TestCase):
             @staticmethod
             def own_dialog(spec):
                 specs.append(spec)
-                return own
+                if during and spec.get('opened'):
+                    during()
+                return (1, '') if spec.get('cancel', '') is None else own
 
         relay = {**menu.relay_facts(directory), 'number': 2}
         identity = json.dumps(self.identity(directory, opened=True))
@@ -1272,6 +1275,61 @@ class WatchedAnswer(unittest.TestCase):
             held = menu.answer_box_locks(True)
             self.addCleanup(lambda: [handle.close() for handle in held])
             self.assertEqual(len(self.run_box(directory)[0]), 1)
+
+    def marker(self, name='relay-a', number=1):
+        return self.tmp / f'agent-relay-{os.getuid()}' / f'answer-{name}-q{number}.shown'
+
+    def test_a_box_that_was_shown_leaves_its_mark_and_no_other_does(self):
+        for how in ('opened by itself', 'clicked', 'not shown', 'its relay stopped writing'):
+            with self.subTest(how):
+                shutil.rmtree(self.tmp)
+                directory = self.made()
+                if how == 'its relay stopped writing':
+                    os.utime(directory / 'status.json', (time.time() - 60,) * 2)
+                if how == 'clicked':
+                    self.run_box(directory, click=self.identity(directory), typed=None)
+                else:
+                    self.opened_box(directory, own=None if how == 'not shown' else (1, ''))
+                self.assertEqual(self.marker().exists(), how in ('opened by itself', 'clicked'))
+
+    def test_a_box_that_finds_its_question_taken_or_paused_says_busy(self):
+        directory = self.made()
+        with mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(self.tmp)}):
+            held = menu.answer_lock('relay-a', 1)
+        self.assertEqual(self.opened_box(directory)[:4], (menu.BOX_BUSY, [], [], []))
+        held.close()
+        for paused in ({'mode': 'paused'}, {'life': 'paused'}, {'paused': {'reason': 'by you'}}):
+            with self.subTest(paused):
+                directory = self.made('p' + next(iter(paused)), **paused)
+                self.assertEqual(self.opened_box(directory)[:4], (menu.BOX_BUSY, [], [], []))
+                self.assertEqual(len(self.run_box(directory)[0]), 1)          # one he opens is not held back
+        blocking = {**self.Q1, 'blocking': True}
+        directory = self.made('blocking', questions=[blocking], mode='paused')
+        self.assertEqual((self.opened_box(directory)[0], len(self.opened_box(directory)[1])), (0, 1))
+
+    def test_a_lock_it_cannot_take_stops_the_box_that_opens_by_itself_not_his(self):
+        directory = self.made()
+
+        def broken(*args):
+            raise OSError(37, 'No locks available')
+        with mock.patch.object(menu.fcntl, 'flock', broken):
+            self.assertEqual(self.opened_box(directory)[:4], (menu.BOX_UNSHOWN, [], [], []))
+            self.assertEqual(len(self.run_box(directory)[0]), 1)
+            self.assertEqual(len(self.run_box(directory, click=self.identity(directory))[0]), 1)
+
+    def test_the_log_says_what_was_seen_of_a_box_that_opened_by_itself(self):
+        for how, own, gone, said in (('closed', (1, ''), False, 'it was closed without an answer'),
+                                     ('submitted', (0, 'Main'), False, 'an answer was submitted'),
+                                     ('gone', (0, 'Main'), True, 'its question had gone')):
+            with self.subTest(how):
+                shutil.rmtree(self.tmp)
+                directory = self.made()
+                during = (lambda: self.change(directory, questions=[], question=None)) if gone else None
+                self.opened_box(directory, own=own, during=during)
+                log = (directory / 'relay.log').read_text()
+                self.assertRegex(log, r'\d\d:\d\d:\d\d  The answer box for Q1 opened by itself; ' + said)
+                self.assertNotIn('Main', log)
+                self.assertNotIn('accepted', log)
 
     def test_without_the_own_dialog_nothing_else_is_opened(self):
         directory = self.made()

@@ -2,14 +2,14 @@
 an alternative for models that are not in notes.BIG). It names only moves the relay accepts from that receiver, from
 the state at typing time: a reply or result for what it holds, a wait for its own job, PAIR-ACCEPT only with nothing
 open below, and under an escalation a request to an agent it is linked to (decision: relay-texts-v4-0-4)."""
-from . import requests
+from . import receipt, requests
 from .notes import label
 
 
 def footer(st, topo, role, batch, big, held):
     """The relay's line at the end of a delivery: what the receiver can do with what it got. held(role) lists the
     receiver's open items."""
-    first = next((m for m in batch if m.kind in ('task', 'plan', 'request')), batch[0])
+    first = next((m for m in batch if receipt.expects(m)), batch[0])   # the one the turn is about (mail.bound)
     item = st.items.get(first.about) if first.about else None
     n, kind = (item.number if item else None), first.kind
     short, more = '', ''
@@ -26,6 +26,9 @@ def footer(st, topo, role, batch, big, held):
     elif kind == 'task':
         short = ' '.join(task_moves(topo, role)) + ' When the whole task is done and checked: PAIR-DONE.'
         more = 'Text under no header reaches nobody.'
+    elif kind in ('check-in', 'wake', 'retry', 'reconcile') and item and item.state == 'open' \
+            and receipt.untyped(st, item):
+        short = f'#{n} has not reached you yet; answer it once you have read it.'
     elif kind in ('check-in', 'wake', 'retry', 'reconcile') and item and item.state == 'open':
         finish = {'plan': f'PAIR-RESULT #{n}', 'task': 'PAIR-DONE'}.get(item.kind, f'PAIR-REPLY #{n}')
         short = f'Finished {label(item)}? {finish}. Your own job for it still running? PAIR-WAIT #{n} with the time it needs.'
@@ -45,7 +48,7 @@ def footer(st, topo, role, batch, big, held):
             if role == topo.top and [i.kind for i in held(role)] == ['task']:
                 short += ' Next step, or PAIR-DONE once the whole task is checked.'
             more = 'Nothing to send? PAIR-NOTHING.'
-    elif kind == 'repair':
+    elif kind == 'repair' and (first.draft not in st.drafts or st.drafts[first.draft].state == 'open'):
         d = first.draft
         short = f'To discard draft {d}, send PAIR-DRAFT {d} drop on a line of its own.'
     elif kind == 'cancel' and item:

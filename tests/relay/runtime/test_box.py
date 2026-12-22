@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import sys
 import tempfile
@@ -214,14 +215,77 @@ class Opened(unittest.TestCase):
         self.tick(team, 4)
         self.assertEqual(self.opened(), [1, 1])
 
-    def test_a_question_he_already_has_open_is_not_opened_again(self):
+    def test_a_box_he_was_shown_is_not_opened_again_and_a_lock_alone_is_not_one(self):
+        for shown in (True, False):
+            with self.subTest(shown=shown):
+                self.boxes.clear()
+                team = self.team('pair')
+                held = self.menu.answer_lock(team.route.relay_id(), 1)
+                self.ask(team)
+                self.tick(team, 4)
+                self.assertEqual(self.opened(), [])
+                if shown:
+                    self.menu.mark_shown(team.route.relay_id(), 1)
+                held.close()
+                self.tick(team, 6)
+                # A launch that took the lock and then showed nothing (a pause, a screen that failed) is tried again.
+                self.assertEqual(self.opened(), [] if shown else [1])
+
+    def test_the_strip_says_once_that_it_waits_for_another_box(self):
         team = self.team('pair')
-        held = self.menu.answer_lock(team.route.relay_id(), 1)
+        clicked = self.menu.answer_box_locks(False)
         self.ask(team)
-        self.tick(team, 4)
-        held.close()
-        self.tick(team, 6)
+        self.tick(team, 8)
+        self.assertEqual(team.strip().count('waiting for another answer box'), 1, team.strip())
+        for handle in clicked:
+            handle.close()
+        self.tick(team, 3)
+        self.assertEqual(self.opened(), [1])
+
+    def test_a_lock_that_cannot_be_asked_is_neither_free_nor_held(self):
+        team = self.team('pair')
+        held = self.menu.answer_box_locks(False)   # the files are there
+        for handle in held:
+            handle.close()
+        box = sys.modules['wb_relay.runtime.box']
+
+        def broken(*args):
+            raise OSError(37, 'No locks available')
+        with mock.patch.object(box.fcntl, 'flock', broken):
+            self.ask(team)
+            self.tick(team, 4)
         self.assertEqual(self.opened(), [])
+        self.assertIn('The answer box does not open by itself here', team.strip())
+        self.assertEqual(len(self.notices(team)), 1, team.notified)
+
+    def test_a_reading_older_than_a_second_is_thrown_away(self):
+        self.idle = 100
+        team = self.team('pair')
+        self.ask(team)
+        self.idle = 5000
+        self.tick(team, 4, 5.0)          # every reading is seen five seconds after it was taken
+        self.assertEqual(self.opened(), [])
+        self.tick(team, 3)
+        self.assertEqual(self.opened(), [1])
+
+    def test_after_waiting_for_another_box_it_reads_his_input_afresh(self):
+        team = self.team('pair')
+        clicked = self.menu.answer_box_locks(False)
+        self.ask(team)
+        self.tick(team, 6)
+        self.idle = 100                  # he types while the other box closes
+        for handle in clicked:
+            handle.close()
+        self.tick(team, 4)
+        self.assertEqual(self.opened(), [])
+
+    def test_the_status_names_the_process_that_writes_it(self):
+        team = self.team('pair')
+        self.ask(team)
+        writer = json.loads((team.route.dir / 'status.json').read_text())['writer']
+        stat = Path('/proc/self/stat').read_text().rsplit(')', 1)[1].split()
+        self.assertEqual(writer, {'boot': Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
+                                  'pid': os.getpid(), 'start': int(stat[19])})
 
     def test_a_blocking_question_is_opened_first(self):
         for shape in SHAPES:
@@ -301,6 +365,48 @@ class Opened(unittest.TestCase):
         self.tick(team, 8, 10)
         self.assertEqual((self.boxes, self.readings), ([], []))
         self.assertEqual(len([t for t, _ in team.notified if 'question' in t]), 1, team.notified)
+
+
+class Reader(unittest.TestCase):
+    """The reading itself never holds the relay's tick."""
+
+    def setUp(self):
+        h.load()
+        self.opener = sys.modules['wb_relay.runtime.box'].Opener()
+        self.opener.clock = lambda: 1000.0
+
+    def test_output_held_open_by_another_process_is_not_waited_for(self):
+        read, write = os.pipe()
+        self.addCleanup(os.close, write)
+        os.write(write, b'(uint64 4321,)\n')
+
+        class Held(Reading):
+            stdout = None
+        process = Held(4321)
+        process.stdout = os.fdopen(read, 'rb')
+
+        def stuck(*args):
+            raise AssertionError('the reading waited for the end of its output')
+        self.addCleanup(signal.signal, signal.SIGALRM, signal.signal(signal.SIGALRM, stuck))
+        signal.alarm(5)
+        self.addCleanup(signal.alarm, 0)
+        self.opener.reading, self.opener.asked_at = process, 1000.0
+        self.assertEqual(self.opener.read_idle(), (True, 4321))
+
+    def test_a_reader_that_does_not_end_is_not_waited_for(self):
+        class Stuck(Reading):
+            waited = 0
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                Stuck.waited += 1
+                return 0
+        process = Stuck('slow')
+        self.opener.reading = process
+        self.opener.drop_reading()
+        self.assertEqual((process.killed, Stuck.waited, self.opener.reading), (True, 0, None))
 
 
 class Modes(unittest.TestCase):

@@ -157,7 +157,7 @@ SUITES = {
                  'relay/protocol/test_controls.py', 'relay/protocol/test_topology.py',
                  'relay/protocol/test_state_io.py', 'relay/protocol/test_comeback.py', 'relay/protocol/test_three.py',
                  'relay/protocol/test_paused.py', 'relay/protocol/test_revisions.py',
-                 'relay/protocol/test_revision5.py'],
+                 'relay/protocol/test_revision5.py', 'relay/protocol/test_revision6.py'],
     # agent-pair as a thin launcher over its wb_relay package: the same help, output, files, briefs and names as the
     # one file had (differential traces), its entry points, version 3 under a qualified name, and the legacy fixes.
     'legacy-split': ['relay/legacy_split/test_traces.py', 'relay/legacy_split/test_entry_points.py',

@@ -1290,61 +1290,92 @@ class NotShown(Exception):
 
 def note_stale(expected, why):
     """A stale click opens nothing, not even a message; the relay's log says why."""
-    folder = Path(str((expected or {}).get('dir') or ''))
-    if not (expected and (folder / 'relay.log').is_file()):
+    if expected:
+        what = 'The answer box did not open by itself' if expected.get('opened') else 'A click on a banner opened nothing'
+        relay_log(expected.get('dir'), f'{what}: {why}')
+
+
+def relay_log(directory, words):
+    folder = Path(str(directory or ''))
+    if not (directory and (folder / 'relay.log').is_file()):
         return
     with contextlib.suppress(OSError), open(folder / 'relay.log', 'a') as log:
-        what = 'The answer box did not open by itself' if expected.get('opened') else 'A click on a banner opened nothing'
-        log.write(f"{time.strftime('%H:%M:%S')}  {what}: {why}.\n")
+        log.write(f"{time.strftime('%H:%M:%S')}  {words}.\n")
+
+
+def relay_writes(directory):
+    """Whether the relay wrote its status lately, as a running one does several times a second."""
+    with contextlib.suppress(OSError):
+        return time.time() - (Path(directory) / 'status.json').stat().st_mtime <= 10
+    return False
+
+
+def held_back(relay, expected):
+    """A paused relay opens no box by itself for a question that can wait: it opens after Resume."""
+    status = relay.get('status') or {}
+    if not (status.get('paused') or 'paused' in (status.get('mode'), status.get('life'))):
+        return False
+    question = still_open(relay, expected['question'], expected['by'], expected['asked'])
+    return not (question or {}).get('blocking')
+
+
+def lock_folder():
+    return Path(os.environ.get('XDG_RUNTIME_DIR') or tempfile.gettempdir()) / f'agent-relay-{os.getuid()}'
+
+
+def question_file(relay_id, number, kind):
+    return lock_folder() / ('answer-' + re.sub(r'[^A-Za-z0-9_-]', '_', str(relay_id)) + f'-q{number}.{kind}')
 
 
 def answer_box_locks(opened):
     """The desktop's two lock files of answer boxes, the same as wb_relay/runtime/box.py's. Every box holds the first,
     shared. A box that opens by itself also holds the second, alone, and starts only if no box holds the first. Returns
-    the handles to close, or None: a box that would open by itself must wait."""
-    folder = Path(os.environ.get('XDG_RUNTIME_DIR') or tempfile.gettempdir()) / f'agent-relay-{os.getuid()}'
+    the handles to close, or None: a box that would open by itself must wait. Where the locks cannot be used, a box the
+    person opens goes without them and one that would open by itself is not shown (NotShown)."""
     held = []
     try:
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        boxes = open(folder / 'answer-box.lock', 'a')
+        lock_folder().mkdir(mode=0o700, parents=True, exist_ok=True)
+        boxes = open(lock_folder() / 'answer-box.lock', 'a')
         held.append(boxes)
+        if opened:
+            opening = open(lock_folder() / 'answer-opening.lock', 'a')
+            held.append(opening)
+            fcntl.flock(opening, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(boxes, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(boxes, fcntl.LOCK_SH)
+        return held
+    except OSError as error:
+        for handle in held:
+            handle.close()
         if not opened:
-            fcntl.flock(boxes, fcntl.LOCK_SH)
-            return held
-        opening = open(folder / 'answer-opening.lock', 'a')
-        held.append(opening)
-    except OSError:
-        for handle in held:
-            handle.close()
-        return []       # no lock file can be made here: the box opens without one
-    try:
-        fcntl.flock(opening, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        fcntl.flock(boxes, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        for handle in held:
-            handle.close()
-        return None
-    fcntl.flock(boxes, fcntl.LOCK_SH)
-    return held
+            return []
+        if isinstance(error, BlockingIOError):
+            return None      # another box holds one of them
+        raise NotShown from error
 
 
 def answer_lock(relay_id, number):
     """One answer box per question, whichever way it was opened: an exclusive lock held from the lookup until the answer
-    is queued. None: another box holds it. True: no lock file can be made here, so the box opens without one. The same
-    path as `agent-pair action` takes (wb_relay/pickers.py)."""
-    folder = Path(os.environ.get('XDG_RUNTIME_DIR') or tempfile.gettempdir()) / f'agent-relay-{os.getuid()}'
-    name = re.sub(r'[^A-Za-z0-9_-]', '_', str(relay_id))
+    is queued. None: another box holds it. True: the lock cannot be used here, so a box the person opens goes without.
+    The same path as `agent-pair action` takes (wb_relay/pickers.py)."""
     try:
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        handle = open(folder / f'answer-{name}-q{number}.lock', 'a')
+        lock_folder().mkdir(mode=0o700, parents=True, exist_ok=True)
+        handle = open(question_file(relay_id, number, 'lock'), 'a')
     except OSError:
         return True
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    except OSError as error:
         handle.close()
-        return None
+        return None if isinstance(error, BlockingIOError) else True
     return handle
+
+
+def mark_shown(relay_id, number):
+    """This question's box has been in front of the person: the relay opens none by itself for it."""
+    with contextlib.suppress(OSError):
+        lock_folder().mkdir(mode=0o700, parents=True, exist_ok=True)
+        question_file(relay_id, number, 'shown').touch()
 
 
 def answer_click(ws, pane_id, expected, number):
@@ -1380,7 +1411,11 @@ def answer_question(ws, relay, parts, expected=None):
         if number is not None:
             key = relay['status'].get('relay_id') or (relay.get('config') or {}).get('id') or Path(directory).name
             lock = answer_lock(key, number)
+            if opened and lock is True:
+                raise NotShown
             if lock is None:
+                if opened:
+                    return BOX_BUSY      # a box for it is open or starting: this one showed nothing
                 if expected is not None:
                     note_stale(expected, f'the answer box for Q{number} is already open')
                 else:
@@ -1391,6 +1426,8 @@ def answer_question(ws, relay, parts, expected=None):
             if expected is not None and stale(expected, relay):
                 note_stale(expected, stale(expected, relay))
                 return
+            if opened and held_back(relay, expected):
+                return BOX_BUSY
         answer_shown(ws, relay, parts, expected, legacy)
     finally:
         for held in (lock, *boxes):
@@ -1452,7 +1489,18 @@ def answer_shown(ws, relay, parts, expected, legacy):
     # The whole question, never cut: a part that scrolls in the own dialog, or read first in zenity's fallback.
     answer = (form(ws, title, head, ['Your answer'], 'Send answer', question=question, watch=watch,
                    opened=opened, heading=heading) or '').strip()
+
+    def ended(how):
+        """What was seen of a box that opened by itself, in the relay's log; never the answer."""
+        if opened:
+            relay_log(directory, f'The answer box for Q{asked} opened by itself; {how}')
+
+    if watch and relay_writes(directory):   # closed by the person, not by a relay that stopped under it
+        mark_shown(watch['relay'], watch['question'])
     if not answer:
+        fresh = {**relay, **relay_facts(directory), 'number': relay.get('number')} if opened else relay
+        ended('its question had gone' if opened and stale(expected, fresh) else
+              'it was closed without an answer' if relay_writes(directory) else 'its relay had stopped')
         return
     if legacy:
         run_tool([CHAIN_BIN, 'answer', directory, answer])
@@ -1461,6 +1509,7 @@ def answer_shown(ws, relay, parts, expected, legacy):
         fresh = {**relay, **relay_facts(directory), 'number': relay.get('number')}
         why = stale(expected, fresh) if expected is not None else ''
         if why or still_open(fresh, chosen['id'], chosen['by'], chosen['asked']) is None:
+            ended('its question had gone, and nothing was submitted')
             keep_words(ws, relay, asked, answer, f'Q{asked} is no longer open.', opened)
             return
     with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as file:
@@ -1471,9 +1520,11 @@ def answer_shown(ws, relay, parts, expected, legacy):
         expect = ['--expect-open'] if asked is not None and record_capable(relay) else []
         run_tool([PAIR_BIN, 'control', directory, 'answer', '--text-file', file.name]
                  + (['--question', str(asked)] if asked is not None else []) + expect)
+        ended('an answer was submitted')
     except ValueError as exc:
         if not watch:
             raise
+        ended('the relay did not take the answer')
         keep_words(ws, relay, asked, answer, f'The relay did not take it: {exc}.', opened)
     finally:
         os.unlink(file.name)

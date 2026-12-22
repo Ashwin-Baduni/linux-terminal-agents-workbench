@@ -49,7 +49,7 @@ def run_command(item):
 def restore_workspace(key):
     """Open a closed workspace as it was: its windows and splits, each agent back in its pane on its own
     conversation, Directory, viewers and shells in their folders. A relay (a pair or four agents) comes back paused,
-    or, when it cannot come back whole, as plain chats with a notification."""
+    or, when it cannot come back whole, as plain chats, named with the reason in one message box."""
     record = read_record(saved_folder() / (key + '.json'))
     if not record:
         raise ValueError('That workspace is no longer saved. Choose New to start one in its folder.')
@@ -65,9 +65,9 @@ def restore_workspace(key):
         name = 'work-' + hashlib.sha256(folder.encode()).hexdigest()[:12]
         if any(s['session_name'] == name for s in sessions()):
             name += '-' + uuid.uuid4().hex[:8]
-        session = None
+        session, lost = None, []
         try:
-            session = build(record, name, folder)
+            session = build(record, name, folder, lost)
         except BaseException:
             if session is None:
                 tmux('kill-session', '-t', '=' + name, check=False)
@@ -82,11 +82,13 @@ def restore_workspace(key):
         atomic_json(saved_folder() / (key + '.json'), {**record, 'closed': None, 'opened': time.time(), 'last_seen': time.time()})
         _written.pop(key, None)
         remember(folder)
+    tell_relay_not_back(lost)   # every chat is up, and the lock is free
     return session
 
 
-def build(record, name, folder):
-    """The panes of a saved workspace, with their layouts, then each one's command."""
+def build(record, name, folder, lost=None):
+    """The panes of a saved workspace, with their layouts, then each one's command. lost takes (relay folder, why) for
+    each relay that could not come back."""
     session, starts, pairs, active_window = None, [], {}, None
     for window in record['windows']:
         items = window.get('panes') or []
@@ -135,7 +137,8 @@ def build(record, name, folder):
                 tmux('kill-pane', '-t', pane_id, check=False)
             else:
                 starts.append((pane_id, item, cwd))
-        tell_relay_not_back(directory, problem)
+        if lost is not None:
+            lost.append((directory, problem))
     for pane_id, item, cwd in starts:
         command = run_command(item)
         if command or item['kind'] == 'shell':
@@ -192,12 +195,15 @@ def revive_pair(directory, parts):
     result = run(args, check=False, timeout=60)
     if result.returncode == 0:
         return ''
-    said = (result.stderr or result.stdout or '').strip().splitlines()
-    return 'agent-pair could not bring it back' + (': ' + said[-1] if said else '')
+    said = [line.strip() for line in (result.stderr or result.stdout or '').splitlines() if line.strip()]
+    if any(line.startswith('Traceback') for line in said):
+        said = said[-1:]
+    why = ' '.join(said).removeprefix('agent-pair: ') or f'it ended with status {result.returncode}'
+    return 'agent-pair could not bring it back: ' + why
 
 
-def tell_relay_not_back(directory, problem):
-    """A notification, so a relay that came back as plain chats is never a surprise."""
+def relay_not_back(directory, problem):
+    """One relay that came back as plain chats: its number, its members and why."""
     config = {}
     with contextlib.suppress(OSError, ValueError):
         config = json.loads((Path(directory) / 'config.json').read_text())
@@ -205,9 +211,16 @@ def tell_relay_not_back(directory, problem):
     name = f'Relay {config["number"]}' if config.get('number') else 'A relay'
     roles = list(relay_members(config)) if config else []
     who = ', '.join(role.title() for role in roles) if roles else 'Its agents'
-    spawn(['notify-send', '-a', 'Workspace', '-i', 'utilities-terminal', '-t', '15000',
-           f'{name} came back as plain chats',
-           f'{who} are back on their conversations, not paired: {problem}. Pair them again from Pairing agents.'])
+    return f'{name} came back as plain chats: {who} are back on their conversations, not paired. Why: {problem}'
+
+
+def tell_relay_not_back(lost):
+    """One message box for all of them, so a relay that came back as plain chats is never a surprise. Started apart:
+    opening the workspace does not wait for its button."""
+    if not lost:
+        return
+    said = '\n\n'.join(relay_not_back(directory, problem) for directory, problem in lost)
+    spawn([SELF, 'tell', said + '\n\nPair them again from Pairing agents.'])
 
 
 HINT = ('Open brings a workspace back as you left it: the same panes, agents and conversations. '

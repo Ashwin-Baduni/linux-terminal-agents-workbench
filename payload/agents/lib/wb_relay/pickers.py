@@ -25,10 +25,12 @@ from .lifecycle import create, end, join
 from .models import EFFORTS, choices, parse_spec
 from .panes import move_relay, pair_of, send_control
 from .runtime.banner import CAPABILITY
-from .runtime.box import shared_box_lock
+from .runtime.box import mark_shown, shared_box_lock
 from .selection import V4, is_v4, new_protocol
 from .system import HOME, Late, SEP, STATE, atomic_json, clean, read_json
 from .views import LABEL_COLOURS, PALETTE, plain_title, relay_label
+
+time = Late(system, 'time')
 
 pane_info = Late(panes, 'pane_info')
 run = Late(system, 'run')
@@ -127,7 +129,7 @@ LABEL_CHARS, LABEL_LINES = 1500, 24
 
 def answer_lock(relay_id, number):
     """One answer box per question, whichever way it was opened: the same path as the Workspace's menu takes
-    (menu.py). None: another box holds it. True: no lock file can be made here, so the box opens without one."""
+    (menu.py). None: another box holds it. True: the lock cannot be used here, so the box opens without it."""
     folder = Path(os.environ.get('XDG_RUNTIME_DIR') or tempfile.gettempdir()) / f'agent-relay-{os.getuid()}'
     name = re.sub(r'[^A-Za-z0-9_-]', '_', str(relay_id))
     try:
@@ -137,9 +139,9 @@ def answer_lock(relay_id, number):
         return True
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    except OSError as error:
         handle.close()
-        return None
+        return None if isinstance(error, BlockingIOError) else True
     return handle
 
 
@@ -195,6 +197,9 @@ def checked_answer(directory, status):
                  'relay': status.get('relay_id'), 'question': number, 'by': asker, 'asked': asked}
         about = box_about(directory, read_json(directory / 'config.json', {}) or {}, shown)
         answer = (answer_box(f'The {asker} asks', shown['text'], watch, about) or '').strip()
+        with contextlib.suppress(OSError):   # closed by the person, not by a relay that stopped under it
+            if time.time() - (directory / 'status.json').stat().st_mtime <= 10:
+                mark_shown(status.get('relay_id'), number)
         if not answer:
             return
         if still_open(directory, (number, asker, asked)):

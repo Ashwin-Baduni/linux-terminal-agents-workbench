@@ -53,6 +53,7 @@ class Sender:
         self.ids = {}          # the service's id: our key, for every banner that is up
         self.pending = set()   # keys whose Notify has not returned
         self.cancelled = set()  # pending keys already withdrawn
+        self.wanted = {}       # pending keys asked for again: what to show once the id is known
         self.tokens, self.early = {}, []
         self.waiting = []      # shows asked for before the service's abilities are known
         self.ready = self.present = self.ending = False
@@ -83,7 +84,7 @@ class Sender:
             return self.give_up('there is no notification service')
         if self.present:   # every id it gave is worthless now: a new service numbers from the start
             self.present = False
-            self.ids.clear(), self.tokens.clear(), self.early.clear()
+            self.ids.clear(), self.tokens.clear(), self.early.clear(), self.wanted.clear()
             say('gone')
 
     def give_up(self, why):
@@ -99,10 +100,14 @@ class Sender:
         if not self.present:
             return say('failed', key=key, why='there is no notification service')
         GLib = self.GLib
-        self.pending.add(key)
         self.cancelled.discard(key)
+        if key in self.pending:     # one Notify at a time for a banner: two without an id would be two banners
+            self.wanted[key] = message
+            return
+        self.pending.add(key)
+        replaces = next((number for number, shown in self.ids.items() if shown == key), 0)
         parameters = GLib.Variant('(susssasa{sv}i)', (
-            'Agent relay', 0, 'utilities-terminal', message['title'], message['body'],
+            'Agent relay', replaces, 'utilities-terminal', message['title'], message['body'],
             ['default', 'Answer', 'answer', 'Answer'], {'urgency': GLib.Variant('y', CRITICAL)}, 0))
 
         def answered(connection, result):
@@ -111,6 +116,7 @@ class Sender:
                 number = connection.call_finish(result).unpack()[0]
             except GLib.Error as error:
                 self.cancelled.discard(key)
+                self.wanted.pop(key, None)
                 say('failed', key=key, why=error.message)
                 return self.settle()
             if key in self.cancelled:
@@ -121,6 +127,9 @@ class Sender:
                 say('shown', key=key)
                 for signal_name, values in [s for s in self.early if s[1][0] == number]:
                     self.heard(signal_name, values)
+                if key in self.wanted and number in self.ids:   # new words came meanwhile: replace it
+                    self.show(self.wanted.pop(key))
+            self.wanted.pop(key, None)
             self.early = [s for s in self.early if s[1][0] != number]
             self.settle()
         self.call('Notify', parameters, '(u)', answered)
@@ -136,6 +145,7 @@ class Sender:
 
     def close(self, key):
         self.waiting = [m for m in self.waiting if m['key'] != key]
+        self.wanted.pop(key, None)
         if key in self.pending:
             self.cancelled.add(key)
         for number in [n for n, k in self.ids.items() if k == key]:

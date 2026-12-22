@@ -121,6 +121,10 @@ def human_context(directory, role, prompt):
     status = read_json(Path(directory) / 'status.json', {})
     if status.get('mode') not in ('running', 'paused', 'waiting') or not status.get(role + '_ready'):
         return None
+    # Version 4 from revision 6: the task and an answer from the human reach a member under the relay's own envelope, so
+    # they are not what someone typed to it (decision: rules-revision-6). Anchored at the start: quoting one is typing.
+    if isinstance(status.get('v4_rules'), int) and status['v4_rules'] >= 6 and text.startswith(f'[human → {role} · '):
+        return None
     if (status.get('sides') or {}).get(role) == 'working' or text in (status.get('crons') or {}).get(role, []):
         return None
     if not isinstance(status.get('rules'), int) or status['rules'] < RULES:

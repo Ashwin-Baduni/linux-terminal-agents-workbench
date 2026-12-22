@@ -9,7 +9,7 @@ rendered at dispatch from the state then, and are consumed only once a turn star
 
 A delivery is attempted when typed, started when a turn begins with it, answered when that turn ends. A turn
 settles only the delivery that started it."""
-from . import footer, notes, requests
+from . import footer, notes, receipt, requests
 from .types import EXPECTS_REPLY, PRIORITY, Delivery, Item, Message
 
 BATCH, BATCH_CHARS = 6, 12000
@@ -93,7 +93,7 @@ def select(st, role, now):
     for message in waiting:
         if message.kind == 'brief' or (batch and batch[0].kind == 'brief'):
             return batch or [message]
-        if message.kind in EXPECTS_REPLY:
+        if receipt.expects(message):
             if expects:
                 break
             expects = True
@@ -162,17 +162,22 @@ def dispatch(st, topo, role, now, big, folder):
     elif batch[0].kind == 'brief':
         prefaces = ()
         if st.life != 'setup':
-            holds = tuple(i.number for i in requests.held(st, role))
-            text += f'\n\n(You hold: {", ".join(f"#{n}" for n in holds) or "nothing"}.)'
+            had, ahead = receipt.split(st, requests.held(st, role), batch)
+            holds = tuple(i.number for i in had)
+            way = f' Not yet with you: {", ".join(f"#{i.number}" for i in ahead)}.' if ahead else ''
+            text += f'\n\n(You hold: {", ".join(f"#{n}" for n in holds) or "nothing"}.{way})'
     else:
         from .comeback import rendered   # here: comeback reaches this module
-        again = rendered(st, role)
+        again = rendered(st, role, batch)
         prefaces += (again,) if again else ()
         if prefaces:
             text += '\n\n' + '\n'.join(f'(Relay: {p})' for p in prefaces)
         if role in st.remind:
-            holds = tuple(i.number for i in requests.held(st, role))
-            text += f'\n\n[relay → {role}] ' + notes.reminder(topo, role, holds, folder, small=not big)
+            had, ahead = receipt.split(st, requests.held(st, role), batch)
+            holds = tuple(i.number for i in had)
+            words = (receipt.reminder(topo, role, had, ahead, folder, small=not big) if receipt.applies(st)
+                     else notes.reminder(topo, role, holds, folder, small=not big))
+            text += f'\n\n[relay → {role}] ' + words
     bare = batch[0].kind in ('brief', 'checkpoint')
     left = sum(1 for m in st.messages.values() if m.to == role and m.state == 'queued' and m not in batch
                and (m.question is None or typable(st, m)))
@@ -249,6 +254,8 @@ def started(st, delivery, now):
         item = st.items.get(message.about) if message.about else None
         if item and message.kind in EXPECTS_REPLY and item.delivered is None:
             item.delivered = item.progress = now  # the alarm's clock starts when the work reaches its holder
+        elif item and receipt.restates(message) and item.delivered is None and item.holder == delivery.to:
+            receipt.received(st, message, item, now)
         if item and item.state == 'open' and message.kind == 'fyi' and message.sender == item.holder \
                 and message.to == item.issuer:
             words = ' '.join(message.body.lower().split())  # a new report reached its reader (unattended.py)
@@ -279,9 +286,9 @@ def bound(st, delivery):
     """The item a turn that this delivery started is about: its message that expects a reply, else the item a relay
     note about work names."""
     found = messages(st, delivery) if delivery else []
-    for kinds in (EXPECTS_REPLY, ABOUT_WORK + ('cancel',)):
+    for wanted in (receipt.expects, lambda m: m.kind in ABOUT_WORK + ('cancel',)):
         for message in found:
-            if message.kind in kinds and message.about in st.items:
+            if wanted(message) and message.about in st.items:
                 return st.items[message.about]
     return None
 

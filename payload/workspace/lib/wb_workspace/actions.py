@@ -205,6 +205,18 @@ def sidebar(folder, selected, target, instance):
         review(target)
 
 
+def refused_relay_controls(result):
+    """Why the relay controls did not open, raised so that it is shown once. Status 1 with no traceback is a relay pinned
+    to an older release, which has shown a box of its own."""
+    said = (result.stderr or result.stdout or '').strip()
+    crashed = 'Traceback' in said
+    if result.returncode == 0 or result.returncode == 1 and not crashed:
+        return
+    if crashed:
+        said = said.splitlines()[-1]
+    raise ValueError(said.removeprefix('agent-pair: ') or 'The relay controls did not open.')
+
+
 def action(target, name):
     source = pane(target)
     if name == 'paste':
@@ -236,7 +248,7 @@ def action(target, name):
         if selected:
             action(target, selected)
     elif name == 'pair':
-        run([HOME / '.local/bin/agent-pair', 'action', target], check=False)
+        refused_relay_controls(run([HOME / '.local/bin/agent-pair', 'action', target], check=False))
     elif name.startswith(('claude-', 'codex-')):
         agent, mode = name.split('-', 1)
         start_agent(target, agent, mode)

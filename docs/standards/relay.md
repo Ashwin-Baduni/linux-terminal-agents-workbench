@@ -18,6 +18,8 @@ What the relay is for decides every change. Each model runs as its own visible a
 10. **Checks are gentle.** The relay notes, asks and nudges before it pauses, and it never kills an agent's work for taking time. Background work gets check-ins, not kill timeouts.
 11. **Inputs are applied before they are consumed.** A hook event or a click is archived only after it was applied; one that fails goes to `failed/` and is reported once.
 12. **Every strip line uses the palette** (see [colours-and-ui.md](colours-and-ui.md)): the time in blue first, then the roles in their colours and the words in white, with particulars after a dot in grey.
+13. **Nothing is inferred onto work that was not received.** A route that picks the item for a part without a number judges uniqueness first and receipt second, and has its test in every shape (decision: rules-revision-6).
+14. **A command prints its error and opens no window.** The program the person asked shows it, once (decision: errors-shown-by-who-asked).
 
 ## Tests for a relay change
 

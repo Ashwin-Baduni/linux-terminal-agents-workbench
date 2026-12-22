@@ -170,6 +170,28 @@ class RelayHook(unittest.TestCase):
                 self.assertEqual(line, notes.human_line(topology.get(shape), role))
                 self.assertIn('pause the work', team.pair.human_context(team.directory, role, 'PAIR-PAUSE'))
 
+    def test_the_relays_own_envelope_from_the_human_gets_no_line_and_a_quoted_one_does(self):
+        # Revision 6: the task and an answer reach a member as "[human → role · pane · what]", not as something typed.
+        team = h.Team(self, 'three', rules=6)
+        team.pair.codex_server = lambda: (_ for _ in ()).throw(ConnectionRefusedError())
+        team.ready()
+        team.step()
+        role, long = 'orchestrator', 'Build the loader and check it. ' * 40
+        for what in ('the task #1', 'answer to your question'):
+            for body in ('Yes.', long):
+                with self.subTest(what=what, size=len(body)):
+                    envelope = f'[human → {role} · Agent 2 · {what}]\n\n{body}'
+                    self.assertIsNone(team.pair.human_context(team.directory, role, envelope))
+        envelope = f'[human → {role} · Agent 2 · the task #1]'
+        for typed in (f'What does "{envelope}" mean?', f'> {envelope}\nWhy did this come?', f'Earlier it said\n{envelope}'):
+            with self.subTest(typed=typed[:20]):
+                self.assertIn('the human wrote this', team.pair.human_context(team.directory, role, typed))
+        older = h.Team(self, 'three', rules=5)   # its relays keep their behaviour
+        older.pair.codex_server = team.pair.codex_server
+        older.ready()
+        older.step()
+        self.assertIn('To pass something on', older.pair.human_context(older.directory, role, envelope))
+
     def test_the_relays_own_hook_marks_an_urgent_message_read_after_handing_it_over(self):
         team = h.Team(self, 'pair')
         folder = team.directory / 'urgent' / 'coder'

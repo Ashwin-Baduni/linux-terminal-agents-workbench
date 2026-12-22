@@ -149,6 +149,16 @@ class Bannered(unittest.TestCase):
                 team.step()
                 self.assertEqual([(m['op'], m['key']) for m in self.told()], [('close', 2), ('show', 1)])
 
+    def test_the_count_on_the_banner_follows_the_other_questions(self):
+        team = self.team('pair')
+        self.ask(team, QUESTION, 'And the drafts too?')
+        self.told()
+        team.route.control('answer', {'text': 'no', 'question': 2, 'expect': 'open'})
+        team.step()
+        told = self.told()
+        self.assertEqual([(m['op'], m['key'], m['body']) for m in told],
+                         [('show', 1, 'Q1. Answer shows the question.')])
+
     def test_an_answered_question_loses_its_banner_and_the_next_is_offered(self):
         team = self.team('pair')
         self.ask(team, QUESTION, 'And the drafts too?')

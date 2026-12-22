@@ -53,11 +53,14 @@ def main():
         if method == 'GetCapabilities':
             invocation.return_value(GLib.Variant('(as)', (abilities,)))
         elif method == 'Notify':
-            number, state['next'] = state['next'], state['next'] + 1
+            app, replaces, icon, summary, body, actions, hints, timeout = values
+            if replaces and up.get(replaces) == sender:
+                number = replaces             # as the desktop does: the same notification, its words replaced
+            else:
+                number, state['next'] = state['next'], state['next'] + 1
             up[number] = sender
-            app, _replaces, icon, summary, body, actions, hints, timeout = values
-            say('notify', sender=sender, id=number, app=app, icon=icon, summary=summary, body=body, actions=actions,
-                urgency=hints.get('urgency'), timeout=timeout)
+            say('notify', sender=sender, id=number, replaces=replaces, app=app, icon=icon, summary=summary, body=body,
+                actions=actions, urgency=hints.get('urgency'), timeout=timeout)
             reply = lambda: invocation.return_value(GLib.Variant('(u)', (number,)))  # noqa: E731
             if state['hold']:
                 held.append(reply)

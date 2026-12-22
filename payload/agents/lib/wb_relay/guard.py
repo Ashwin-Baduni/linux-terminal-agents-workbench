@@ -68,6 +68,7 @@ class Frame:
     instance: str = ''
     dead: bool = False
     cursor: bool = True   # the client shows its cursor; a hidden one says nothing about where typing goes
+    sure: bool = True     # tmux said plainly that it does (cursor_flag is exactly 1); Codex's box is read only then
 
     @property
     def plain(self):
@@ -178,7 +179,7 @@ def read_frame(tmux, pane, client):
     return Frame(tuple(rows), width, height, cx, cy, mode=values.get('pane_in_mode') == '1',
                  synced=values.get('synchronize-panes') == '1', command=values.get('pane_current_command', ''),
                  instance=instance_of(values.get('pane_pid', ''), client), dead=values.get('pane_dead') == '1',
-                 cursor=values.get('cursor_flag') != '0')
+                 cursor=values.get('cursor_flag') != '0', sure=values.get('cursor_flag') == '1')
 
 
 # --- each client's input box -----------------------------------------------------------------------------------------
@@ -397,7 +398,7 @@ class Codex(Client):
     def hinted(self, frame, box):
         """One row, the cursor shown at its start, "›" not dim, and nothing after it but dim text: an empty box with a
         hint in it, whatever the hint says."""
-        if len(box.rows) != 1 or not frame.cursor or (frame.cy, frame.cx) != (box.top, box.left):
+        if len(box.rows) != 1 or not (frame.cursor and frame.sure) or (frame.cy, frame.cx) != (box.top, box.left):
             return False
         mark, *rest = cells(box.styled[0])
         shown = [c for c in rest if not c[0].isspace()]
@@ -427,7 +428,7 @@ class Codex(Client):
     def drawn(self, frame, box, text):
         """Whether the box shows the text exactly as Codex lays it out, the cursor shown after it."""
         found = laid_out(text, frame.width - box.left - 1)
-        if not found or not frame.cursor:
+        if not found or not (frame.cursor and frame.sure):
             return False
         rows, column = found
         return (list(box.rows) == [row.replace('\xa0', ' ').rstrip() for row in rows]

@@ -34,3 +34,7 @@ Release v4 offered Resume while a relay waited on a question (nothing to resume)
 ## Update 2026-12-22
 
 [the-question-banner](the-question-banner.md) adds, for relays started from v4.2.6, a banner whose button opens the answer box for one question. Answers stay explicit: the banner sends nothing, the box says it submitted the answer, and `agent-pair action` now queues an answer only while the question is still open.
+
+## Update 2026-12-23
+
+[rules-revision-6](rules-revision-6.md): for relays started from v4.3.1 the line added under what the person types names what such a turn can do ("Answer and ask them here; this turn sets no wait and saves no ordinary note"). What the person types still closes no question.

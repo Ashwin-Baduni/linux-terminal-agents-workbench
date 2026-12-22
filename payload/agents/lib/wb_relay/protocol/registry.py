@@ -188,6 +188,9 @@ FAULTS = {
     'settle-header': 'To settle your question, put PAIR-NOTE Q1 alone on its line, with its number, and the reason below.',
     'settle-target': 'Settle only your own question, while it is open or timed out; a blocking one waits for the human.',
     'settle-twice': 'Settle each question once in a reply.',
+    # Revision 6 (receipt.py, grammar.py; decision: rules-revision-6).
+    'not-received': 'That work had not reached you.',
+    'ask-line': 'Put PAIR-ASK alone on its line and the question under it.',
 }
 
 

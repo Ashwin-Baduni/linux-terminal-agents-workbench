@@ -163,6 +163,8 @@ class StaleAnswers(unittest.TestCase):
             first = asked(team, lead, leaf, 'MARK-1')
             team.say(lead, f'PAIR-CANCEL #{first.number}\n---\nPAIR-REQUEST {leaf}\nCount the columns. MARK-2')
             second = team.item('MARK-2')
+            team.say(leaf, 'PAIR-NOTHING')
+            team.got(leaf)   # revision 6: work is answered once it has arrived
             team.say(leaf, f'PAIR-REPLY #{second.number}\n12 columns.')
             self.assertNotEqual(second.state, 'open', (shape, leaf))
 
@@ -236,12 +238,12 @@ class ReadyJoinsOnlyItsOwnTurn(unittest.TestCase):
 
 
 class SavedRevisions(unittest.TestCase):
-    def test_a_new_relay_saves_format_5_a_revision_3_one_format_3_and_an_old_reader_refuses_them(self):
+    def test_a_new_relay_saves_format_6_a_revision_3_one_format_3_and_an_old_reader_refuses_them(self):
         for shape in REAL:
-            for rules in (3, 4, None):   # None: a new relay's, revision 5 (decision: rules-revision-5)
+            for rules in (3, 4, 5, None):   # None: a new relay's, revision 6 (decision: rules-revision-6)
                 saved = state_io.dump(h.Team(shape, rules=rules).state)
-                self.assertEqual(saved.get('rules'), rules or 5, shape)
-                self.assertEqual(saved['format'], rules or 5, shape)
+                self.assertEqual(saved.get('rules'), rules or 6, shape)
+                self.assertEqual(saved['format'], rules or 6, shape)
             older = dict(saved, format=99)
             with self.assertRaisesRegex(ProtocolError, 'format 99 is not known'):
                 state_io.load(older)

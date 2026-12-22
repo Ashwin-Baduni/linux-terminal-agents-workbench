@@ -611,74 +611,74 @@ Your PAIR-WAIT is over: The export is written; the full suite takes a while.
 When the human types into a ready agent's pane between relay turns, its hook adds this line, unseen by the human:
 
 <details>
-<summary>Pair: to the orchestrator (24 words)</summary>
+<summary>Pair: to the orchestrator (26 words)</summary>
 
 ````text
-(Relay: this message is from the human, not another agent. Your answer stays with them. To pass something on, put it under PAIR-FYI coder.)
+(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI coder.)
 ````
 
 </details>
 <details>
-<summary>Pair: to the coder (24 words)</summary>
+<summary>Pair: to the coder (26 words)</summary>
 
 ````text
-(Relay: this message is from the human, not another agent. Your answer stays with them. To pass something on, put it under PAIR-FYI orchestrator.)
+(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI orchestrator.)
 ````
 
 </details>
 <details>
-<summary>Three: to the orchestrator (28 words)</summary>
+<summary>Three: to the orchestrator (26 words)</summary>
 
 ````text
-(Relay: this message is from the human, not another agent. Your answer stays with them. To pass something on, put it under its header, for example PAIR-FYI researcher.)
+(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI researcher.)
 ````
 
 </details>
 <details>
-<summary>Three: to the researcher (24 words)</summary>
+<summary>Three: to the researcher (26 words)</summary>
 
 ````text
-(Relay: this message is from the human, not another agent. Your answer stays with them. To pass something on, put it under PAIR-FYI orchestrator.)
+(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI orchestrator.)
 ````
 
 </details>
 <details>
-<summary>Three: to the coder (24 words)</summary>
+<summary>Three: to the coder (26 words)</summary>
 
 ````text
-(Relay: this message is from the human, not another agent. Your answer stays with them. To pass something on, put it under PAIR-FYI orchestrator.)
+(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI orchestrator.)
 ````
 
 </details>
 <details>
-<summary>Four: to the orchestrator (28 words)</summary>
+<summary>Four: to the orchestrator (26 words)</summary>
 
 ````text
-(Relay: this message is from the human, not another agent. Your answer stays with them. To pass something on, put it under its header, for example PAIR-FYI researcher.)
+(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI researcher.)
 ````
 
 </details>
 <details>
-<summary>Four: to the researcher (24 words)</summary>
+<summary>Four: to the researcher (26 words)</summary>
 
 ````text
-(Relay: this message is from the human, not another agent. Your answer stays with them. To pass something on, put it under PAIR-FYI orchestrator.)
+(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI orchestrator.)
 ````
 
 </details>
 <details>
-<summary>Four: to the auditor (28 words)</summary>
+<summary>Four: to the auditor (26 words)</summary>
 
 ````text
-(Relay: this message is from the human, not another agent. Your answer stays with them. To pass something on, put it under its header, for example PAIR-FYI orchestrator.)
+(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI orchestrator.)
 ````
 
 </details>
 <details>
-<summary>Four: to the coder (24 words)</summary>
+<summary>Four: to the coder (26 words)</summary>
 
 ````text
-(Relay: this message is from the human, not another agent. Your answer stays with them. To pass something on, put it under PAIR-FYI auditor.)
+(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI auditor.)
 ````
 
 </details>

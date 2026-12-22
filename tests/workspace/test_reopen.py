@@ -582,10 +582,23 @@ class Reopen(unittest.TestCase):
                         f'if {exit_code}:\n    print("agent-pair: error: unrecognized arguments: --member", file=sys.stderr)\n'
                         f'sys.exit({exit_code})\n')
         fake.chmod(0o755)
-        notes = self.tmp / 'notifications.jsonl'
-        notifier = self.home / '.local/bin/notify-send'
-        notifier.write_text(f'#!{sys.executable}\nimport json, sys\nwith open({str(notes)!r}, "a") as f:\n'
-                            f'    f.write(json.dumps(sys.argv[1:]) + "\\n")\n')
+        notes = self.tmp / 'messages.jsonl'
+        # The message box: workspace-control's `tell`, recorded with whether the open lock was free when it was asked.
+        control = self.home / '.local/bin/workspace-control'
+        control.write_text(f"""#!{sys.executable}
+import fcntl, json, os, sys
+if sys.argv[1:2] == ['tell']:
+    with open({str(self.tmp / 'state/open.lock')!r}, 'a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            free = True
+        except OSError:
+            free = False
+    with open({str(notes)!r}, 'a') as f:
+        f.write(json.dumps([*sys.argv[2:], free]) + '\\n')
+else:
+    os.execv({sys.executable!r}, [{sys.executable!r}, {str(WORKSPACE_PY)!r}, *sys.argv[1:]])
+""")
         read = lambda path: [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []  # noqa: E731
         return fake, lambda: read(calls), lambda: read(notes)
 
@@ -645,10 +658,12 @@ class Reopen(unittest.TestCase):
             argv = wait_for(lambda: self.agent_argv(pane), what=name + ' as a plain chat')
             self.assertIn(item['conversation'], argv, name)
         self.assertEqual(sorted(i['conversation'] for i in names.values()), sorted(conversations.values()))
-        sent = wait_for(notes, what='the notification')
+        sent = wait_for(notes, what='the message box')
         self.assertEqual(len(sent), 1)
-        self.assertIn('came back as plain chats', ' '.join(sent[0]))
-        self.assertIn(why, ' '.join(sent[0]))
+        said, lock_was_free = sent[0]
+        self.assertIn('came back as plain chats', said)
+        self.assertIn(why, said)
+        self.assertTrue(lock_was_free, 'a box that waits for a click is shown outside the lock')
 
     def test_a_relay_of_four_agent_pair_cannot_revive_comes_back_as_four_plain_chats(self):
         session, folder, panes, relay, conversations = self.fake_relay()
@@ -656,9 +671,63 @@ class Reopen(unittest.TestCase):
         record, reopened = self.save_close_reopen(session, fake)
         self.assertEqual(len(calls()), 1)
         self.assert_plain_chats(reopened, record, folder, conversations, notes, 'unrecognized arguments')
-        self.assertIn('Relay 2', ' '.join(notes()[0]))
+        self.assertIn('Relay 2', notes()[0][0])
         print('PASS: when agent-pair cannot revive a relay of four, all four come back as plain chats, with a message',
               flush=True)
+
+    def test_two_relays_that_cannot_return_are_named_in_one_box_each_with_its_reason(self):
+        w, restore = self.w, sys.modules['wb_workspace.restore']
+        folders = []
+        for number in (1, 2):
+            folder = self.tmp / f'relay-{number}'
+            folder.mkdir()
+            (folder / 'config.json').write_text(json.dumps({'number': number, 'order': ['orchestrator', 'coder'],
+                                                            'panes': {}}))
+            folders.append(folder)
+        with mock.patch.object(restore, 'spawn') as started:
+            restore.tell_relay_not_back([(folders[0], 'its relay folder is gone'), (folders[1], 'first; second')])
+            restore.tell_relay_not_back([])
+        [args] = [call.args[0] for call in started.call_args_list]
+        self.assertEqual(args[:2], [w.SELF, 'tell'])
+        for words in ('Relay 1', 'its relay folder is gone', 'Relay 2', 'first; second', 'Orchestrator, Coder'):
+            self.assertIn(words, args[2])
+
+    def test_why_a_relay_did_not_return_keeps_every_line_and_is_never_empty(self):
+        folder = self.tmp / 'relay'
+        folder.mkdir()
+        (folder / 'config.json').write_text(json.dumps({'order': ['orchestrator', 'coder'], 'panes': {}}))
+        parts = {role: ('%1', {}, str(self.tmp)) for role in ('orchestrator', 'coder', 'relay')}
+        restore = sys.modules['wb_workspace.restore']
+        for stderr, found in (('agent-pair: That pair has finished.\n', 'That pair has finished.'),
+                              ('agent-pair: two agents\nshare one pane\n', 'two agents share one pane'),
+                              ('Traceback (most recent call last):\n  File "x"\nKeyError: 7\n', 'KeyError: 7'),
+                              ('', 'it ended with status 1')):
+            with self.subTest(stderr), mock.patch.object(restore, 'run', return_value=mock.Mock(
+                    returncode=1, stderr=stderr, stdout='')):
+                self.assertEqual(restore.revive_pair(str(folder), parts), 'agent-pair could not bring it back: ' + found)
+
+    def test_the_tell_command_shows_one_message_box(self):
+        cli = sys.modules['wb_workspace.cli']
+        with mock.patch.object(cli, 'dialog') as box, mock.patch.object(sys, 'argv', ['workspace', 'tell', 'a\nb']):
+            self.assertEqual(cli.main(None, None), 0)
+        box.assert_called_once_with('info', 'Workspace', 'a\nb')
+
+    def test_a_refused_relay_action_is_shown_once(self):
+        """agent-pair prints and shows nothing: the Workspace shows the reason. 1 is what a relay pinned to an older
+        release ends with, after a box of its own."""
+        w, actions = self.w, sys.modules['wb_workspace.actions']
+        source = {'session': '$1', 'path': str(self.project)}
+        for code, stderr, found in ((0, '', None), (1, 'agent-pair: no.\n', None),
+                                    (4, 'agent-pair: That pane is busy.\n', 'That pane is busy.'),
+                                    (3, 'agent-pair: that release is not installed.\n', 'not installed'),
+                                    (1, 'Traceback (most recent call last):\nKeyError: 7\n', 'KeyError: 7')):
+            with self.subTest(code=code, stderr=stderr), mock.patch.object(actions, 'pane', return_value=source), \
+                    mock.patch.object(actions, 'run', return_value=mock.Mock(returncode=code, stderr=stderr, stdout='')):
+                if found is None:
+                    w.action('%1', 'pair')
+                else:
+                    with self.assertRaisesRegex(ValueError, found):
+                        w.action('%1', 'pair')
 
     def test_a_relay_of_four_missing_a_member_is_never_half_paired(self):
         w = self.w
