@@ -12,11 +12,13 @@ Input: one JSON object on stdin:
   {"title": markup, "text": markup, "rows": [[id, cell markup, ...], ...], "ok": "Choose", "cancel": "Cancel",
    "extra": ["Back"], "width": 520, "height": 300}
 A form instead of a list (zenity --forms): "fields": [{"label": markup, "multiline": true, "text": ""}, ...] and
-"separator"; it prints the values joined by the separator and exits 0 on the main button.
-"question": plain text above the fields, shown whole: read-only, in a part of its own that scrolls inside a bounded
-height ("question_height", 260 by default), as tall as it needs when short, wrapped by word and by character, its
-lines and indentation kept and markup never read. The heading and the buttons stay in view, and the focus and the
-printed value stay with the fields (decision: plain-and-true-views).
+"separator"; it prints the values joined by the separator and exits 0 on the main button. A field with no label has
+none; a multiline one is "height" pixels tall (120 by default). "below": markup under the fields.
+"question": plain text above the fields, shown whole: read-only, wrapped by word and by character, its lines and
+indentation kept and markup never read. The dialog is as tall as the question needs, up to three quarters of the
+screen; only beyond that does the question scroll in a part of its own ("question_height" bounds that part instead).
+The heading and the buttons stay in view, and the focus and the printed value stay with the fields (decision:
+plain-and-true-views).
 A message (zenity --info, --error, --question): neither "rows" nor "fields"; the main button exits 0, Cancel 1.
 "cancel": null leaves out the Cancel button (a message with only OK).
 "list_max": the list's own height in pixels before it scrolls (560 by default).
@@ -24,8 +26,11 @@ A message (zenity --info, --error, --question): neither "rows" nor "fields"; the
 file, "relay": its id, "question": the number, "by": who asked, "asked": when}. The dialog rereads them every half
 second. While it cannot be sure the question is open (a file unreadable, another relay's, not rewritten lately) it is
 "checking": the main button is off. Once the question is no longer open, an untouched form closes as Cancel; one with
-words in it stays, says what happened, turns the main button off for good, and offers Copy and Close. Nothing is sent
-or copied by itself. "copy": true adds the Copy button (the field's text to the clipboard) from the start.
+words in it stays, says what happened, turns the main button off for good, keeps the words to select but not to edit,
+and offers Close. Nothing is sent or copied by itself.
+"opened" (a form only): nobody asked for this window, the relay opened it, so a stray key must do nothing. There is no
+default button and no button takes the keyboard; the main one is pressed by a click or by Ctrl+Enter; Escape closes
+it only while it is untouched.
 "pin_action" (the Workspaces list only; decision: workspaces-kept-and-pinned): {"extra": the index in "extra" of the
 button that reads Pin or Unpin by the chosen row, "pinned": [row ids], "eligible": [row ids], "select": a row id or
 null}. The button follows the chosen row, by mouse and by keys, is switched off on a row that is not eligible, and
@@ -55,14 +60,15 @@ try:
     gi.require_version('Gtk', '4.0')
     gi.require_version('Adw', '1')
     gi.require_version('Gdk', '4.0')
-    from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk
+    gi.require_version('Pango', '1.0')
+    from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
 except (ImportError, ValueError) as exc:  # No GTK 4 for Python: exit 3, and the caller shows zenity instead.
     print(f'listbox: {exc}', file=sys.stderr)
     sys.exit(3)
 
 
 FRESH_SECONDS = 10.0   # a running relay rewrites its status several times a second
-CHECKING = 'Checking whether the question is still open…'
+CHECKING = 'Checking whether the question is still open'
 
 
 def read_object(path):
@@ -115,27 +121,49 @@ def side_words(text):
     return GLib.markup_escape_text(text)
 
 
-def watching(dialog, box, fields, composing, watch, copy):
+def field_words(widget):
+    if isinstance(widget, Gtk.TextView):
+        buffer = widget.get_buffer()
+        return buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False)
+    return widget.get_text()
+
+
+def guard_keys(dialog, fields, composing):
+    """The keys of a box that opened by itself (see the module notes)."""
+    def pressed(_controller, key, _code, state):
+        if key == Gdk.KEY_Escape:
+            return bool(composing[0] or any(field_words(field) for field in fields))   # True: the key goes nowhere
+        if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and state & Gdk.ModifierType.CONTROL_MASK:
+            if not composing[0] and dialog.get_response_enabled('ok'):
+                dialog.response('ok')
+            return True
+        return False
+
+    keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+    keys.connect('key-pressed', pressed)
+    dialog.add_controller(keys)
+    for button in buttons(dialog):
+        button.set_focusable(False)
+
+
+def watching(dialog, box, fields, composing, watch):
     """Follow the watched question while the form is open (see the module notes)."""
     note = Gtk.Label(xalign=0, wrap=True, use_markup=True, visible=False)
     box.append(note)
     seen = [None]
 
-    def typed():
-        buffer = fields[0].get_buffer()
-        return buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False)
-
     def look():
         state, words = watch_state(watch, time.time())
         more = state != 'gone'
-        if state == 'gone' and not typed() and not composing[0]:
+        if state == 'gone' and not field_words(fields[0]) and not composing[0]:
             report(state, words, closing=True)
             dialog.response('cancel')
             return GLib.SOURCE_REMOVE
         dialog.set_response_enabled('ok', state == 'open')
         if state == 'gone':
             dialog.set_response_label('cancel', 'Close')
-            copy.set_visible(True)
+            more = bool(composing[0])     # a word still being composed is let finish before the field is closed to it
+            fields[0].set_editable(more)
         said = CHECKING if state == 'checking' else words + ' Your words were not sent.' if state == 'gone' else ''
         note.set_markup(side_words(said))
         note.set_visible(bool(said))
@@ -145,7 +173,7 @@ def watching(dialog, box, fields, composing, watch, copy):
     def report(state, said, closing=False):
         found = {'state': state, 'note': said, 'closing': closing,
                  'ok': not closing and dialog.get_response_enabled('ok'),
-                 'cancel': dialog.get_response_label('cancel'), 'copy': copy.get_visible()}
+                 'cancel': dialog.get_response_label('cancel'), 'editable': fields[0].get_editable()}
         if found != seen[0] and os.environ.get('LISTBOX_REPORT'):   # for the tests
             print('watch: ' + json.dumps(found), file=sys.stderr, flush=True)
         seen[0] = found
@@ -202,6 +230,48 @@ def row_colours(view):
     return found
 
 
+def question_room(dialog, scroll, spec):
+    """How tall the question's part may grow before it scrolls: what keeps the whole dialog within three quarters of
+    the screen (of the lowest one, as the window's screen is not known yet)."""
+    if spec.get('question_height'):
+        return int(spec['question_height'])
+    monitors = Gdk.Display.get_default().get_monitors()
+    screen = min((monitors.get_item(n).get_geometry().height for n in range(monitors.get_n_items())), default=800)
+    width = int(spec.get('width', 520))
+    rest = dialog.measure(Gtk.Orientation.VERTICAL, width)[1] - scroll.measure(Gtk.Orientation.VERTICAL, -1)[1]
+    return max(120, screen * 3 // 4 - rest)
+
+
+# What the theme's padding and borders leave around the question, left and right together: the width its words wrap to
+# before the dialog is on the screen.
+QUESTION_SIDES = 58
+
+
+def fit_question(scroll, asked, words, room, width):
+    """Make the question's part as tall as its words wrapped to this width, up to room. A text view does not know its
+    wrapped height until it has a width, so left to itself the dialog stays a few lines tall under any question."""
+    layout = asked.create_pango_layout(words)
+    layout.set_width(width * Pango.SCALE)
+    layout.set_wrap(Pango.WrapMode.WORD_CHAR)
+    margins = asked.get_top_margin() + asked.get_bottom_margin()
+    tall = layout.get_pixel_size()[1] + margins + 2   # 2: the thin border
+    # No scrollbar where all of it fits: an automatic one keeps room for itself, an empty band under a one-line
+    # question. EXTERNAL still scrolls by wheel should the sum be a line short.
+    scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.EXTERNAL if tall <= room else Gtk.PolicyType.AUTOMATIC)
+    scroll.set_min_content_height(min(room, tall))
+
+
+def fit_again_when_shown(scroll, asked, words, room):
+    """The same once more with the width the words really got, at the first frame that has one."""
+    def measure(*_args):
+        width = asked.get_width()
+        if width <= 0:
+            return True   # not laid out yet: ask again at the next frame
+        fit_question(scroll, asked, words, room, width)
+        return False
+    asked.add_tick_callback(measure)
+
+
 def question_report(dialog, asked, fields):
     """For the tests (LISTBOX_REPORT), when the dialog closes: the question's whole text, whether its part scrolls,
     whether its last line is in view now, where the focus is, and the window's height."""
@@ -212,7 +282,8 @@ def question_report(dialog, asked, fields):
     return {'text': buffer.get_text(buffer.get_start_iter(), end, False),
             'scrolls': bool(adjustment and adjustment.get_upper() > adjustment.get_page_size() + 1),
             'last_line_in_view': seen.y <= last.y and last.y + last.height <= seen.y + seen.height + 1,
-            'focus_on_answer': bool(fields) and fields[0].has_focus(), 'height': dialog.get_height()}
+            'focus_on_answer': bool(fields) and fields[0].has_focus(), 'height': dialog.get_height(),
+            'field_named': bool(fields) and Gtk.test_accessible_has_property(fields[0], Gtk.AccessibleProperty.LABEL)}
 
 
 STAR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pinned-star.svg')
@@ -271,7 +342,8 @@ def run(spec):
         dialog.add_css_class('own')
         dialog.set_title(spec.get('window_title') or 'Workspace')  # The window list's name: plain words.
         message = 'rows' not in spec and 'fields' not in spec
-        dialog.set_default_size(int(spec.get('width', 440 if message else 520)), int(spec.get('height', -1 if message else 300)))
+        dialog.set_default_size(int(spec.get('width', 440 if message else 520)),
+                                -1 if spec.get('question') else int(spec.get('height', -1 if message else 300)))
         rows = spec.get('rows', [])
         pin = spec.get('pin_action') if 'rows' in spec else None
         pinned = set(map(str, pin.get('pinned', []))) if pin is not None else set()
@@ -279,12 +351,12 @@ def run(spec):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         # The words above the list or fields sit left, like zenity's (not centred like a message's body).
         if spec.get('text'):
-            words = Gtk.Label(xalign=0, wrap=True, use_markup=True)
+            words = Gtk.Label(xalign=0, wrap=True, use_markup=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
             words.set_markup(spec['text'])
             if message:
                 words.add_css_class('message-words')  # The sentence itself, white (above a list: grey explanation).
             box.append(words)
-        asked = None
+        asked = scroll = None
         if spec.get('question'):
             # The whole question an agent asked, never cut: a label cannot scroll, so a long one pushed the answer and
             # the buttons off the screen or had to be cut (decision: plain-and-true-views).
@@ -292,18 +364,19 @@ def run(spec):
                                  top_margin=2, bottom_margin=2)
             asked.add_css_class('question')
             asked.get_buffer().set_text(str(spec['question']))   # plain text: no markup is read
-            box.append(Gtk.ScrolledWindow(child=asked, hscrollbar_policy=Gtk.PolicyType.NEVER,
-                                          propagate_natural_height=True,
-                                          max_content_height=int(spec.get('question_height', 260))))
+            scroll = Gtk.ScrolledWindow(child=asked, hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                        propagate_natural_height=True)
+            box.append(scroll)
         fields, selection, view = [], None, None
         composing = ['']   # what an input method is putting together: typing has begun though the field looks empty
         if 'fields' in spec:
             # A form: zenity --forms with typing boxes (a task, an answer), its heading and text in colour too.
             for field in spec['fields']:
-                name = Gtk.Label(xalign=0, use_markup=True)
-                name.set_markup(field.get('label', ''))
-                name.add_css_class('field-name')
-                box.append(name)
+                if field.get('label'):
+                    name = Gtk.Label(xalign=0, use_markup=True)
+                    name.set_markup(field['label'])
+                    name.add_css_class('field-name')
+                    box.append(name)
                 if field.get('multiline'):
                     view_ = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False, top_margin=8,
                                          bottom_margin=8, left_margin=10, right_margin=10)
@@ -317,6 +390,12 @@ def run(spec):
                     entry = Gtk.Entry(text=field.get('text', ''), activates_default=True)
                     box.append(entry)
                     fields.append(entry)
+                if field.get('name'):   # not shown: what a screen reader calls a field that has no label over it
+                    fields[-1].update_property([Gtk.AccessibleProperty.LABEL], [field['name']])
+            if spec.get('below'):
+                below = Gtk.Label(xalign=0, wrap=True, use_markup=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
+                below.set_markup(spec['below'])
+                box.append(below)
         elif message:
             pass  # Only the words and the buttons.
         else:
@@ -368,20 +447,6 @@ def run(spec):
             scroller = Gtk.ScrolledWindow(vexpand=True, hexpand=True, child=view, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                           min_content_height=tall, max_content_height=tall)
             box.append(scroller)
-        copy = None
-        if fields and (spec.get('watch') or spec.get('copy')):
-            copy = Gtk.Button(label='Copy', halign=Gtk.Align.START, visible=bool(spec.get('copy')))
-            if palette:
-                copy.add_css_class('tint-' + palette.button_kind('Copy'))
-
-            def copied(button):
-                widget = fields[0]
-                buffer = widget.get_buffer()
-                text = buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False) \
-                    if isinstance(widget, Gtk.TextView) else widget.get_text()
-                button.get_clipboard().set_content(Gdk.ContentProvider.new_for_value(text))
-            copy.connect('clicked', copied)
-            box.append(copy)
         dialog.set_extra_child(box)
         cancel = spec.get('cancel', 'Cancel')
         if cancel is not None:
@@ -389,7 +454,9 @@ def run(spec):
         dialog.add_response('ok', spec.get('ok', 'OK'))
         for number, label in enumerate(spec.get('extra', [])):
             dialog.add_response(f'extra{number}', label)
-        dialog.set_default_response('ok')
+        opened = bool(spec.get('opened') and fields)
+        if not opened:
+            dialog.set_default_response('ok')
         dialog.set_close_response('cancel' if cancel is not None else 'ok')
         labels = [label for label in [cancel, spec.get('ok', 'OK'), *spec.get('extra', [])] if label is not None]
         tinted = tint(dialog, labels)
@@ -435,13 +502,7 @@ def run(spec):
                 app.quit()
                 return
             if response == 'ok' and fields:
-                values = []
-                for widget in fields:
-                    if isinstance(widget, Gtk.TextView):
-                        buffer = widget.get_buffer()
-                        values.append(buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False))
-                    else:
-                        values.append(widget.get_text())
+                values = [field_words(widget) for widget in fields]
                 outcome.update(code=0, printed=spec.get('separator', '|').join(values), always=True)
             elif response == 'ok' and message:
                 outcome.update(code=0)
@@ -454,12 +515,22 @@ def run(spec):
                 outcome.update(code=1, printed=spec['extra'][int(response[5:])])
             app.quit()
 
+        if scroll is not None:
+            room = question_room(dialog, scroll, spec)
+            scroll.set_max_content_height(room)
+            # Before the window is shown: it is placed by the size it has then, and one that grows afterwards may
+            # hang off the bottom of the screen.
+            fit_question(scroll, asked, str(spec['question']), room, int(spec.get('width', 520)) - QUESTION_SIDES)
         dialog.connect('response', lambda _d, response: finish(response))
         if view is not None:
             view.connect('activate', lambda _v, position: (selection.set_selected(position), dialog.response('ok')))
         dialog.present()
-        if spec.get('watch') and fields and copy is not None:
-            watching(dialog, box, fields, composing, spec['watch'], copy)
+        if scroll is not None:
+            fit_again_when_shown(scroll, asked, str(spec['question']), room)
+        if opened:
+            guard_keys(dialog, fields, composing)
+        if spec.get('watch') and fields:
+            watching(dialog, box, fields, composing, spec['watch'])
         if fields or view is not None:
             (fields[0] if fields else view).grab_focus()
         if start_at is not None:   # The row chosen again after a pin changed: in view, and where the arrow keys start.

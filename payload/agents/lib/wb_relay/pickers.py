@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 
@@ -24,6 +25,7 @@ from .lifecycle import create, end, join
 from .models import EFFORTS, choices, parse_spec
 from .panes import move_relay, pair_of, send_control
 from .runtime.banner import CAPABILITY
+from .runtime.box import shared_box_lock
 from .selection import V4, is_v4, new_protocol
 from .system import HOME, Late, SEP, STATE, atomic_json, clean, read_json
 from .views import LABEL_COLOURS, PALETTE, plain_title, relay_label
@@ -150,6 +152,31 @@ def still_open(directory, wanted):
                for q in status.get('questions') or [])
 
 
+def box_about(directory, config, question):
+    """What heads the answer box, as the Workspace's menu writes it: (the top line: when, who, what they did; the lines
+    under it: the relay and its workspace, then the folder it works in, the home written as ~). Both Pango markup."""
+    role = question.get('by') or 'orchestrator'
+    name = ((config.get('roles') or {}).get(role) or {}).get('name') or ''
+    number = config.get('number')
+    pane = config.get('relay_pane') or next(iter((config.get('panes') or {}).values()), None)
+    label = ''
+    if pane:
+        with contextlib.suppress(ValueError, OSError, subprocess.SubprocessError):
+            label = str(system.tmux('display-message', '-p', '-t', pane, '#{@workspace_label}',
+                                    check=False).stdout).strip()
+    lines = [(f'Relay {number}' if number else 'Relay') + (' · ' + label if label else '')]
+    folder, home = str(config.get('folder') or ''), str(system.HOME)
+    if folder:
+        lines.append('~' + folder[len(home):] if folder == home or folder.startswith(home + '/') else folder)
+    who = role.title() + (' · ' + name if name else '')
+    when = clock(question['asked']) + '   ' if question.get('asked') else ''
+    said = 'cannot go on without you' if question.get('blocking') else 'asks you'
+    if not PALETTE:
+        return f'{when}{who} {said}', '\n'.join(lines)
+    heading = PALETTE.pango(when + who) + ' ' + PALETTE.pango(said, base=PALETTE.PROBLEM)
+    return heading, '\n'.join(PALETTE.pango(line, base=PALETTE.SIDE, bold=False) for line in lines)
+
+
 def checked_answer(directory, status):
     """Answer the question a relay shows, for one that watches its questions (decision: the-question-banner): one box
     per question, the question checked again before the answer is queued, and the words shown again, never sent, when
@@ -162,10 +189,12 @@ def checked_answer(directory, status):
     if lock is None:
         dialog('--info', '--title=Relay controls', f'--text=The answer box for Q{number} is already open.')
         return
+    boxes = shared_box_lock()
     try:
         watch = {'status': str(directory / 'status.json'), 'record': str(directory / 'questions.json'),
                  'relay': status.get('relay_id'), 'question': number, 'by': asker, 'asked': asked}
-        answer = (answer_box(f'The {asker} asks', shown['text'], watch) or '').strip()
+        about = box_about(directory, read_json(directory / 'config.json', {}) or {}, shown)
+        answer = (answer_box(f'The {asker} asks', shown['text'], watch, about) or '').strip()
         if not answer:
             return
         if still_open(directory, (number, asker, asked)):
@@ -173,17 +202,18 @@ def checked_answer(directory, status):
         else:
             keep_words(f'Q{number} is no longer open.', answer)
     finally:
-        if hasattr(lock, 'close'):
-            lock.close()
+        for held in (lock, boxes):
+            if hasattr(held, 'close'):
+                held.close()
 
 
 def keep_words(why, answer):
-    """An answer that was not submitted, shown again to be copied: nothing is sent again by itself."""
-    said = f'{why} Your answer was not submitted. Copy it if you want to keep it.'
+    """An answer that was not submitted, shown again to be kept: nothing is sent again by itself."""
+    said = f'{why} Your answer was not submitted. Select it and copy it if you want to keep it.'
     listbox = Path(os.environ.get('WORKSPACE_LISTBOX', Path.home() / '.local/share/workspace/listbox.py'))
     if PALETTE and listbox.is_file():
         shown = run_listbox(listbox, {'title': PALETTE.pango('Not submitted'), 'window_title': 'Not submitted',
-                                      'text': PALETTE.pango(said), 'ok': 'Close', 'cancel': None, 'copy': True,
+                                      'text': PALETTE.pango(said), 'ok': 'Close', 'cancel': None,
                                       'fields': [{'label': PALETTE.pango('Your answer'), 'multiline': True,
                                                   'text': answer}], 'width': 640, 'height': 320})
         if shown is not False:
@@ -192,15 +222,17 @@ def keep_words(why, answer):
         check=False, env=themed(), input=f'{said}\n\n{answer}')
 
 
-def answer_box(title, question, watch=None):
+def answer_box(title, question, watch=None, about=None):
     """The answer to an agent's question, the whole question shown above it and never cut: in the own dialog a part
-    that scrolls; in zenity a short question in the label, a long one first as text that scrolls. Returns the answer,
-    or None when cancelled or when the question could not be shown whole (no answer is collected then)."""
+    that scrolls; in zenity a short question in the label, a long one first as text that scrolls. about: box_about()'s
+    heading and lines. Returns the answer, or None when cancelled or when the question could not be shown whole (no
+    answer is collected then)."""
     listbox = Path(os.environ.get('WORKSPACE_LISTBOX', Path.home() / '.local/share/workspace/listbox.py'))
     if PALETTE and listbox.is_file():
-        shown = run_listbox(listbox, {'title': PALETTE.pango(title), 'window_title': title, 'text': '',
-                                      'question': question, 'ok': 'Send answer', 'width': 640, 'height': 420,
-                                      'fields': [{'label': PALETTE.pango('Your answer'), 'multiline': True}],
+        heading, lines = about or (PALETTE.pango(title), '')
+        shown = run_listbox(listbox, {'title': heading, 'window_title': title, 'text': lines,
+                                      'question': question, 'ok': 'Send answer', 'width': 640,
+                                      'fields': [{'multiline': True, 'height': 92, 'name': 'Your answer'}],
                                       **({'watch': watch} if watch else {})})
         if shown is not False:
             return shown
@@ -211,8 +243,11 @@ def answer_box(title, question, watch=None):
         if read.returncode != 0:
             return None
         text = 'Your answer to the question you just read.'
-    return dialog('--forms', '--title=' + title, '--width=640', '--text=' + markup(text, LABEL_COLOURS['white']),
-                  '--add-multiline-entry=Your answer', '--ok-label=Send answer')
+    words = markup(text, LABEL_COLOURS['white'])
+    if about:                        # zenity shows the same words in the same order
+        words = '\n'.join(part for part in about if part) + '\n' + words
+    return dialog('--forms', '--title=' + title, '--width=640', '--text=' + words,
+                  '--add-multiline-entry=' + (' ' if about else 'Your answer'), '--ok-label=Send answer')
 
 
 def dialog(*args):
@@ -335,7 +370,13 @@ def controls(pane_id, directory):
         question = asked.get('text', '')
         # Under version 4 any member may ask (its status names it); a legacy pair's only asker is the orchestrator.
         asker = (asked.get('by') if is_v4(config) else None) or 'orchestrator'
-        answer = answer_box(f'The {asker} asks', question)   # the whole question, never cut
+        boxes = shared_box_lock()   # no box opens by itself over this one
+        try:
+            answer = answer_box(f'The {asker} asks', question,   # the whole question, never cut
+                                about=box_about(directory, config, asked))
+        finally:
+            if hasattr(boxes, 'close'):
+                boxes.close()
         if answer and answer.strip():
             send_control(directory, 'answer', text=answer.strip(),
                          **({'question': asked['id']} if asked.get('id') is not None else {}))

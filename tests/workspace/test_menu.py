@@ -507,7 +507,8 @@ class RelayFolders(unittest.TestCase):
         # One palette: the time first and blue, who in its role's colour, the words pure white.
         self.assertLess(head.index(menu.TIME_COLOUR), head.index(menu.ROLE_COLOURS['orchestrator']))
         self.assertIn(menu.TEXT_COLOUR, body)
-        self.assertNotIn(menu.SIDE_COLOUR, shown)  # Nothing the human has to read is grey.
+        self.assertNotIn(menu.SIDE_COLOUR, body)   # The question is never grey; the line saying which relay is.
+        self.assertIn('Relay 2', head)
         self.assertIn('The orchestrator asks', next(a for a in seen[0] if a.startswith('--title=')))
         plain = re.sub(r'<[^>]+>', '', body)
         self.assertLessEqual(max(len(line) for line in plain.splitlines()), 88)
@@ -1055,7 +1056,7 @@ class WatchedAnswer(unittest.TestCase):
         return {'dir': str(directory), 'relay': json.loads((directory / 'status.json').read_text())['relay_id'],
                 'question': question['id'], 'by': question['by'], 'asked': question['asked'], **other}
 
-    def run_box(self, directory, typed='Main', click=None, during=None, fail=False, pane=None):
+    def run_box(self, directory, typed='Main', click=None, during=None, fail=False, pane=None, tmux=None):
         """The answer box on a relay folder: typed is what the person types (None: cancels), during what happens while
         it is open. Returns (the dialog specs, agent-pair calls, message boxes)."""
         specs, calls, boxes = [], [], []
@@ -1067,7 +1068,7 @@ class WatchedAnswer(unittest.TestCase):
             @staticmethod
             def own_dialog(spec):
                 specs.append(spec)
-                if 'copy' in spec:
+                if spec.get('cancel', '') is None:       # the box that keeps unsent words
                     return 1, ''
                 if during:
                     during()
@@ -1080,6 +1081,8 @@ class WatchedAnswer(unittest.TestCase):
                 raise ValueError('that relay is gone')
             return ''
         relay = {**menu.relay_facts(pane or directory), 'number': 2}
+        if tmux:
+            Ws.tmux = staticmethod(tmux)
         with mock.patch.object(menu, 'run_tool', tool), mock.patch.object(menu, 'gather', lambda *a, **k: {'relay': relay}), \
                 mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(self.tmp)}):
             if click is None:
@@ -1094,10 +1097,39 @@ class WatchedAnswer(unittest.TestCase):
         self.assertEqual(specs[0]['watch'], {'status': str(directory / 'status.json'),
                                              'record': str(directory / 'questions.json'), 'relay': 'relay-a',
                                              'question': 1, 'by': 'coder', 'asked': 1000.0})
-        self.assertIn('Send submits your answer to the relay', specs[0]['text'])
+        self.assertNotIn('Send submits', specs[0]['text'])
         self.assertNotIn('deliver', specs[0]['text'])
         self.assertEqual(calls[0][calls[0].index('--question') + 1], '1')
         self.assertIn('--expect-open', calls[0])
+
+    def test_the_box_is_headed_by_who_asks_and_says_which_relay_and_folder(self):
+        directory = self.made()
+        config = json.loads((directory / 'config.json').read_text())
+        config.update(folder=str(menu.HOME) + '/projects/site', relay_pane='%9',
+                      roles={'coder': {'name': 'Agent 1'}})
+        (directory / 'config.json').write_text(json.dumps(config))
+        asked = []
+
+        def tmux(*args, **kwargs):
+            asked.append(args)
+            return mock.Mock(stdout='Workspace 3\n')
+        specs, _, _ = self.run_box(directory, tmux=tmux)
+        spec = specs[0]
+        plain = lambda markup: re.sub(r'<[^>]+>', '', markup)
+        self.assertEqual(plain(spec['title']), f"{menu.when_words(1000.0)}   Coder · Agent 1 asks you")
+        self.assertIn(menu.PROBLEM_COLOUR, spec['title'])
+        self.assertEqual(spec['window_title'], 'Relay 2 · The coder asks')
+        self.assertEqual(plain(spec['text']), 'Relay 2 · Workspace 3\n~/projects/site')
+        self.assertIn(menu.SIDE_COLOUR, spec['text'])
+        self.assertEqual(asked[0], ('display-message', '-p', '-t', '%9', '#{@workspace_label}'))
+        # No label over the one field; a screen reader still has a name for it.
+        self.assertEqual(spec['fields'], [{'multiline': True, 'height': 92, 'name': 'Your answer'}])
+        self.assertNotIn('height_of_question', spec)
+        self.assertNotIn('Your answer', spec['title'] + spec['text'])
+        self.assertNotIn('Send submits', json.dumps(spec))
+        # A workspace whose label cannot be read leaves the relay alone on its line.
+        specs, _, _ = self.run_box(directory)
+        self.assertEqual(plain(specs[0]['text']), 'Relay 2\n~/projects/site')
 
     def test_a_relay_without_the_capability_is_not_watched(self):
         directory = self.made()
@@ -1115,8 +1147,8 @@ class WatchedAnswer(unittest.TestCase):
                 specs, calls, _ = self.run_box(directory, during=lambda: self.change(directory, **how))
                 if 'relay_id' not in how:
                     self.assertEqual(calls, [])
-                    self.assertEqual((specs[1]['fields'][0]['text'], specs[1]['copy'], specs[1]['cancel']),
-                                     ('Main', True, None))
+                    self.assertEqual((specs[1]['fields'][0]['text'], 'copy' in specs[1], specs[1]['cancel']),
+                                     ('Main', False, None))
                     self.assertIn('not submitted', specs[1]['text'])
 
     def test_a_send_the_relay_does_not_take_keeps_the_words_and_is_not_retried(self):
@@ -1189,6 +1221,78 @@ class WatchedAnswer(unittest.TestCase):
         held.close()
         specs, calls, _ = self.run_box(directory)
         self.assertEqual(len(calls), 1)
+
+    def opened_box(self, directory, own=(0, 'Main'), runtime=None):
+        """The box a relay opens by itself, through the menu's entry as the relay starts it: (what the process ends
+        with, the dialog specs, agent-pair calls, message boxes, other programs run)."""
+        specs, calls, boxes, ran = [], [], [], []
+
+        class Ws:
+            markup = staticmethod(str)
+            dialog = staticmethod(lambda *args: boxes.append(args))
+            run = staticmethod(lambda args, **kwargs: ran.append(args))
+            themed = staticmethod(dict)
+
+            @staticmethod
+            def own_dialog(spec):
+                specs.append(spec)
+                return own
+
+        relay = {**menu.relay_facts(directory), 'number': 2}
+        identity = json.dumps(self.identity(directory, opened=True))
+        with mock.patch.object(menu, 'run_tool', lambda args, **kwargs: calls.append([str(a) for a in args]) or ''), \
+                mock.patch.object(menu, 'gather', lambda *a, **k: {'relay': relay}), \
+                mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(runtime or self.tmp), menu.CLICKED: identity}):
+            try:
+                menu.do(Ws, '%9', ',0,0', 'relay/answer/1')
+                code = 0
+            except SystemExit as ended:
+                code = ended.code
+        return code, specs, calls, boxes, ran
+
+    def test_a_box_that_opens_by_itself_says_so_and_sends_like_any(self):
+        directory = self.made()
+        code, specs, calls, boxes, ran = self.opened_box(directory)
+        self.assertEqual((code, specs[0]['opened'], boxes, ran), (0, True, [], []))
+        self.assertIn('Opened by itself because the coder asks. Send: click or Ctrl+Enter.', specs[0]['below'])
+        self.assertIn('--expect-open', calls[0])
+        self.assertNotIn('opened', self.run_box(directory)[0][0])   # one he opens is as before
+
+    def test_it_waits_behind_any_box_that_is_open(self):
+        directory = self.made()
+        with mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(self.tmp)}):
+            for opened in (False, True):
+                held = menu.answer_box_locks(opened)
+                code, specs, calls, boxes, _ = self.opened_box(directory)
+                self.assertEqual((code, specs, calls, boxes), (menu.BOX_BUSY, [], [], []), opened)
+                for handle in held:
+                    handle.close()
+            # One he opens is never held back, not even by a box that opened by itself.
+            held = menu.answer_box_locks(True)
+            self.addCleanup(lambda: [handle.close() for handle in held])
+            self.assertEqual(len(self.run_box(directory)[0]), 1)
+
+    def test_without_the_own_dialog_nothing_else_is_opened(self):
+        directory = self.made()
+        code, _, calls, boxes, ran = self.opened_box(directory, own=None)
+        self.assertEqual((code, calls, boxes, ran), (menu.BOX_UNSHOWN, [], [], []))
+        self.assertIn('The answer box did not open by itself', (directory / 'relay.log').read_text())
+
+    def test_a_question_gone_before_it_opened_shows_nothing_at_all(self):
+        directory = self.made()
+        self.change(directory, questions=[], question=None)
+        self.assertEqual(self.opened_box(directory), (0, [], [], [], []))
+
+    def test_an_answer_not_taken_from_such_a_box_never_reaches_zenity(self):
+        directory = self.made()
+        shown = []
+
+        class Ws:
+            run = staticmethod(lambda args, **kwargs: shown.append(args))
+            themed = staticmethod(dict)
+            own_dialog = staticmethod(lambda spec: None)
+        menu.keep_words(Ws, {'number': 2, 'dir': str(directory)}, 1, 'Main', 'Q1 is no longer open.', opened=True)
+        self.assertEqual(shown, [])
 
 
 if __name__ == '__main__':

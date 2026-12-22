@@ -7,6 +7,7 @@ Run: tests/run.py relay-runtime, or this file (a staged home is made for it)."""
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -69,7 +70,8 @@ class Child:
 class Bannered(unittest.TestCase):
     def setUp(self):
         self.senders, self.started_boxes = [], []
-        patch = mock.patch.dict(os.environ, {'AGENT_PAIR_BANNER': 'stand-in', 'XDG_ACTIVATION_TOKEN': 'an-old-one'})
+        patch = mock.patch.dict(os.environ, {'AGENT_PAIR_QUESTION': 'banner', 'AGENT_PAIR_BANNER': 'stand-in',
+                                             'XDG_ACTIVATION_TOKEN': 'an-old-one'})
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -80,7 +82,7 @@ class Bannered(unittest.TestCase):
         before = system.banner_process, system.spawn
         self.addCleanup(lambda: (setattr(system, 'banner_process', before[0]), setattr(system, 'spawn', before[1])))
 
-        def process(command):
+        def process(command, errors=None):
             self.senders.append(StandIn())
             return self.senders[-1]
 
@@ -331,9 +333,11 @@ class Picker(unittest.TestCase):
 
     def answer(self, typed='main', during=None):
         kept, asked, boxes = [], [], []
+        self.about = []
 
-        def box(title, question, watch=None):
+        def box(title, question, watch=None, about=None):
             asked.append(watch)
+            self.about.append(about)
             if during:
                 self.write(during)
             return typed
@@ -348,6 +352,11 @@ class Picker(unittest.TestCase):
         sent, asked, kept, _ = self.answer()
         self.assertEqual(sent, [{'command': 'answer', 'text': 'main', 'question': 3, 'expect': 'open'}])
         self.assertEqual((asked[0]['question'], asked[0]['relay'], kept), (3, 'relay-a', []))
+        heading, lines = self.about[0]
+        plain = lambda markup: re.sub(r'<[^>]+>', '', markup)
+        self.assertIn('asks you', plain(heading))
+        self.assertIn('Coder', plain(heading))
+        self.assertNotIn('Coder', plain(lines))
 
     def test_gone_while_open_nothing_is_queued_and_the_words_are_shown(self):
         sent, _, kept, _ = self.answer(during={**self.STATUS, 'question': None, 'questions': []})

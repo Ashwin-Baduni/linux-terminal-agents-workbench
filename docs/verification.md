@@ -1,5 +1,19 @@
 # Verification record
 
+## The answer box that opens by itself — 2026-12-22, "Official release v4.2.7"
+
+No small Haiku trials: no text an agent reads changed.
+- **Seen live, of v4.2.6's banner** (20:36, on the real desktop with the person's consent, the installed sender showing one test banner; nothing went to an agent and no box was opened): twice the real service was ready and offered buttons, the banner was shown (after 0.1 and 0.2 seconds) and a click came back with an activation token (after 10.9 and 1.7 seconds). Not seen: a withdrawal, and a click opening the box.
+- **When the relay opens a box:** played with stand-ins for the idle reading, the clock and the start of the box, for the pair, the three and the four (`tests/relay/runtime/test_box.py`). The idle reading's own command was run against a stand-in that owns the monitor's name on a private bus.
+- **The box:** on a virtual display: stray keys send and close nothing, a click and Ctrl+Enter send, Escape keeps typed words, and the words stay to be selected once the question has gone (`tests/workspace/test_listbox.py`).
+- **The layout:** photographed on a virtual display, short, long, opened by itself and with its question gone. On a 1080-pixel-high screen the dialog was 342 pixels tall for a one-line question, 505 for ten lines and 810, three quarters, for sixty, where the question scrolls (`TallQuestion`). No window manager runs there, so where a desktop places the box was not looked at.
+- **Seen live, of a box no one asked for** (20:43, on the real desktop with the person's consent): the installed answer box of v4.2.6, opened from a background process with no activation token, was open for 135 seconds and ended with exit 0. The person typed into it and sent: it "worked properly". So a self-opened box came up where he could see and use it; one observation, and he did not say whether stray keys landed in it.
+- **A real desktop, for this release:** no relay has opened a box there, and the new layout has not been looked at there.
+
+**The gate.** `tests/run.py --changed=<v4.2.6> --wide`, in lanes and 4 shards, no display, through `agent-budget run`, beside another session's jobs: **failed**. 94 of 97 scripts passed, 1 was skipped (the budget tool's exact numbers, as another job was running) and 2 failed; 2,438 tests passed, 2 failed, 13 failed as expected, 5 were skipped, in 20 min 35 s. The two were run again after their fixes and passed, 114 tests; no second whole gate was run.
+- `relay/legacy_split/test_legacy_fixes.py`: the older relays' controls dialog now asks tmux for the workspace's name for the box's second line; the test refuses every way to the machine and had no answer for that one question. It caught the call before it went anywhere. The test now answers it and checks that nothing else is asked.
+- `views/test_views.py`: the deck was built before the last edits of the dialog. Built again.
+
 ## The question banner and the watched box — 2026-12-22, "Official release v4.2.6"
 
 Three kinds of evidence, kept apart. No small Haiku trials: no text an agent reads changed.

@@ -133,8 +133,8 @@ def line(effect):
 
 
 def show(relay, effects, banner=False):
-    """Each effect's strip line, the human's notes and notifications. banner: the relay shows an open question as a
-    banner of its own (runtime/banner.py), so a question sends no notice here."""
+    """Each effect's strip line, the human's notes and notifications. banner: an open question reaches him as the
+    answer box or a banner (runtime/banner.py), so a question sends no notice here."""
     for effect in effects:
         if effect['what'] == 'note':
             relay.note(effect.get('role') or 'relay', [effect.get('detail') or ''])

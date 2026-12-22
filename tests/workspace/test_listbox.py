@@ -15,6 +15,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import support  # noqa: E402
@@ -454,12 +455,7 @@ class WholeQuestion(unittest.TestCase):
         cls.env = themed_env()
 
     def spec_from_menu(self, question):
-        menu, _ = staged_modules()
-        found = []
-        ws = type('Ws', (), {'own_dialog': staticmethod(lambda spec: (found.append(spec), (1, ''))[1]),
-                             'markup': staticmethod(lambda text: text)})()
-        menu.form(ws, 'Relay 1 · The auditor asks', 'Auditor asks you', ['Your answer'], 'Send answer', question=question)
-        return found[0]
+        return menu_spec(question)
 
     def spec_from_pickers(self, question):
         _, pickers = staged_modules()
@@ -540,6 +536,64 @@ class WholeQuestion(unittest.TestCase):
         self.assertEqual((proc.returncode, out.strip()), (0, 'yes, keep them'))
 
 
+def menu_spec(question):
+    """The spec the menu builds for an open question of a relay, through its own path from the relay's folder."""
+    menu, _ = staged_modules()
+    found = []
+    ws = type('Ws', (), {'own_dialog': staticmethod(lambda spec: (found.append(spec), (1, ''))[1]),
+                         'markup': staticmethod(lambda text: text),
+                         'dialog': staticmethod(lambda *args: None)})()
+    folder = Path(tempfile.mkdtemp(prefix='spec-'))
+    try:
+        (folder / 'config.json').write_text(json.dumps({'id': 'relay-a', 'number': 1, 'shape': 'four',
+                                                        'folder': str(menu.HOME / 'projects/site'),
+                                                        'roles': {'auditor': {'name': 'Agent 3'}}}))
+        asked = {'id': 1, 'by': 'auditor', 'text': question, 'blocking': False, 'asked': 1000.0}
+        (folder / 'status.json').write_text(json.dumps({'mode': 'running', 'protocol': 4, 'relay_id': 'relay-a',
+                                                        'capabilities': ['watched-questions'], 'question': asked,
+                                                        'questions': [asked]}))
+        relay = {**menu.relay_facts(folder), 'number': 1}
+        with mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(folder)}):
+            menu.relay_action(ws, {'relay': relay}, 'answer/1')
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    return {key: value for key, value in found[0].items() if key != 'watch'}   # nothing rewrites that status
+
+
+@unittest.skipUnless(shutil.which('Xvfb') and shutil.which('xdotool'), 'needs Xvfb and xdotool')
+class TallQuestion(WholeQuestion):
+    """The dialog grows with the question, up to three quarters of the screen; only beyond that does it scroll."""
+    SIZE = (1920, 1080)
+
+    @classmethod
+    def setUpClass(cls):
+        global DISPLAY
+        DISPLAY = cls.enterClassContext(support.virtual_display(f'{cls.SIZE[0]}x{cls.SIZE[1]}x24')).name
+        cls.env = themed_env()
+
+    def test_one_ten_and_sixty_lines(self):
+        heights = {}
+        for count in (1, 10, 60):
+            question = '\n'.join(f'Line {n}: should the archived rows be counted with the others?'
+                                 for n in range(1, count + 1))
+            report, geometry = self.shown(self.spec_from_menu(question), scroll=count == 60)
+            heights[count] = int(geometry['HEIGHT'])
+            self.assertEqual(report['scrolls'], count == 60, (count, report['height'], heights))
+            self.assertTrue(report['last_line_in_view'], count)
+            self.assertTrue(report['focus_on_answer'], count)
+            self.assertTrue(report['field_named'], count)               # no label shown, and still named
+        print(f'\ndialog heights on a {self.SIZE[1]} high screen: {heights}', flush=True)
+        self.assertLess(heights[1], 400, heights)                       # no fixed height under a short question
+        self.assertGreater(heights[10], heights[1] + 120, heights)      # it grew with the lines
+        self.assertLessEqual(heights[60], self.SIZE[1] * 3 // 4, heights)
+        self.assertGreater(heights[60], self.SIZE[1] * 3 // 4 - 80, heights)
+
+
+# Only its own test on the tall screen: the rest ran already on the small one.
+for _name in [name for name in dir(WholeQuestion) if name.startswith('test_')]:
+    setattr(TallQuestion, _name, None)
+
+
 def status_of(folder, **changes):
     """A relay's status with Q1 open, written afresh."""
     found = {'relay_id': 'relay-a', 'mode': 'running', 'life': 'running',
@@ -618,9 +672,10 @@ class WatchedBox(unittest.TestCase):
         self.xenv = dict(os.environ, DISPLAY=self.display)
         self.seen, self.buffer = [], b''
 
-    def box(self, program=None):
+    def box(self, program=None, **more):
         spec = {'title': 'The coder asks', 'text': '', 'question': 'Which branch?', 'ok': 'Send answer', 'width': 640,
-                'height': 420, 'fields': [{'label': 'Your answer', 'multiline': True}], 'watch': watch_of(self.folder)}
+                'height': 420, 'fields': [{'multiline': True, 'name': 'Your answer'}], 'watch': watch_of(self.folder),
+                **more}
         self.proc = subprocess.Popen([sys.executable, *(program or [str(LISTBOX)])], stdin=subprocess.PIPE,
                                      env=dict(self.env, LISTBOX_REPORT='1'), stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE)
@@ -672,6 +727,52 @@ class WatchedBox(unittest.TestCase):
             self.fail(f'the box did not close: {self.seen}')
         return code, self.proc.stdout.read().decode().strip()
 
+    def centre_of_send(self):
+        """Where the main button is drawn: the right half, along the bottom of a window that is as tall as its
+        question and field need."""
+        found = subprocess.run(['xdotool', 'search', '--sync', '--name', 'Workspace', 'getwindowgeometry', '--shell'],
+                               env=self.xenv, capture_output=True, text=True, timeout=10).stdout
+        geometry = dict(line.split('=') for line in found.split() if '=' in line)
+        return (int(geometry['X']) + int(geometry['WIDTH']) * 3 // 4,
+                int(geometry['Y']) + int(geometry['HEIGHT']) - 47)
+
+    def test_a_box_that_opened_by_itself_takes_no_stray_key(self):
+        self.box(opened=True)
+        self.report('open')
+        self.keys('Return', 'space', 'Tab', 'space', 'Return', 'shift+Tab', 'Return')
+        self.assertIsNone(self.proc.poll(), self.seen)          # nothing sent, nothing closed
+        self.keys('Escape')                                     # typed now (the spaces and new lines): it stays
+        self.assertIsNone(self.proc.poll())
+        self.keys('ctrl+a', 'BackSpace')                        # the helper types before it presses keys
+        self.keys(typed='main')
+        self.keys('Escape')
+        self.assertIsNone(self.proc.poll())
+        self.keys('ctrl+Return')
+        self.assertEqual(self.ended(), (0, 'main'))
+
+    def test_an_untouched_box_that_opened_by_itself_closes_on_escape(self):
+        self.box(opened=True)
+        self.report('open')
+        self.keys('Escape')
+        self.assertEqual(self.ended(), (1, ''))
+
+    def test_a_click_sends_from_a_box_that_opened_by_itself(self):
+        self.box(opened=True)
+        self.report('open')
+        self.keys(typed='main')
+        x, y = self.centre_of_send()
+        subprocess.run(['xdotool', 'mousemove', str(x), str(y), 'click', '1'], env=self.xenv, check=False)
+        self.assertEqual(self.ended(), (0, 'main'))
+
+    def test_control_enter_sends_nothing_while_send_is_off(self):
+        os.utime(self.folder / 'status.json', (time.time() - 60,) * 2)
+        self.fresh = False
+        self.box(opened=True)
+        self.report('checking')
+        self.keys('ctrl+Return', typed='main')
+        self.keys('ctrl+Return')
+        self.assertIsNone(self.proc.poll())
+
     def test_an_untouched_box_closes_as_cancel_when_the_question_goes(self):
         self.box()
         self.report('open')
@@ -679,15 +780,15 @@ class WatchedBox(unittest.TestCase):
         self.assertTrue(self.report('gone')['closing'])
         self.assertEqual(self.ended(), (1, ''))
 
-    def test_typed_words_stay_with_send_off_and_copy_then_close(self):
+    def test_typed_words_stay_to_be_selected_with_send_off_then_close(self):
         self.box()
         self.report('open')
         self.keys(typed='keep the main one')
         status_of(self.folder, mode='stopped')
         gone = self.report('gone')
-        self.assertEqual((gone['closing'], gone['ok'], gone['cancel'], gone['copy']), (False, False, 'Close', True))
+        self.assertEqual((gone['closing'], gone['ok'], gone['cancel'], gone['editable']), (False, False, 'Close', False))
         self.assertEqual(gone['note'], 'The relay has stopped. Your words were not sent.')
-        self.keys('ctrl+Return', 'Tab', 'space')   # Tab to Copy and press it
+        self.keys('ctrl+a', 'ctrl+c', typed='x')       # no longer edited; still selected and copied
         self.assertIsNone(self.proc.poll())
         if shutil.which('xclip'):
             copied = subprocess.run(['xclip', '-selection', 'clipboard', '-o'], env=self.xenv, capture_output=True,
@@ -701,7 +802,7 @@ class WatchedBox(unittest.TestCase):
         self.fresh = False
         self.box()
         checking = self.report('checking')
-        self.assertEqual((checking['ok'], checking['note']), (False, 'Checking whether the question is still open…'))
+        self.assertEqual((checking['ok'], checking['note']), (False, 'Checking whether the question is still open'))
         self.fresh = True
         self.assertTrue(self.report('open')['ok'])
         self.keys(typed='main')
@@ -720,12 +821,12 @@ spec.loader.exec_module(listbox)
 watching = listbox.watching
 
 
-def composing_first(dialog, box, fields, composing, watch, copy):
+def composing_first(dialog, box, fields, composing, watch):
     fields[0].emit('preedit-changed', 'ni')   # an input method has begun a word; the field still reads empty
     status = json.load(open(watch['status']))
     status['questions'] = []
     json.dump(status, open(watch['status'], 'w'))
-    watching(dialog, box, fields, composing, watch, copy)
+    watching(dialog, box, fields, composing, watch)
 
 
 listbox.watching = composing_first
@@ -733,7 +834,7 @@ listbox.main()
 """)
         self.box([str(driver)])
         gone = self.report('gone')
-        self.assertEqual((gone['closing'], gone['ok'], gone['copy']), (False, False, True))
+        self.assertEqual((gone['closing'], gone['ok'], gone['editable']), (False, False, True))   # the word ends first
         self.assertIsNone(self.proc.poll())
 
 

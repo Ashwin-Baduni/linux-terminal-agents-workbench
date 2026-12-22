@@ -256,7 +256,7 @@ codex_models def 7046dc38ddcd4cff
 codex_server def a13735cb7704f375
 colour def 2ff7e5136a907211
 control_line def 3dfa798a74097689
-controls def 99ea3018179d14f2
+controls def cad1b658e1f16b37
 conversation def 1c71a3a088458572
 create def a3d609f8ab4e2f7d
 describe def ffa9c6e8f401381a

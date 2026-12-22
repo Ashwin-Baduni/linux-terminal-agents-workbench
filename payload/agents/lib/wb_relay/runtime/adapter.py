@@ -17,7 +17,7 @@ from ..protocol import controls as reference, notes as protocol_notes, topology
 from ..protocol.policy import Relay as Protocol
 from ..protocol.types import Effect, ProtocolError
 from ..system import HOME, Late, conversation
-from . import banner, protocol_api as api, strip
+from . import banner, box, protocol_api as api, strip
 from .banner import Banners
 from .delivery import Deliveries
 from .inbox import Inbox
@@ -77,7 +77,9 @@ class Route4(Inbox, Deliveries, Timers, Status, Record, Banners, RelayView):
         self.next_tick, self.watched = 0.0, 0.0
         self.busy_seen, self.esc, self.idle_since, self.frozen, self.up = {}, {}, {}, {}, set()
         self.busy_since, self.busy_said = {}, set()   # a brief waiting behind a busy pane (Deliveries.brief_waits)
-        self.banner, self.clicked = banner.Sender(), []   # the question banner and the boxes its clicks opened
+        # How a question reaches him (banner.py, box.py); clicked: the boxes a banner's clicks opened.
+        self.banner, self.clicked = banner.Sender(self.dir / 'relay.log'), []
+        self.opener = box.Opener()
         self.unsupported = {}   # role: the waiting mail the guard cannot check on its client (Deliveries.box_ready)
 
     # --- the journal -------------------------------------------------------------------------------------------------
@@ -123,7 +125,7 @@ class Route4(Inbox, Deliveries, Timers, Status, Record, Banners, RelayView):
         except BaseException:
             self.reload()
             raise
-        strip.show(self.relay, outcome, banner=self.banner.covers)
+        strip.show(self.relay, outcome, banner=self.question_covered())
         self.sync()
         self.publish_questions()
         return outcome, True

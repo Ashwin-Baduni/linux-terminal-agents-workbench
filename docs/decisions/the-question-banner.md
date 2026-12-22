@@ -1,10 +1,10 @@
 # A question shows a banner, and its answer box watches the question
 
-- Status: accepted
+- Status: accepted; since v4.2.7 the answer box opens by itself and the banner is a choice (see the update)
 - Date: 2026-12-22
 - Follows: [rules-revision-4](rules-revision-4.md), [explicit-answers-v4](explicit-answers-v4.md), [relays-keep-their-release](relays-keep-their-release.md)
-- Applies to: `payload/agents/lib/wb_relay/banner_helper.py`, `payload/agents/lib/wb_relay/runtime/banner.py`, `runtime/status.py`, `runtime/strip.py`, `pickers.py`, `payload/workspace/menu.py`, `payload/workspace/listbox.py`
-- Enforced by: `tests/relay/runtime/test_banner_helper.py`, `tests/relay/runtime/test_banner.py`, `tests/workspace/test_menu.py`, `tests/workspace/test_listbox.py`, review
+- Applies to: `payload/agents/lib/wb_relay/banner_helper.py`, `payload/agents/lib/wb_relay/runtime/banner.py`, `runtime/box.py`, `runtime/status.py`, `runtime/strip.py`, `pickers.py`, `payload/workspace/menu.py`, `payload/workspace/listbox.py`
+- Enforced by: `tests/relay/runtime/test_banner_helper.py`, `tests/relay/runtime/test_banner.py`, `tests/relay/runtime/test_box.py`, `tests/workspace/test_menu.py`, `tests/workspace/test_listbox.py`, review
 
 ## Decision
 
@@ -38,3 +38,23 @@ What the desktop does with the banner is taken from the notification specificati
 ## To turn it
 
 `CRITICAL` in `banner_helper.py` is the urgency. `AGENT_PAIR_BANNER=none` in the relay's environment gives the ten-second notice again.
+
+## Update 2026-12-22 (v4.2.7): the answer box opens by itself
+
+The person chose this after seeing a real banner: he wants the answer box itself to come up, because desktop notifications are often off on his desktop and then never show. It overturns the first rejection above, for relays started from v4.2.7.
+
+- **Three ways a question reaches him,** read once when the relay's process starts: **box** (the default), **banner** (v4.2.6's, above) and **none** (the ten-second notice). `AGENT_PAIR_QUESTION` names one; unset, `AGENT_PAIR_BANNER=none` means none, which the tests and the trials set.
+- **The relay opens it,** through the start a click on a banner takes, once per question for the life of the relay's process; after a reopen a still-open one may open once more. Which question, and what a pause holds back, are as for the banner.
+- **At a pause in his input:** after 2 seconds without keyboard or pointer input, after 60 seconds at the latest, and after 5 seconds where the desktop gives no reading (GNOME's idle monitor is asked, by the bus address, without waiting).
+- **One self-opened box per desktop.** Every answer box holds one shared lock; a self-opened one holds a second, alone, and starts only if no box holds the first. A box he opens is never held back.
+- **A stray key does nothing:** no default button and no button takes the keyboard; Send is a click or Ctrl+Enter, which does nothing while Send is off or a word is being composed; Escape closes only an untouched box. The box says that it opened by itself.
+- **Nothing else is opened.** Without a screen the environment names, or without the Workspace's own dialog, the relay starts nothing further, says so once on the strip and gives the ten-second notice. It never opens zenity on its own.
+- **The box's layout,** his change after seeing a sample of it: the heading is the asked time, the asker and what they did; under it the relay and its workspace, then its folder with the home as `~`, to tell boxes apart; then the question and the answer field, four lines tall. No label over the field, which keeps its name for screen readers, and no sentence about what Send does (that is in `docs/workspace.md`, and the box still says it when a send could not be confirmed). The dialog is as tall as the question needs up to three quarters of the screen, sized before it is shown, so it is placed by the size it keeps.
+- **No Copy button,** in any answer box: when the question has gone, the words stay in the field, to be selected and no longer edited.
+- **The relay's log keeps the banner sender's error output.**
+
+**Accepted costs of the choice.** A new window may take the keyboard when it appears; the program cannot refuse that, so the pause and the rules above make a lost keystroke unlikely and a wrong Send very unlikely, not impossible. The box shows the question's words, also on a shared screen or over a full-screen window, which the banner did not. The idle reading counts keys and pointer only, so speaking without touching anything reads as a pause.
+
+**Seen live once, before the release:** an answer box opened from a background process, with no activation token, came up where he could see and use it. **Not seen live:** a relay opening one, what happens to keys typed as it appears, and the reading of the real idle monitor by a relay.
+
+**To turn it:** `AGENT_PAIR_QUESTION=banner` or `none` in the relay's environment.

@@ -4,9 +4,9 @@
  "html": "docs/views/index.html",
  "seconds": {
   "texts": 0.6,
-  "tmux": 15.9,
-  "dialogs": 45.0,
-  "total": 63.2
+  "tmux": 16.0,
+  "dialogs": 43.5,
+  "total": 61.8
  },
  "slides": [
   {
@@ -1312,7 +1312,7 @@
    "payload/workspace/tmux/agent-terminal.conf": "d9768cb27db68326",
    "payload/workspace/tmux/workspace-tabs.sh": "33c953006679641e",
    "payload/workspace/tmux/workspace.conf": "d5a51c291ed31aef",
-   "payload/workspace/menu.py": "d42dd03eaf758d58",
+   "payload/workspace/menu.py": "9d6863b14e4fb42d",
    "payload/workspace/workspace.py": "a8a21579a76965c7",
    "payload/workspace/lib/wb_workspace/__init__.py": "7bb9d8b06089161d",
    "payload/workspace/lib/wb_workspace/actions.py": "0a63a8a7908a961d",
@@ -1338,7 +1338,7 @@
    "payload/workspace/bin/workspace-control": "bb3c14f3878a79bd"
   },
   "dialogs": {
-   "payload/workspace/listbox.py": "10c7f726a6634d67",
+   "payload/workspace/listbox.py": "8526f427cab26261",
    "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "11e959ce53da9e83",
    "tests/support.py": "b2fbd77c87833264"
   },
@@ -1346,19 +1346,19 @@
    "payload/agents/bin/agent-pair": "c14f12a6049139a0",
    "payload/agents/lib/wb_relay/__init__.py": "9b0ef4cf72a3d2d8",
    "payload/agents/lib/wb_relay/__main__.py": "5adaf8586353afae",
-   "payload/agents/lib/wb_relay/banner_helper.py": "d50850f6ea717a70",
+   "payload/agents/lib/wb_relay/banner_helper.py": "2804b8b61778d26a",
    "payload/agents/lib/wb_relay/cli.py": "d290227aea393c14",
    "payload/agents/lib/wb_relay/dispatch.py": "328edc3f4a62efab",
    "payload/agents/lib/wb_relay/guard.py": "5e1b141b1dbefc33",
    "payload/agents/lib/wb_relay/lifecycle.py": "e32655afee506030",
    "payload/agents/lib/wb_relay/models.py": "f6e0f9760d3c7e85",
    "payload/agents/lib/wb_relay/panes.py": "4481c05853d443c8",
-   "payload/agents/lib/wb_relay/pickers.py": "9f37a6fad557d09c",
-   "payload/agents/lib/wb_relay/release.py": "c34a7b258168469e",
+   "payload/agents/lib/wb_relay/pickers.py": "0253c05311c7465d",
+   "payload/agents/lib/wb_relay/release.py": "5f0b76d713d69e87",
    "payload/agents/lib/wb_relay/selection.py": "0eed87ac03f9fc1d",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
    "payload/agents/lib/wb_relay/shutdown.py": "7b58161c1b3952d4",
-   "payload/agents/lib/wb_relay/system.py": "d189fa9123aa2bf1",
+   "payload/agents/lib/wb_relay/system.py": "6244c4a669383ee5",
    "payload/agents/lib/wb_relay/views.py": "edf7e0824345b9b1",
    "payload/agents/lib/wb_relay/legacy/__init__.py": "6ea15ce28954221d",
    "payload/agents/lib/wb_relay/legacy/four2_policy.py": "48246d2431bb9af3",
@@ -1396,15 +1396,16 @@
    "payload/agents/lib/wb_relay/protocol/types.py": "2bcab65e9279f2a4",
    "payload/agents/lib/wb_relay/protocol/unattended.py": "eca66f0a93634e35",
    "payload/agents/lib/wb_relay/runtime/__init__.py": "f8e84f7b90bb1e67",
-   "payload/agents/lib/wb_relay/runtime/adapter.py": "1517da9fc16b7769",
-   "payload/agents/lib/wb_relay/runtime/banner.py": "da1909adb74923ba",
+   "payload/agents/lib/wb_relay/runtime/adapter.py": "e39bf53b85f61e95",
+   "payload/agents/lib/wb_relay/runtime/banner.py": "0ced2b675c48382c",
+   "payload/agents/lib/wb_relay/runtime/box.py": "0613d6a94785fa70",
    "payload/agents/lib/wb_relay/runtime/delivery.py": "91333e1f3c4ae330",
    "payload/agents/lib/wb_relay/runtime/inbox.py": "bccac771ecd2d41e",
    "payload/agents/lib/wb_relay/runtime/journal.py": "c9a693bb86a15da6",
    "payload/agents/lib/wb_relay/runtime/protocol_api.py": "d55aed233903ab89",
    "payload/agents/lib/wb_relay/runtime/record.py": "6a23e1e295a7320f",
    "payload/agents/lib/wb_relay/runtime/status.py": "d1e983a4122d1f66",
-   "payload/agents/lib/wb_relay/runtime/strip.py": "a8733c12e8ef05e6",
+   "payload/agents/lib/wb_relay/runtime/strip.py": "a3650a90489c90cf",
    "payload/agents/lib/wb_relay/runtime/timers.py": "c0346781a39a3dd2",
    "payload/agents/lib/wb_relay/runtime/turns.py": "cf1eef09682e8b3a",
    "payload/agents/v3/controls.py": "67b40797e9bf5d4a",
@@ -4938,8 +4939,8 @@
   "palette": "b56a4e8de3b4c4cf",
   "explorer": {
    "steps": "25a24235d249c6b4",
-   "dialogs": "479322b3af0d1589",
-   "targets": "46321bd3b0f9d91f",
+   "dialogs": "b9145f6057ec3609",
+   "targets": "78b2ef4dd5fc786d",
    "contexts": "57ed1c50e7f2c7ed",
    "guides": "383c8f60ede142cc",
    "look": {
@@ -5350,6 +5351,6 @@
    ]
   }
  },
- "bytes": 962210,
- "html_sha256": "bb75ca2c4c92e993cf3055e443338ecb1106e051f1638fbbcafb16ead3c6f7b4"
+ "bytes": 961990,
+ "html_sha256": "864e04f90f74eec6e3ac0ba74b833859444610dee96723fe7c7b8c3680484f7b"
 }

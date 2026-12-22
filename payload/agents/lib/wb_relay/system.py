@@ -135,10 +135,27 @@ def clean(text):
     return re.sub(r'[\x00-\x08\x0b-\x1f\x7f]', '', str(text))
 
 
-def banner_process(command):
+def banner_process(command, errors=None):
     """The banner sender (runtime/banner.py), in a session of its own: closing the relay's window ends the relay, and
-    the end of the sender's input then makes it withdraw its banner before it ends."""
-    return subprocess.Popen([str(arg) for arg in command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    the end of the sender's input then makes it withdraw its banner before it ends. errors: the file its error output
+    is added to (the relay's log), so that a sender that dies leaves its reason."""
+    stream = None
+    if errors is not None:
+        try:
+            stream = open(errors, 'ab')
+        except OSError:
+            pass
+    try:
+        return subprocess.Popen([str(arg) for arg in command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=stream or subprocess.DEVNULL, start_new_session=True)
+    finally:
+        if stream:
+            stream.close()
+
+
+def idle_process(command):
+    """One reading of the desktop's idle time (runtime/box.py): its output is read when it has ended."""
+    return subprocess.Popen([str(arg) for arg in command], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, start_new_session=True)
 
 

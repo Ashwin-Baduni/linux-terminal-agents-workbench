@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -406,7 +407,14 @@ class AnswerTheQuestionShown(Journal):
         replies = iter(['answer', 'The archive.'])
         self.pair.dialog = lambda *args: next(replies)
         self.pair.run_listbox = lambda *args: False     # the zenity path, whose replies are scripted above
+        asked = []
+
+        def label(*args, **kwargs):     # the one thing the box asks tmux: which workspace the relay is in
+            asked.append(args)
+            return types.SimpleNamespace(stdout='Workspace 3\n')
+        self.pair.tmux = label
         self.pair.controls('%1', directory)
+        self.assertEqual([args[-1] for args in asked], ['#{@workspace_label}'])
         self.assertEqual(self.control_files(directory), [{'command': 'answer', 'text': 'The archive.', 'question': 7}])
 
     # Review round 2, finding 6: through the command line into a running relay (the conformance suite's runtime).

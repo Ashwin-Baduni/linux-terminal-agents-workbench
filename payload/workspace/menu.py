@@ -536,20 +536,29 @@ def tmux_label(text):
 LABEL_CHARS, LABEL_LINES = 1500, 24
 
 
-def form(ws, title, text, fields, ok, width=640, height=420, question=None, watch=None):
+def form(ws, title, text, fields, ok, width=640, height=420, question=None, watch=None, opened=False, heading=None,
+         below=None):
     """A form (a task, an answer) in the Workspace's own dialog, its heading in colour; zenity --forms if that cannot
     run. question: plain text shown whole above the fields (an agent's question), never cut. watch: the question the
-    own dialog watches while it is open (listbox.py); zenity cannot. Returns the typed text,
+    own dialog watches while it is open (listbox.py); zenity cannot. opened: the box opens by itself, so it is the own
+    dialog's or none (NotShown). Returns the typed text,
     or None when cancelled, or when the question could not be shown whole: no answer is collected to a question that
     was not read."""
     own = getattr(ws, 'own_dialog', None)
     if own and PALETTE:
-        found = own({'title': PALETTE.pango(title), 'window_title': title, 'text': text,
-                     'fields': [{'label': PALETTE.pango(label), 'multiline': True} for label in fields],
+        # A question's form (heading given) has no label over its one field, which starts at about four lines.
+        shape = [{'multiline': True, 'height': 92, 'name': label} if heading else
+                 {'label': PALETTE.pango(label), 'multiline': True} for label in fields]
+        found = own({'title': heading or PALETTE.pango(title), 'window_title': title, 'text': text, 'fields': shape,
                      'ok': ok, 'width': width, 'height': height, **({'question': question} if question else {}),
-                     **({'watch': watch} if watch else {})})
+                     **({'below': below} if below else {}), **({'watch': watch} if watch else {}),
+                     **({'opened': True} if opened else {})})
         if found is not None:
             return found[1] if found[0] == 0 else None
+    if opened:
+        raise NotShown
+    if heading:                 # zenity shows the same words in the same order
+        text = heading + '\n' + text
     if question:
         shown = wrapped(question)
         if len(question) <= LABEL_CHARS and shown.count('\n') < LABEL_LINES:
@@ -562,7 +571,7 @@ def form(ws, title, text, fields, ok, width=640, height=420, question=None, watc
                 return None
             text += '\n\n' + words(ws, 'Your answer to the question you just read.')
     args = ['zenity', '--forms', '--title=' + title, f'--width={width}', '--text=' + text]
-    args += ['--add-multiline-entry=' + label for label in fields] + ['--ok-label=' + ok]
+    args += ['--add-multiline-entry=' + (' ' if heading else label) for label in fields] + ['--ok-label=' + ok]
     result = ws.run(args, check=False, env=ws.themed())
     return result.stdout.rstrip('\n') if result.returncode == 0 else None
 
@@ -1242,7 +1251,10 @@ def click_identity():
     raw = os.environ.pop(CLICKED, '')
     try:
         found = json.loads(raw) if raw else None
-        return {key: found[key] for key in ('dir', 'relay', 'question', 'by', 'asked')} if found else None
+        if not found:
+            return None
+        return {**{key: found[key] for key in ('dir', 'relay', 'question', 'by', 'asked')},
+                **({'opened': True} if found.get('opened') else {})}
     except (ValueError, KeyError, TypeError):
         return {}   # a click whose identity cannot be read matches nothing
 
@@ -1269,13 +1281,52 @@ def stale(expected, relay):
     return ''
 
 
+# What a box the relay opened by itself ends with when it was not shown (wb_relay/runtime/box.py reads them).
+BOX_BUSY, BOX_UNSHOWN = 4, 3
+
+
+class NotShown(Exception):
+    """The Workspace's own dialog cannot show a box that opens by itself; zenity is never opened by a relay."""
+
+
 def note_stale(expected, why):
     """A stale click opens nothing, not even a message; the relay's log says why."""
     folder = Path(str((expected or {}).get('dir') or ''))
     if not (expected and (folder / 'relay.log').is_file()):
         return
     with contextlib.suppress(OSError), open(folder / 'relay.log', 'a') as log:
-        log.write(f"{time.strftime('%H:%M:%S')}  A click on a banner opened nothing: {why}.\n")
+        what = 'The answer box did not open by itself' if expected.get('opened') else 'A click on a banner opened nothing'
+        log.write(f"{time.strftime('%H:%M:%S')}  {what}: {why}.\n")
+
+
+def answer_box_locks(opened):
+    """The desktop's two lock files of answer boxes, the same as wb_relay/runtime/box.py's. Every box holds the first,
+    shared. A box that opens by itself also holds the second, alone, and starts only if no box holds the first. Returns
+    the handles to close, or None: a box that would open by itself must wait."""
+    folder = Path(os.environ.get('XDG_RUNTIME_DIR') or tempfile.gettempdir()) / f'agent-relay-{os.getuid()}'
+    held = []
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        boxes = open(folder / 'answer-box.lock', 'a')
+        held.append(boxes)
+        if not opened:
+            fcntl.flock(boxes, fcntl.LOCK_SH)
+            return held
+        opening = open(folder / 'answer-opening.lock', 'a')
+        held.append(opening)
+    except OSError:
+        for handle in held:
+            handle.close()
+        return []       # no lock file can be made here: the box opens without one
+    try:
+        fcntl.flock(opening, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(boxes, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        for handle in held:
+            handle.close()
+        return None
+    fcntl.flock(boxes, fcntl.LOCK_SH)
+    return held
 
 
 def answer_lock(relay_id, number):
@@ -1298,16 +1349,21 @@ def answer_lock(relay_id, number):
 
 
 def answer_click(ws, pane_id, expected, number):
-    """Answer on a banner: the box for exactly that question of exactly that relay, or nothing at all."""
+    """Answer on a banner, or the box a relay opens by itself: the box for exactly that question of exactly that relay,
+    or nothing at all. Returns what a self-opened box ends with: 0, BOX_BUSY or BOX_UNSHOWN."""
     try:
         relay = gather(ws, pane_id, models=False).get('relay')
         why = stale(expected, relay)
         if why:
             note_stale(expected, why)
-            return
-        answer_question(ws, relay, ['answer', str(expected['question'])], expected)
+            return 0
+        return answer_question(ws, relay, ['answer', str(expected['question'])], expected) or 0
+    except NotShown:
+        note_stale(expected, 'the Workspace could not show its box')
+        return BOX_UNSHOWN
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         note_stale(expected, str(exc) or f'question {number} could not be shown')
+        return BOX_UNSHOWN
 
 
 def answer_question(ws, relay, parts, expected=None):
@@ -1316,17 +1372,21 @@ def answer_question(ws, relay, parts, expected=None):
     directory, legacy = relay['dir'], relay.get('legacy')
     asked = question_id(relay['status'])
     number = parts[1] if len(parts) > 1 else None if asked is None else str(asked)
+    opened = bool(expected and expected.get('opened'))
+    boxes = answer_box_locks(opened)
+    if boxes is None:
+        return BOX_BUSY      # another answer box is in front of him: the relay tries again later
     lock = None
-    if number is not None:
-        key = relay['status'].get('relay_id') or (relay.get('config') or {}).get('id') or Path(directory).name
-        lock = answer_lock(key, number)
-        if lock is None:
-            if expected is not None:
-                note_stale(expected, f'the answer box for Q{number} is already open')
-            else:
-                ws.dialog('info', relay_label(relay), f'The answer box for Q{number} is already open.')
-            return
     try:
+        if number is not None:
+            key = relay['status'].get('relay_id') or (relay.get('config') or {}).get('id') or Path(directory).name
+            lock = answer_lock(key, number)
+            if lock is None:
+                if expected is not None:
+                    note_stale(expected, f'the answer box for Q{number} is already open')
+                else:
+                    ws.dialog('info', relay_label(relay), f'The answer box for Q{number} is already open.')
+                return
         if watched(relay):   # read again under the lock: another box may just have answered it
             relay = {**relay, **relay_facts(directory), 'number': relay.get('number')}
             if expected is not None and stale(expected, relay):
@@ -1334,8 +1394,27 @@ def answer_question(ws, relay, parts, expected=None):
                 return
         answer_shown(ws, relay, parts, expected, legacy)
     finally:
-        if hasattr(lock, 'close'):
-            lock.close()
+        for held in (lock, *boxes):
+            if hasattr(held, 'close'):
+                held.close()
+
+
+def where_lines(ws, relay):
+    """Which relay a question comes from: 'Relay 2 · Workspace 3' (the relay alone when its workspace cannot be read),
+    then the folder it works in, the home written as ~."""
+    config = relay.get('config') or {}
+    pane = config.get('relay_pane') or next(iter((config.get('panes') or {}).values()), None)
+    label = ''
+    tmux = getattr(ws, 'tmux', None)
+    if tmux and pane:
+        with contextlib.suppress(ValueError, OSError, subprocess.SubprocessError):
+            label = str(tmux('display-message', '-p', '-t', pane, '#{@workspace_label}', check=False).stdout).strip()
+    lines = [relay_label(relay) + (' · ' + label if label else '')]
+    folder = str(config.get('folder') or '')
+    if folder:
+        home = str(HOME)
+        lines.append('~' + folder[len(home):] if folder == home or folder.startswith(home + '/') else folder)
+    return lines
 
 
 def answer_shown(ws, relay, parts, expected, legacy):
@@ -1347,29 +1426,36 @@ def answer_shown(ws, relay, parts, expected, legacy):
     role, name, when = question_from(relay)
     stuck = relay['status'].get('mode') == 'waiting' and 'need' in str(relay['status'].get('reason') or '')
     chosen = next((q for q in open_questions(relay['status']) if q['id'] == asked), None)
+    opened = bool(expected and expected.get('opened'))
     if len(parts) > 1:
         # The question chosen by its number, looked up in the whole list as the status has it now; gone: nothing is
         # asked and nothing sent (fail closed). Its own blocking flag heads the box.
         chosen = next((q for q in open_questions(relay['status']) if str(q['id']) == parts[1]), None)
         if chosen is None:
+            if opened:
+                return       # nobody asked for this box: no message about a question that has gone
             ws.dialog('info', relay_label(relay), f'Question Q{parts[1]} is no longer open: it was answered, settled '
                       'or timed out, or the relay ended. Nothing was sent.')
             return
         question, asked, stuck = chosen['text'], chosen['id'], chosen['blocking']
         role, name, when = question_from(relay, chosen)
     who = role_name(role) + (' · ' + name if name else '')
-    # The same heading as a note: time, who, then what it did. A relay that waits for the human says so.
-    head = headed(ws, when, role, who, 'cannot go on without you' if stuck else 'asks you')
+    # The top line is the same heading as a note: time, who, then what it did. A relay that waits for him says so.
+    # Under it, which relay of which workspace, and its folder: several boxes are told apart by these.
+    heading = headed(ws, when, role, who, 'cannot go on without you' if stuck else 'asks you')
     title = relay_label(relay) + (f' · The {role} needs you' if stuck else f' · The {role} asks')
-    watch = None
+    head = '\n'.join(coloured(ws.markup(line), SIDE_COLOUR, bold=False) for line in where_lines(ws, relay))
+    watch = below = None
+    if opened:
+        below = coloured(ws.markup(f'Opened by itself because the {role} asks. Send: click or Ctrl+Enter.'),
+                         SIDE_COLOUR, bold=False)
     if watched(relay) and chosen is not None:
-        head += '\n' + coloured(ws.markup('Send submits your answer to the relay, which takes it at its next step.'),
-                                SIDE_COLOUR, bold=False)
         watch = {'status': str(Path(directory) / 'status.json'), 'record': str(Path(directory) / 'questions.json'),
                  'relay': relay['status'].get('relay_id'), 'question': chosen['id'], 'by': chosen['by'],
                  'asked': chosen['asked']}
     # The whole question, never cut: a part that scrolls in the own dialog, or read first in zenity's fallback.
-    answer = (form(ws, title, head, ['Your answer'], 'Send answer', question=question, watch=watch) or '').strip()
+    answer = (form(ws, title, head, ['Your answer'], 'Send answer', question=question, watch=watch,
+                   opened=opened, heading=heading, below=below) or '').strip()
     if not answer:
         return
     if legacy:
@@ -1379,7 +1465,7 @@ def answer_shown(ws, relay, parts, expected, legacy):
         fresh = {**relay, **relay_facts(directory), 'number': relay.get('number')}
         why = stale(expected, fresh) if expected is not None else ''
         if why or still_open(fresh, chosen['id'], chosen['by'], chosen['asked']) is None:
-            keep_words(ws, relay, asked, answer, f'Q{asked} is no longer open.')
+            keep_words(ws, relay, asked, answer, f'Q{asked} is no longer open.', opened)
             return
     with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as file:
         file.write(answer)
@@ -1392,22 +1478,24 @@ def answer_shown(ws, relay, parts, expected, legacy):
     except ValueError as exc:
         if not watch:
             raise
-        keep_words(ws, relay, asked, answer, f'The relay did not take it: {exc}.')
+        keep_words(ws, relay, asked, answer, f'The relay did not take it: {exc}.', opened)
     finally:
         os.unlink(file.name)
 
 
-def keep_words(ws, relay, number, answer, why):
-    """An answer that was not submitted is shown again, to be copied: nothing is sent again by itself."""
+def keep_words(ws, relay, number, answer, why, opened=False):
+    """An answer that was not submitted is shown again, to be kept: nothing is sent again by itself."""
     title = relay_label(relay) + f' · Q{number}: not submitted'
-    said = f'{why} Your answer was not submitted. Copy it if you want to keep it.'
+    said = f'{why} Your answer was not submitted. Select it and copy it if you want to keep it.'
     own = getattr(ws, 'own_dialog', None)
     if own and PALETTE:
         found = own({'title': PALETTE.pango(title), 'window_title': title, 'text': PALETTE.pango(said), 'ok': 'Close',
                      'cancel': None, 'fields': [{'label': PALETTE.pango('Your answer'), 'multiline': True,
-                                                 'text': answer}], 'copy': True, 'width': 640, 'height': 320})
+                                                 'text': answer}], 'width': 640, 'height': 320})
         if found is not None:
             return
+    if opened:
+        return
     ws.run(['zenity', '--text-info', '--title=' + title, '--width=640', '--height=420', '--ok-label=Close'],
            check=False, env=ws.themed(), input=f'{said}\n\n{answer}')
 
@@ -1483,7 +1571,9 @@ def start_relay(ws, facts, kind, tokens):
 def do(ws, pane_id, ctx, path):
     expected = click_identity()
     if expected is not None and path.startswith('relay/answer/'):
-        answer_click(ws, pane_id, expected, path.rsplit('/', 1)[1])
+        code = answer_click(ws, pane_id, expected, path.rsplit('/', 1)[1])
+        if expected.get('opened') and code:
+            raise SystemExit(code)     # the relay reads why its box was not shown
         return
     facts = gather(ws, pane_id, models=False)
     facts['models'] = {'claude': [], 'codex': []}

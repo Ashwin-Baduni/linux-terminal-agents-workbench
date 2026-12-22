@@ -1,7 +1,10 @@
-"""The question banner of a version 4 relay (Banners, part of Route4; decision: the-question-banner): one banner at a
-time for the relay's most pressing open question, sent and withdrawn by a helper process of the relay's own
-(banner_helper.py), which alone talks to the desktop. The relay reads the helper without waiting; a helper that cannot
-send says so once and is not started again, and nothing else of the relay depends on it.
+"""How a version 4 relay's question reaches the person (Banners, part of Route4; decision: the-question-banner). As the
+relay is set, the answer box opens by itself (box.py, the default), or one banner at a time shows the most pressing
+open question, or the ten-second notice does (strip.py).
+
+The banner is sent and withdrawn by a helper process of the relay's own (banner_helper.py), which alone talks to the
+desktop. The relay reads the helper without waiting; a helper that cannot send says so once and is not started again,
+and nothing else of the relay depends on it.
 
 The banner shows no word of the question: it stays on screen, also over a full-screen window. Answer, or a click on
 it, opens the answer box for exactly that question of exactly this relay: the identity goes with the click and the box
@@ -11,15 +14,19 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
 
 from .. import system
+from ..legacy.grammar import question_line
 from ..system import Late
+from . import box
 
 banner_process = Late(system, 'banner_process')
 spawn = Late(system, 'spawn')
+notify = Late(system, 'notify')
 
 HELPER = Path(__file__).resolve().parent.parent / 'banner_helper.py'
 # What the status says this release can do: the answer box may watch a question of this relay and bind a click to it.
@@ -56,8 +63,9 @@ def banner_words(question, others, number):
 class Sender:
     """The relay's side of the helper: what is shown, what the person has already seen, and why nothing more is."""
 
-    def __init__(self):
-        self.command = helper_command()
+    def __init__(self, log=None):
+        self.command = helper_command() if box.question_mode() == 'banner' else None
+        self.log = log         # where the helper's error output goes
         self.process, self.buffer, self.shown = None, b'', None
         self.seen = set()      # clicked, dismissed or gone: never offered again while this process runs
         self.broken = self.away = False
@@ -68,7 +76,7 @@ class Sender:
 
     def start(self):
         try:
-            self.process = banner_process(self.command)
+            self.process = banner_process(self.command, self.log)
             for stream in (self.process.stdin, self.process.stdout):
                 os.set_blocking(stream.fileno(), False)
         except OSError as error:
@@ -154,20 +162,24 @@ class Sender:
 
 
 class Banners:
+    def question_covered(self):
+        """Whether an open question reaches the person some other way than the ten-second notice."""
+        return self.banner.covers or self.opener.covers
+
     def banner_tick(self):
-        """After the status is saved: the clicks heard, then the banner that should be up now."""
+        """After the status is saved: the box that opens by itself; else the clicks heard, then the banner that should
+        be up now."""
+        self.clicked = [child for child in self.clicked if child.poll() is None]
+        if self.opener.mode == 'box':
+            self.box_tick()
+            return
         sender = self.banner
         if not sender.covers:
             return
-        self.clicked = [child for child in self.clicked if child.poll() is None]
         clicks, why = sender.read()
         for key, token in clicks:
             self.open_answer(key, token)
-        state = self.v4.state
-        best, others = None, 0
-        if self.status['mode'] != 'stopped' and state.life != 'stopped':
-            paused = state.life == 'paused' or self.status['mode'] == 'paused'
-            best, others = candidate(state.questions.values(), paused, sender.seen)
+        best, others = self.pressing(sender.seen)
         if best is None:
             sender.offer(None)
         else:
@@ -175,27 +187,81 @@ class Banners:
         if why:
             self.say('No banner for questions on this desktop', 'problem', detail=why)
 
+    def pressing(self, seen):
+        """candidate() of this relay's open questions; none once it has stopped."""
+        state = self.v4.state
+        if self.status['mode'] == 'stopped' or state.life == 'stopped':
+            return None, 0
+        paused = state.life == 'paused' or self.status['mode'] == 'paused'
+        return candidate(state.questions.values(), paused, seen)
+
+    def box_tick(self):
+        """The answer box for the most pressing open question, opened once, at a pause in his input and never while
+        another answer box is in front of him."""
+        opener = self.opener
+        why = opener.collect()
+        if why:
+            self.no_box(why)
+        if not opener.covers or opener.child is not None:
+            return
+        best, _ = self.pressing(opener.done)
+        if best is None:
+            opener.drop_reading()
+            opener.waiting = None
+            return
+        opener.wait_for(best.id)
+        name = re.sub(r'[^A-Za-z0-9_-]', '_', str(self.relay_id()))
+        if box.lock_taken(f'answer-{name}-q{best.id}.lock'):
+            opener.done.add(best.id)   # he has this question's box open already
+        elif not box.screen_reachable():
+            self.no_box('this relay has no screen to open it on')
+        elif not (self.config.get('relay_pane') or os.environ.get('TMUX_PANE')):
+            self.no_box('this relay has no strip to open it from')
+        elif opener.quiet() and not (box.lock_taken(box.OPENING_LOCK) or box.lock_taken(box.BOXES_LOCK)):
+            self.open_answer(best.id, '', opened=True)
+
+    def no_box(self, why):
+        """The box cannot be opened here: said once, and every open question gets the ten-second notice it did not get,
+        as do the questions after it."""
+        self.opener.failed = True
+        self.opener.drop_reading()
+        self.say('The answer box does not open by itself here', 'problem', detail=why)
+        for question in self.v4.state.questions.values():
+            if question.state == 'open':
+                wants = 'needs you' if question.blocking else 'has a question'
+                notify(f'Agent relay — the {question.role} {wants}', question_line(question.text)[:300])
+
     def banner_close(self):
         self.banner.close()
+        self.opener.drop_reading()
 
     def relay_id(self):
         return self.config.get('id') or self.dir.name
 
-    def open_answer(self, key, token):
-        """The answer box for the question the banner showed, started without waiting on this relay's tmux server. The
-        box compares what it finds with what is sent along, so a click that has gone stale opens nothing."""
+    def open_answer(self, key, token, opened=False):
+        """The answer box for one question, started without waiting on this relay's tmux server: for a click on its
+        banner, or by itself (opened). The box compares what it finds with what is sent along, so a start that has gone
+        stale opens nothing."""
         question = self.v4.state.questions.get(key)
         strip = self.config.get('relay_pane') or os.environ.get('TMUX_PANE')
         if question is None or question.state != 'open' or not strip:
             return
         expected = {'dir': str(self.dir), 'relay': self.relay_id(), 'question': key, 'by': question.role,
-                    'asked': question.asked}
+                    'asked': question.asked, **({'opened': True} if opened else {})}
         env = dict(os.environ, WORKSPACE_TMUX_SOCKET=system.SOCKET, AGENT_PAIR_ANSWER=json.dumps(expected))
         env.pop('XDG_ACTIVATION_TOKEN', None)
         if token:
             env['XDG_ACTIVATION_TOKEN'] = token   # the desktop decides whether the box comes to the front
         control = os.environ.get('WORKSPACE_CONTROL') or system.HOME / '.local/bin/workspace-control'
         try:
-            self.clicked.append(spawn([control, 'menu-do', strip, ',0,0', f'relay/answer/{key}'], env=env))
+            child = spawn([control, 'menu-do', strip, ',0,0', f'relay/answer/{key}'], env=env)
         except OSError as error:
-            self.say('The answer box did not open', 'problem', detail=str(error.strerror))
+            if opened:
+                self.no_box(str(error.strerror))
+            else:
+                self.say('The answer box did not open', 'problem', detail=str(error.strerror))
+            return
+        if opened:
+            self.opener.child = (key, child)
+        else:
+            self.clicked.append(child)

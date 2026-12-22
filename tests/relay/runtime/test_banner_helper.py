@@ -78,6 +78,21 @@ class Lines:
         self.process.stdin.flush()
 
 
+IDLE_SERVICE = """
+import sys
+from gi.repository import Gio, GLib
+node = Gio.DBusNodeInfo.new_for_xml('<node><interface name="org.gnome.Mutter.IdleMonitor"><method name="GetIdletime">'
+                                    '<arg type="t" direction="out"/></method></interface></node>')
+flags = Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION
+bus = Gio.DBusConnection.new_for_address_sync(sys.argv[1], flags, None, None)
+bus.register_object('/org/gnome/Mutter/IdleMonitor/Core', node.interfaces[0],
+                    lambda *call: call[-1].return_value(GLib.Variant('(t)', (4321,))), None, None)
+Gio.bus_own_name_on_connection(bus, 'org.gnome.Mutter.IdleMonitor', Gio.BusNameOwnerFlags.DO_NOT_QUEUE,
+                               lambda *_: print('{"ev": "owned"}', flush=True), None)
+GLib.MainLoop().run()
+"""
+
+
 @unittest.skipUnless(shutil.which('dbus-daemon'), 'needs dbus-daemon')
 class Helper(unittest.TestCase):
     def setUp(self):
@@ -125,6 +140,22 @@ class Helper(unittest.TestCase):
         sent = fake.expect('notify')
         helper.expect('shown')
         return fake, helper, sent
+
+    @unittest.skipUnless(shutil.which('gdbus'), 'needs gdbus')
+    def test_the_idle_time_is_read_from_the_desktops_idle_monitor(self):
+        """runtime/box.py's own command, against a stand-in that owns the monitor's name on the test's bus."""
+        Lines(self.started([sys.executable, '-c', IDLE_SERVICE, self.address])).expect('owned')
+        code = ("import sys, time; sys.path.insert(0, sys.argv[1]); from wb_relay.runtime import box\n"
+                "opener = box.Opener()\n"
+                "for _ in range(100):\n"
+                "    ended, idle = opener.read_idle()\n"
+                "    if ended: break\n"
+                "    time.sleep(0.05)\n"
+                "print(ended, idle)")
+        env = dict(self.env_without_a_bus(), DBUS_SESSION_BUS_ADDRESS=self.address, WAYLAND_DISPLAY='no-screen')
+        found = subprocess.run([sys.executable, '-c', code, str(HELPER.parent.parent)], env=env, capture_output=True,
+                               text=True, timeout=30)
+        self.assertEqual(found.stdout.strip(), 'True 4321', found.stderr)
 
     def test_a_banner_is_critical_with_a_default_and_an_answer_button(self):
         fake, helper, sent = self.shown()

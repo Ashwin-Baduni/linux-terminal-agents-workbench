@@ -156,9 +156,11 @@ class Pieces(unittest.TestCase):
     def test_the_environment_drops_the_desktop_tmux_and_agent_pointers(self):
         live = {'DISPLAY': ':0', 'TMUX': '/tmp/tmux-1/workspace,1,0', 'TMUX_PANE': '%3', 'CLAUDECODE': '1',
                 'CLAUDE_CODE_ENTRYPOINT': 'cli', 'AGENT_PAIR_DIR': '/x', 'WORKSPACE_STATE_DIR': '/x', 'SSH_AUTH_SOCK': '/x',
-                'XAUTHORITY': '/x', 'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/run/user/1/bus'}
+                'XAUTHORITY': '/x', 'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/run/user/1/bus', 'AGENT_PAIR_QUESTION': 'box'}
         with mock.patch.dict(os.environ, live):
             env = sandbox.clean_env(self.layout)
+        # No relay of a trial opens a box or a banner: the mode the environment asks for is none.
+        self.assertEqual((env['AGENT_PAIR_BANNER'], env.get('AGENT_PAIR_QUESTION')), ('none', None))
         for key in ('DISPLAY', 'TMUX', 'TMUX_PANE', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'AGENT_PAIR_DIR',
                     'WORKSPACE_STATE_DIR', 'SSH_AUTH_SOCK', 'XAUTHORITY'):
             self.assertNotIn(key, env)

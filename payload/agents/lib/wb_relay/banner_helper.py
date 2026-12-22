@@ -196,6 +196,12 @@ def main():
     except (ImportError, ValueError) as error:
         say('unavailable', why=f'Python cannot reach the desktop ({error})')
         return 0
+    try:
+        gi.require_version('GLibUnix', '2.0')
+        from gi.repository import GLibUnix
+        on_signal = GLibUnix.signal_add
+    except (ImportError, ValueError, AttributeError):
+        on_signal = GLib.unix_signal_add     # a library from before GLibUnix had its own
     bus = address()
     if not bus:
         say('unavailable', why='there is no session bus')
@@ -240,7 +246,7 @@ def main():
 
     GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP, read)
     for number in (signal.SIGTERM, signal.SIGINT):
-        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, lambda *_: (sender.end(), True)[1])
+        on_signal(GLib.PRIORITY_DEFAULT, number, lambda *_: (sender.end(), True)[1])
     loop.run()
     return 0
 
