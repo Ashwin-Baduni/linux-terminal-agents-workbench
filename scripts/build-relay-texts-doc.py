@@ -158,6 +158,15 @@ def v4_section(runs, human):
             folded('While the relay is paused', asked_rules.human_hint([2], True)),
             folded('The notes for the human (notes.md of this run)', questions['files'].get('notes.md', '')),
             folded('The record of every question (questions.json of this run)', questions['files'].get('questions.json', ''))]
+    correction = runs['correction']
+    out += ['\n### A reply and a wait, corrected (revision 5: relays started from v4.2.4)\n\n',
+            'The note on a reply held with a wait on the item it closes starts with the draft line, then gives the two '
+            'ways out with their numbers. Sending the same reply again, with its number, the same words and no wait, '
+            'also settles the draft. From a fourth sample run, a pair under revision 5. Its task: "'
+            + deck_v4.CORRECTION_TASK + '"\n\n',
+            folded('A reply and a wait on the same request, held', pastes(correction['log'], 'coder', 'your reply was held]')[0]),
+            folded('The notes for the human (notes.md of this run): the plain reply settled the draft, and the relay '
+                   'ended done', correction['files'].get('notes.md', ''))]
     out += ['\n### At the end\n\n',
             'PAIR-DONE ends the relay, after a confirmation when work is still open: its summary and every PAIR-NOTE go '
             'to the notes for the human, and every agent is told the relay is off.\n\n',

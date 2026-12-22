@@ -1,0 +1,1532 @@
+{
+ "final": {
+  "brief_paused": [],
+  "brief_tries": {},
+  "briefs": {
+   "coder": "brief for the coder",
+   "orchestrator": "brief for the orchestrator",
+   "researcher": "brief for the researcher"
+  },
+  "counters": {
+   "delivery": 18,
+   "draft": 3,
+   "item": 3,
+   "message": 24,
+   "pause": 1,
+   "question": 3
+  },
+  "deliveries": [
+   {
+    "at": 0.0,
+    "holds": null,
+    "id": 1,
+    "messages": [
+     1
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[relay → orchestrator · Agent 1 · setup]\n\nbrief for the orchestrator",
+    "to": "orchestrator",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 7980.0,
+    "holds": null,
+    "id": 10,
+    "messages": [
+     14
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[relay → orchestrator · Agent 1 · your PAIR-WAIT is over]\n\nYour PAIR-WAIT is over: your job.\n\n[relay → orchestrator] Finished the task #1? PAIR-DONE. Your own job for it still running? PAIR-WAIT #1 with the time it needs.",
+    "to": "orchestrator",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 11640.0,
+    "holds": null,
+    "id": 11,
+    "messages": [
+     15,
+     16
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[relay → orchestrator · Agent 1 · your PAIR-WAIT is over]\n\nYour PAIR-WAIT is over: your job.\n\n[relay → orchestrator · Agent 1 · check-in on #1]\n\nCheck-in on the task #1: you hold it, and the relay sees no activity for it. Check whether your job is still running.\n\n[relay → orchestrator] Finished the task #1? PAIR-DONE. Your own job for it still running? PAIR-WAIT #1 with the time it needs.",
+    "to": "orchestrator",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 15300.0,
+    "holds": null,
+    "id": 12,
+    "messages": [
+     17,
+     18
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[relay → orchestrator · Agent 1 · your PAIR-WAIT is over]\n\nYour PAIR-WAIT is over: your job.\n\n[relay → orchestrator · Agent 1 · check-in on #1]\n\nSecond check-in on the task #1: the relay has seen no progress on it for 122 minutes.\n\n[relay → orchestrator] Finished the task #1? PAIR-DONE. Your own job for it still running? PAIR-WAIT #1 with the time it needs.",
+    "to": "orchestrator",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 17160.0,
+    "holds": null,
+    "id": 13,
+    "messages": [
+     19
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[relay → orchestrator · Agent 1 · your question #3]\n\nYour question #3 (\"The access key is missing.\") was not answered within 30 minutes while the PC was set to shut down. Go on only within the permission you already have, and record each assumption with PAIR-NOTE. If an answer comes later, follow it. If you cannot go on, end with PAIR-DONE saying what is left. While this notice stands, PAIR-STUCK again stops the relay as stuck.",
+    "to": "orchestrator",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 17160.0,
+    "holds": null,
+    "id": 14,
+    "messages": [
+     20
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[human → orchestrator · Agent 1 · late answer to your question]\n\nYour question was: \"The access key is missing.\"\n\nUse the spare key.\n\n[relay → orchestrator] Use the human's answer to continue.",
+    "to": "orchestrator",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 17160.0,
+    "holds": null,
+    "id": 15,
+    "messages": [
+     21
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[orchestrator · Agent 1 → researcher · Agent 2 · request #3 · a reply is expected]\n\nOne more count. MARK-S\n\n[relay → researcher] Finished #3? Put PAIR-REPLY #3 on its own line, then the result. Need an answer first? PAIR-REQUEST orchestrator.",
+    "to": "researcher",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 17160.0,
+    "holds": null,
+    "id": 16,
+    "messages": [
+     22
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[relay → researcher · Agent 2 · your reply was held]\n\nDraft D3 (your PAIR-REPLY) was held: PAIR-REPLY #3 would close #3. PAIR-WAIT #3 needs it open. No part of it was delivered. If finished, resend the reply without the wait. If your job is running, send the wait without the reply. Use PAIR-FYI orchestrator #3 for progress. To resend D3, put PAIR-DRAFT D3 alone on the first line, then a line containing only ---, then the complete corrected reply.\n\n[relay → researcher] To discard draft D3, send PAIR-DRAFT D3 drop on a line of its own.",
+    "to": "researcher",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 17160.0,
+    "holds": null,
+    "id": 17,
+    "messages": [
+     23
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[researcher · Agent 2 → orchestrator · Agent 1 · reply to your request #3]\n\nYes.\n\n[relay → orchestrator] #3 is answered: no acknowledgement needed. Next step, or PAIR-DONE once the whole task is checked. Nothing to send? PAIR-NOTHING.",
+    "to": "orchestrator",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 17160.0,
+    "holds": null,
+    "id": 18,
+    "messages": [
+     24
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[relay → orchestrator · Agent 1 · before PAIR-DONE]\n\nHeld, never sent: draft D2 of the orchestrator, draft D3 of the researcher. A held draft is its author's to resend, or to give up with PAIR-DRAFT <id> drop. Resolve the items above first. To end anyway, repeat PAIR-DONE in this reply. Anything still outstanding makes the finish partial. Your summary is kept: a bare PAIR-DONE uses it.",
+    "to": "orchestrator",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 0.0,
+    "holds": null,
+    "id": 2,
+    "messages": [
+     2
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[relay → researcher · Agent 2 · setup]\n\nbrief for the researcher",
+    "to": "researcher",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 0.0,
+    "holds": null,
+    "id": 3,
+    "messages": [
+     3
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[relay → coder · Agent 3 · setup]\n\nbrief for the coder",
+    "to": "coder",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 0.0,
+    "holds": null,
+    "id": 4,
+    "messages": [
+     4
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[human → orchestrator · Agent 1 · the task #1]\n\nBuild the loader.\n\n[relay → orchestrator] Give the researcher work under PAIR-REQUEST researcher. Hand the coder a plan under PAIR-HANDOFF. When the whole task is done and checked: PAIR-DONE. Text under no header reaches nobody.",
+    "to": "orchestrator",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 0.0,
+    "holds": null,
+    "id": 5,
+    "messages": [
+     5
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[orchestrator · Agent 1 → researcher · Agent 2 · request #2 · a reply is expected]\n\nRun the export. MARK-R\n\n[relay → researcher] Finished #2? Put PAIR-REPLY #2 on its own line, then the result. Need an answer first? PAIR-REQUEST orchestrator.",
+    "to": "researcher",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 1200.0,
+    "holds": null,
+    "id": 6,
+    "messages": [
+     6,
+     7
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[relay → researcher · Agent 2 · your PAIR-WAIT is over]\n\nYour PAIR-WAIT is over: The export runs.\n\n[relay → researcher · Agent 2 · your question Q1]\n\nQ1 (\"Should archived rows count as well?\") had no answer after 15 minutes. Continue within the permission you have. Record your choice or what you left pending with PAIR-NOTE Q1 and a short reason below. Follow any later answer.\n\n[relay → researcher] Finished #2? PAIR-REPLY #2. Your own job for it still running? PAIR-WAIT #2 with the time it needs. Need an answer first? PAIR-REQUEST orchestrator.",
+    "to": "researcher",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 1200.0,
+    "holds": null,
+    "id": 7,
+    "messages": [
+     8
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[relay → researcher · Agent 2 · your reply was held]\n\nDraft D1 (your PAIR-REPLY) was held: PAIR-REPLY #2 would close #2. PAIR-WAIT #2 needs it open. No part of it was delivered. If finished, resend the reply without the wait. If your job is running, send the wait without the reply. Use PAIR-FYI orchestrator #2 for progress. To resend D1, put PAIR-DRAFT D1 alone on the first line, then a line containing only ---, then the complete corrected reply.\n\n[relay → researcher] To discard draft D1, send PAIR-DRAFT D1 drop on a line of its own.",
+    "to": "researcher",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 1200.0,
+    "holds": null,
+    "id": 8,
+    "messages": [
+     9
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[researcher · Agent 2 → orchestrator · Agent 1 · reply to your request #2]\n\nDone: 40 rows.\n\n[relay → orchestrator] Check the result. If the whole job is finished, end the relay with PAIR-DONE. Otherwise continue the work.",
+    "to": "orchestrator",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 4320.0,
+    "holds": null,
+    "id": 9,
+    "messages": [
+     10,
+     13
+    ],
+    "prefaces": [
+     "The human lifted the pause: the relay runs again. You hold: the task #1."
+    ],
+    "reminder": false,
+    "state": "answered",
+    "text": "[relay → orchestrator · Agent 1 · your reply was held]\n\nDraft D2 was held: PAIR-NOTE Q1: Q1 is the researcher's question: only its asker settles it. No part of it was delivered. Settle only your own question, while it is open or timed out; a blocking one waits for the human. To resend D2, put PAIR-DRAFT D2 alone on the first line, then a line containing only ---, then the complete corrected reply.\n\n[human → orchestrator · Agent 1 · late answer to your question]\n\nYour question was: \"Is the deadline Friday?\"\n\nYes, Friday.\n\n(Relay: The human lifted the pause: the relay runs again. You hold: the task #1.)\n\n[relay → orchestrator] To discard draft D2, send PAIR-DRAFT D2 drop on a line of its own.",
+    "to": "orchestrator",
+    "why": "",
+    "within": null
+   }
+  ],
+  "drafts": [
+   {
+    "at": 1200.0,
+    "codes": [
+     "wait-target"
+    ],
+    "id": "D1",
+    "loose": false,
+    "role": "researcher",
+    "state": "resent",
+    "text": "PAIR-REPLY #2\nDone: 40 rows.\n---\nPAIR-WAIT #2 20m\nStill checking."
+   },
+   {
+    "at": 1200.0,
+    "codes": [
+     "settle-target"
+    ],
+    "id": "D2",
+    "loose": false,
+    "role": "orchestrator",
+    "state": "open",
+    "text": "PAIR-NOTE Q1\nI chose to include them.\n---\nPAIR-WAIT #1 30m\nThe review runs."
+   },
+   {
+    "at": 17160.0,
+    "codes": [
+     "wait-target"
+    ],
+    "id": "D3",
+    "loose": false,
+    "role": "researcher",
+    "state": "open",
+    "text": "PAIR-REPLY #3\nYes.\n---\nPAIR-WAIT #3 5m"
+   }
+  ],
+  "end_reason": "partial",
+  "format": 4,
+  "incidents": [],
+  "items": [
+   {
+    "accepted_by": null,
+    "alarmed": false,
+    "body": "Build the loader.",
+    "closed": null,
+    "delivered": 0.0,
+    "estimate": null,
+    "evidence": null,
+    "held_result": null,
+    "holder": "orchestrator",
+    "issuer": "human",
+    "kind": "task",
+    "number": 1,
+    "opened": 0.0,
+    "parent": null,
+    "progress": 17160.0,
+    "report": "going on without the key.",
+    "state": "open",
+    "wakes": 0,
+    "woke": 15
+   },
+   {
+    "accepted_by": null,
+    "alarmed": false,
+    "body": "Run the export. MARK-R",
+    "closed": 1200.0,
+    "delivered": 0.0,
+    "estimate": null,
+    "evidence": null,
+    "held_result": null,
+    "holder": "researcher",
+    "issuer": "orchestrator",
+    "kind": "request",
+    "number": 2,
+    "opened": 0.0,
+    "parent": 1,
+    "progress": 0.0,
+    "report": null,
+    "state": "answered",
+    "wakes": 0,
+    "woke": null
+   },
+   {
+    "accepted_by": null,
+    "alarmed": false,
+    "body": "One more count. MARK-S",
+    "closed": 17160.0,
+    "delivered": 17160.0,
+    "estimate": null,
+    "evidence": null,
+    "held_result": null,
+    "holder": "researcher",
+    "issuer": "orchestrator",
+    "kind": "request",
+    "number": 3,
+    "opened": 17160.0,
+    "parent": 1,
+    "progress": 17160.0,
+    "report": null,
+    "state": "answered",
+    "wakes": 0,
+    "woke": null
+   }
+  ],
+  "life": "stopped",
+  "loops": [],
+  "members": {
+   "coder": "Agent 3",
+   "orchestrator": "Agent 1",
+   "researcher": "Agent 2"
+  },
+  "messages": [
+   {
+    "about": null,
+    "body": "brief for the orchestrator",
+    "created": 0.0,
+    "draft": null,
+    "id": 1,
+    "kind": "brief",
+    "not_before": null,
+    "pause": null,
+    "sender": "relay",
+    "state": "answered",
+    "to": "orchestrator",
+    "urgent": false,
+    "what": "setup"
+   },
+   {
+    "about": null,
+    "body": "Draft D2 was held: PAIR-NOTE Q1: Q1 is the researcher's question: only its asker settles it. No part of it was delivered. Settle only your own question, while it is open or timed out; a blocking one waits for the human. To resend D2, put PAIR-DRAFT D2 alone on the first line, then a line containing only ---, then the complete corrected reply.",
+    "created": 1200.0,
+    "draft": "D2",
+    "id": 10,
+    "kind": "repair",
+    "not_before": null,
+    "pause": null,
+    "sender": "relay",
+    "state": "answered",
+    "to": "orchestrator",
+    "urgent": false,
+    "what": "your reply was held"
+   },
+   {
+    "about": null,
+    "body": "Q2 (\"Is the deadline Friday?\") had no answer after 15 minutes. Continue within the permission you have. Record your choice or what you left pending with PAIR-NOTE Q2 and a short reason below. Follow any later answer.",
+    "created": 2160.0,
+    "draft": null,
+    "id": 11,
+    "kind": "notice",
+    "not_before": null,
+    "pause": null,
+    "question": 2,
+    "sender": "relay",
+    "state": "dropped",
+    "to": "orchestrator",
+    "urgent": false,
+    "what": "your question Q2"
+   },
+   {
+    "about": null,
+    "body": "The human paused the work: \"lunch\". Finish only what is already running and start nothing new, then write a short checkpoint as plain text: what is done, what is running or stopped, how to resume.",
+    "created": 2160.0,
+    "draft": null,
+    "id": 12,
+    "kind": "checkpoint",
+    "not_before": null,
+    "pause": 1,
+    "sender": "relay",
+    "state": "dropped",
+    "to": "orchestrator",
+    "urgent": false,
+    "what": "pause"
+   },
+   {
+    "about": null,
+    "body": "Your question was: \"Is the deadline Friday?\"\n\nYes, Friday.",
+    "created": 4320.0,
+    "draft": null,
+    "id": 13,
+    "kind": "answer",
+    "not_before": null,
+    "pause": null,
+    "sender": "human",
+    "state": "answered",
+    "to": "orchestrator",
+    "urgent": false,
+    "what": "late answer to your question"
+   },
+   {
+    "about": 1,
+    "body": "Your PAIR-WAIT is over: your job.",
+    "created": 7980.0,
+    "draft": null,
+    "id": 14,
+    "kind": "wake",
+    "not_before": null,
+    "pause": null,
+    "sender": "relay",
+    "state": "answered",
+    "to": "orchestrator",
+    "urgent": false,
+    "what": "your PAIR-WAIT is over"
+   },
+   {
+    "about": 1,
+    "body": "Your PAIR-WAIT is over: your job.",
+    "created": 11640.0,
+    "draft": null,
+    "id": 15,
+    "kind": "wake",
+    "not_before": null,
+    "pause": null,
+    "sender": "relay",
+    "state": "answered",
+    "to": "orchestrator",
+    "urgent": false,
+    "what": "your PAIR-WAIT is over"
+   },
+   {
+    "about": 1,
+    "body": "Check-in on the task #1: you hold it, and the relay sees no activity for it. Check whether your job is still running.",
+    "created": 11640.0,
+    "draft": null,
+    "id": 16,
+    "kind": "check-in",
+    "not_before": null,
+    "pause": null,
+    "sender": "relay",
+    "state": "answered",
+    "to": "orchestrator",
+    "urgent": false,
+    "what": "check-in on #1"
+   },
+   {
+    "about": 1,
+    "body": "Your PAIR-WAIT is over: your job.",
+    "created": 15300.0,
+    "draft": null,
+    "id": 17,
+    "kind": "wake",
+    "not_before": null,
+    "pause": null,
+    "sender": "relay",
+    "state": "answered",
+    "to": "orchestrator",
+    "urgent": false,
+    "what": "your PAIR-WAIT is over"
+   },
+   {
+    "about": 1,
+    "body": "Second check-in on the task #1: the relay has seen no progress on it for 122 minutes.",
+    "created": 15300.0,
+    "draft": null,
+    "id": 18,
+    "kind": "check-in",
+    "not_before": null,
+    "pause": null,
+    "sender": "relay",
+    "state": "answered",
+    "to": "orchestrator",
+    "urgent": false,
+    "what": "check-in on #1"
+   },
+   {
+    "about": null,
+    "body": "Your question #3 (\"The access key is missing.\") was not answered within 30 minutes while the PC was set to shut down. Go on only within the permission you already have, and record each assumption with PAIR-NOTE. If an answer comes later, follow it. If you cannot go on, end with PAIR-DONE saying what is left. While this notice stands, PAIR-STUCK again stops the relay as stuck.",
+    "created": 17160.0,
+    "draft": null,
+    "id": 19,
+    "kind": "notice",
+    "not_before": null,
+    "pause": null,
+    "sender": "relay",
+    "state": "answered",
+    "to": "orchestrator",
+    "urgent": false,
+    "what": "your question #3"
+   },
+   {
+    "about": null,
+    "body": "brief for the researcher",
+    "created": 0.0,
+    "draft": null,
+    "id": 2,
+    "kind": "brief",
+    "not_before": null,
+    "pause": null,
+    "sender": "relay",
+    "state": "answered",
+    "to": "researcher",
+    "urgent": false,
+    "what": "setup"
+   },
+   {
+    "about": null,
+    "body": "Your question was: \"The access key is missing.\"\n\nUse the spare key.",
+    "created": 17160.0,
+    "draft": null,
+    "id": 20,
+    "kind": "answer",
+    "not_before": null,
+    "pause": null,
+    "sender": "human",
+    "state": "answered",
+    "to": "orchestrator",
+    "urgent": false,
+    "what": "late answer to your question"
+   },
+   {
+    "about": 3,
+    "body": "One more count. MARK-S",
+    "created": 17160.0,
+    "draft": null,
+    "id": 21,
+    "kind": "request",
+    "not_before": null,
+    "pause": null,
+    "sender": "orchestrator",
+    "state": "answered",
+    "to": "researcher",
+    "urgent": null,
+    "what": "request #3 · a reply is expected"
+   },
+   {
+    "about": null,
+    "body": "Draft D3 (your PAIR-REPLY) was held: PAIR-REPLY #3 would close #3. PAIR-WAIT #3 needs it open. No part of it was delivered. If finished, resend the reply without the wait. If your job is running, send the wait without the reply. Use PAIR-FYI orchestrator #3 for progress. To resend D3, put PAIR-DRAFT D3 alone on the first line, then a line containing only ---, then the complete corrected reply.",
+    "created": 17160.0,
+    "draft": "D3",
+    "id": 22,
+    "kind": "repair",
+    "not_before": null,
+    "pause": null,
+    "sender": "relay",
+    "state": "answered",
+    "to": "researcher",
+    "urgent": false,
+    "what": "your reply was held"
+   },
+   {
+    "about": 3,
+    "body": "Yes.",
+    "created": 17160.0,
+    "draft": null,
+    "id": 23,
+    "kind": "reply",
+    "not_before": null,
+    "pause": null,
+    "sender": "researcher",
+    "state": "answered",
+    "to": "orchestrator",
+    "urgent": null,
+    "what": "reply to your request #3"
+   },
+   {
+    "about": null,
+    "body": "Held, never sent: draft D2 of the orchestrator, draft D3 of the researcher. A held draft is its author's to resend, or to give up with PAIR-DRAFT <id> drop. Resolve the items above first. To end anyway, repeat PAIR-DONE in this reply. Anything still outstanding makes the finish partial. Your summary is kept: a bare PAIR-DONE uses it.",
+    "created": 17160.0,
+    "draft": null,
+    "id": 24,
+    "kind": "confirm-done",
+    "not_before": null,
+    "pause": null,
+    "sender": "relay",
+    "state": "answered",
+    "to": "orchestrator",
+    "urgent": false,
+    "what": "before PAIR-DONE"
+   },
+   {
+    "about": null,
+    "body": "brief for the coder",
+    "created": 0.0,
+    "draft": null,
+    "id": 3,
+    "kind": "brief",
+    "not_before": null,
+    "pause": null,
+    "sender": "relay",
+    "state": "answered",
+    "to": "coder",
+    "urgent": false,
+    "what": "setup"
+   },
+   {
+    "about": 1,
+    "body": "Build the loader.",
+    "created": 0.0,
+    "draft": null,
+    "id": 4,
+    "kind": "task",
+    "not_before": null,
+    "pause": null,
+    "sender": "human",
+    "state": "answered",
+    "to": "orchestrator",
+    "urgent": false,
+    "what": "the task #1"
+   },
+   {
+    "about": 2,
+    "body": "Run the export. MARK-R",
+    "created": 0.0,
+    "draft": null,
+    "id": 5,
+    "kind": "request",
+    "not_before": null,
+    "pause": null,
+    "sender": "orchestrator",
+    "state": "answered",
+    "to": "researcher",
+    "urgent": null,
+    "what": "request #2 · a reply is expected"
+   },
+   {
+    "about": 2,
+    "body": "Your PAIR-WAIT is over: The export runs.",
+    "created": 1200.0,
+    "draft": null,
+    "id": 6,
+    "kind": "wake",
+    "not_before": null,
+    "pause": null,
+    "sender": "relay",
+    "state": "answered",
+    "to": "researcher",
+    "urgent": false,
+    "what": "your PAIR-WAIT is over"
+   },
+   {
+    "about": null,
+    "body": "Q1 (\"Should archived rows count as well?\") had no answer after 15 minutes. Continue within the permission you have. Record your choice or what you left pending with PAIR-NOTE Q1 and a short reason below. Follow any later answer.",
+    "created": 1200.0,
+    "draft": null,
+    "id": 7,
+    "kind": "notice",
+    "not_before": null,
+    "pause": null,
+    "question": 1,
+    "sender": "relay",
+    "state": "answered",
+    "to": "researcher",
+    "urgent": false,
+    "what": "your question Q1"
+   },
+   {
+    "about": null,
+    "body": "Draft D1 (your PAIR-REPLY) was held: PAIR-REPLY #2 would close #2. PAIR-WAIT #2 needs it open. No part of it was delivered. If finished, resend the reply without the wait. If your job is running, send the wait without the reply. Use PAIR-FYI orchestrator #2 for progress. To resend D1, put PAIR-DRAFT D1 alone on the first line, then a line containing only ---, then the complete corrected reply.",
+    "created": 1200.0,
+    "draft": "D1",
+    "id": 8,
+    "kind": "repair",
+    "not_before": null,
+    "pause": null,
+    "sender": "relay",
+    "state": "answered",
+    "to": "researcher",
+    "urgent": false,
+    "what": "your reply was held"
+   },
+   {
+    "about": 2,
+    "body": "Done: 40 rows.",
+    "created": 1200.0,
+    "draft": null,
+    "id": 9,
+    "kind": "reply",
+    "not_before": null,
+    "pause": null,
+    "sender": "researcher",
+    "state": "answered",
+    "to": "orchestrator",
+    "urgent": null,
+    "what": "reply to your request #2"
+   }
+  ],
+  "notes": [
+   [
+    1200.0,
+    "orchestrator",
+    "note",
+    "Q1 is the first quarter"
+   ],
+   [
+    4320.0,
+    "orchestrator",
+    "note",
+    "Step one done."
+   ],
+   [
+    7980.0,
+    "orchestrator",
+    "note",
+    "Step two done."
+   ],
+   [
+    11640.0,
+    "orchestrator",
+    "note",
+    "Step three done."
+   ],
+   [
+    17160.0,
+    "orchestrator",
+    "note",
+    "Going on without the key."
+   ],
+   [
+    17160.0,
+    "relay",
+    "left open",
+    "Left at the end: open: the task #1 with the orchestrator; drafts not sent: D2 of the orchestrator, D3 of the researcher."
+   ],
+   [
+    17160.0,
+    "orchestrator",
+    "summary",
+    "All of it is checked."
+   ]
+  ],
+  "pause": null,
+  "prefaces": {
+   "orchestrator": []
+  },
+  "protocol": 4,
+  "questions": [
+   {
+    "answer": null,
+    "answered": null,
+    "asked": 0.0,
+    "blocking": false,
+    "closed": 1200.0,
+    "id": 1,
+    "limit": 900.0,
+    "notice": false,
+    "notice_id": 7,
+    "reason": "Settled: they are included.",
+    "role": "researcher",
+    "state": "settled",
+    "text": "Should archived rows count as well?",
+    "used": 1200.0
+   },
+   {
+    "answer": "Yes, Friday.",
+    "answered": 4320.0,
+    "asked": 1200.0,
+    "blocking": false,
+    "closed": 2160.0,
+    "id": 2,
+    "limit": 900.0,
+    "notice": false,
+    "notice_id": 11,
+    "role": "orchestrator",
+    "state": "answered",
+    "text": "Is the deadline Friday?",
+    "used": 960.0
+   },
+   {
+    "answer": "Use the spare key.",
+    "answered": 17160.0,
+    "asked": 15300.0,
+    "blocking": true,
+    "id": 3,
+    "notice": false,
+    "role": "orchestrator",
+    "state": "answered",
+    "text": "The access key is missing."
+   }
+  ],
+  "ready": [
+   "coder",
+   "orchestrator",
+   "researcher"
+  ],
+  "remind": [],
+  "repairs": {},
+  "rules": 4,
+  "shutdown": 11640.0,
+  "talk": [
+   [
+    [
+     "orchestrator",
+     "researcher"
+    ],
+    [
+     "run the export. mark-r",
+     "one more count. mark-s"
+    ]
+   ],
+   [
+    [
+     "researcher",
+     "orchestrator"
+    ],
+    [
+     "done: 40 rows.",
+     "yes."
+    ]
+   ]
+  ],
+  "task": "Build the loader.",
+  "timers": [],
+  "told": [],
+  "topology": "three"
+ },
+ "rules": 4,
+ "shape": "three",
+ "steps": [
+  {
+   "effects": [],
+   "now": 0.0,
+   "state": "35abd43bb150a3782ac49b62afc7b0b459d0d11bc0993cb356fb94e9ff3eac30",
+   "step": "got orchestrator",
+   "typed": "[human → orchestrator · Agent 1 · the task #1]\n\nBuild the loader.\n\n[relay → orchestrator] Give the researcher work under PAIR-REQUEST researcher. Hand the coder a plan under PAIR-HANDOFF. When the whole task is done and checked: PAIR-DONE. Text under no header reaches nobody."
+  },
+  {
+   "effects": [
+    [
+     "sent",
+     "orchestrator",
+     "request to the researcher",
+     2,
+     ""
+    ]
+   ],
+   "now": 0.0,
+   "state": "9afbcc3284c50f8d5240d875eb208ff14d1b45f23004266a7f1ac31709eccdb4",
+   "step": "say orchestrator",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 0.0,
+   "state": "2de29e2eb3d8b1fa4ff72e2240c33de890b9badedfa5994c355539878aa0bca8",
+   "step": "got researcher",
+   "typed": "[orchestrator · Agent 1 → researcher · Agent 2 · request #2 · a reply is expected]\n\nRun the export. MARK-R\n\n[relay → researcher] Finished #2? Put PAIR-REPLY #2 on its own line, then the result. Need an answer first? PAIR-REQUEST orchestrator."
+  },
+  {
+   "effects": [
+    [
+     "question",
+     "researcher",
+     "Should archived rows count as well?",
+     null,
+     "problem"
+    ],
+    [
+     "waiting",
+     "researcher",
+     "20 minutes",
+     2,
+     ""
+    ]
+   ],
+   "now": 0.0,
+   "state": "f9452ec7e6a40be21797cb7929c32c80bc2ff12951a884c323cc7641bb45fa9c",
+   "step": "say researcher",
+   "typed": null
+  },
+  {
+   "effects": [
+    [
+     "wake",
+     "researcher",
+     "",
+     2,
+     ""
+    ],
+    [
+     "timed out",
+     "researcher",
+     "Q1",
+     null,
+     "problem"
+    ]
+   ],
+   "now": 1200.0,
+   "state": "bc27da07e7bc6b1583254f9d6c9c5182c0afc244f6bdec69fcf6f8f76ae15031",
+   "step": "later 20",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 1200.0,
+   "state": "607ffb8a590d75bd1db7c2684ab15128ca850478dd8d940a9c177cf48a89c443",
+   "step": "got researcher",
+   "typed": "[relay → researcher · Agent 2 · your PAIR-WAIT is over]\n\nYour PAIR-WAIT is over: The export runs.\n\n[relay → researcher · Agent 2 · your question Q1]\n\nQ1 (\"Should archived rows count as well?\") had no answer after 15 minutes. Continue within the permission you have. Record your choice or what you left pending with PAIR-NOTE Q1 and a short reason below. Follow any later answer.\n\n[relay → researcher] Finished #2? PAIR-REPLY #2. Your own job for it still running? PAIR-WAIT #2 with the time it needs. Need an answer first? PAIR-REQUEST orchestrator."
+  },
+  {
+   "effects": [
+    [
+     "held",
+     "researcher",
+     "PAIR-REPLY #2 would close #2. PAIR-WAIT #2 needs it open",
+     null,
+     ""
+    ]
+   ],
+   "now": 1200.0,
+   "state": "0ea588563fad7916f91481ff61c9911dd7efae6e85449aa37c46cafca3a5e35e",
+   "step": "say researcher",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 1200.0,
+   "state": "ebe3024004789eef99633eba1675b1d9c7bd5d53554d5476749c491b1499bc0a",
+   "step": "got researcher",
+   "typed": "[relay → researcher · Agent 2 · your reply was held]\n\nDraft D1 (your PAIR-REPLY) was held: PAIR-REPLY #2 would close #2. PAIR-WAIT #2 needs it open. No part of it was delivered. If finished, resend the reply without the wait. If your job is running, send the wait without the reply. Use PAIR-FYI orchestrator #2 for progress. To resend D1, put PAIR-DRAFT D1 alone on the first line, then a line containing only ---, then the complete corrected reply.\n\n[relay → researcher] To discard draft D1, send PAIR-DRAFT D1 drop on a line of its own."
+  },
+  {
+   "effects": [
+    [
+     "resolved",
+     "researcher",
+     "D1 resent",
+     null,
+     ""
+    ],
+    [
+     "sent",
+     "researcher",
+     "reply to the orchestrator",
+     2,
+     ""
+    ]
+   ],
+   "now": 1200.0,
+   "state": "e1a14e401ee6683561b2bb172d854e18effda7fb92ffe52db72a4eb31ab4e1ac",
+   "step": "say researcher",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 1200.0,
+   "state": "2159576fa19ffca61e9d44b642bfbfa9c40b4ad3dfc68496bfd1a3cb99dbb3cf",
+   "step": "got orchestrator",
+   "typed": "[researcher · Agent 2 → orchestrator · Agent 1 · reply to your request #2]\n\nDone: 40 rows.\n\n[relay → orchestrator] Check the result. If the whole job is finished, end the relay with PAIR-DONE. Otherwise continue the work."
+  },
+  {
+   "effects": [
+    [
+     "held",
+     "orchestrator",
+     "PAIR-NOTE Q1: Q1 is the researcher's question: only its asker settles it",
+     null,
+     ""
+    ]
+   ],
+   "now": 1200.0,
+   "state": "ddefd7ef7d3158687050263043bfb7cac432626c76307189fdd5f8f828f72cee",
+   "step": "say orchestrator",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 1200.0,
+   "state": "ddefd7ef7d3158687050263043bfb7cac432626c76307189fdd5f8f828f72cee",
+   "step": "human typed",
+   "typed": null
+  },
+  {
+   "effects": [
+    [
+     "private",
+     "researcher",
+     "",
+     null,
+     ""
+    ],
+    [
+     "settled",
+     "researcher",
+     "Q1",
+     null,
+     ""
+    ]
+   ],
+   "now": 1200.0,
+   "state": "7930fa91f9c633439e749f2d100849491daf13c8e0166a1309e2f8f95e975088",
+   "step": "say researcher",
+   "typed": null
+  },
+  {
+   "effects": [
+    [
+     "note",
+     "orchestrator",
+     "Q1 is the first quarter",
+     null,
+     ""
+    ],
+    [
+     "question",
+     "orchestrator",
+     "Is the deadline Friday?",
+     null,
+     "problem"
+    ],
+    [
+     "waiting",
+     "orchestrator",
+     "240 minutes",
+     1,
+     ""
+    ]
+   ],
+   "now": 1200.0,
+   "state": "64171bd186791ffb52108966510a65839f3cc0c63148d09f8ad473a89b6af9dc",
+   "step": "say orchestrator",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 1200.0,
+   "state": "64171bd186791ffb52108966510a65839f3cc0c63148d09f8ad473a89b6af9dc",
+   "step": "revived",
+   "typed": null
+  },
+  {
+   "effects": [
+    [
+     "timed out",
+     "orchestrator",
+     "Q2",
+     null,
+     "problem"
+    ]
+   ],
+   "now": 2160.0,
+   "state": "15d5b38700cbadbc0ad2e2eefe8addb715192a1324b3dc9c1fe8081481ce9cdb",
+   "step": "later 16",
+   "typed": null
+  },
+  {
+   "effects": [
+    [
+     "paused",
+     null,
+     "checkpoint queued for the orchestrator",
+     null,
+     ""
+    ]
+   ],
+   "now": 2160.0,
+   "state": "1ca3a420d979440833a77b187797ad5082efcde24c1f96bcbbeeb57777ccac2f",
+   "step": "pause",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 3360.0,
+   "state": "1ca3a420d979440833a77b187797ad5082efcde24c1f96bcbbeeb57777ccac2f",
+   "step": "later 20",
+   "typed": null
+  },
+  {
+   "effects": [
+    [
+     "resumed",
+     null,
+     "no messages queued",
+     null,
+     ""
+    ]
+   ],
+   "now": 3360.0,
+   "state": "b7fc0c8c4dda7f05dedf8cc60015161f55e44a0201aa8177fb1a290c48e35b5d",
+   "step": "resume",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 4320.0,
+   "state": "b7fc0c8c4dda7f05dedf8cc60015161f55e44a0201aa8177fb1a290c48e35b5d",
+   "step": "later 16",
+   "typed": null
+  },
+  {
+   "effects": [
+    [
+     "answer",
+     "orchestrator",
+     "",
+     null,
+     ""
+    ]
+   ],
+   "now": 4320.0,
+   "state": "feaa8b1d1e94c602853b591144655ed8afa6c9e74832ca4fa73f217dc2bda281",
+   "step": "answer",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 4320.0,
+   "state": "1b3931b27b018770125e86a58bee0412c892b47ad9915db5d8c6944207cc6fe9",
+   "step": "got orchestrator",
+   "typed": "[relay → orchestrator · Agent 1 · your reply was held]\n\nDraft D2 was held: PAIR-NOTE Q1: Q1 is the researcher's question: only its asker settles it. No part of it was delivered. Settle only your own question, while it is open or timed out; a blocking one waits for the human. To resend D2, put PAIR-DRAFT D2 alone on the first line, then a line containing only ---, then the complete corrected reply.\n\n[human → orchestrator · Agent 1 · late answer to your question]\n\nYour question was: \"Is the deadline Friday?\"\n\nYes, Friday.\n\n(Relay: The human lifted the pause: the relay runs again. You hold: the task #1.)\n\n[relay → orchestrator] To discard draft D2, send PAIR-DRAFT D2 drop on a line of its own."
+  },
+  {
+   "effects": [
+    [
+     "note",
+     "orchestrator",
+     "Step one done.",
+     null,
+     ""
+    ],
+    [
+     "waiting",
+     "orchestrator",
+     "60 minutes",
+     1,
+     ""
+    ]
+   ],
+   "now": 4320.0,
+   "state": "6ab683638fceeb2cfc947e8ec4189b9ede02a8808727d14c9efd11bfdbbe9f08",
+   "step": "say orchestrator",
+   "typed": null
+  },
+  {
+   "effects": [
+    [
+     "wake",
+     "orchestrator",
+     "",
+     1,
+     ""
+    ]
+   ],
+   "now": 7980.0,
+   "state": "555b8f9fc1a45f3e4d51ba1ba019a0cdd82d6f7c2cb15e4acc72f1019ca23f5d",
+   "step": "later 61",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 7980.0,
+   "state": "90a7e527cf1c831a60349a48dff67f75c37bc61835888518ea2470dc175ce142",
+   "step": "got orchestrator",
+   "typed": "[relay → orchestrator · Agent 1 · your PAIR-WAIT is over]\n\nYour PAIR-WAIT is over: your job.\n\n[relay → orchestrator] Finished the task #1? PAIR-DONE. Your own job for it still running? PAIR-WAIT #1 with the time it needs."
+  },
+  {
+   "effects": [
+    [
+     "note",
+     "orchestrator",
+     "Step two done.",
+     null,
+     ""
+    ],
+    [
+     "waiting",
+     "orchestrator",
+     "60 minutes",
+     1,
+     ""
+    ]
+   ],
+   "now": 7980.0,
+   "state": "b2d6f849afd29a2c76cc8dd7ed76c62f7167d2c83cf33c164f9b35033312508d",
+   "step": "say orchestrator",
+   "typed": null
+  },
+  {
+   "effects": [
+    [
+     "wake",
+     "orchestrator",
+     "",
+     1,
+     ""
+    ],
+    [
+     "check-in",
+     "orchestrator",
+     "quiet for 61 minutes with #1 open",
+     1,
+     ""
+    ]
+   ],
+   "now": 11640.0,
+   "state": "06ef7ac8ae4816ebad511b392b80c570c515938d2929d45bd5ed959af2cc60a3",
+   "step": "later 61",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 11640.0,
+   "state": "3be9789a0c488cf8a966bd2fb2b8c7b0f4c07e3860c3593e11e78e7f6b81b0d1",
+   "step": "got orchestrator",
+   "typed": "[relay → orchestrator · Agent 1 · your PAIR-WAIT is over]\n\nYour PAIR-WAIT is over: your job.\n\n[relay → orchestrator · Agent 1 · check-in on #1]\n\nCheck-in on the task #1: you hold it, and the relay sees no activity for it. Check whether your job is still running.\n\n[relay → orchestrator] Finished the task #1? PAIR-DONE. Your own job for it still running? PAIR-WAIT #1 with the time it needs."
+  },
+  {
+   "effects": [
+    [
+     "note",
+     "orchestrator",
+     "Step three done.",
+     null,
+     ""
+    ],
+    [
+     "waiting",
+     "orchestrator",
+     "60 minutes",
+     1,
+     ""
+    ]
+   ],
+   "now": 11640.0,
+   "state": "54b0bd61d0723a754573314b7c6474a5eabdd662238ba26c2627f0b2171a8fc8",
+   "step": "say orchestrator",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 11640.0,
+   "state": "87fd67eabe3b298344dc7ce40a8998645e89292fd2b4b0ea657eec63b2d1aefa",
+   "step": "shutdown on",
+   "typed": null
+  },
+  {
+   "effects": [
+    [
+     "wake",
+     "orchestrator",
+     "",
+     1,
+     ""
+    ],
+    [
+     "check-in",
+     "orchestrator",
+     "quiet for 122 minutes with #1 open",
+     1,
+     ""
+    ]
+   ],
+   "now": 15300.0,
+   "state": "96bc79dca50a52a3faf1152d7d76a4c69da85c2354d754ce83ed272a1bee5b6d",
+   "step": "later 61",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 15300.0,
+   "state": "a48355492247542c6fcea1d689beb576a230faeb87a72151224c53dfe29aac66",
+   "step": "got orchestrator",
+   "typed": "[relay → orchestrator · Agent 1 · your PAIR-WAIT is over]\n\nYour PAIR-WAIT is over: your job.\n\n[relay → orchestrator · Agent 1 · check-in on #1]\n\nSecond check-in on the task #1: the relay has seen no progress on it for 122 minutes.\n\n[relay → orchestrator] Finished the task #1? PAIR-DONE. Your own job for it still running? PAIR-WAIT #1 with the time it needs."
+  },
+  {
+   "effects": [
+    [
+     "stuck",
+     "orchestrator",
+     "The access key is missing.",
+     null,
+     "problem"
+    ]
+   ],
+   "now": 15300.0,
+   "state": "ede7b6f044e5ec33d1316ecaf8db97a8067d84217bb1753abe4f8b78a1e16617",
+   "step": "say orchestrator",
+   "typed": null
+  },
+  {
+   "effects": [
+    [
+     "expired",
+     "orchestrator",
+     "question #3 was not answered and the PC is set to shut down; it is told to go on",
+     null,
+     "problem"
+    ]
+   ],
+   "now": 17160.0,
+   "state": "82393d7e667713dea558214c0f3ba28c432503025aea13600ae75c59c96f93d7",
+   "step": "later 31",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 17160.0,
+   "state": "00c693d7b13f964e51a80d0a35a4f2d4932776c9e213f9b65ca1e6c028d600e1",
+   "step": "got orchestrator",
+   "typed": "[relay → orchestrator · Agent 1 · your question #3]\n\nYour question #3 (\"The access key is missing.\") was not answered within 30 minutes while the PC was set to shut down. Go on only within the permission you already have, and record each assumption with PAIR-NOTE. If an answer comes later, follow it. If you cannot go on, end with PAIR-DONE saying what is left. While this notice stands, PAIR-STUCK again stops the relay as stuck."
+  },
+  {
+   "effects": [
+    [
+     "note",
+     "orchestrator",
+     "Going on without the key.",
+     null,
+     ""
+    ]
+   ],
+   "now": 17160.0,
+   "state": "a0334b0ce3c6a3fe95a0aaa77c99d6a2a9350ac118ffa1799f01fb227d610089",
+   "step": "say orchestrator",
+   "typed": null
+  },
+  {
+   "effects": [
+    [
+     "answer",
+     "orchestrator",
+     "",
+     null,
+     ""
+    ]
+   ],
+   "now": 17160.0,
+   "state": "6098d5559ba3782fb6744ddadfb78b02faa101ff09b0c93f8fa0d4ca7cbf7da6",
+   "step": "answer late",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 17160.0,
+   "state": "bdbfd5928a1a39960212cdf009d7f2dfeaee3464ba75b81ea88e59c8c9d4f645",
+   "step": "got orchestrator",
+   "typed": "[human → orchestrator · Agent 1 · late answer to your question]\n\nYour question was: \"The access key is missing.\"\n\nUse the spare key.\n\n[relay → orchestrator] Use the human's answer to continue."
+  },
+  {
+   "effects": [
+    [
+     "sent",
+     "orchestrator",
+     "request to the researcher",
+     3,
+     ""
+    ]
+   ],
+   "now": 17160.0,
+   "state": "f10a37afd5054d531bee0c054ec4a8acfb0669d5d2541f3b28ffe6731610d020",
+   "step": "say orchestrator",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 17160.0,
+   "state": "9a945b6f7a1eb080359e869a2091a486b155907d1bb7a06871183fc83eec51b1",
+   "step": "got researcher",
+   "typed": "[orchestrator · Agent 1 → researcher · Agent 2 · request #3 · a reply is expected]\n\nOne more count. MARK-S\n\n[relay → researcher] Finished #3? Put PAIR-REPLY #3 on its own line, then the result. Need an answer first? PAIR-REQUEST orchestrator."
+  },
+  {
+   "effects": [
+    [
+     "held",
+     "researcher",
+     "PAIR-REPLY #3 would close #3. PAIR-WAIT #3 needs it open",
+     null,
+     ""
+    ]
+   ],
+   "now": 17160.0,
+   "state": "b11bcf4267a4d9f5fd84c465fa185451caf75f3ead2a82e82b3d4a447d53aa64",
+   "step": "say researcher",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 17160.0,
+   "state": "8c407937209e6aa72bc8477c5360abcdcaf9dd8d11d337e0de4f2871e4dff180",
+   "step": "got researcher",
+   "typed": "[relay → researcher · Agent 2 · your reply was held]\n\nDraft D3 (your PAIR-REPLY) was held: PAIR-REPLY #3 would close #3. PAIR-WAIT #3 needs it open. No part of it was delivered. If finished, resend the reply without the wait. If your job is running, send the wait without the reply. Use PAIR-FYI orchestrator #3 for progress. To resend D3, put PAIR-DRAFT D3 alone on the first line, then a line containing only ---, then the complete corrected reply.\n\n[relay → researcher] To discard draft D3, send PAIR-DRAFT D3 drop on a line of its own."
+  },
+  {
+   "effects": [
+    [
+     "sent",
+     "researcher",
+     "reply to the orchestrator",
+     3,
+     ""
+    ]
+   ],
+   "now": 17160.0,
+   "state": "e2aac6b6d35b25dc39f3ef881dc328fb1b1d969c55015228169517fffef0f1ff",
+   "step": "say researcher",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 17160.0,
+   "state": "a1ce655331c3c886f47013c3b0247f580c029e9aeb54f5c2c0ba7c203658d821",
+   "step": "got orchestrator",
+   "typed": "[researcher · Agent 2 → orchestrator · Agent 1 · reply to your request #3]\n\nYes.\n\n[relay → orchestrator] #3 is answered: no acknowledgement needed. Next step, or PAIR-DONE once the whole task is checked. Nothing to send? PAIR-NOTHING."
+  },
+  {
+   "effects": [
+    [
+     "ending asked",
+     "orchestrator",
+     "draft D2 of the orchestrator, draft D3 of the researcher",
+     null,
+     ""
+    ]
+   ],
+   "now": 17160.0,
+   "state": "fc224847bf1918909e2ea30e691fec05db8debf2054bcc764f52f3da19aa961c",
+   "step": "say orchestrator",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 17160.0,
+   "state": "5eb59c349ba0c778cf6dc4cda4a13d4e629baff9900d76e50094b83670d54cda",
+   "step": "got orchestrator",
+   "typed": "[relay → orchestrator · Agent 1 · before PAIR-DONE]\n\nHeld, never sent: draft D2 of the orchestrator, draft D3 of the researcher. A held draft is its author's to resend, or to give up with PAIR-DRAFT <id> drop. Resolve the items above first. To end anyway, repeat PAIR-DONE in this reply. Anything still outstanding makes the finish partial. Your summary is kept: a bare PAIR-DONE uses it."
+  },
+  {
+   "effects": [
+    [
+     "done",
+     "orchestrator",
+     "All of it is checked.",
+     null,
+     ""
+    ]
+   ],
+   "now": 17160.0,
+   "state": "70d88726a188f342e8a4336f4666f6d0b13932b49bb6672b4f2198970200cf13",
+   "step": "say orchestrator",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 17160.0,
+   "state": "70d88726a188f342e8a4336f4666f6d0b13932b49bb6672b4f2198970200cf13",
+   "step": "end",
+   "typed": null
+  }
+ ]
+}

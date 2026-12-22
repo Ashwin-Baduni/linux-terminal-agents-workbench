@@ -72,6 +72,17 @@ QUESTIONS_SCRIPT = [
     (29, 'reply', 'coder', 'PAIR-DRAFT D1\n---\nPAIR-REPLY #2\nBoth exports have 40 rows.'),
     (30, 'reply', 'orchestrator', 'PAIR-DONE\nBoth exports are checked: 40 rows each.'),
 ]
+# Revision 5 (decision: rules-revision-5): a reply and a wait on the same request, held; the plain, exact reply again
+# settles the draft, and the relay ends done.
+CORRECTION_TASK = 'Count the rows of the export.'
+CORRECTION_SCRIPT = [
+    (0, 'reply', 'orchestrator', 'READY'),
+    (0, 'reply', 'coder', 'READY'),
+    (1, 'reply', 'orchestrator', 'PAIR-REQUEST coder 30m\nCount the rows of the export.'),
+    (5, 'reply', 'coder', 'PAIR-REPLY #2\nfive\n---\nPAIR-WAIT #2 10m'),
+    (6, 'reply', 'coder', 'PAIR-REPLY #2\nfive'),
+    (7, 'reply', 'orchestrator', 'PAIR-DONE\nThe export has five rows.'),
+]
 FOUR_SCRIPT = [
     *[(0, 'reply', role, 'READY') for role in ROLES['four']],
     (4, 'reply', 'orchestrator', 'PAIR-REQUEST researcher\nWhich PDF library fits what the reports page already uses? '
@@ -325,6 +336,13 @@ def runs(repo, scratch):
         run.play(QUESTIONS_SCRIPT)
         run.farewell()
         out['questions'] = {'log': run.log, 'files': run.files('notes.md', 'questions.json')}
+    finally:
+        run.close()
+    run = Run(h, pair, base / 'correction', 'pair', CORRECTION_TASK, rules=5)
+    try:
+        run.play(CORRECTION_SCRIPT)
+        run.farewell()
+        out['correction'] = {'log': run.log, 'files': run.files('notes.md')}
     finally:
         run.close()
     from wb_relay import selection

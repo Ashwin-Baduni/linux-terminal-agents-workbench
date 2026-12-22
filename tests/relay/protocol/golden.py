@@ -1,11 +1,13 @@
-"""A fixed run of one relay, step by step, for the saved samples of revisions 1 to 3 (test_revisions.py): each step's
-outcomes, every text typed and the digest of the whole saved state after it as canonical JSON (the last state whole). The samples in saved/golden-*.json
-were recorded with the code from before revision 4 existed; the same run under the same revision must give the same
-bytes, so a revision 4 change that leaks into an older relay shows as a difference (decision: rules-revision-4).
+"""A fixed run of one relay, step by step, for the saved samples of revisions 1 to 4 (test_revisions.py): each step's
+outcomes, every text typed and the digest of the whole saved state after it as canonical JSON (the last state whole). The
+samples in saved/golden-*.json were recorded with v4.2.2's code, from before revision 5 existed; the same run under the
+same revision must give the same bytes, so a change that leaks into an older relay shows as a difference (decisions:
+rules-revision-4, rules-revision-5).
 
-The run touches what revision 4 changes: ordinary and blocking questions, a note that names a question, an answer by
-number, a pause across fifteen minutes, a reply and a wait on the same request, a held draft and its resend, the wait
-alarm on the human's task, the PC shutdown, a save and revive in the middle, and the end."""
+The run touches what revisions 4 and 5 change: ordinary and blocking questions, a note that names a question, an answer
+by number, a pause across fifteen minutes, a reply and a wait on the same request, a held draft and its resend, the
+simple conflict corrected by a plain short reply, the wait alarm on the human's task, the PC shutdown, a save and revive
+in the middle, and the end."""
 import hashlib
 import json
 
@@ -93,6 +95,13 @@ def run(shape, rules):
     r.got(top)
     r.say(top, 'PAIR-NOTE\nGoing on without the key.')
     r.step('answer late', team.relay.answer('Use the spare key.', team.now, question=3))
+    r.got(top)
+    r.say(top, f'PAIR-REQUEST {worker}\nOne more count. MARK-S')
+    count = team.item('MARK-S').number
+    r.got(worker)
+    r.say(worker, f'PAIR-REPLY #{count}\nYes.\n---\nPAIR-WAIT #{count} 5m')   # held: the simple conflict
+    r.got(worker)
+    r.say(worker, f'PAIR-REPLY #{count}\nYes.')   # its plain correction, shorter than the near-match test reads
     r.got(top)
     r.say(top, 'PAIR-DONE\nAll of it is checked.')
     r.got(top)

@@ -210,7 +210,9 @@ def relay_writes(topo, role):
              '- **Your reply was held**: nothing of it was delivered. It is a draft with a number (D3). To resend it, put '
              'PAIR-DRAFT D3 alone on the first line, then a line holding only ---, then the complete corrected reply; '
              'PAIR-DRAFT D3 drop on a line of its own gives it up. An ID alone cannot mark a draft resent, and another success does not '
-             'resolve it. A draft that had no header comes with the three lines that send it as it was.',
+             'resolve it. A draft that had no header comes with the three lines that send it as it was. A reply or '
+             'result held only because a wait named the item it closes is also settled when you send that reply '
+             'again alone, with its number and the same words, and no wait.',
              '- **Check-in on #41**: you hold #41 and the relay sees no current activity for it; a job of yours may '
              'still run, so check before restarting work. Finish it, or PAIR-WAIT #41 with the time.',
              '- **About #41** after an error, after the human talked to you or after your conversation was cleared: '

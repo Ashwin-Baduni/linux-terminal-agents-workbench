@@ -126,6 +126,51 @@ def closing_conflict(st, turn, effects, part):
     item, word = st.items[number], 'RESULT' if closer['kind'] == 'result' else 'REPLY'
     what = 'the result' if word == 'RESULT' else 'the reply'
     wait = f'PAIR-WAIT #{number}' if part.number is not None else 'PAIR-WAIT'
+    # Revision 5: what the hold keeps to judge a correction, and the note's ways out (decision: rules-revision-5).
+    about = {'kind': closer['kind'], 'item': number, 'body': closer['body'], 'issuer': item.issuer,
+             'reason': bool(part.body.strip())} if st.rules >= 5 else None
     return Fault('wait-target', part.line, f'PAIR-{word} #{number} would close #{number}. {wait} needs it open',
                  fix=f'If finished, resend {what} without the wait. If your job is running, send the wait without '
-                     f'{what}. Use PAIR-FYI {item.issuer} #{number} for progress.')
+                     f'{what}. Use PAIR-FYI {item.issuer} #{number} for progress.', about=about)
+
+
+def conflict_of(faults, parts, preamble, named):
+    """Revision 5: what a draft held for the closing conflict keeps (an empty retry keeps the first hold's). Simple: the
+    closer and the wait alone, the wait without words of its own, no other fault, no preamble, no other draft named
+    (decision: rules-revision-5)."""
+    about = next((f.about for f in faults if f.about), None)
+    if about is None:
+        return None
+    closers = [p for p in parts if p.word in ('REPLY', 'RESULT')]
+    simple = (len(faults) == 1 and len(parts) == 2 and len(closers) == 1 and closers[0].word.lower() == about['kind']
+              and any(p.word == 'WAIT' for p in parts) and not about['reason'] and not preamble.strip() and not named)
+    return {'kind': about['kind'], 'item': about['item'], 'body': about['body'].strip(), 'simple': simple}
+
+
+def corrected_exactly(st, draft, role, parts, before):
+    """Revision 5: whether this reply, applied, is the exact correction of a simple conflict draft: its author; the
+    same kind of closer with the same number written out; the same words once its ends are trimmed; and the closing
+    send really happened: the item went from open to answered, its message queued (not a late report, a progress
+    update or a reply the loop check held). before: the item's state before the reply was applied."""
+    conflict = draft.conflict
+    if not conflict or not conflict['simple'] or draft.role != role or before != 'open':
+        return False
+    word, number, body = conflict['kind'].upper(), conflict['item'], conflict['body']
+    if not body or not any(p.word == word and p.number == number and p.body.strip() == body for p in parts):
+        return False
+    item = st.items.get(number)
+    return bool(item and item.state == 'answered' and any(
+        m.sender == role and m.kind == conflict['kind'] and m.about == number and m.state == 'queued'
+        and m.body.strip() == body for m in st.messages.values()))
+
+
+def correction(ids, conflict):
+    """Revision 5's way out of a reply or result and a wait on the item it closes: the draft line first, with every
+    linked draft, then what to keep when finished and when the job still runs, each with its real number. How to give
+    the draft up is the relay line under the note (footer.py)."""
+    n, word = conflict['item'], conflict['kind'].upper()
+    what = 'answer' if word == 'REPLY' else 'result'
+    return (f'Start the correction with PAIR-DRAFT {" ".join(ids)} on its own line, then --- on its own line. Below '
+            f'that, keep the other intended parts. If finished, keep PAIR-{word} #{n} and its {what}, leaving out the '
+            f'wait. If the job is still running, keep PAIR-WAIT #{n} with its time and leave out the '
+            f'{conflict["kind"]}. For progress use PAIR-FYI {conflict["issuer"]} #{n}.')

@@ -465,7 +465,7 @@ class Trial(Session):
             if step['do'] == 'join':
                 ok = self.join(step['task'])
             elif step['do'] == 'type':
-                ok = self.type_into(step['role'], step['text'])
+                ok = self.type_into(step['role'], self.filled(step))
             elif step['do'] == 'shutdown':
                 ok = self.shutdown(step['on'])
             elif step['do'] == 'control':
@@ -492,6 +492,15 @@ class Trial(Session):
                     self.halt('done' if reason == 'done' else 'relay-stopped', '' if reason == 'done' else str(reason))
             if not ok:
                 return
+
+    def filled(self, step):
+        """The text a step types. With 'first': the first ordinary question that role asked, by its number in the
+        relay's record, stands for {question} (the questions scripts; decision: rules-revision-5)."""
+        if 'first' not in step:
+            return step['text']
+        asked = sorted((q for q in self.record() if q.get('by') == step['first'] and not q.get('blocking')),
+                       key=lambda q: q.get('id') or 0)
+        return step['text'].replace('{question}', f"Q{asked[0]['id']}" if asked else 'the first one')
 
     def journal_view(self):
         """Version 4's journal as the candidate's own reader gives it (package E's journal_view), if it has one."""

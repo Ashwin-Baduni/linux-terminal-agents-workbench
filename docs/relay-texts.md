@@ -797,6 +797,32 @@ The relay is paused, so nothing in your answer is passed on until the human resu
 
 </details>
 
+### A reply and a wait, corrected (revision 5: relays started from v4.2.4)
+
+The note on a reply held with a wait on the item it closes starts with the draft line, then gives the two ways out with their numbers. Sending the same reply again, with its number, the same words and no wait, also settles the draft. From a fourth sample run, a pair under revision 5. Its task: "Count the rows of the export."
+
+<details>
+<summary>A reply and a wait on the same request, held (108 words)</summary>
+
+````text
+[relay → coder · Agent 2 · your reply was held]
+
+Draft D1 (your PAIR-REPLY) was held: PAIR-REPLY #2 would close #2. PAIR-WAIT #2 needs it open. No part of it was delivered. Start the correction with PAIR-DRAFT D1 on its own line, then --- on its own line. Below that, keep the other intended parts. If finished, keep PAIR-REPLY #2 and its answer, leaving out the wait. If the job is still running, keep PAIR-WAIT #2 with its time and leave out the reply. For progress use PAIR-FYI orchestrator #2.
+
+[relay → coder] To discard draft D1, send PAIR-DRAFT D1 drop on a line of its own.
+````
+
+</details>
+<details>
+<summary>The notes for the human (notes.md of this run): the plain reply settled the draft, and the relay ended done (10 words)</summary>
+
+````text
+- 2026-01-01 21:07 · Orchestrator: The export has five rows.
+
+````
+
+</details>
+
 ### At the end
 
 PAIR-DONE ends the relay, after a confirmation when work is still open: its summary and every PAIR-NOTE go to the notes for the human, and every agent is told the relay is off.

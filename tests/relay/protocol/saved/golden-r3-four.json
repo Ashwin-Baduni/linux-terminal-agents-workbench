@@ -9,10 +9,10 @@
    "researcher": "brief for the researcher"
   },
   "counters": {
-   "delivery": 15,
-   "draft": 1,
-   "item": 2,
-   "message": 18,
+   "delivery": 19,
+   "draft": 2,
+   "item": 3,
+   "message": 22,
    "pause": 1,
    "question": 3
   },
@@ -122,6 +122,66 @@
     "reminder": false,
     "state": "answered",
     "text": "[human → orchestrator · Agent 1 · late answer to your question]\n\nYour question was: \"The access key is missing.\"\n\nUse the spare key.\n\n[relay → orchestrator] Use the human's answer to continue.",
+    "to": "orchestrator",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 17160.0,
+    "holds": null,
+    "id": 16,
+    "messages": [
+     19
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[orchestrator · Agent 1 → researcher · Agent 2 · request #3 · a reply is expected]\n\nOne more count. MARK-S\n\n[relay → researcher] Finished #3? Put PAIR-REPLY #3 on its own line, then the result. Need an answer first? PAIR-REQUEST orchestrator.",
+    "to": "researcher",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 17160.0,
+    "holds": null,
+    "id": 17,
+    "messages": [
+     20
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[relay → researcher · Agent 2 · your reply was held]\n\nDraft D2 (your PAIR-REPLY) was held: PAIR-WAIT #3: you hold no open item #3 (yours: none). No part of it was delivered. Name an item you hold, or leave the number out for a job of your own. To resend D2, put PAIR-DRAFT D2 alone on the first line, then a line containing only ---, then the complete corrected reply.\n\n[relay → researcher] To discard draft D2, send PAIR-DRAFT D2 drop on a line of its own.",
+    "to": "researcher",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 17160.0,
+    "holds": null,
+    "id": 18,
+    "messages": [
+     21
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[researcher · Agent 2 → orchestrator · Agent 1 · reply to your request #3]\n\nYes.\n\n[relay → orchestrator] #3 is answered: no acknowledgement needed. Next step, or PAIR-DONE once the whole task is checked. Nothing to send? PAIR-NOTHING.",
+    "to": "orchestrator",
+    "why": "",
+    "within": null
+   },
+   {
+    "at": 17160.0,
+    "holds": null,
+    "id": 19,
+    "messages": [
+     22
+    ],
+    "prefaces": [],
+    "reminder": false,
+    "state": "answered",
+    "text": "[relay → orchestrator · Agent 1 · before PAIR-DONE]\n\nHeld, never sent: draft D2 of the researcher. A held draft is its author's to resend, or to give up with PAIR-DRAFT <id> drop. Resolve the items above first. To end anyway, repeat PAIR-DONE in this reply. Anything still outstanding makes the finish partial. Your summary is kept: a bare PAIR-DONE uses it.",
     "to": "orchestrator",
     "why": "",
     "within": null
@@ -258,9 +318,20 @@
     "role": "researcher",
     "state": "resent",
     "text": "PAIR-REPLY #2\nDone: 40 rows.\n---\nPAIR-WAIT #2 20m\nStill checking."
+   },
+   {
+    "at": 17160.0,
+    "codes": [
+     "wait-target"
+    ],
+    "id": "D2",
+    "loose": false,
+    "role": "researcher",
+    "state": "open",
+    "text": "PAIR-REPLY #3\nYes.\n---\nPAIR-WAIT #3 5m"
    }
   ],
-  "end_reason": "done",
+  "end_reason": "partial",
   "format": 3,
   "incidents": [],
   "items": [
@@ -268,7 +339,7 @@
     "accepted_by": null,
     "alarmed": true,
     "body": "Build the loader.",
-    "closed": 17160.0,
+    "closed": null,
     "delivered": 0.0,
     "estimate": null,
     "evidence": null,
@@ -281,7 +352,7 @@
     "parent": null,
     "progress": 0.0,
     "report": null,
-    "state": "answered",
+    "state": "open",
     "wakes": 2,
     "woke": 13
    },
@@ -301,6 +372,27 @@
     "opened": 0.0,
     "parent": 1,
     "progress": 0.0,
+    "report": null,
+    "state": "answered",
+    "wakes": 0,
+    "woke": null
+   },
+   {
+    "accepted_by": null,
+    "alarmed": false,
+    "body": "One more count. MARK-S",
+    "closed": 17160.0,
+    "delivered": 17160.0,
+    "estimate": null,
+    "evidence": null,
+    "held_result": null,
+    "holder": "researcher",
+    "issuer": "orchestrator",
+    "kind": "request",
+    "number": 3,
+    "opened": 17160.0,
+    "parent": 1,
+    "progress": 17160.0,
     "report": null,
     "state": "answered",
     "wakes": 0,
@@ -467,6 +559,21 @@
     "what": "late answer to your question"
    },
    {
+    "about": 3,
+    "body": "One more count. MARK-S",
+    "created": 17160.0,
+    "draft": null,
+    "id": 19,
+    "kind": "request",
+    "not_before": null,
+    "pause": null,
+    "sender": "orchestrator",
+    "state": "answered",
+    "to": "researcher",
+    "urgent": null,
+    "what": "request #3 · a reply is expected"
+   },
+   {
     "about": null,
     "body": "brief for the researcher",
     "created": 0.0,
@@ -480,6 +587,51 @@
     "to": "researcher",
     "urgent": false,
     "what": "setup"
+   },
+   {
+    "about": null,
+    "body": "Draft D2 (your PAIR-REPLY) was held: PAIR-WAIT #3: you hold no open item #3 (yours: none). No part of it was delivered. Name an item you hold, or leave the number out for a job of your own. To resend D2, put PAIR-DRAFT D2 alone on the first line, then a line containing only ---, then the complete corrected reply.",
+    "created": 17160.0,
+    "draft": "D2",
+    "id": 20,
+    "kind": "repair",
+    "not_before": null,
+    "pause": null,
+    "sender": "relay",
+    "state": "answered",
+    "to": "researcher",
+    "urgent": false,
+    "what": "your reply was held"
+   },
+   {
+    "about": 3,
+    "body": "Yes.",
+    "created": 17160.0,
+    "draft": null,
+    "id": 21,
+    "kind": "reply",
+    "not_before": null,
+    "pause": null,
+    "sender": "researcher",
+    "state": "answered",
+    "to": "orchestrator",
+    "urgent": null,
+    "what": "reply to your request #3"
+   },
+   {
+    "about": null,
+    "body": "Held, never sent: draft D2 of the researcher. A held draft is its author's to resend, or to give up with PAIR-DRAFT <id> drop. Resolve the items above first. To end anyway, repeat PAIR-DONE in this reply. Anything still outstanding makes the finish partial. Your summary is kept: a bare PAIR-DONE uses it.",
+    "created": 17160.0,
+    "draft": null,
+    "id": 22,
+    "kind": "confirm-done",
+    "not_before": null,
+    "pause": null,
+    "sender": "relay",
+    "state": "answered",
+    "to": "orchestrator",
+    "urgent": false,
+    "what": "before PAIR-DONE"
    },
    {
     "about": null,
@@ -626,6 +778,12 @@
    ],
    [
     17160.0,
+    "relay",
+    "left open",
+    "Left at the end: open: the task #1 with the orchestrator; drafts not sent: D2 of the researcher."
+   ],
+   [
+    17160.0,
     "orchestrator",
     "summary",
     "All of it is checked."
@@ -688,7 +846,8 @@
      "researcher"
     ],
     [
-     "run the export. mark-r"
+     "run the export. mark-r",
+     "one more count. mark-s"
     ]
    ],
    [
@@ -697,7 +856,8 @@
      "orchestrator"
     ],
     [
-     "done: 40 rows."
+     "done: 40 rows.",
+     "yes."
     ]
    ]
   ],
@@ -1229,6 +1389,94 @@
   {
    "effects": [
     [
+     "sent",
+     "orchestrator",
+     "request to the researcher",
+     3,
+     ""
+    ]
+   ],
+   "now": 17160.0,
+   "state": "d19f18e5e241fd2672ad8c189d05aa7cd656aba3b0bd18b43db9d8df220cacf9",
+   "step": "say orchestrator",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 17160.0,
+   "state": "7dd73e829bad92ec4aa8cfe1be5736d6a28dbaa680f2f51692840af4411d7bf3",
+   "step": "got researcher",
+   "typed": "[orchestrator · Agent 1 → researcher · Agent 2 · request #3 · a reply is expected]\n\nOne more count. MARK-S\n\n[relay → researcher] Finished #3? Put PAIR-REPLY #3 on its own line, then the result. Need an answer first? PAIR-REQUEST orchestrator."
+  },
+  {
+   "effects": [
+    [
+     "held",
+     "researcher",
+     "PAIR-WAIT #3: you hold no open item #3 (yours: none)",
+     null,
+     ""
+    ]
+   ],
+   "now": 17160.0,
+   "state": "4486ac89eefb99839f39dac5289d0dcd16afead65ee643cb7dd0fc2e597a68cd",
+   "step": "say researcher",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 17160.0,
+   "state": "cba0d5f4d295a16bf58f0c44104601584d368e54fa84df8899660f90d68f9689",
+   "step": "got researcher",
+   "typed": "[relay → researcher · Agent 2 · your reply was held]\n\nDraft D2 (your PAIR-REPLY) was held: PAIR-WAIT #3: you hold no open item #3 (yours: none). No part of it was delivered. Name an item you hold, or leave the number out for a job of your own. To resend D2, put PAIR-DRAFT D2 alone on the first line, then a line containing only ---, then the complete corrected reply.\n\n[relay → researcher] To discard draft D2, send PAIR-DRAFT D2 drop on a line of its own."
+  },
+  {
+   "effects": [
+    [
+     "sent",
+     "researcher",
+     "reply to the orchestrator",
+     3,
+     ""
+    ]
+   ],
+   "now": 17160.0,
+   "state": "76fa87916f6c7eb2f6592c376b59b035cd04db4e140c01e94baa01bb892b3334",
+   "step": "say researcher",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 17160.0,
+   "state": "9d22309216802db75806a8dabce17a9cd0a311cf27865fafc1537b1a7289c26a",
+   "step": "got orchestrator",
+   "typed": "[researcher · Agent 2 → orchestrator · Agent 1 · reply to your request #3]\n\nYes.\n\n[relay → orchestrator] #3 is answered: no acknowledgement needed. Next step, or PAIR-DONE once the whole task is checked. Nothing to send? PAIR-NOTHING."
+  },
+  {
+   "effects": [
+    [
+     "ending asked",
+     "orchestrator",
+     "draft D2 of the researcher",
+     null,
+     ""
+    ]
+   ],
+   "now": 17160.0,
+   "state": "7f1ece6b4814e5bdf92a0e222ffb8c13e85d08173c0f09da15da11455d9fa9be",
+   "step": "say orchestrator",
+   "typed": null
+  },
+  {
+   "effects": [],
+   "now": 17160.0,
+   "state": "52b7689bfc31f969c3eab2082f363597da9d3656d32673b136f2c2c6b1f1b39a",
+   "step": "got orchestrator",
+   "typed": "[relay → orchestrator · Agent 1 · before PAIR-DONE]\n\nHeld, never sent: draft D2 of the researcher. A held draft is its author's to resend, or to give up with PAIR-DRAFT <id> drop. Resolve the items above first. To end anyway, repeat PAIR-DONE in this reply. Anything still outstanding makes the finish partial. Your summary is kept: a bare PAIR-DONE uses it."
+  },
+  {
+   "effects": [
+    [
      "done",
      "orchestrator",
      "All of it is checked.",
@@ -1237,36 +1485,14 @@
     ]
    ],
    "now": 17160.0,
-   "state": "7df80a8bb8859162e638f746bbb7ff15f97d95bf9cb24acefaf796ec6fabc6d6",
+   "state": "6a59acccac07bfaaba4845d2fc2ea3fb90fd7c6fd09d77068705b6bba9610029",
    "step": "say orchestrator",
    "typed": null
   },
   {
    "effects": [],
    "now": 17160.0,
-   "state": "7df80a8bb8859162e638f746bbb7ff15f97d95bf9cb24acefaf796ec6fabc6d6",
-   "step": "got orchestrator",
-   "typed": null
-  },
-  {
-   "effects": [
-    [
-     "ignored",
-     "orchestrator",
-     "the relay is stopped",
-     null,
-     ""
-    ]
-   ],
-   "now": 17160.0,
-   "state": "7df80a8bb8859162e638f746bbb7ff15f97d95bf9cb24acefaf796ec6fabc6d6",
-   "step": "say orchestrator",
-   "typed": null
-  },
-  {
-   "effects": [],
-   "now": 17160.0,
-   "state": "7df80a8bb8859162e638f746bbb7ff15f97d95bf9cb24acefaf796ec6fabc6d6",
+   "state": "6a59acccac07bfaaba4845d2fc2ea3fb90fd7c6fd09d77068705b6bba9610029",
    "step": "end",
    "typed": null
   }

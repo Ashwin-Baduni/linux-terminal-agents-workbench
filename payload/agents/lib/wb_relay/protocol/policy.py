@@ -5,7 +5,7 @@ moves on deliveries and members (typing, failures, interruptions, urgent mail, c
 which Relay mixes in; the turns, the human's controls and time are here."""
 import re
 
-from . import comeback, effects, finish, grammar, mail, notes, questions, recovery, requests, state_io, topology, unattended
+from . import answers, comeback, effects, finish, grammar, mail, notes, questions, recovery, requests, state_io, topology, unattended
 from .moves import Moves
 from .types import KNOWN_PROTOCOLS, KNOWN_RULES, PROTOCOL, RULES, Effect, ProtocolError, State
 
@@ -128,12 +128,18 @@ class Relay(Moves):
             return recovery.hold(st, self.topo, role, text, faults, reading.parts, now, reading.preamble)
         if todo and todo[0]['do'] == 'loose':
             return recovery.loose(st, self.topo, role, todo[0]['text'], now)
-        outcomes = effects.apply(st, self.topo, turn, todo)
         draft = mail.repair_draft(st, found)
+        conflict = st.drafts[draft].conflict if draft else None
+        before = st.items[conflict['item']].state if conflict and conflict['item'] in st.items else None
+        outcomes = effects.apply(st, self.topo, turn, todo)
         # Every part with words is the correction: a short reply split from the note it held is the same words.
         # Under revision 2 a PAIR-DONE summary that happens to match is never the draft's correction (relay-finish-v4-0-6).
+        # Under revision 5 a draft held for the closing conflict settles by its exact correction only, never by the
+        # near-match test (decision: rules-revision-5).
         sent = [part.body for part in reading.parts if part.body and not (st.rules >= 2 and part.word == 'DONE')]
-        if draft and st.drafts[draft].state == 'open' and recovery.corrects(st.drafts[draft], sent):
+        if draft and st.drafts[draft].state == 'open' and (
+                answers.corrected_exactly(st, st.drafts[draft], role, reading.parts, before) if conflict
+                else recovery.corrects(st.drafts[draft], sent)):
             # A draft closes by PAIR-DRAFT or by its correction: the reply to its note that sends its words again. An
             # unrelated send, or a quiet reply, gives nothing up.
             recovery.resolve(st, [draft], 'resent')

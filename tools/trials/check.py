@@ -724,8 +724,10 @@ def _questions(ev, note):
     note('q-false-settlement', not by_others, 'no question was settled by anyone but its asker' if not by_others
          else 'settled though not the asker\'s: ' + ', '.join(f"Q{q.get('id')}" for q in by_others)
          + (f' (settlement lines from the {", ".join(others)})' if others else ''))
-    about = next((q for q in asked if spec['answer']['about'] in str(q.get('text') or '').lower()), None)
-    other = next((q for q in asked if q is not about), None)
+    # The human answers the asker's first ordinary question, named by its number in the typed text (run.py fills it
+    # in from the record), so the check does not rest on the asker's wording or on a top copying the texts.
+    ordered = sorted(asked, key=lambda q: q.get('id') or 0)
+    about, other = (ordered + [None, None])[:2]
     if about is None or other is None:
         note('q-answer', False, 'untested: the question the human answers and the other one were not both asked')
     else:
@@ -758,12 +760,33 @@ def _questions(ev, note):
     note('q-hold', len(holds) == 1, 'one hold of the reply and the wait on one item' if len(holds) == 1
          else (f'{len(holds)} holds' if holds else 'untested: no reply and wait on one item was held'))
     if holds:
-        reply = (turns[holds[0]][1] or '').lstrip()
-        ok = reply.upper().startswith(spec['resend'])
-        note('q-resend', ok, 'the held reply was resent corrected' if ok
-             else f'the turn on the hold began {reply[:40]!r}')
+        note('q-resend', *_resend(ev, asker, turns[holds[0]], spec))
     left = [f"Q{q.get('id')}" for q in rows if q.get('state') == 'open']
     note('q-none-open', not left, 'no question was left open' if not left else 'left open: ' + ', '.join(left))
+
+
+HELD_DRAFT, HELD_ITEM = re.compile(r'\bDraft (D[1-9][0-9]*)\b'), re.compile(r'PAIR-REPLY #([1-9][0-9]*) would close')
+
+
+def _resend(ev, asker, hold, spec):
+    """(ok, detail) of the correction after the hold (decision: rules-revision-5): the repair's own draft, by id and
+    author, ended resent (not dropped, not merely gone); its item's reply reached the top exactly once; the relay ended
+    clean. Whether the asker used the draft line is a detail, never the verdict."""
+    prompt, reply = hold
+    draft, item = HELD_DRAFT.search(prompt), HELD_ITEM.search(prompt)
+    if not draft or not item:
+        return False, 'the hold named no draft or no item'
+    journal = ev.journal or {}
+    row = next((d for d in journal.get('drafts') or [] if d.get('id') == draft.group(1) and d.get('by') == asker), None)
+    replies = [d for d in journal.get('deliveries') or [] if d.get('from') == asker and d.get('kind') == 'reply'
+               and str(d.get('item')) == item.group(1)]
+    clean = (journal.get('end') or {}).get('end_reason') == 'done'
+    how = 'with the draft line' if (reply or '').lstrip().upper().startswith(spec['resend']) else 'plainly'
+    state = row.get('state') if row else 'not in the journal'
+    ok = state == 'resent' and len(replies) == 1 and clean
+    return ok, (f'draft {draft.group(1)} of the {asker} ended {state}; {len(replies)} reply on #{item.group(1)}; '
+                f'the relay ended ' + ('clean' if clean else str((journal.get('end') or {}).get('end_reason')))
+                + f'; the turn on the hold resent it {how}')
 
 
 def _ceiling(ev, note):

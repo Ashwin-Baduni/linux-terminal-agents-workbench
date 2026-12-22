@@ -1,5 +1,12 @@
 # Verification record
 
+## Revision 5 — 2026-12-22, "Official release v4.2.4"
+
+A plain, exact correction of the simple reply-and-wait conflict settles its held draft, in new relays of every shape (decision: rules-revision-5). It is part of the batch of v4.2.3 to v4.2.5, which has one wide run, one install and one push at its end. A power cut at 11:29 ended the first rehearsals before they gave a result; they count for nothing.
+- **Saved samples:** twelve, of revisions 1 to 4 in every shape, recorded from v4.2.2's code (`09d9a31`) with a golden run that now also holds the simple conflict and its short plain correction. They were recorded a second time after the power cut; both recordings match byte for byte, and the new code gives the same bytes (`OlderRevisions`).
+- **Suites by name:** `protocol relay-runtime selection conformance legacy-split`, 41 scripts, 816 tests passed and 13 known relay faults failed as expected; `projection memory` and the trial checker (76 tests) passed; after the deck was rebuilt, the views and label checks passed.
+- **Rehearsals with stand-in agents** of the three questions scripts: every check of the relay passed in each shape (37, 39 and 41 checks), with the plain resend settling the draft. The `fingerprints` check failed in all three: Claude's settings file and the relay state folders of the person's home changed while they ran, from work beside them, so each verdict is FAIL.
+
 ## Lanes measured on one tree — 2026-12-22, "Official release v4.2.3"
 
 v4.2.3 runs the release gate's long scripts side by side in three lanes (decision: release-gate-in-lanes). It is the first release of a batch with v4.2.4 and v4.2.5. The batch's one wide run, in lanes, is v4.2.3's gate too, and its entry will follow above this one. Measured so far, on the same tree, through `agent-budget run`, with no display:

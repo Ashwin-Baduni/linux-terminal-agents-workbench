@@ -10,8 +10,10 @@ KNOWN_PROTOCOLS = (4,)
 # Revisions of version 4's rules (decision: relay-finish-v4-0-6): 1, the rules every relay started before v4.0.6 keeps
 # (a state or config that names none); 2, the rules of relays started from v4.0.6; 3, of relays started from v4.1
 # (decision: rules-revision-3); 4, of every relay started since v4.2.2: questions that time out, settle and leave a
-# record (decision: rules-revision-4). One engine runs them all (finish.py, answers.py, questions.py).
-RULES, KNOWN_RULES = 4, (1, 2, 3, 4)
+# record (decision: rules-revision-4); 5, of every relay started since v4.2.4: a plain, exact correction of the simple
+# reply-and-wait conflict settles its draft (decision: rules-revision-5). One engine runs them all (finish.py,
+# answers.py, questions.py, recovery.py).
+RULES, KNOWN_RULES = 5, (1, 2, 3, 4, 5)
 MINUTE = 60.0
 
 # Message kinds. A reply-expecting kind binds the turn its delivery starts to its work item.
@@ -47,6 +49,9 @@ class Fault:
     line: int           # 1-based line of the reply, 0 when the fault is the reply's as a whole
     detail: str         # the exact words for the author
     fix: str = None     # its own fix, in place of the code's general one (registry.FAULTS) in the repair note
+    # Revision 5, the closing conflict (answers.closing_conflict): {'kind': 'reply' or 'result', 'item', 'body',
+    # 'issuer', 'reason': whether the wait carried words}
+    about: dict = None
 
 
 @dataclass
@@ -142,6 +147,9 @@ class Draft:
     at: float
     state: str = 'open'  # open, resent, dropped
     loose: bool = False  # a hub's text with no header at all (it can be sent as it is under a header)
+    # Revision 5, held for the closing conflict: {'kind', 'item', 'body', 'simple'} (recovery.hold). A simple one
+    # settles by its exact correction alone; no conflict draft settles by the near-match test (decision: rules-revision-5).
+    conflict: dict = None
 
 
 @dataclass

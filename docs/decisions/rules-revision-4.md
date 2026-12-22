@@ -36,3 +36,7 @@ A window or banner that opens by itself, an answer box that watches its question
 ## How to check
 
 `tests/run.py protocol relay-runtime menu`, and the conformance suite for the older revisions. A reviewer checks that every new branch returns at once for a relay under revisions 1 to 3.
+
+## Update 2026-12-22
+
+Revision 5 replaces, for relays started from v4.2.4, the reply-and-wait refusal's words and how its draft settles: the note names the draft form first, and a plain, exact correction of the simple conflict settles the draft (decision: rules-revision-5). Relays under revision 4 keep the words and the test above.

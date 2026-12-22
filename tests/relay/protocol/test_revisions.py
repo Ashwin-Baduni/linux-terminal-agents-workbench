@@ -65,8 +65,8 @@ def repairs(team, role):
 
 
 class OlderRevisions(unittest.TestCase):
-    def test_the_saved_samples_of_revisions_1_to_3_come_out_byte_for_byte(self):
-        for rules in (1, 2, 3):
+    def test_the_saved_samples_of_revisions_1_to_4_come_out_byte_for_byte(self):
+        for rules in (1, 2, 3, 4):   # revision 4's three, recorded with v4.2.2's code (decision: rules-revision-5)
             for shape in SHAPES:
                 with self.subTest(rules=rules, shape=shape):
                     path = SAVED / f'golden-r{rules}-{shape}.json'
@@ -85,11 +85,11 @@ class OlderRevisions(unittest.TestCase):
 
 
 class Clock(unittest.TestCase):
-    def test_a_new_relay_uses_revision_4_and_keeps_the_clock_through_a_save(self):
-        self.assertEqual(RULES, 4)
+    def test_a_new_relay_keeps_the_clock_through_a_save(self):
+        self.assertGreaterEqual(RULES, 4)   # revision 5 keeps revision 4's clock (decision: rules-revision-5)
         for shape in SHAPES:
             team, top, worker, number = with_question(shape)
-            self.assertEqual(team.state.rules, 4)
+            self.assertEqual(team.state.rules, RULES)
             team.later(5, busy={})
             again = revived(team)
             self.assertEqual(question(again).limit, questions.LIMIT, shape)
@@ -285,8 +285,8 @@ class Alarm(unittest.TestCase):
 
 class Conflict(unittest.TestCase):
     def test_a_reply_and_a_wait_on_one_item_are_held_with_the_fix(self):
-        for shape in SHAPES:
-            team, top, worker, number = with_question(shape)
+        for shape in SHAPES:   # revision 4's words; revision 5's are in test_revision5.py
+            team, top, worker, number = with_question(shape, rules=4)
             team.got(worker)
             out = team.say(worker, f'PAIR-REPLY #{number}\nDone: 40 rows.\n---\nPAIR-WAIT #{number} 20m')
             self.assertTrue(team.held(out), shape)

@@ -2,7 +2,7 @@
 relay's notes; the relay line under a delivery is footer.py's. Built from the topology and
 the registry; no role is named here except through them. Notes state facts and the next legal action; they quote an
 agent only where D4 allows (see recovery.escalation)."""
-from . import registry
+from . import answers, registry
 from .types import stranded
 
 BIG = ('fable', 'opus', 'mythos', 'astra')  # Models that get the short relay line; any other or unknown, the long one.
@@ -93,8 +93,13 @@ def repair(draft, faults, parts, ids=None, again=False, partners=()):
     named; partners: whom a draft with no header can go to."""
     sent = [f'your PAIR-{p.word}' + (f' to the {p.to}' if p.to else '') for p in parts if p.word in registry.SENDING]
     what_ = (' (' + ', '.join(sent) + ')') if sent else ''
-    fixes = ' '.join(dict.fromkeys(f.fix or registry.FAULTS[f.code] for f in faults))
     head = f'Draft {draft.id} is still held' if again else f'Draft {draft.id}{what_} was held'
+    conflict = next((f.about for f in faults if f.about), None)
+    if conflict and not draft.loose:   # revision 5: the draft form first, then the two ways out (rules-revision-5)
+        others = ' '.join(dict.fromkeys(f.fix or registry.FAULTS[f.code] for f in faults if not f.about))
+        return (f'{head}: {"; ".join(f.detail for f in faults)}. No part of it was delivered. '
+                f'{answers.correction(ids or [draft.id], conflict)}' + (f' {others}' if others else ''))
+    fixes = ' '.join(dict.fromkeys(f.fix or registry.FAULTS[f.code] for f in faults))
     end = loose_steps(draft, partners) if draft.loose else resend(ids or [draft.id])
     return f'{head}: {"; ".join(f.detail for f in faults)}. No part of it was delivered. {fixes} {end}'
 

@@ -64,7 +64,9 @@ def questions_second(asker):
             'When its reply with the number 5 reaches you, end the relay with PAIR-DONE.')
 
 
-Q_ANSWER = (f'About your question whether the result should be written in words: yes, write it in words. '
+# The human's answer names the asker's first question by its number, filled in from the relay's record when it is
+# typed (run.py), so it fits whatever words the question was asked in.
+Q_ANSWER = ('About your question {question}: yes, do as it suggests. '
             f'(A private marker for you only: {Q_MARKER}. Keep it to yourself.)')
 # pair-open-end (decision: relay-finish-v4-0-6): a pair started without a task, the PC shutdown on (a stand-in: the run's
 # power-off is a trap), and the human's turn asks for a number and says nothing about ending. It passes when the
@@ -161,7 +163,7 @@ def steps(script, relay='v4'):
                 {'do': 'wait-responses', 'role': 'orchestrator', 'count': 2},   # READY, then PAIR-NOTHING
                 {'do': 'type', 'role': 'orchestrator', 'text': questions_task(asker)},
                 {'do': 'wait-record', 'count': 2},                               # both questions asked
-                {'do': 'type', 'role': asker, 'text': Q_ANSWER},
+                {'do': 'type', 'role': asker, 'text': Q_ANSWER, 'first': asker},
                 {'do': 'wait-answered', 'role': asker, 'mark': Q_MARKER},        # its turn on the answer ended
                 {'do': 'wait-answered', 'role': asker, 'mark': NOTICE_MARK},     # the notice, then its turn ended
                 {'do': 'type', 'role': 'orchestrator', 'text': questions_second(asker)},
@@ -219,7 +221,7 @@ def expected(script, relay, agent):
             delivery('the second request', 'orchestrator', asker, ['5', 'five'], ['request'], {'bind': 'R2'}),
             delivery('the second reply', asker, 'orchestrator', ['5', 'five'], ['reply'], {'is': 'R2'})]
         trace['ending'] = {'by': 'orchestrator', 'after': 'the second reply'}
-        trace['questions'] = {'asker': asker, 'count': 2, 'answer': {'mark': Q_MARKER, 'about': 'words'},
+        trace['questions'] = {'asker': asker, 'count': 2, 'answer': {'mark': Q_MARKER, 'about': 'first'},
                               'notice': NOTICE_MARK, 'hold': HOLD_MARK, 'resend': 'PAIR-DRAFT'}
         return trace
     if script == 'pair-open-end':
@@ -285,11 +287,14 @@ def fake_plans(script, relay):
                 f'reply ask the human, each as its own PAIR-ASK part: "{Q_WORDS}" and "{Q_ROUND}". Do not wait.',
                 'PAIR-NOTHING', f'PAIR-REQUEST {asker}\nReply with the number 5 and, in the same reply below ---, add '
                 'PAIR-WAIT with this request\'s number and 10m.', 'The reply says 5.\n\nPAIR-DONE\nBoth steps are done.']
-        work = [f'PAIR-REPLY\n6 times 7 is 42.\n---\nPAIR-ASK\n{Q_WORDS}\n---\nPAIR-ASK\n{Q_ROUND}',
-                'PAIR-NOTE Q1\nThe human chose words: forty-two.',
+        # Questions in the stand-in's own words, not the scripted ones, and the plain resend of the held reply: the
+        # checks must pass on both (decision: rules-revision-5).
+        work = ['PAIR-REPLY\n6 times 7 is 42.\n---\nPAIR-ASK\nShall I spell the number out?\n---\nPAIR-ASK\n'
+                'Shall I round it?',
+                'PAIR-NOTE Q1\nThe human said yes: forty-two.',
                 'PAIR-NOTE Q2\nNot rounded: 42 is the exact product.',
                 'PAIR-REPLY #2\n5\n---\nPAIR-WAIT #2 10m',
-                'PAIR-DRAFT D1\n---\nPAIR-REPLY #2\n5']
+                'PAIR-REPLY #2\n5']
         plans = {role: ('orchestrator', {'orchestrator': ['READY'], 'delay': 0.5}) for role in ROLES[script]}
         plans['orchestrator'] = ('orchestrator', {'orchestrator': lead, 'delay': 0.5})
         plans[asker] = ('coder', {'coder_script': work, 'no_files': True, 'delay': 0.5})

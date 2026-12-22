@@ -19,7 +19,7 @@ escalation states the item, holder, time and check-ins; it may quote only a part
 on that item and that reached it. The loop notice states facts only."""
 import difflib
 
-from . import mail, notes, requests, unattended
+from . import answers, mail, notes, requests, unattended
 from .topology import HUMAN
 from .types import MINUTE, WORK_KINDS, Draft, Effect, Incident, Timer
 
@@ -49,6 +49,7 @@ def hold(st, topo, role, text, faults, parts, now, preamble=''):
         draft = Draft(f"D{st.next('draft')}", role, text, tuple(f.code for f in faults), now)
         st.drafts[draft.id] = draft
         ids = named + [draft.id]
+        draft.conflict = answers.conflict_of(faults, parts, preamble, named)
     code, count = st.repairs.get(role, (None, 0))
     count = count + 1 if code == faults[0].code else 1
     st.repairs[role] = (faults[0].code, count)
