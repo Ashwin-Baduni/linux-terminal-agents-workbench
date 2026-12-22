@@ -4,11 +4,14 @@ relay controls (pause, resume, answer, notes, move, the PC-wide shutdown, unpair
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import html
 import json
 import os
 from pathlib import Path
+import re
 import sys
+import tempfile
 
 from . import panes
 from . import shutdown
@@ -20,6 +23,7 @@ from .legacy.settings import relay_members, relay_shape
 from .lifecycle import create, end, join
 from .models import EFFORTS, choices, parse_spec
 from .panes import move_relay, pair_of, send_control
+from .runtime.banner import CAPABILITY
 from .selection import V4, is_v4, new_protocol
 from .system import HOME, Late, SEP, STATE, atomic_json, clean, read_json
 from .views import LABEL_COLOURS, PALETTE, plain_title, relay_label
@@ -119,7 +123,76 @@ def run_listbox(listbox, spec):
 LABEL_CHARS, LABEL_LINES = 1500, 24
 
 
-def answer_box(title, question):
+def answer_lock(relay_id, number):
+    """One answer box per question, whichever way it was opened: the same path as the Workspace's menu takes
+    (menu.py). None: another box holds it. True: no lock file can be made here, so the box opens without one."""
+    folder = Path(os.environ.get('XDG_RUNTIME_DIR') or tempfile.gettempdir()) / f'agent-relay-{os.getuid()}'
+    name = re.sub(r'[^A-Za-z0-9_-]', '_', str(relay_id))
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        handle = open(folder / f'answer-{name}-q{number}.lock', 'a')
+    except OSError:
+        return True
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return None
+    return handle
+
+
+def still_open(directory, wanted):
+    """Whether the relay still lists this question (its number, who asked, when), read now."""
+    status = read_json(directory / 'status.json', {}) or {}
+    if status.get('mode') == 'stopped' or status.get('life') == 'stopped':
+        return False
+    return any(isinstance(q, dict) and (q.get('id'), q.get('by'), q.get('asked')) == wanted
+               for q in status.get('questions') or [])
+
+
+def checked_answer(directory, status):
+    """Answer the question a relay shows, for one that watches its questions (decision: the-question-banner): one box
+    per question, the question checked again before the answer is queued, and the words shown again, never sent, when
+    it is no longer open."""
+    shown = status.get('question') or {}
+    number, asker, asked = shown.get('id'), shown.get('by'), shown.get('asked')
+    if not shown.get('text') or number is None:
+        return
+    lock = answer_lock(status.get('relay_id'), number)
+    if lock is None:
+        dialog('--info', '--title=Relay controls', f'--text=The answer box for Q{number} is already open.')
+        return
+    try:
+        watch = {'status': str(directory / 'status.json'), 'record': str(directory / 'questions.json'),
+                 'relay': status.get('relay_id'), 'question': number, 'by': asker, 'asked': asked}
+        answer = (answer_box(f'The {asker} asks', shown['text'], watch) or '').strip()
+        if not answer:
+            return
+        if still_open(directory, (number, asker, asked)):
+            send_control(directory, 'answer', text=answer, question=number, expect='open')
+        else:
+            keep_words(f'Q{number} is no longer open.', answer)
+    finally:
+        if hasattr(lock, 'close'):
+            lock.close()
+
+
+def keep_words(why, answer):
+    """An answer that was not submitted, shown again to be copied: nothing is sent again by itself."""
+    said = f'{why} Your answer was not submitted. Copy it if you want to keep it.'
+    listbox = Path(os.environ.get('WORKSPACE_LISTBOX', Path.home() / '.local/share/workspace/listbox.py'))
+    if PALETTE and listbox.is_file():
+        shown = run_listbox(listbox, {'title': PALETTE.pango('Not submitted'), 'window_title': 'Not submitted',
+                                      'text': PALETTE.pango(said), 'ok': 'Close', 'cancel': None, 'copy': True,
+                                      'fields': [{'label': PALETTE.pango('Your answer'), 'multiline': True,
+                                                  'text': answer}], 'width': 640, 'height': 320})
+        if shown is not False:
+            return
+    run(['zenity', '--text-info', '--title=Not submitted', '--width=640', '--height=420', '--ok-label=Close'],
+        check=False, env=themed(), input=f'{said}\n\n{answer}')
+
+
+def answer_box(title, question, watch=None):
     """The answer to an agent's question, the whole question shown above it and never cut: in the own dialog a part
     that scrolls; in zenity a short question in the label, a long one first as text that scrolls. Returns the answer,
     or None when cancelled or when the question could not be shown whole (no answer is collected then)."""
@@ -127,7 +200,8 @@ def answer_box(title, question):
     if PALETTE and listbox.is_file():
         shown = run_listbox(listbox, {'title': PALETTE.pango(title), 'window_title': title, 'text': '',
                                       'question': question, 'ok': 'Send answer', 'width': 640, 'height': 420,
-                                      'fields': [{'label': PALETTE.pango('Your answer'), 'multiline': True}]})
+                                      'fields': [{'label': PALETTE.pango('Your answer'), 'multiline': True}],
+                                      **({'watch': watch} if watch else {})})
         if shown is not False:
             return shown
     text = wrapped(question)
@@ -252,6 +326,8 @@ def controls(pane_id, directory):
     selected = dialog(*args)
     if selected in ('pause', 'resume', 'skip', 'shutdown-on', 'shutdown-off', 'shutdown-cancel'):
         send_control(directory, selected)
+    elif selected == 'answer' and CAPABILITY in (status.get('capabilities') or []):
+        checked_answer(directory, status)
     elif selected == 'answer':
         # The number of the question shown goes with the answer (four agents): if it expires while the dialog is open,
         # the answer still goes to its asker and to no one else (review finding 6). A pair's question has no number.

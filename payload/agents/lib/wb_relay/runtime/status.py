@@ -11,6 +11,7 @@ from .. import release
 from ..legacy.grammar import clock, question_line
 from ..legacy.settings import LEAD
 from ..protocol import grammar, mail, notes as protocol_notes, questions as asked_rules, topology
+from .banner import CAPABILITY
 
 PARTNER = {'orchestrator': 'coder', 'coder': 'orchestrator', 'researcher': 'orchestrator', 'auditor': 'orchestrator'}
 PAUSE_LINE = ('(Relay: the human asks to pause the work. Finish only what is already running and start nothing new; '
@@ -40,6 +41,7 @@ class Status:
                      phase={'setup': 'setup', 'stopped': 'done'}.get(st.life, 'running'),
                      owes=next((role for role in self.order if view['holds'].get(role)), None),
                      **{role + '_ready': role in st.ready for role in self.order})
+        shown.update(relay_id=self.relay_id(), capabilities=[CAPABILITY])   # additive (decision: the-question-banner)
         shown['mail_waiting'] = self.mail_waiting()
         shown['typing'] = self.typing_shown(status)
         if shown['mode'] == 'running' and any(q['blocking'] for q in questions):

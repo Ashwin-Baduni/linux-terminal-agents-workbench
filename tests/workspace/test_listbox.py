@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -537,6 +538,203 @@ class WholeQuestion(unittest.TestCase):
                         'click', '1'], env=xenv, check=False)
         out, _ = proc.communicate(timeout=10)
         self.assertEqual((proc.returncode, out.strip()), (0, 'yes, keep them'))
+
+
+def status_of(folder, **changes):
+    """A relay's status with Q1 open, written afresh."""
+    found = {'relay_id': 'relay-a', 'mode': 'running', 'life': 'running',
+             'questions': [{'id': 1, 'by': 'coder', 'asked': 1000.0, 'text': 'Which branch?'}]}
+    found.update(changes)
+    (folder / 'status.tmp').write_text(json.dumps(found))
+    (folder / 'status.tmp').replace(folder / 'status.json')
+
+
+def watch_of(folder):
+    return {'status': str(folder / 'status.json'), 'record': str(folder / 'questions.json'), 'relay': 'relay-a',
+            'question': 1, 'by': 'coder', 'asked': 1000.0}
+
+
+class WatchState(unittest.TestCase):
+    """What the files say about the watched question (decision: the-question-banner): gone only on fresh evidence."""
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location('listbox_watch', LISTBOX)
+        cls.listbox = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.listbox)
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp(prefix='watch-'))
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        status_of(self.folder)
+
+    def state(self, later=0):
+        return self.listbox.watch_state(watch_of(self.folder), time.time() + later)
+
+    def test_open_while_a_fresh_status_lists_it(self):
+        self.assertEqual(self.state(), ('open', ''))
+
+    def test_anything_unsure_is_checking(self):
+        self.assertEqual(self.state(later=60), ('checking', ''))   # not rewritten lately
+        for changes in ({'relay_id': 'relay-b'}, {'mode': 'restored'}, {'questions': None},
+                        {'questions': [{'id': 'one'}]}):
+            status_of(self.folder, **changes)
+            self.assertEqual(self.state(), ('checking', ''), changes)
+        (self.folder / 'status.json').write_text('{"relay_id": ')
+        self.assertEqual(self.state(), ('checking', ''))
+        (self.folder / 'status.json').unlink()
+        self.assertEqual(self.state(), ('checking', ''))
+
+    def test_gone_when_it_is_no_longer_listed_and_the_record_says_why(self):
+        status_of(self.folder, questions=[])
+        self.assertEqual(self.state(), ('gone', 'Q1 is no longer open.'))
+        record = {'relay': 'relay-a', 'questions': [{'id': 1, 'asked': 1000.0, 'outcome': 'timed out'}]}
+        (self.folder / 'questions.json').write_text(json.dumps(record))
+        self.assertEqual(self.state(), ('gone', 'Q1 was closed while this box was open: timed out.'))
+        (self.folder / 'questions.json').write_text(json.dumps({**record, 'relay': 'relay-b'}))
+        self.assertEqual(self.state(), ('gone', 'Q1 is no longer open.'))
+        status_of(self.folder, questions=[{'id': 1, 'by': 'auditor', 'asked': 1000.0}])   # another's Q1
+        self.assertEqual(self.state()[0], 'gone')
+
+    def test_a_stopped_relay_is_the_last_word_however_old_or_full(self):
+        for changes in ({'mode': 'stopped'}, {'life': 'stopped'}):
+            status_of(self.folder, **changes)
+            self.assertEqual(self.state(later=3600), ('gone', 'The relay has stopped.'), changes)
+
+
+@unittest.skipUnless(shutil.which('Xvfb') and shutil.which('xdotool'), 'needs Xvfb and xdotool')
+class WatchedBox(unittest.TestCase):
+    """The answer box on a virtual display while its question's files change under it."""
+    @classmethod
+    def setUpClass(cls):
+        cls.display = cls.enterClassContext(support.virtual_display(f'{SCREEN[0]}x{SCREEN[1]}x24')).name
+        global DISPLAY
+        DISPLAY = cls.display
+        cls.env = themed_env()
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp(prefix='watch-'))
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        status_of(self.folder)
+        self.xenv = dict(os.environ, DISPLAY=self.display)
+        self.seen, self.buffer = [], b''
+
+    def box(self, program=None):
+        spec = {'title': 'The coder asks', 'text': '', 'question': 'Which branch?', 'ok': 'Send answer', 'width': 640,
+                'height': 420, 'fields': [{'label': 'Your answer', 'multiline': True}], 'watch': watch_of(self.folder)}
+        self.proc = subprocess.Popen([sys.executable, *(program or [str(LISTBOX)])], stdin=subprocess.PIPE,
+                                     env=dict(self.env, LISTBOX_REPORT='1'), stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE)
+
+        def end():
+            if self.proc.poll() is None:
+                self.proc.kill()
+                self.proc.wait(timeout=5)
+            for stream in (self.proc.stdout, self.proc.stderr):
+                stream.close()
+        self.addCleanup(end)
+        self.proc.stdin.write(json.dumps(spec).encode())
+        self.proc.stdin.close()
+
+    def report(self, state, timeout=8):
+        """The next report of this state (the status is rewritten meanwhile, as a running relay does)."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if self.fresh:
+                os.utime(self.folder / 'status.json')
+            if select.select([self.proc.stderr], [], [], 0.2)[0]:
+                chunk = os.read(self.proc.stderr.fileno(), 65536)
+                if not chunk:
+                    break
+                self.buffer += chunk
+                *lines, self.buffer = self.buffer.split(b'\n')
+                found = [json.loads(line[7:]) for line in lines if line.startswith(b'watch: ')]
+                self.seen += found
+                for one in found:
+                    if one['state'] == state:
+                        return one
+        self.fail(f'no {state!r} report in {self.seen}')
+
+    fresh = True
+
+    def keys(self, *keys, typed=None):
+        time.sleep(0.4)
+        if typed:
+            subprocess.run(['xdotool', 'type', '--delay', '30', typed], env=self.xenv, check=False)
+        for key in keys:
+            subprocess.run(['xdotool', 'key', key], env=self.xenv, check=False)
+            time.sleep(0.2)
+        time.sleep(0.3)
+
+    def ended(self, timeout=5):
+        try:
+            code = self.proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self.fail(f'the box did not close: {self.seen}')
+        return code, self.proc.stdout.read().decode().strip()
+
+    def test_an_untouched_box_closes_as_cancel_when_the_question_goes(self):
+        self.box()
+        self.report('open')
+        status_of(self.folder, questions=[])
+        self.assertTrue(self.report('gone')['closing'])
+        self.assertEqual(self.ended(), (1, ''))
+
+    def test_typed_words_stay_with_send_off_and_copy_then_close(self):
+        self.box()
+        self.report('open')
+        self.keys(typed='keep the main one')
+        status_of(self.folder, mode='stopped')
+        gone = self.report('gone')
+        self.assertEqual((gone['closing'], gone['ok'], gone['cancel'], gone['copy']), (False, False, 'Close', True))
+        self.assertEqual(gone['note'], 'The relay has stopped. Your words were not sent.')
+        self.keys('ctrl+Return', 'Tab', 'space')   # Tab to Copy and press it
+        self.assertIsNone(self.proc.poll())
+        if shutil.which('xclip'):
+            copied = subprocess.run(['xclip', '-selection', 'clipboard', '-o'], env=self.xenv, capture_output=True,
+                                    text=True, timeout=5)
+            self.assertEqual(copied.stdout.strip(), 'keep the main one')
+        self.keys('Escape')
+        self.assertEqual(self.ended(), (1, ''))
+
+    def test_a_stale_status_turns_send_off_until_a_fresh_one_comes(self):
+        os.utime(self.folder / 'status.json', (time.time() - 60,) * 2)
+        self.fresh = False
+        self.box()
+        checking = self.report('checking')
+        self.assertEqual((checking['ok'], checking['note']), (False, 'Checking whether the question is still open…'))
+        self.fresh = True
+        self.assertTrue(self.report('open')['ok'])
+        self.keys(typed='main')
+        # Cancel | Send answer, the main button at the right half of a 640-wide box, as for any form; Return in the
+        # field is a new line, so the button is reached by Tab.
+        self.keys('Tab', 'Tab', 'Return')
+        code, out = self.ended()
+        self.assertEqual((code, out), (0, 'main'))
+
+    def test_a_word_being_composed_counts_as_typing(self):
+        driver = self.folder / 'driver.py'
+        driver.write_text(f"""import importlib.util, json
+spec = importlib.util.spec_from_file_location('listbox', {str(LISTBOX)!r})
+listbox = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(listbox)
+watching = listbox.watching
+
+
+def composing_first(dialog, box, fields, composing, watch, copy):
+    fields[0].emit('preedit-changed', 'ni')   # an input method has begun a word; the field still reads empty
+    status = json.load(open(watch['status']))
+    status['questions'] = []
+    json.dump(status, open(watch['status'], 'w'))
+    watching(dialog, box, fields, composing, watch, copy)
+
+
+listbox.watching = composing_first
+listbox.main()
+""")
+        self.box([str(driver)])
+        gone = self.report('gone')
+        self.assertEqual((gone['closing'], gone['ok'], gone['copy']), (False, False, True))
+        self.assertIsNone(self.proc.poll())
 
 
 if __name__ == '__main__':

@@ -17,7 +17,8 @@ from ..protocol import controls as reference, notes as protocol_notes, topology
 from ..protocol.policy import Relay as Protocol
 from ..protocol.types import Effect, ProtocolError
 from ..system import HOME, Late, conversation
-from . import protocol_api as api, strip
+from . import banner, protocol_api as api, strip
+from .banner import Banners
 from .delivery import Deliveries
 from .inbox import Inbox
 from .journal import Journal
@@ -47,7 +48,7 @@ def effect_dict(effect):
     return {'what': effect.what, 'role': effect.role, 'detail': effect.detail, 'item': effect.item, 'tone': effect.tone}
 
 
-class Route4(Inbox, Deliveries, Timers, Status, Record, RelayView):
+class Route4(Inbox, Deliveries, Timers, Status, Record, Banners, RelayView):
     """A version 4 relay of either shape for the shared runtime (see the module notes)."""
     OWNS_DELIVERY = True
     NUMBERED_QUESTIONS = True
@@ -76,6 +77,7 @@ class Route4(Inbox, Deliveries, Timers, Status, Record, RelayView):
         self.next_tick, self.watched = 0.0, 0.0
         self.busy_seen, self.esc, self.idle_since, self.frozen, self.up = {}, {}, {}, {}, set()
         self.busy_since, self.busy_said = {}, set()   # a brief waiting behind a busy pane (Deliveries.brief_waits)
+        self.banner, self.clicked = banner.Sender(), []   # the question banner and the boxes its clicks opened
         self.unsupported = {}   # role: the waiting mail the guard cannot check on its client (Deliveries.box_ready)
 
     # --- the journal -------------------------------------------------------------------------------------------------
@@ -121,7 +123,7 @@ class Route4(Inbox, Deliveries, Timers, Status, Record, RelayView):
         except BaseException:
             self.reload()
             raise
-        strip.show(self.relay, outcome)
+        strip.show(self.relay, outcome, banner=self.banner.covers)
         self.sync()
         self.publish_questions()
         return outcome, True

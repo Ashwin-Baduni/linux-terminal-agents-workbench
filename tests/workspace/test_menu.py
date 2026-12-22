@@ -1030,5 +1030,166 @@ class RolesFromTheCatalogue(unittest.TestCase):
         self.assertEqual(alone.SHAPES['pair'][0], (('orchestrator', 'Orchestrator'), ('coder', 'Coder')))
 
 
+class WatchedAnswer(unittest.TestCase):
+    """The answer box of a relay that watches its questions (decision: the-question-banner): one box per question,
+    checked again before anything is queued, and a click on a banner bound to its relay and question."""
+    setUp, tearDown, folder = RelayFolders.setUp, RelayFolders.tearDown, RelayFolders.folder
+    Q1 = {'id': 1, 'by': 'coder', 'text': 'Which branch?', 'blocking': False, 'asked': 1000.0}
+    Q2 = {'id': 2, 'by': 'researcher', 'text': 'Which year?', 'blocking': False, 'asked': 1001.0}
+
+    def made(self, name='r', relay_id='relay-a', questions=None, **status):
+        questions = [self.Q1] if questions is None else questions
+        directory = self.folder('pairs', name, {'id': relay_id, 'number': 2, 'shape': 'pair'},
+                                {'mode': 'running', 'protocol': 4, 'v4_rules': 5, 'relay_id': relay_id,
+                                 'capabilities': ['watched-questions'], 'questions': questions,
+                                 'question': (questions or [None])[0], **status})
+        (directory / 'relay.log').write_text('')
+        return directory
+
+    def change(self, directory, **status):
+        path = directory / 'status.json'
+        path.write_text(json.dumps({**json.loads(path.read_text()), **status}))
+
+    def identity(self, directory, question=None, **other):
+        question = question or self.Q1
+        return {'dir': str(directory), 'relay': json.loads((directory / 'status.json').read_text())['relay_id'],
+                'question': question['id'], 'by': question['by'], 'asked': question['asked'], **other}
+
+    def run_box(self, directory, typed='Main', click=None, during=None, fail=False, pane=None):
+        """The answer box on a relay folder: typed is what the person types (None: cancels), during what happens while
+        it is open. Returns (the dialog specs, agent-pair calls, message boxes)."""
+        specs, calls, boxes = [], [], []
+
+        class Ws:
+            markup = staticmethod(str)
+            dialog = staticmethod(lambda *args: boxes.append(args))
+
+            @staticmethod
+            def own_dialog(spec):
+                specs.append(spec)
+                if 'copy' in spec:
+                    return 1, ''
+                if during:
+                    during()
+                return (1, '') if typed is None else (0, typed)
+
+        def tool(args, **kwargs):
+            args = [str(a) for a in args]
+            calls.append(args)
+            if fail:
+                raise ValueError('that relay is gone')
+            return ''
+        relay = {**menu.relay_facts(pane or directory), 'number': 2}
+        with mock.patch.object(menu, 'run_tool', tool), mock.patch.object(menu, 'gather', lambda *a, **k: {'relay': relay}), \
+                mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(self.tmp)}):
+            if click is None:
+                menu.relay_action(Ws, {'relay': relay}, 'answer/1')
+            else:
+                menu.answer_click(Ws, '%9', click, '1')
+        return specs, calls, boxes
+
+    def test_the_box_watches_its_question_and_says_submitted(self):
+        directory = self.made()
+        specs, calls, _ = self.run_box(directory)
+        self.assertEqual(specs[0]['watch'], {'status': str(directory / 'status.json'),
+                                             'record': str(directory / 'questions.json'), 'relay': 'relay-a',
+                                             'question': 1, 'by': 'coder', 'asked': 1000.0})
+        self.assertIn('Send submits your answer to the relay', specs[0]['text'])
+        self.assertNotIn('deliver', specs[0]['text'])
+        self.assertEqual(calls[0][calls[0].index('--question') + 1], '1')
+        self.assertIn('--expect-open', calls[0])
+
+    def test_a_relay_without_the_capability_is_not_watched(self):
+        directory = self.made()
+        self.change(directory, capabilities=None, v4_rules=4)
+        specs, calls, _ = self.run_box(directory, during=lambda: self.change(directory, questions=[], question=None))
+        self.assertNotIn('watch', specs[0])
+        self.assertIn('--expect-open', calls[0])   # as before: the relay itself refuses a late one
+
+    def test_gone_while_open_the_words_are_shown_again_and_nothing_is_queued(self):
+        for how in ({'questions': [], 'question': None}, {'mode': 'stopped'},
+                    {'questions': [{**self.Q1, 'asked': 5.0}]}, {'relay_id': 'relay-b'}):
+            with self.subTest(how):
+                shutil.rmtree(self.tmp)
+                directory = self.made()
+                specs, calls, _ = self.run_box(directory, during=lambda: self.change(directory, **how))
+                if 'relay_id' not in how:
+                    self.assertEqual(calls, [])
+                    self.assertEqual((specs[1]['fields'][0]['text'], specs[1]['copy'], specs[1]['cancel']),
+                                     ('Main', True, None))
+                    self.assertIn('not submitted', specs[1]['text'])
+
+    def test_a_send_the_relay_does_not_take_keeps_the_words_and_is_not_retried(self):
+        directory = self.made()
+        specs, calls, _ = self.run_box(directory, fail=True)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(specs[1]['fields'][0]['text'], 'Main')
+        self.assertIn('that relay is gone', specs[1]['text'])
+
+    def test_a_click_opens_the_box_for_its_own_question(self):
+        directory = self.made(questions=[self.Q1, self.Q2])
+        specs, calls, boxes = self.run_box(directory, click=self.identity(directory))
+        self.assertEqual(specs[0]['question'], 'Which branch?')
+        self.assertEqual((len(calls), boxes), (1, []))
+
+    def test_a_stale_click_opens_nothing_and_leaves_a_line_in_the_log(self):
+        other = self.made('other', 'relay-b')   # also has a Q1
+        for name, click, change in (
+                ('the pane is in another relay', None, None),
+                ('another id', {'relay': 'relay-b'}, None),
+                ('another asker', {'by': 'auditor'}, None),
+                ('asked at another time', {'asked': 2.0}, None),
+                ('answered', {}, {'questions': [], 'question': None}),
+                ('stopped', {}, {'mode': 'stopped'}),
+                ('no capability', {}, {'capabilities': []})):
+            with self.subTest(name):
+                directory = self.made(name.replace(' ', '-'))
+                identity = self.identity(directory, **(click or {}))
+                if change:
+                    self.change(directory, **change)
+                specs, calls, boxes = self.run_box(directory, click=identity, pane=other if click is None else None)
+                self.assertEqual((specs, calls, boxes), ([], [], []))
+                self.assertIn('A click on a banner opened nothing', (directory / 'relay.log').read_text())
+
+    def test_a_click_on_a_pane_that_has_closed_opens_nothing(self):
+        directory = self.made()
+
+        def gone(*args, **kwargs):
+            raise ValueError('This pane has closed.')
+        with mock.patch.object(menu, 'gather', gone):
+            menu.answer_click(mock.Mock(spec=[]), '%9', self.identity(directory), '1')
+        self.assertIn('This pane has closed', (directory / 'relay.log').read_text())
+
+    def test_the_click_comes_in_through_the_menu_entry_and_leaves_the_environment(self):
+        directory = self.made()
+        seen = []
+        with mock.patch.dict(os.environ, {menu.CLICKED: json.dumps(self.identity(directory))}), \
+                mock.patch.object(menu, 'answer_click', lambda *a: seen.append((a[1:], menu.CLICKED in os.environ))):
+            menu.do(None, '%9', ',0,0', 'relay/answer/1')
+        self.assertEqual(seen, [(('%9', self.identity(directory), '1'), False)])
+
+    def test_one_box_per_question_also_against_the_unnumbered_action(self):
+        directory = self.made()
+        with mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(self.tmp)}):
+            held = menu.answer_lock('relay-a', 1)
+        self.addCleanup(held.close)
+        specs, calls, boxes = self.run_box(directory)
+        self.assertEqual((specs, calls), ([], []))
+        self.assertIn('already open', boxes[0][2])
+        specs, calls, boxes = self.run_box(directory, click=self.identity(directory))
+        self.assertEqual((specs, calls, boxes), ([], [], []))
+        relay = menu.relay_facts(directory)
+        with mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(self.tmp)}), mock.patch.object(menu, 'run_tool'):
+            shown = []
+
+            class Ws:
+                dialog = staticmethod(lambda *args: shown.append(args))
+            menu.relay_action(Ws, {'relay': relay}, 'answer')   # resolves to Q1: the same lock
+        self.assertIn('already open', shown[0][2])
+        held.close()
+        specs, calls, _ = self.run_box(directory)
+        self.assertEqual(len(calls), 1)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=1)

@@ -53,6 +53,7 @@ class Timers:
         relay.panes_alive()
         self.publish_questions()   # at the start, after a restart, and whenever the questions changed (record.py)
         relay.save()
+        self.banner_tick()   # after the status is saved: a click is answered from what the file says (banner.py)
 
     def busy(self):
         """Who the protocol must not ask or wake now: a turn runs, a delivery is on its way, its agent restarts, or the

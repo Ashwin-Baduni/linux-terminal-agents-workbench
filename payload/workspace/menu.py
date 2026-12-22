@@ -14,6 +14,7 @@ kinds; safe tokens only); `workspace-control menu-do PANE CTX PATH` runs an acti
 import importlib.util
 import json
 import contextlib
+import fcntl
 import os
 from pathlib import Path
 import re
@@ -535,16 +536,18 @@ def tmux_label(text):
 LABEL_CHARS, LABEL_LINES = 1500, 24
 
 
-def form(ws, title, text, fields, ok, width=640, height=420, question=None):
+def form(ws, title, text, fields, ok, width=640, height=420, question=None, watch=None):
     """A form (a task, an answer) in the Workspace's own dialog, its heading in colour; zenity --forms if that cannot
-    run. question: plain text shown whole above the fields (an agent's question), never cut. Returns the typed text,
+    run. question: plain text shown whole above the fields (an agent's question), never cut. watch: the question the
+    own dialog watches while it is open (listbox.py); zenity cannot. Returns the typed text,
     or None when cancelled, or when the question could not be shown whole: no answer is collected to a question that
     was not read."""
     own = getattr(ws, 'own_dialog', None)
     if own and PALETTE:
         found = own({'title': PALETTE.pango(title), 'window_title': title, 'text': text,
                      'fields': [{'label': PALETTE.pango(label), 'multiline': True} for label in fields],
-                     'ok': ok, 'width': width, 'height': height, **({'question': question} if question else {})})
+                     'ok': ok, 'width': width, 'height': height, **({'question': question} if question else {}),
+                     **({'watch': watch} if watch else {})})
         if found is not None:
             return found[1] if found[0] == 0 else None
     if question:
@@ -1222,6 +1225,193 @@ def questions_box(ws, relay):
     ws.dialog('info', title, plain, '--width=700')
 
 
+# --- the answer box (decision: the-question-banner) -----------------------------------------------------------------
+# A relay whose status lists this capability publishes its id and checks an answer's question as it applies: its box
+# watches that question, and a click on its banner is bound to it. The status decides, never a rules number.
+WATCHED = 'watched-questions'
+CLICKED = 'AGENT_PAIR_ANSWER'   # what a click on a banner carries: the relay and the question it showed
+
+
+def watched(relay):
+    found = (relay.get('status') or {}).get('capabilities')
+    return isinstance(found, list) and WATCHED in found and not relay.get('legacy')
+
+
+def click_identity():
+    """What the click that started this process carries, taken out of the environment; None for a right-click."""
+    raw = os.environ.pop(CLICKED, '')
+    try:
+        found = json.loads(raw) if raw else None
+        return {key: found[key] for key in ('dir', 'relay', 'question', 'by', 'asked')} if found else None
+    except (ValueError, KeyError, TypeError):
+        return {}   # a click whose identity cannot be read matches nothing
+
+
+def still_open(relay, number, by, asked):
+    """That question as the relay's status lists it now, or None: answered, settled, timed out, or the relay ended."""
+    status = relay.get('status') or {}
+    if status.get('mode') == 'stopped' or status.get('life') == 'stopped':
+        return None
+    return next((q for q in open_questions(status)
+                 if (q['id'], q['by'], q['asked']) == (number, by, asked)), None)
+
+
+def stale(expected, relay):
+    """Why the click no longer matches what is there, or '' when it does."""
+    if not expected:
+        return 'it could not be read'
+    if not relay or relay.get('record_only') or not watched(relay):
+        return 'that pane is not in this relay any more'
+    if Path(relay['dir']) != Path(expected['dir']) or relay['status'].get('relay_id') != expected['relay']:
+        return 'that pane belongs to another relay now'
+    if still_open(relay, expected['question'], expected['by'], expected['asked']) is None:
+        return f"Q{expected['question']} is no longer open"
+    return ''
+
+
+def note_stale(expected, why):
+    """A stale click opens nothing, not even a message; the relay's log says why."""
+    folder = Path(str((expected or {}).get('dir') or ''))
+    if not (expected and (folder / 'relay.log').is_file()):
+        return
+    with contextlib.suppress(OSError), open(folder / 'relay.log', 'a') as log:
+        log.write(f"{time.strftime('%H:%M:%S')}  A click on a banner opened nothing: {why}.\n")
+
+
+def answer_lock(relay_id, number):
+    """One answer box per question, whichever way it was opened: an exclusive lock held from the lookup until the answer
+    is queued. None: another box holds it. True: no lock file can be made here, so the box opens without one. The same
+    path as `agent-pair action` takes (wb_relay/pickers.py)."""
+    folder = Path(os.environ.get('XDG_RUNTIME_DIR') or tempfile.gettempdir()) / f'agent-relay-{os.getuid()}'
+    name = re.sub(r'[^A-Za-z0-9_-]', '_', str(relay_id))
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        handle = open(folder / f'answer-{name}-q{number}.lock', 'a')
+    except OSError:
+        return True
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return None
+    return handle
+
+
+def answer_click(ws, pane_id, expected, number):
+    """Answer on a banner: the box for exactly that question of exactly that relay, or nothing at all."""
+    try:
+        relay = gather(ws, pane_id, models=False).get('relay')
+        why = stale(expected, relay)
+        if why:
+            note_stale(expected, why)
+            return
+        answer_question(ws, relay, ['answer', str(expected['question'])], expected)
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        note_stale(expected, str(exc) or f'question {number} could not be shown')
+
+
+def answer_question(ws, relay, parts, expected=None):
+    """The answer box for the relay's question: parts[1] its number, else the one question the status shows. expected:
+    the identity a click carried, compared before opening, under the lock and before sending."""
+    directory, legacy = relay['dir'], relay.get('legacy')
+    asked = question_id(relay['status'])
+    number = parts[1] if len(parts) > 1 else None if asked is None else str(asked)
+    lock = None
+    if number is not None:
+        key = relay['status'].get('relay_id') or (relay.get('config') or {}).get('id') or Path(directory).name
+        lock = answer_lock(key, number)
+        if lock is None:
+            if expected is not None:
+                note_stale(expected, f'the answer box for Q{number} is already open')
+            else:
+                ws.dialog('info', relay_label(relay), f'The answer box for Q{number} is already open.')
+            return
+    try:
+        if watched(relay):   # read again under the lock: another box may just have answered it
+            relay = {**relay, **relay_facts(directory), 'number': relay.get('number')}
+            if expected is not None and stale(expected, relay):
+                note_stale(expected, stale(expected, relay))
+                return
+        answer_shown(ws, relay, parts, expected, legacy)
+    finally:
+        if hasattr(lock, 'close'):
+            lock.close()
+
+
+def answer_shown(ws, relay, parts, expected, legacy):
+    directory = relay['dir']
+    question = question_text(relay['status'])
+    # The question shown, by its id: if it expires while the box is open, the answer still goes to the agent that
+    # asked it, never to another asker or the orchestrator.
+    asked = question_id(relay['status'])
+    role, name, when = question_from(relay)
+    stuck = relay['status'].get('mode') == 'waiting' and 'need' in str(relay['status'].get('reason') or '')
+    chosen = next((q for q in open_questions(relay['status']) if q['id'] == asked), None)
+    if len(parts) > 1:
+        # The question chosen by its number, looked up in the whole list as the status has it now; gone: nothing is
+        # asked and nothing sent (fail closed). Its own blocking flag heads the box.
+        chosen = next((q for q in open_questions(relay['status']) if str(q['id']) == parts[1]), None)
+        if chosen is None:
+            ws.dialog('info', relay_label(relay), f'Question Q{parts[1]} is no longer open: it was answered, settled '
+                      'or timed out, or the relay ended. Nothing was sent.')
+            return
+        question, asked, stuck = chosen['text'], chosen['id'], chosen['blocking']
+        role, name, when = question_from(relay, chosen)
+    who = role_name(role) + (' · ' + name if name else '')
+    # The same heading as a note: time, who, then what it did. A relay that waits for the human says so.
+    head = headed(ws, when, role, who, 'cannot go on without you' if stuck else 'asks you')
+    title = relay_label(relay) + (f' · The {role} needs you' if stuck else f' · The {role} asks')
+    watch = None
+    if watched(relay) and chosen is not None:
+        head += '\n' + coloured(ws.markup('Send submits your answer to the relay, which takes it at its next step.'),
+                                SIDE_COLOUR, bold=False)
+        watch = {'status': str(Path(directory) / 'status.json'), 'record': str(Path(directory) / 'questions.json'),
+                 'relay': relay['status'].get('relay_id'), 'question': chosen['id'], 'by': chosen['by'],
+                 'asked': chosen['asked']}
+    # The whole question, never cut: a part that scrolls in the own dialog, or read first in zenity's fallback.
+    answer = (form(ws, title, head, ['Your answer'], 'Send answer', question=question, watch=watch) or '').strip()
+    if not answer:
+        return
+    if legacy:
+        run_tool([CHAIN_BIN, 'answer', directory, answer])
+        return
+    if watch:   # a fresh read: the box was open for a while
+        fresh = {**relay, **relay_facts(directory), 'number': relay.get('number')}
+        why = stale(expected, fresh) if expected is not None else ''
+        if why or still_open(fresh, chosen['id'], chosen['by'], chosen['asked']) is None:
+            keep_words(ws, relay, asked, answer, f'Q{asked} is no longer open.')
+            return
+    with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as file:
+        file.write(answer)
+    try:
+        # Revision 4 checks again as the answer applies that the question is still open: an ordinary Send
+        # never becomes a late answer (decision: rules-revision-4); older relays' commands lack the option.
+        expect = ['--expect-open'] if asked is not None and record_capable(relay) else []
+        run_tool([PAIR_BIN, 'control', directory, 'answer', '--text-file', file.name]
+                 + (['--question', str(asked)] if asked is not None else []) + expect)
+    except ValueError as exc:
+        if not watch:
+            raise
+        keep_words(ws, relay, asked, answer, f'The relay did not take it: {exc}.')
+    finally:
+        os.unlink(file.name)
+
+
+def keep_words(ws, relay, number, answer, why):
+    """An answer that was not submitted is shown again, to be copied: nothing is sent again by itself."""
+    title = relay_label(relay) + f' · Q{number}: not submitted'
+    said = f'{why} Your answer was not submitted. Copy it if you want to keep it.'
+    own = getattr(ws, 'own_dialog', None)
+    if own and PALETTE:
+        found = own({'title': PALETTE.pango(title), 'window_title': title, 'text': PALETTE.pango(said), 'ok': 'Close',
+                     'cancel': None, 'fields': [{'label': PALETTE.pango('Your answer'), 'multiline': True,
+                                                 'text': answer}], 'copy': True, 'width': 640, 'height': 320})
+        if found is not None:
+            return
+    ws.run(['zenity', '--text-info', '--title=' + title, '--width=640', '--height=420', '--ok-label=Close'],
+           check=False, env=ws.themed(), input=f'{said}\n\n{answer}')
+
+
 def relay_action(ws, facts, what):
     relay = facts['relay']
     if not relay:
@@ -1243,42 +1433,7 @@ def relay_action(ws, facts, what):
     elif parts[0] == 'skip':
         run_tool([PAIR_BIN, 'skip', directory])
     elif parts[0] == 'answer':
-        question = question_text(relay['status'])
-        # The question shown, by its id: if it expires while the box is open, the answer still goes to the agent that
-        # asked it, never to another asker or the orchestrator.
-        asked = question_id(relay['status'])
-        role, name, when = question_from(relay)
-        stuck = relay['status'].get('mode') == 'waiting' and 'need' in str(relay['status'].get('reason') or '')
-        if len(parts) > 1:
-            # The question chosen by its number, looked up in the whole list as the status has it now; gone: nothing is
-            # asked and nothing sent (fail closed). Its own blocking flag heads the box.
-            chosen = next((q for q in open_questions(relay['status']) if str(q['id']) == parts[1]), None)
-            if chosen is None:
-                ws.dialog('info', relay_label(relay), f'Question Q{parts[1]} is no longer open: it was answered, settled '
-                          'or timed out, or the relay ended. Nothing was sent.')
-                return
-            question, asked, stuck = chosen['text'], chosen['id'], chosen['blocking']
-            role, name, when = question_from(relay, chosen)
-        who = role_name(role) + (' · ' + name if name else '')
-        # The same heading as a note: time, who, then what it did. A relay that waits for the human says so.
-        head = headed(ws, when, role, who, 'cannot go on without you' if stuck else 'asks you')
-        title = relay_label(relay) + (f' · The {role} needs you' if stuck else f' · The {role} asks')
-        # The whole question, never cut: a part that scrolls in the own dialog, or read first in zenity's fallback.
-        answer = (form(ws, title, head, ['Your answer'], 'Send answer', question=question) or '').strip()
-        if answer:
-            if legacy:
-                run_tool([CHAIN_BIN, 'answer', directory, answer])
-            else:
-                with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as file:
-                    file.write(answer)
-                try:
-                    # Revision 4 checks again as the answer applies that the question is still open: an ordinary Send
-                    # never becomes a late answer (decision: rules-revision-4); older relays' commands lack the option.
-                    expect = ['--expect-open'] if asked is not None and record_capable(relay) else []
-                    run_tool([PAIR_BIN, 'control', directory, 'answer', '--text-file', file.name]
-                             + (['--question', str(asked)] if asked is not None else []) + expect)
-                finally:
-                    os.unlink(file.name)
+        answer_question(ws, relay, parts)
     elif parts[0] == 'read' and parts[1] == 'notes':
         notes_box(ws, relay)
     elif parts[0] == 'questions':   # before the generic read branch: the record has its own box
@@ -1326,6 +1481,10 @@ def start_relay(ws, facts, kind, tokens):
 
 
 def do(ws, pane_id, ctx, path):
+    expected = click_identity()
+    if expected is not None and path.startswith('relay/answer/'):
+        answer_click(ws, pane_id, expected, path.rsplit('/', 1)[1])
+        return
     facts = gather(ws, pane_id, models=False)
     facts['models'] = {'claude': [], 'codex': []}
     head, _, rest = path.partition('/')

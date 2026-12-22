@@ -1,5 +1,16 @@
 # Verification record
 
+## The question banner and the watched box — 2026-12-22, "Official release v4.2.6"
+
+Three kinds of evidence, kept apart. No small Haiku trials: no text an agent reads changed.
+- **What the relay asks of a notification service:** recorded by a stand-in service on private buses. The helper passed its 17 cases (`tests/relay/runtime/test_banner_helper.py`); the relay's side is played for the pair, the three and the four with a pipe in the helper's place (`test_banner.py`, 16 tests). No test reaches the desktop's service or session bus, and a test whose stand-in does not start fails.
+- **What the person is shown:** the watched box on a virtual display, open, unsure and closed with words kept, with its Copy read back from the clipboard there (`tests/workspace/test_listbox.py`). Composing a word is played by the field's own signal, not by an input method.
+- **A real desktop:** not seen. No banner, click, activation token or focus was looked at.
+
+**The gate.** `tests/run.py --changed=<v4.2.5> --wide`, every suite, in lanes and 4 shards, no display, through `agent-budget run`, beside one other small job: **failed**. 93 of 96 scripts passed, 1 was skipped (the budget tool's exact numbers, as another job was running) and 2 failed; 2,411 tests passed, 2 failed, 13 failed as expected, 5 were skipped, in 20 min 8 s. The two were run again after their fixes and passed, 44 tests; no second whole gate was run.
+- `relay/legacy_split/test_traces.py`: the recorded trace held the earlier hashes of the relay's loop and its controls dialog, both changed here. Recorded anew; those two lines are its whole difference.
+- `agents/test_agent_budget_walls.py`: one refusal test waited for any job scope while an earlier job's was still there, so the stand-in could write the pool's files after the test had staged them. The old test fails in the same way (exit 0 where 3 is due) with the stand-in slowed and the check started late; the fixed one passes.
+
 ## The batch's wide run — 2026-12-22, "Official release v4.2.3" to "Official release v4.2.5"
 
 One wide run for the three releases, in lanes (`tests/run.py --changed=09d9a31 --wide --report <file>`, through `agent-budget run`, no display), 18:49 to 19:14, 1550 s (25 min 50 s). It started as the pair and three trials run again (below) ended. **It failed, and is not a green gate.**

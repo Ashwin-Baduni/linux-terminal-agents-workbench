@@ -631,9 +631,13 @@ class Walls(pool_fakes.Pool):
         self.tool('status', '--quick')
         self.assertEqual(self.run_marked(code=0).returncode, 0)            # a plain start: 16 + 1.25 + 1.5 fits
         group(root, GIB, {name: 0 for name in NIGHT} | {'anon': GIB})
+        before = set(self.scopes())                                        # the job above left its scope
         proc = self.start('run', '--agent', 't', '--ram', '1', '--threads', '1', '--', 'sleep', '20')
-        self.assertTrue(self.wait_for(lambda: self.ledger() and self.scopes()))
-        (self.scopes()[-1] / 'cgroup.procs').write_text('')                # booked, its scope still empty
+        # The stand-in writes the pool's files after it makes the scope: wait for its last write, or it lands on the pool
+        # staged next.
+        placed = lambda: [s for s in set(self.scopes()) - before if (s / 'memory.pressure').exists()]
+        self.assertTrue(self.wait_for(lambda: self.ledger() and placed()))
+        (placed()[0] / 'cgroup.procs').write_text('')                      # booked, its scope still empty
         group(root, 18 * GIB, {name: 0 for name in NIGHT} | {'anon': 18 * GIB})
         self.assertEqual(self.tool('check', '--ram', '4', '--threads', '1').returncode, 3)
         proc.terminate()

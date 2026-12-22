@@ -135,6 +135,13 @@ def clean(text):
     return re.sub(r'[\x00-\x08\x0b-\x1f\x7f]', '', str(text))
 
 
+def banner_process(command):
+    """The banner sender (runtime/banner.py), in a session of its own: closing the relay's window ends the relay, and
+    the end of the sender's input then makes it withdraw its banner before it ends."""
+    return subprocess.Popen([str(arg) for arg in command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 def notify(title, body=''):
     spawn(['notify-send', '-a', 'Agent relay', '-i', 'utilities-terminal', '-t', '10000', title, body])
 

@@ -132,8 +132,9 @@ def line(effect):
     return f'{what}: the {role}', effect.get('tone') or '', detail[:200], '', False, None
 
 
-def show(relay, effects):
-    """Each effect's strip line, the human's notes and notifications."""
+def show(relay, effects, banner=False):
+    """Each effect's strip line, the human's notes and notifications. banner: the relay shows an open question as a
+    banner of its own (runtime/banner.py), so a question sends no notice here."""
     for effect in effects:
         if effect['what'] == 'note':
             relay.note(effect.get('role') or 'relay', [effect.get('detail') or ''])
@@ -143,5 +144,5 @@ def show(relay, effects):
             continue
         text, tone, detail, message, for_you, notice = found
         relay.say(text, tone, detail=detail, message=message, for_you=for_you)
-        if notice:
+        if notice and not (banner and effect['what'] in ('question', 'stuck')):
             notify(*notice)

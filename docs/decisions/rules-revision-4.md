@@ -31,7 +31,7 @@ A question nobody saw stayed open for the whole night, and the asker could neith
 
 ## Not built here
 
-A window or banner that opens by itself, an answer box that watches its question while open, and a receipt when an agent takes a question (planned for v4.2.3 then, now v4.2.6).
+A window that opens by itself, and a receipt when an agent takes a question. The banner and the box that watches its question came with v4.2.6 (decision: the-question-banner).
 
 ## How to check
 

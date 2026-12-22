@@ -81,6 +81,7 @@ OUTSIDE_THE_REAL_HOME_ONLY = ('SHELL', 'TERMINFO', 'TERMINFO_DIRS')
 # Set by environment() itself, whatever the caller had.
 SET_HERE = ('HOME', 'WORKBENCH_STAGE', 'LANG', 'PYTHONDONTWRITEBYTECODE', 'GIT_CONFIG_NOSYSTEM', 'PATH', 'TMPDIR',
             'TMUX_TMPDIR', 'WORKSPACE_TMUX_SOCKET', 'AGENT_PAIR_POWEROFF', 'AGENT_PAIR_SAVE_COMMAND', 'WAYLAND_DISPLAY',
+            'AGENT_PAIR_BANNER',
             'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS')
 # Where a run's scratch folder may go: the system's own temporary folders, never one the caller names (TMPDIR, TEMP,
 # TMP could lead into a home folder) and never one inside the real home.
@@ -188,6 +189,7 @@ def environment(home):
                PATH=path, TMPDIR=str(_private_folder(home.parent / 'tmp')), TMUX_TMPDIR=str(_private_folder(safety / 'tmux')),
                WORKSPACE_TMUX_SOCKET=check_socket(f'workbench-tests-{os.getpid()}'),
                AGENT_PAIR_POWEROFF=str(traps / 'poweroff'), AGENT_PAIR_SAVE_COMMAND='true',
+               AGENT_PAIR_BANNER='none',   # no relay of a test starts the banner sender (test_banner.py names its own)
                # No window from a test may reach the real screen. Without DISPLAY and WAYLAND_DISPLAY, GTK still falls
                # back to wayland-0 in XDG_RUNTIME_DIR, so WAYLAND_DISPLAY names one that does not exist and the runtime
                # folder is private; tools that hand a window to a running app over the session bus find no bus.

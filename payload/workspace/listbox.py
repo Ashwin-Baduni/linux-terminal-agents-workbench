@@ -20,6 +20,12 @@ printed value stay with the fields (decision: plain-and-true-views).
 A message (zenity --info, --error, --question): neither "rows" nor "fields"; the main button exits 0, Cancel 1.
 "cancel": null leaves out the Cancel button (a message with only OK).
 "list_max": the list's own height in pixels before it scrolls (560 by default).
+"watch" (a form only; decision: the-question-banner): {"status": the relay's status file, "record": its questions
+file, "relay": its id, "question": the number, "by": who asked, "asked": when}. The dialog rereads them every half
+second. While it cannot be sure the question is open (a file unreadable, another relay's, not rewritten lately) it is
+"checking": the main button is off. Once the question is no longer open, an untouched form closes as Cancel; one with
+words in it stays, says what happened, turns the main button off for good, and offers Copy and Close. Nothing is sent
+or copied by itself. "copy": true adds the Copy button (the field's text to the clipboard) from the start.
 "pin_action" (the Workspaces list only; decision: workspaces-kept-and-pinned): {"extra": the index in "extra" of the
 button that reads Pin or Unpin by the chosen row, "pinned": [row ids], "eligible": [row ids], "select": a row id or
 null}. The button follows the chosen row, by mouse and by keys, is switched off on a row that is not eligible, and
@@ -34,6 +40,7 @@ on hover. The window has the class "own", so the stylesheet can tell it from zen
 import json
 import os
 import sys
+import time
 import warnings
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -52,6 +59,99 @@ try:
 except (ImportError, ValueError) as exc:  # No GTK 4 for Python: exit 3, and the caller shows zenity instead.
     print(f'listbox: {exc}', file=sys.stderr)
     sys.exit(3)
+
+
+FRESH_SECONDS = 10.0   # a running relay rewrites its status several times a second
+CHECKING = 'Checking whether the question is still open…'
+
+
+def read_object(path):
+    try:
+        with open(path) as file:
+            found = json.load(file)
+    except (OSError, ValueError):
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def outcome(watch):
+    """What became of the watched question, from the relay's record when it says, else that it is no longer open."""
+    record = read_object(watch.get('record')) or {}
+    if record.get('relay') == watch.get('relay') and isinstance(record.get('questions'), list):
+        for entry in record['questions']:
+            if isinstance(entry, dict) and (entry.get('id'), entry.get('asked')) == (watch.get('question'),
+                                                                                  watch.get('asked')):
+                found = entry.get('outcome')
+                if isinstance(found, str) and found != 'open':
+                    return f"Q{watch.get('question')} was closed while this box was open: {found}."
+    return f"Q{watch.get('question')} is no longer open."
+
+
+def watch_state(watch, now):
+    """('open' | 'checking' | 'gone', the words for gone). Gone only on evidence: a status of this relay that no longer
+    lists the question, or says the relay has stopped (its last word, however old). Anything unsure is checking."""
+    status = read_object(watch.get('status'))
+    if status is None or status.get('relay_id') != watch.get('relay'):
+        return 'checking', ''
+    if status.get('mode') == 'stopped' or status.get('life') == 'stopped':
+        return 'gone', 'The relay has stopped.'
+    try:
+        age = now - os.stat(watch['status']).st_mtime
+    except (OSError, KeyError):
+        return 'checking', ''
+    asked = status.get('questions')
+    if status.get('mode') == 'restored' or age > FRESH_SECONDS or not isinstance(asked, list) \
+            or not all(isinstance(q, dict) and isinstance(q.get('id'), int) for q in asked):
+        return 'checking', ''
+    wanted = (watch.get('question'), watch.get('by'), watch.get('asked'))
+    if any((q['id'], str(q.get('by') or 'orchestrator'), q.get('asked')) == wanted for q in asked):
+        return 'open', ''
+    return 'gone', outcome(watch)
+
+
+def side_words(text):
+    if palette:
+        return palette.pango(text, base=palette.SIDE, bold=False)
+    return GLib.markup_escape_text(text)
+
+
+def watching(dialog, box, fields, composing, watch, copy):
+    """Follow the watched question while the form is open (see the module notes)."""
+    note = Gtk.Label(xalign=0, wrap=True, use_markup=True, visible=False)
+    box.append(note)
+    seen = [None]
+
+    def typed():
+        buffer = fields[0].get_buffer()
+        return buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False)
+
+    def look():
+        state, words = watch_state(watch, time.time())
+        more = state != 'gone'
+        if state == 'gone' and not typed() and not composing[0]:
+            report(state, words, closing=True)
+            dialog.response('cancel')
+            return GLib.SOURCE_REMOVE
+        dialog.set_response_enabled('ok', state == 'open')
+        if state == 'gone':
+            dialog.set_response_label('cancel', 'Close')
+            copy.set_visible(True)
+        said = CHECKING if state == 'checking' else words + ' Your words were not sent.' if state == 'gone' else ''
+        note.set_markup(side_words(said))
+        note.set_visible(bool(said))
+        report(state, said)
+        return GLib.SOURCE_CONTINUE if more else GLib.SOURCE_REMOVE
+
+    def report(state, said, closing=False):
+        found = {'state': state, 'note': said, 'closing': closing,
+                 'ok': not closing and dialog.get_response_enabled('ok'),
+                 'cancel': dialog.get_response_label('cancel'), 'copy': copy.get_visible()}
+        if found != seen[0] and os.environ.get('LISTBOX_REPORT'):   # for the tests
+            print('watch: ' + json.dumps(found), file=sys.stderr, flush=True)
+        seen[0] = found
+
+    if look() == GLib.SOURCE_CONTINUE:
+        GLib.timeout_add(500, look)
 
 
 class Item(GObject.Object):
@@ -196,6 +296,7 @@ def run(spec):
                                           propagate_natural_height=True,
                                           max_content_height=int(spec.get('question_height', 260))))
         fields, selection, view = [], None, None
+        composing = ['']   # what an input method is putting together: typing has begun though the field looks empty
         if 'fields' in spec:
             # A form: zenity --forms with typing boxes (a task, an answer), its heading and text in colour too.
             for field in spec['fields']:
@@ -207,6 +308,7 @@ def run(spec):
                     view_ = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False, top_margin=8,
                                          bottom_margin=8, left_margin=10, right_margin=10)
                     view_.get_buffer().set_text(field.get('text', ''))
+                    view_.connect('preedit-changed', lambda _view, text: composing.__setitem__(0, text))
                     holder = Gtk.ScrolledWindow(child=view_, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                                 min_content_height=int(field.get('height', 120)))
                     box.append(holder)
@@ -266,6 +368,20 @@ def run(spec):
             scroller = Gtk.ScrolledWindow(vexpand=True, hexpand=True, child=view, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                           min_content_height=tall, max_content_height=tall)
             box.append(scroller)
+        copy = None
+        if fields and (spec.get('watch') or spec.get('copy')):
+            copy = Gtk.Button(label='Copy', halign=Gtk.Align.START, visible=bool(spec.get('copy')))
+            if palette:
+                copy.add_css_class('tint-' + palette.button_kind('Copy'))
+
+            def copied(button):
+                widget = fields[0]
+                buffer = widget.get_buffer()
+                text = buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False) \
+                    if isinstance(widget, Gtk.TextView) else widget.get_text()
+                button.get_clipboard().set_content(Gdk.ContentProvider.new_for_value(text))
+            copy.connect('clicked', copied)
+            box.append(copy)
         dialog.set_extra_child(box)
         cancel = spec.get('cancel', 'Cancel')
         if cancel is not None:
@@ -342,6 +458,8 @@ def run(spec):
         if view is not None:
             view.connect('activate', lambda _v, position: (selection.set_selected(position), dialog.response('ok')))
         dialog.present()
+        if spec.get('watch') and fields and copy is not None:
+            watching(dialog, box, fields, composing, spec['watch'], copy)
         if fields or view is not None:
             (fields[0] if fields else view).grab_focus()
         if start_at is not None:   # The row chosen again after a pin changed: in view, and where the arrow keys start.

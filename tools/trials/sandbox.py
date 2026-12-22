@@ -410,6 +410,7 @@ def clean_env(layout, extra=None):
     env.update(HOME=str(layout.home), LANG='C.UTF-8', PATH=os.pathsep.join(path), PYTHONDONTWRITEBYTECODE='1',
                WORKSPACE_TMUX_SOCKET=str(check_socket(layout.socket)), TMUX_TMPDIR=str(layout.tmux_tmp),
                AGENT_PAIR_POWEROFF=str(layout.bin / 'poweroff'), AGENT_PAIR_SAVE_COMMAND='true',
+               AGENT_PAIR_BANNER='none',   # no banner sender in a trial
                WAYLAND_DISPLAY='no-screen', XDG_RUNTIME_DIR=str(layout.runtime),
                DBUS_SESSION_BUS_ADDRESS='unix:path=' + str(layout.runtime / 'no-session-bus'), **{MARKER: str(layout.run)})
     env.update(extra or {})

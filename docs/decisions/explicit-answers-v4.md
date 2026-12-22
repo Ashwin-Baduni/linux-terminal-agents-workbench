@@ -30,3 +30,7 @@ Release v4 offered Resume while a relay waited on a question (nothing to resume)
 ## Update (2026-12-21, with v4.2.2): the count, the choice and the answer checked as it applies
 
 [rules-revision-4](rules-revision-4.md) amends this record for relays started from v4.2.2. The menu shows the real number of open questions and a step to choose among several, each by its own number; the pair under the older rules and the four under version 2, whose questions have no numbers, keep the one manual answer. An answer by number is checked as it applies: only an open or a timed-out question takes it, and the answer box asks for an open one, so a question that timed out while the box was open is not answered late by accident. The asker may now settle its own ordinary question with `PAIR-NOTE Q1`; what the person types to a member still closes nothing by itself.
+
+## Update 2026-12-22
+
+[the-question-banner](the-question-banner.md) adds, for relays started from v4.2.6, a banner whose button opens the answer box for one question. Answers stay explicit: the banner sends nothing, the box says it submitted the answer, and `agent-pair action` now queues an answer only while the question is still open.

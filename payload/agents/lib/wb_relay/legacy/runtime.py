@@ -1319,6 +1319,9 @@ class Relay(TypedBox):
                 time.sleep(2)
             time.sleep(0.4)
         self.save()
+        closing = getattr(self.policy, 'banner_close', None)
+        if closing:   # the banner goes before the farewell and before any shutdown warning
+            closing()
         # A relay with a record keeps a read-only link to its folder on its strip until the strip closes (a pane option
         # release never touches), so the menu can still read its Notes and Questions (decision: rules-revision-4).
         link = getattr(self.policy, 'record_link', None)
