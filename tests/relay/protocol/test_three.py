@@ -146,10 +146,11 @@ class StaleAnswers(unittest.TestCase):
         return team, first, second, out
 
     def test_a_late_answer_never_answers_the_replacement(self):
-        for shape, lead, leaf in EDGES:
-            team, first, second, _ = self.replaced(shape, lead, leaf)
-            self.assertEqual(second.state, 'open', (shape, leaf))
-            self.assertEqual(team.state.rules, 3, shape)
+        for rules in (3, 4):   # revision 3's rule, kept by revision 4
+            for shape, lead, leaf in EDGES:
+                team, first, second, _ = self.replaced(shape, lead, leaf, rules=rules)
+                self.assertEqual(second.state, 'open', (shape, leaf, rules))
+                self.assertEqual(team.state.rules, rules, shape)
 
     def test_revision_2_keeps_its_rule(self):
         for shape, lead, leaf in EDGES[:1] + EDGES[3:]:
@@ -235,11 +236,12 @@ class ReadyJoinsOnlyItsOwnTurn(unittest.TestCase):
 
 
 class SavedRevisions(unittest.TestCase):
-    def test_a_new_relay_saves_format_3_and_an_old_reader_refuses_it(self):
+    def test_a_new_relay_saves_format_4_a_revision_3_one_format_3_and_an_old_reader_refuses_them(self):
         for shape in REAL:
-            saved = state_io.dump(h.Team(shape).state)
-            self.assertEqual(saved['v4_rules'] if 'v4_rules' in saved else saved.get('rules'), 3, shape)
-            self.assertEqual(saved['format'], 3, shape)
+            for rules in (3, None):   # None: a new relay's, revision 4 (decision: rules-revision-4)
+                saved = state_io.dump(h.Team(shape, rules=rules).state)
+                self.assertEqual(saved.get('rules'), rules or 4, shape)
+                self.assertEqual(saved['format'], rules or 4, shape)
             older = dict(saved, format=99)
             with self.assertRaisesRegex(ProtocolError, 'format 99 is not known'):
                 state_io.load(older)

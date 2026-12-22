@@ -14,3 +14,4 @@ Several messages may come in one delivery, each under its own bracket. Repairs, 
 - **(Relay: ...)** under a message: a remark, such as an item someone accepted.
 - **Relay reminder** after your conversation was compacted: what you hold now and where your words are.
 - **A wait alarm on #41** (it has renewed its PAIR-WAIT), about an item you gave out: its holder answered 2 or more wakes with another wait, and no new report reached you for 60 minutes or more. Check the job with its holder. The relay says this once per item.
+- **Q2 had no answer after 15 minutes**: your PAIR-ASK timed out after 15 minutes of running relay time. Continue within the permission you have. Record your choice or what you left pending with PAIR-NOTE Q2 alone on its line and a short reason below. A later answer still reaches you: follow it.

@@ -855,8 +855,9 @@ class FinishV406(unittest.TestCase):
             self.assertEqual((read.returncode, json.loads(read.stdout or 'null')), (0, one), shape)   # revision 1 as before
         from wb_relay.protocol import ProtocolError
         data = state_io.dump(h.Team('pair', rules=2).state)
-        # A revision that does not match its format, or one this program does not run (revision 3 is known since v4.1).
-        for change in ({'rules': 1}, {'rules': 3}, {'rules': 4, 'format': 4}, {'format': 1}):
+        # A revision that does not match its format, or one this program does not run (revision 4 is known since
+        # v4.2.2, saved in format 4).
+        for change in ({'rules': 1}, {'rules': 3}, {'rules': 4}, {'rules': 5, 'format': 5}, {'format': 1}):
             with self.assertRaises(ProtocolError, msg=change):
                 state_io.load({**data, **change})
 

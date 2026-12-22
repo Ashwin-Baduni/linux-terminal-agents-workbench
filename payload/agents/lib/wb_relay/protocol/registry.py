@@ -88,11 +88,14 @@ WORDS = {w.name: w for w in (
          (('any', 'PAIR-NOTHING\nnothing more from me', 'nothing-with-text'),
           ('any', 'PAIR-NOTHING\n---\nPAIR-NOTE\nAll is well.', 'nothing-with-parts'))),
     Word('NOTE', '', 'any', 'note', 'required', False,
-         'something the human should read later; no agent gets it.',
+         'something the human should read later; no agent gets it. To settle your own open question, put PAIR-NOTE '
+         'and its number alone on a line, like PAIR-NOTE Q2, with a short reason below: your choice, or what you left '
+         'pending. Only the asker settles its question, and only while it is open.',
          (('any', 'PAIR-NOTE\nI chose the December data.'), ('any', 'PAIR-NOTE: I chose the December data.')),
-         (('any', 'PAIR-NOTE', 'empty-part'),)),
+         (('any', 'PAIR-NOTE', 'empty-part'), ('any', 'PAIR-NOTE Q 2\nI chose the December data.', 'settle-header'))),
     Word('ASK', '', 'any', 'ask', 'required', False,
-         'a real question for the human, with a question mark; you carry on meanwhile.',
+         'a real question for the human, with a question mark; you carry on meanwhile. It gets a number (Q2). '
+         'Without an answer it times out after 15 minutes of running time, and you hear it once.',
          (('any', 'PAIR-ASK\nShould archived rows count as well?'),),
          (('any', 'PAIR-ASK', 'empty-part'),)),
     Word('STUCK', '', 'top', 'stuck', 'required', False,
@@ -181,6 +184,10 @@ FAULTS = {
     'done-alone': 'Beside PAIR-DONE a reply may hold only draft drops, PAIR-ACCEPT, PAIR-CANCEL and PAIR-NOTE.',
     'one-action': 'Act on each item and draft once in a reply.',
     'repair-number': 'Name the item the corrected answer is for, or drop the draft.',
+    # Revision 4 (questions.py; decision: rules-revision-4).
+    'settle-header': 'To settle your question, put PAIR-NOTE Q1 alone on its line, with its number, and the reason below.',
+    'settle-target': 'Settle only your own question, while it is open or timed out; a blocking one waits for the human.',
+    'settle-twice': 'Settle each question once in a reply.',
 }
 
 

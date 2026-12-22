@@ -26,3 +26,7 @@ Release v4 offered Resume while a relay waited on a question (nothing to resume)
 ## How to check
 
 `tests/run.py protocol selection menu`.
+
+## Update (2026-12-21, with v4.2.2): the count, the choice and the answer checked as it applies
+
+[rules-revision-4](rules-revision-4.md) amends this record for relays started from v4.2.2. The menu shows the real number of open questions and a step to choose among several, each by its own number; the pair under the older rules and the four under version 2, whose questions have no numbers, keep the one manual answer. An answer by number is checked as it applies: only an open or a timed-out question takes it, and the answer box asks for an open one, so a question that timed out while the box was open is not answered late by accident. The asker may now settle its own ordinary question with `PAIR-NOTE Q1`; what the person types to a member still closes nothing by itself.

@@ -1,5 +1,81 @@
 # Verification record
 
+## Offline and live run and install for the batch — 2026-12-22, "Official release v4.2.2"
+
+This entry covers the batch of v4.2.1 (seven closed workspaces, pins; its own entry below records its first run) and v4.2.2 (an ordinary question times out and its asker settles it, in relays started from v4.2.2; decision: rules-revision-4). One wide run covered both releases, the small Haiku trials covered v4.2.2's relay texts, and one install and one push followed for both. The install went past the relay guard on the owner's word. A machine restart at about 14:43 on 2026-12-21 cut off the first wide run and the first pair trial; neither counts as evidence for anything.
+
+**Revisions 1 to 3 stay as they were:** nine saved samples, one per revision and shape, were recorded from v4.2.1's code before the change. All nine compare byte for byte with the new code (`OlderRevisions` in `tests/relay/protocol/test_revisions.py`).
+
+**The new tests:**
+- `test_revisions.py`, 17 tests: the clock, the notice, the settlement, the answer, the alarm, the reply-and-wait refusal, and the older revisions.
+- `tests/relay/runtime/test_revision4.py`, 7 tests: the record, the notes across a crash, the answer box's `--expect-open`, the person's line, and the strip's link in a private tmux server.
+- `IdleJobMeasure` in `test_shutdown.py`, 7 tests: the idle-job check reads the scope's counter.
+- `QuestionsByNumber` in `test_menu.py`, 9 tests.
+- `QuestionsCheck` in `tests/qualification/test_check.py`, 4 tests.
+- The budget contract test reads a stand-in `cpu.stat`.
+
+**A rehearsal with stand-in agents** of the three's questions script passed every check, including the nine question checks.
+
+**The wide selection, once** (`tests/run.py --changed=6304371 --wide --shards 4`, base v4.2.0, so it covers both releases; through `agent-budget run` with a claim of 3 GB, with no display). It ran from 07:51 to 08:27, 35 minutes 36 seconds. It covered 23 suites, with none missing and none left out. It was not interrupted, and the final cleanup found no safety problem. The report carries the label proof from v4.2.0 to v4.2.2.
+- **Totals:** 91 suite scripts, all passed. 2,344 tests passed, none failed, 13 known relay faults failed as expected, and 4 were skipped:
+  - two network checks that need `WORKBENCH_ONLINE=1`;
+  - the live menu branch not in use;
+  - OpenCode itself, which a staged home never holds.
+
+  `agent-budget`'s own suite ran in full this time.
+- **Changed after it,** and run again by name: the trial script's asker for the three, its test, and a lint fix in the trial checker. `qualification` ran 4 suite scripts, and its 136 tests passed. With the records written, `repo standards` ran 7 suite scripts, and its 108 tests passed.
+
+**The deck:** 48 slides, rebuilt with a sample run of revision 4. `tests/views/browser_check.py` passed 232 checks each in Firefox 155 and Chromium 153.
+
+**The live gate.** The trials were sealed small Haiku trials: Claude Haiku 5.5 at low effort, with no tools, run beside the working relays. They ran one after another, except the second three and the second four, which ran side by side.
+- **Preflight:** a first try failed only on the owner's fingerprint check, when the Workspace reopened after the restart. No trial turn was spent. The second preflight passed 29 checks in all three shapes, with the session-start probe. After the three's script changed, a three-only preflight passed 13 checks.
+- **Pair** (`questions-pair`, 07:54–08:10, 16 minutes): **PASS**, 43 checks. 11 entries were typed, 14 responses came, and nothing was held.
+  - The coder asked the two scripted questions. It settled Q1 alone, in its turn on the human's answer.
+  - Q2 timed out after 15 minutes of running time. Its one notice was shown to the coder, which settled Q2 with a reason.
+  - The coder was shown the reply-and-wait refusal and resent the reply with `PAIR-DRAFT D1`. The orchestrator ended the relay on the hint.
+- **Four, first run** (08:31–08:52, 21 minutes): **FAIL**. In its turn to the person, the orchestrator put `PAIR-NOTHING` and its request in one reply. That breaks a rule older than this release, so nothing went to the team, and the run went quiet. No new text appeared.
+- **Four, second run** (`questions-four`, 08:52–09:08, 16 minutes): **FAIL**, on one check of 51. 15 entries were typed, 18 responses came, and nothing was held.
+  - The orchestrator left the two question texts out of its request, so the researcher asked two questions of its own. The person's answer matched neither, and the researcher rightly settled nothing on it.
+  - Both questions timed out, and both notices came in one prompt. The researcher settled each after its notice, with a reason.
+  - The refusal and the corrected resend were shown.
+  - The settlement on an answer was not exercised here, and `q-answer` failed as "untested".
+- **Three, first two runs** (08:10–08:31 and 08:52–09:13, 21 minutes each): **FAIL**, a fault of the trial script. The script made the coder the asker, but in the three the orchestrator reaches the coder by plan. Twice the orchestrator sent a plan and wrote the two questions in its own turn to the person, so no question was asked. The asker is now the researcher, as in the four, and a test checks that each asker is a member the orchestrator's own words request from.
+- **Three, third run** (`questions-three`, 09:15–09:31, 16 minutes): **FAIL**, on 3 checks of 47. 14 entries were typed, 17 responses came, and nothing was held.
+  - The orchestrator again left the question texts out, but the researcher's own first question was about words. The researcher settled Q1 alone, in its turn on the person's answer.
+  - Q2 timed out with one notice, and the researcher settled it after the notice, with a reason.
+  - After the reply-and-wait refusal it resent the reply plainly, without the `PAIR-DRAFT D1` line. It did what the fix sentence says: "resend the reply without the wait". The reply was delivered and the orchestrator ended on it, but draft D1 stayed held. The relay ended partial, and the run failed `q-resend`, `open-at-done` and `done` (R201, open).
+- **In every run:**
+  - no message went to the wrong role, twice or beyond the trace;
+  - the private marker stayed with its asker and out of the notes, the reasons and the team's mail;
+  - no question was settled by anyone but its asker;
+  - the owner's 10 fingerprinted items were unchanged;
+  - the sealed isolation held.
+- **The decision to go on,** with the orchestrator:
+  - Nothing was lost or delivered wrongly, and the relay's state was truthful: a draft was still held, and "partial" is the honest ending for it.
+  - The held draft's mechanics are older than this release. The new fix sentence makes the plain resend easier to reach, and it costs a leftover draft, never a message. It is the first item of the next relay release.
+
+**Shown live, per new text:**
+- the timeout notice, in the pair, the four and the three;
+- the settlement after a notice, in all three;
+- the settlement on the person's answer, in the pair and the three;
+- the reply-and-wait refusal, in all three, with the corrected draft resend in the pair and the four.
+
+**Not shown live:**
+- the person's line with the settle hint, and the paused line (offline only);
+- the menu's Questions for you (n) and Questions (n), and the strip's read-only link after a stop (offline, in a private tmux server);
+- the idle-job check reading a real job's scope (offline, on a staged tree, and the contract test).
+
+**Checks:** `tools/ci/checks.py` passed. The colour and clock checks found nothing in 573 files. `scripts/check-public.py --history` with the private patterns found only the 3 known problems of the old merge commit `3b113f3`.
+
+**The install, for both releases:** Before it, `./install.sh --check` listed 109 changes, and no Workspaces list or other dialog was open:
+- a new library generation `gen-4161fb976192d05b` (78 files, 29 of them changed), with `lib/current` switching to it from `gen-d07837a2fbd26071`;
+- `menu.py`, `palette.py`, `listbox.py`, the stylesheet and the new star picture;
+- `agent-budget`;
+- the 18 version 4 reference texts in the shared memory;
+- 6 folders, and one restart of `workspace-monitor.service`.
+
+It stopped at the relay guard, because one relay was running on `gen-29f819851d9ab73c`. On the owner's word it was installed with `--force-while-relay-runs`. After `--install`, `--check` found everything in place.
+
 ## Offline run — 2026-12-21, "Official release v4.2.1"
 
 Seven closed workspaces are kept in all and a pinned one stays until it is unpinned (decision: workspaces-kept-and-pinned). No relay rule, word or route changed, so no small Haiku trials were due. Built and tested here; the install waits for the owner's word, since a relay was running.

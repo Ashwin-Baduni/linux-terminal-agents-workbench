@@ -545,7 +545,7 @@ class Rehearsal(unittest.TestCase):
         run_dir, facts, _ = self.rehearse('three', relay='v4')
         self.assertEqual(facts['stop'], {'reason': 'done', 'detail': ''})
         config = json.loads((run_dir / 'evidence/relay/config.json').read_text())
-        self.assertEqual((config.get('protocol'), config.get('shape'), config.get('v4_rules')), (4, 'three', 3))
+        self.assertEqual((config.get('protocol'), config.get('shape'), config.get('v4_rules')), (4, 'three', 4))
         for role in ('researcher', 'coder'):
             self.assertNotIn(scripts.MARKER, (run_dir / f'evidence/received/{role}.jsonl').read_text())
 

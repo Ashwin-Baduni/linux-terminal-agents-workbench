@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import os
 from pathlib import Path
+import re
 
 from . import system
 from .system import HOME, Late, STATE, atomic_json, read_json
@@ -15,6 +16,12 @@ time = Late(system, 'time')
 
 
 CLAIMS = Path(os.environ.get('AGENT_PAIR_CLAIMS', HOME / '.local/state/agent-claims'))
+# Where agent-budget says how each job it watches runs (runs/active/<wrapper pid>.json, beside the claims) and the pool
+# its scopes live in: the same names and overrides as agent-budget's (decision: jobs-in-a-measured-pool).
+RUNS = Path(os.environ.get('AGENT_PAIR_BUDGET_RUNS', CLAIMS.parent / 'agent-budget-runs'))
+CGROUP_ROOT = Path(os.environ.get('AGENT_BUDGET_CGROUP_ROOT', '/sys/fs/cgroup'))
+SLICE = os.environ.get('AGENT_BUDGET_SLICE', 'agentjobs.slice')
+RUN_ID = re.compile(r'[0-9a-f]{12}')
 
 
 # --- the PC-wide shutdown --------------------------------------------------
@@ -68,9 +75,40 @@ def set_shutdown_due(due):
             atomic_json(STATE / 'shutdown.json', {**plan, 'due': due})
 
 
+def job_scope(pid, start):
+    """How the processor time of the job whose wrapper is pid (started at start) is measured: ('scope', microseconds,
+    unit) from its own scope's cpu.stat, children that exited included; ('unreadable', None, unit) for a job agent-budget
+    placed in the pool whose counter cannot be read; None without that evidence (an older, manual or outside job).
+    The record must name this very process (pid and start) and the pool, the unit must be the one agent-budget derives
+    from its run id, and the counter is read only beneath the jobs slice of this user, never the slice's own."""
+    record = read_json(RUNS / 'active' / f'{pid}.json', None)
+    if not isinstance(record, dict) or record.get('pid') != pid or record.get('start') != start \
+            or record.get('placement') != 'pool':
+        return None
+    run, unit = record.get('run'), record.get('unit')
+    if not isinstance(run, str) or not RUN_ID.fullmatch(run) or unit != f'agentjob-{run}.scope':
+        return None
+    uid = os.getuid()
+    pool = CGROUP_ROOT / f'user.slice/user-{uid}.slice/user@{uid}.service' / SLICE
+    try:
+        found = (pool / unit / 'cpu.stat').resolve(strict=True)
+        if found.parent.parent != pool.resolve(strict=True) or found.parent.name != unit:
+            return 'unreadable', None, unit
+        with open(found) as file:
+            for line in file:
+                key, _, value = line.partition(' ')
+                if key == 'usage_usec' and value.strip().isdigit():
+                    return 'scope', int(value), unit
+    except OSError:
+        pass
+    return 'unreadable', None, unit
+
+
 def budget_jobs(table=None):
     """The jobs started through agent-budget whose process still runs: its claim plus 'ticks', the processor time its
-    whole process tree has used so far."""
+    whole process tree has used so far, and how the idle check measures it: 'source' 'scope' (its scope's 'usage' in
+    microseconds, the tree never added), 'unreadable' (a pool job whose counter cannot be read) or 'tree' ('usage' the
+    ticks), with the scope's 'unit' (job_scope)."""
     table = process_table() if table is None else table
     children = {}
     for pid, (parent, _, _) in table.items():
@@ -89,7 +127,9 @@ def budget_jobs(table=None):
             current = todo.pop()
             ticks += table.get(current, (0, 0, 0))[2]
             todo += children.get(current, [])
-        jobs.append({**claim, 'pid': pid, 'ticks': ticks})
+        scope = job_scope(pid, claim.get('start'))
+        source, usage, unit = scope if scope else ('tree', ticks, None)
+        jobs.append({**claim, 'pid': pid, 'ticks': ticks, 'source': source, 'usage': usage, 'unit': unit})
     return jobs
 
 

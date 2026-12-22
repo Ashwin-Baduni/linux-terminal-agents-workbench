@@ -180,7 +180,7 @@ ROLES ('orchestrator', 'coder')
 ROLE_COLOURS {'orchestrator': (203, 166, 247), 'researcher': (108, 243, 220), 'auditor': (245, 196, 81), 'coder': (255, 168, 145), 'you': (255, 145, 200)}
 ROLE_HEX {'orchestrator': '#cba6f7', 'researcher': '#6cf3dc', 'auditor': '#f5c451', 'coder': '#ffa891', 'you': '#ff91c8'}
 RULES 2
-Relay class Relay(TypedBox) 988691243e83f342
+Relay class Relay(TypedBox) 623b3b66e9f5e058
 RelayView class RelayView(object) 139a972d5c97b16b
 SANDBOX_HELP {True: 'Your partner ({other}) is sandboxed too, so put the NEED: in a PAIR-NOTE: line for the human.', False: 'Your partner ({other}) has full access and will answer.'}
 SANDBOX_OTHER "\nThe {role} ({other}) runs inside a sandbox: it sees only {folder}, with no sudo, drives, keys or browser, and its only network is its model gateway. A report line starting `NEED:` asks for something only you can do. Do it yourself (download, install, run a command) and put the result in {folder}, then tell it where. A file kept outside the folder may be there on purpose, because it is private or too big: do not copy it in just because it was asked for. Do the step that needs it yourself, or give a small harmless excerpt, or ask the human with PAIR-ASK. Never copy in anything private (keys, tokens, browser data, the memory folder): the folder's content goes to a third-party model. Never widen its network (`~/.config/opencode-sandbox/allowed-hosts`) unless the human said so; fetch things yourself instead. Its blocked requests are logged in `~/.local/state/opencode-sandbox/proxy.log`."
@@ -246,7 +246,7 @@ attach def cb8ff4c7c3294542
 binary def f4d4ccd49cc968a8
 body_of def 5e80480d3829837d
 boot_time def a88c8d8965ca184d
-budget_jobs def c82c3f98bb8b35da
+budget_jobs def e2cbcd6a7bd5d08a
 busy def 38cd6c63ccab1588
 choices def 7b3f7e9feaf3594d
 choose_pairing def fe5c4ae773826019
@@ -298,7 +298,7 @@ join_locked def d7cfb3261c6126c8
 label_pair def def0ed631ea2f721
 last_line def 8fa49b27ce97f99a
 log_row def 08d037f897e44dbd
-main def 9170caff9147318d
+main def 32370416e918a81d
 marker def eeb8e778eedd3f68
 markup def 6206209aeaa3930b
 memory_available def 0f7954aa90206749
@@ -319,7 +319,7 @@ parse_spec def 73342cb5f62ec979
 partner_dialog def 7c2c42c316d55981
 place_relay def 0d156eb93f491ce0
 plain_title def f8a05d454f913f1b
-policy_for def 00e849e1b9d8f50d
+policy_for def c77273b1631890e9
 process_table def d340c9cd64c653bb
 public_data_folders def 12218a247af3fe25
 public_entries def b80a6662b1b5929f

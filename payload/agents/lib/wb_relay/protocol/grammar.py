@@ -14,9 +14,10 @@ are never headers. The tolerance rules, as the audit changed them:
 A pane name resolves only through the relay's own members: "Agent 2" is a receiver only when a member has that name."""
 import re
 
+from . import questions
 from .registry import RETIRED, WORDS
 from .topology import ROLE_WORDS
-from .types import Fault, Part, Reading
+from .types import RULES, Fault, Part, Reading
 
 EXPLICIT = re.compile(r'(PAIR|pair|Pair)[-_]([A-Za-z]+)(?![\w-])(.*)$')
 DRESS = re.compile(r'^(?:[#*_\s]|[-•+]\s|\d+[.)]\s)*')
@@ -34,8 +35,10 @@ def fold(name):
     return ' '.join(str(name).lower().split())
 
 
-def header(line, number, topology, author, names):
-    """A Part, a Fault (a header that is wrong), or None (ordinary text)."""
+def header(line, number, topology, author, names, rules=RULES):
+    """A Part, a Fault (a header that is wrong), or None (ordinary text). rules: the revision of version 4's rules
+    (from 4, PAIR-NOTE Q1 alone on its line settles a question, and what reads like such a number after PAIR-NOTE is
+    refused: questions.header)."""
     bare = line.strip()
     if not bare or bare.startswith('>') or bare.startswith('`') or line.startswith(('    ', '\t')):
         return None
@@ -54,6 +57,12 @@ def header(line, number, topology, author, names):
             return Fault('retired-word', number, f'line {number}: PAIR-{name} is retired; use {instead}')
         return Fault('unknown-word', number, f'line {number}: PAIR-{name} is not a word of this relay')
     part, takes = Part(name, line=number), WORDS[name].takes
+    if name == 'NOTE' and rules >= questions.REVISION and rest and not rest.startswith(':'):
+        part.question, near = questions.header(bare, rest)
+        if near:
+            return Fault('settle-header', number, f'line {number}: {near}')
+        if part.question is not None:
+            return part
     if takes == 'receiver':
         rest = receiver(part, rest, number, topology, author, names)
         if isinstance(rest, Fault) or rest is None:
@@ -127,8 +136,8 @@ def receiver(part, rest, number, topology, author, names):
     return after
 
 
-def read(text, topology, author, members):
-    """One reply as its preamble, parts and faults. members: {role: pane name}."""
+def read(text, topology, author, members, rules=RULES):
+    """One reply as its preamble, parts and faults. members: {role: pane name}; rules: the relay's revision."""
     names = {fold(name): role for role, name in members.items()}
     lines = str(text).replace('\r\n', '\n').replace('\r', '\n').split('\n')
     last, fenced = None, False
@@ -146,7 +155,7 @@ def read(text, topology, author, members):
             after_rule = True
             continue
         elif not fenced:
-            head = header(line, index, topology, author, names)
+            head = header(line, index, topology, author, names, rules)
         if head is not None:
             ends = current is not None and WORDS.get(current.word) is not None and WORDS[current.word].body == 'none'
             r1 = isinstance(head, Part) and head.word == 'WAIT' and index == last

@@ -100,6 +100,26 @@ def end_notice(st, role):
 
 
 # --- the wait alarm (a new report is counted where it reaches its reader: mail.started) ----------------------------
+def noted(st, turn, texts):
+    """Revision 4: the explicit PAIR-NOTEs of one turn, saved for the human, are a report on the human's task their
+    author holds (open and delivered): one block, normalized, that differs from the last such block resets the count
+    and the clock, and uses up the wake that started the turn without counting it. Settlements, asks turned into
+    notes and the relay's own notes are not in texts (effects.apply)."""
+    if st.rules < 4 or not texts:
+        return
+    tasks = [i for i in st.items.values() if i.kind == 'task' and i.issuer == 'human' and i.holder == turn.role
+             and i.state == 'open' and i.delivered is not None]
+    if len(tasks) != 1:
+        return
+    task, block = tasks[0], ' '.join('\n'.join(texts).lower().split())
+    if block == task.report:
+        return
+    task.report, task.progress, task.wakes = block, turn.now, 0
+    wake = max((mid for mid, about in turn.wakes if about == task.number), default=None)
+    if wake is not None:
+        task.woke = max(task.woke or 0, wake)
+
+
 def renewed(st, topo, role, wakes, number, now):
     """A turn answered with PAIR-WAIT on item number. wakes: (message id, item) of the wake messages the delivery that
     started the turn carried. Counts that wake-up once and tells the issuer once when the alarm is due."""
@@ -115,6 +135,12 @@ def renewed(st, topo, role, wakes, number, now):
         return []
     item.alarmed = True
     minutes = int((now - since) // MINUTE)
+    if item.issuer not in st.members and st.rules >= 4:   # the human's task: notes saved for them count (noted)
+        times = 'twice' if item.wakes == 2 else f'{item.wakes} times'
+        text = (f'The {role} has renewed its wait on {item.kind} #{item.number} {times}. No new note from it has been saved for you in {minutes} minutes. Check its pane if you '
+                'expected an update.')
+        st.notes.append((now, 'relay', 'wait alarm', text))
+        return [Effect('alert', role, text, item=item.number, tone='problem')]
     text = (f'The {role} has renewed its PAIR-WAIT on #{item.number} {item.wakes} times, and no new report on it has '
             f'reached the {item.issuer} for {minutes} minutes.')
     if item.issuer in st.members:  # the relay line under it gives the agent its moves (footer.escalate)

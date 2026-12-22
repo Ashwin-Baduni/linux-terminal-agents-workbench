@@ -8,9 +8,10 @@ from dataclasses import dataclass, field
 PROTOCOL = 4
 KNOWN_PROTOCOLS = (4,)
 # Revisions of version 4's rules (decision: relay-finish-v4-0-6): 1, the rules every relay started before v4.0.6 keeps
-# (a state or config that names none); 2, the rules of relays started from v4.0.6; 3, of every relay started since v4.1
-# (decision: rules-revision-3). One engine runs them all (finish.py, answers.py).
-RULES, KNOWN_RULES = 3, (1, 2, 3)
+# (a state or config that names none); 2, the rules of relays started from v4.0.6; 3, of relays started from v4.1
+# (decision: rules-revision-3); 4, of every relay started since v4.2.2: questions that time out, settle and leave a
+# record (decision: rules-revision-4). One engine runs them all (finish.py, answers.py, questions.py).
+RULES, KNOWN_RULES = 4, (1, 2, 3, 4)
 MINUTE = 60.0
 
 # Message kinds. A reply-expecting kind binds the turn its delivery starts to its work item.
@@ -45,6 +46,7 @@ class Fault:
     code: str           # stable: 'header-inside-part', 'no-link', ... (registry.FAULTS)
     line: int           # 1-based line of the reply, 0 when the fault is the reply's as a whole
     detail: str         # the exact words for the author
+    fix: str = None     # its own fix, in place of the code's general one (registry.FAULTS) in the repair note
 
 
 @dataclass
@@ -59,6 +61,7 @@ class Part:
     body: str = ''
     line: int = 0
     inferred: bool = False  # the receiver was left out and the author has exactly one partner
+    question: int = None    # PAIR-NOTE Q1, revision 4: the question it settles (questions.py)
 
 
 @dataclass
@@ -110,6 +113,7 @@ class Message:
     draft: str = None   # a repair note: the draft it is about
     not_before: float = None  # a remark that rides on the next delivery; alone only from this time on
     pause: int = None   # a checkpoint request: the pause it belongs to (None: an older relay's, a pause that is over)
+    question: int = None  # a timeout notice: the question it is about, checked again when it is typed (questions.py)
 
 
 @dataclass
@@ -147,10 +151,18 @@ class Question:
     text: str
     blocking: bool
     asked: float
-    state: str = 'open'  # open, answered, expired
+    state: str = 'open'  # open, answered, expired (timed out), settled (by its asker: revision 4)
     answer: str = None
     answered: float = None
     notice: bool = False  # expired under the shutdown and its asker told: PAIR-STUCK again stops the relay as stuck
+    # Revision 4 (questions.py; decision: rules-revision-4), saved only when not at their default (state_io.LATER).
+    limit: float = None   # seconds of running time it waits for an answer; None: no limit (blocking, older revisions)
+    used: float = 0.0     # running time it waited before `since`
+    since: float = None   # when its present span of running time began; None while the relay is paused or held
+    seen: float = None    # the last checkpoint inside that span: what a closed Workspace or a crash can count at most
+    closed: float = None  # when it timed out or was settled
+    reason: str = None    # its asker's reason, when it settled it (PAIR-NOTE Q1)
+    notice_id: int = None  # the queued message that tells its asker it timed out
 
 
 @dataclass

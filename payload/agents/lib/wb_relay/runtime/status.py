@@ -10,7 +10,7 @@ import time
 from .. import release
 from ..legacy.grammar import clock, question_line
 from ..legacy.settings import LEAD
-from ..protocol import grammar, mail, notes as protocol_notes, topology
+from ..protocol import grammar, mail, notes as protocol_notes, questions as asked_rules, topology
 
 PARTNER = {'orchestrator': 'coder', 'coder': 'orchestrator', 'researcher': 'orchestrator', 'auditor': 'orchestrator'}
 PAUSE_LINE = ('(Relay: the human asks to pause the work. Finish only what is already running and start nothing new; '
@@ -45,6 +45,9 @@ class Status:
         if shown['mode'] == 'running' and any(q['blocking'] for q in questions):
             shown['mode'], shown['reason'] = 'waiting', 'needs you'
         shown['holds_pc'] = holds_pc(shown)
+        if asked_rules.applies(st):   # additive, from the validated state; 'rules' keeps its older meaning for the hooks
+            shown.update(v4_rules=st.rules, settle={role: asked_rules.settleable(st, role) for role in self.order},
+                         record=asked_rules.RECORD_FILE)
         return shown
 
     def typing_shown(self, status):
@@ -146,7 +149,16 @@ class Status:
         """The line added to what the human types to a member: private talk, or the pause it asks for."""
         if grammar.pause_reason(text) is not None and not status.get('paused'):
             return PAUSE_LINE
-        return protocol_notes.human_line(topology.get(status.get('shape') or 'pair'), role)
+        line = protocol_notes.human_line(topology.get(status.get('shape') or 'pair'), role)
+        if not isinstance(status.get('v4_rules'), int) or status['v4_rules'] < asked_rules.REVISION:
+            return line
+        # Revision 4 (decision: rules-revision-4): the truth while paused, else how this member settles its question.
+        paused = status.get('life') == 'paused'
+        ids = [n for n in ((status.get('settle') or {}).get(role) or []) if isinstance(n, int)]
+        hint = asked_rules.human_hint(ids, paused)
+        if paused:
+            line = line.replace(' To pass something on, ' + line.split(' To pass something on, ')[-1], ')')
+        return line[:-1] + ' ' + hint + ')' if hint else line
 
 
 def holds_pc(status):

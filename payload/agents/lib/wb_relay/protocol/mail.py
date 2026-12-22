@@ -81,6 +81,8 @@ def select(st, role, now):
         if message.kind in ('request', 'plan') and item and item.state != 'open':
             message.state = 'dropped'  # withdrawn or closed before it was typed
             continue
+        if message.question is not None and not typable(st, message):
+            continue   # a timeout notice that no longer applies, or held back behind a blocking notice (questions.py)
         waiting.append(message)
     if st.life == 'paused':
         waiting = [m for m in waiting if eligible_paused(st, role, m)]
@@ -100,6 +102,11 @@ def select(st, role, now):
         batch.append(message)
         size += len(message.body)
     return batch
+
+
+def typable(st, message):
+    from .questions import typable as check   # here: questions reaches this module
+    return check(st, message)
 
 
 def eligible_paused(st, role, message):
@@ -167,7 +174,8 @@ def dispatch(st, topo, role, now, big, folder):
             holds = tuple(i.number for i in requests.held(st, role))
             text += f'\n\n[relay → {role}] ' + notes.reminder(topo, role, holds, folder, small=not big)
     bare = batch[0].kind in ('brief', 'checkpoint')
-    left = sum(1 for m in st.messages.values() if m.to == role and m.state == 'queued' and m not in batch)
+    left = sum(1 for m in st.messages.values() if m.to == role and m.state == 'queued' and m not in batch
+               and (m.question is None or typable(st, m)))
     if left and not bare:
         text += f'\n\n({left} more wait for you; they come after this.)'
     line = footer.footer(st, topo, role, batch, big, lambda r: requests.held(st, r)) if not bare else ''

@@ -264,15 +264,18 @@ class Inbox:
                 if self.v4.state.life == 'setup':
                     said.append('before')
                     return []
-                return self.v4.turn_ended(role, text, now, origin='you')   # private, and it settles nothing
+                # private, and it settles nothing: no delivery, and no question (decision: rules-revision-4)
+                return self.v4.turn_ended(role, text, now, origin='you', settle=False)
             out = self.withdrawn(role, unread)
             origin, delivery = open_['origin'], open_['delivery']
+            seen = origin == 'you'   # a start the relay saw as the human's: only that turn may settle a question
             if origin == 'unknown':
                 origin = 'you'
             if origin == 'you' and open_.get('prompt_id') and open_.get('transcript') \
                     and transcript_origin(open_['transcript'], open_['prompt_id']) == 'automatic':
                 origin = 'auto'   # Claude's own transcript says nobody typed it: the agent's own scheduled turn
-            out += self.v4.turn_ended(role, text, now, origin=origin, delivery=delivery if origin == 'relay' else None)
+            out += self.v4.turn_ended(role, text, now, origin=origin, delivery=delivery if origin == 'relay' else None,
+                                      settle=seen)
             found = self.v4.state.deliveries.get(delivery) if origin == 'relay' else None
             if found is not None and found.state == 'answered':
                 self.touch(delivery, ended=self.ending(role, open_, event, text, now))

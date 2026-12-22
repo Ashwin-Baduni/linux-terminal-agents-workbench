@@ -21,6 +21,7 @@ from . import protocol_api as api, strip
 from .delivery import Deliveries
 from .inbox import Inbox
 from .journal import Journal
+from .record import Record
 from .status import Status
 from .timers import Timers
 
@@ -46,7 +47,7 @@ def effect_dict(effect):
     return {'what': effect.what, 'role': effect.role, 'detail': effect.detail, 'item': effect.item, 'tone': effect.tone}
 
 
-class Route4(Inbox, Deliveries, Timers, Status, RelayView):
+class Route4(Inbox, Deliveries, Timers, Status, Record, RelayView):
     """A version 4 relay of either shape for the shared runtime (see the module notes)."""
     OWNS_DELIVERY = True
     NUMBERED_QUESTIONS = True
@@ -122,6 +123,7 @@ class Route4(Inbox, Deliveries, Timers, Status, RelayView):
             raise
         strip.show(self.relay, outcome)
         self.sync()
+        self.publish_questions()
         return outcome, True
 
     def event_key(self):
@@ -164,6 +166,8 @@ class Route4(Inbox, Deliveries, Timers, Status, RelayView):
             elif reason == 'stuck':
                 self.say('The relay stopped: it needs you', 'problem', detail='what was open is in Notes for you')
                 notify('Agent relay — stopped, it needs you', 'Nobody could move the open work. It is in Notes for you.')
+            # A blocking question never answered (kind 'question') reaches notes.md under revision 4 only, through
+            # record.py, which writes each line once even across a crash (decision: rules-revision-4).
             for _, role, kind, text in st.notes[self.rec.get('noted', 0):]:
                 if kind in ('summary', 'left open'):
                     self.note(role, [text])
@@ -298,10 +302,14 @@ class Route4(Inbox, Deliveries, Timers, Status, RelayView):
             if question is not None and type(question) is not int:
                 self.say(f'Your answer was not sent: the agents asked no question #{question}.', 'problem')
                 return
-            outcome, applied = self.apply(key, 'answer', None, dict(data), lambda: self.v4.answer(text, now, question))
+            expect = 'open' if data.get('expect') == 'open' else None
+            outcome, applied = self.apply(key, 'answer', None, dict(data),
+                                          lambda: self.v4.answer(text, now, question, expect=expect))
             to = next((effect['role'] for effect in outcome if effect['what'] == 'answer'), None)
             if applied and to:
                 conversation(self.dir, f'You → {to.title()} · answer', text)
+            elif applied and expect:   # refused as it applied: the words are kept where the person reads them
+                conversation(self.dir, f'You · answer to Q{question}, not sent', text)
 
     def hold(self, reason):
         self.rec['held'] = reason

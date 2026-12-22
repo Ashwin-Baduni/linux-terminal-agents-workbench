@@ -164,7 +164,7 @@ Use PAIR-NOTHING alone, or leave it out and send the parts.
 
 ## PAIR-NOTE
 
-something the human should read later; no agent gets it.
+something the human should read later; no agent gets it. To settle your own open question, put PAIR-NOTE and its number alone on a line, like PAIR-NOTE Q2, with a short reason below: your choice, or what you left pending. Only the asker settles its question, and only while it is open.
 
 ```
 PAIR-NOTE
@@ -181,9 +181,16 @@ PAIR-NOTE
 ```
 Put the text under the header.
 
+Not like this (the relay holds it):
+```
+PAIR-NOTE Q 2
+I chose the December data.
+```
+To settle your question, put PAIR-NOTE Q1 alone on its line, with its number, and the reason below.
+
 ## PAIR-ASK
 
-a real question for the human, with a question mark; you carry on meanwhile.
+a real question for the human, with a question mark; you carry on meanwhile. It gets a number (Q2). Without an answer it times out after 15 minutes of running time, and you hear it once.
 
 ```
 PAIR-ASK

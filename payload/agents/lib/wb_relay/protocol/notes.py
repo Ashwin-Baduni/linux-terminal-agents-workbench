@@ -93,7 +93,7 @@ def repair(draft, faults, parts, ids=None, again=False, partners=()):
     named; partners: whom a draft with no header can go to."""
     sent = [f'your PAIR-{p.word}' + (f' to the {p.to}' if p.to else '') for p in parts if p.word in registry.SENDING]
     what_ = (' (' + ', '.join(sent) + ')') if sent else ''
-    fixes = ' '.join(dict.fromkeys(registry.FAULTS[f.code] for f in faults))
+    fixes = ' '.join(dict.fromkeys(f.fix or registry.FAULTS[f.code] for f in faults))
     head = f'Draft {draft.id} is still held' if again else f'Draft {draft.id}{what_} was held'
     end = loose_steps(draft, partners) if draft.loose else resend(ids or [draft.id])
     return f'{head}: {"; ".join(f.detail for f in faults)}. No part of it was delivered. {fixes} {end}'

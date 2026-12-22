@@ -3,6 +3,8 @@
 
   tools/trials/run.py --script pair                       a rehearsal: stand-in agents, the legacy relay
   tools/trials/run.py --script four --relay v4            the same on version 4 (needs packages E and F2)
+  tools/trials/run.py --script questions-three --relay v4 a question that is answered, one that times out, a reply
+                                                          and a wait held (scripts.py; one per shape, version 4 only)
   tools/trials/run.py --script pair --agent claude --paid --ticket TICKET
                                                           a live trial: Claude Haiku 5.5 at low effort, every role; the
                                                           ticket from preflight.py --claude-sessionstart must hold for
@@ -17,7 +19,8 @@ starts a tmux server on <run>/tmux.sock from a clean environment (the run's HOME
 power-off, services, dialogs, notifications and agents first on PATH); opens one visible pane per role, named Agent N,
 each running the trial's launch line; joins them with the candidate's `agent-pair join` (the relay never starts an
 agent); types the human's turns; stops on DONE or on a stop rule (a pane 2 responses beyond its plan, more than the
-run's ceiling in all (scripts.py), 10 quiet minutes, a dead pane), always through `agent-pair end`; collects the
+run's ceiling in all (scripts.py), 10 quiet minutes (20 for the questions scripts, whose question must time out), a
+dead pane), always through `agent-pair end`; collects the
 evidence; takes the owner's
 fingerprints before and after (read only); judges the evidence with check.py. Watch or type at any time with the
 attach command it prints. Exit 0 PASS, 1 FAIL, 2 INCONCLUSIVE, 3 the harness itself could not run.
@@ -406,6 +409,21 @@ class Trial(Session):
         return self.type_into(role, '/compact') and self.watch(lambda: compactions() > before,
                                                                 f'the {role} to be compacted')
 
+    def record(self):
+        """The questions in the relay's record (questions.json, revision 4), [] before there is one."""
+        found = read_json(self.relay / 'questions.json', {}) if self.relay else {}
+        return [q for q in (found or {}).get('questions') or [] if isinstance(q, dict)]
+
+    def answered(self, role, mark):
+        """Whether a prompt holding mark reached the role and a Stop of that role came after it."""
+        seen = False
+        for event in self.events().get(role, []):
+            if event.get('hook_event_name') == 'UserPromptSubmit' and mark in (event.get('prompt') or ''):
+                seen = True
+            elif seen and event.get('hook_event_name') == 'Stop':
+                return True
+        return False
+
     def watch(self, until, what):
         """Poll until the condition holds, or a stop rule ends the run (False)."""
         quiet, deadline = self.args.quiet_minutes * 60, self.started + self.args.max_minutes * 60
@@ -459,6 +477,11 @@ class Trial(Session):
             elif step['do'] == 'quiet':
                 until = time.monotonic() + step['seconds']
                 ok = self.watch(lambda u=until: time.monotonic() >= u, f"{step['seconds']} seconds of a paused relay")
+            elif step['do'] == 'wait-record':   # the questions scripts: so many questions in the relay's record
+                ok = self.watch(lambda s=step: len(self.record()) >= s['count'], f"{step['count']} questions asked")
+            elif step['do'] == 'wait-answered':   # a prompt holding the mark reached the role, and that turn ended
+                ok = self.watch(lambda s=step: self.answered(s['role'], s['mark']) and self.idle(s['role']),
+                                f"the {step['role']}'s turn on {step['mark']!r}")
             elif step['do'] == 'wait-responses':
                 ok = self.watch(lambda s=step: self.responses(self.events()).get(s['role'], 0) >= s['count']
                                 and self.idle(s['role']), f"{step['count']} responses from the {step['role']}")
@@ -630,10 +653,13 @@ def parse(argv=None):
     parser.add_argument('--paid', action='store_true', help='needed with --agent claude: the run spends tokens')
     parser.add_argument('--ticket', type=Path, help='needed with --agent claude: the ticket preflight.py '
                         '--claude-sessionstart wrote when both pre-flights passed')
-    parser.add_argument('--quiet-minutes', type=float, default=10)
+    parser.add_argument('--quiet-minutes', type=float, default=None,
+                        help='10; the questions scripts 20, so a question can time out (decision: rules-revision-4)')
     parser.add_argument('--max-minutes', type=float, default=40)
     common_options(parser)
     args = parser.parse_args(argv)
+    if args.quiet_minutes is None:
+        args.quiet_minutes = scripts.QUESTIONS_QUIET if args.script in scripts.QUESTIONS else 10
     if args.agent == 'claude' and not args.paid:
         parser.error('--agent claude spends tokens: add --paid (after the pre-flight passed)')
     if args.agent == 'claude' and not args.ticket:

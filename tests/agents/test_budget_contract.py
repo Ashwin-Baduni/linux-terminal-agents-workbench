@@ -15,6 +15,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -44,6 +45,51 @@ for _ in range(3):              # the relay's own rule: processor time within JO
 out['working'] = sorted(job['pid'] for job in runtime.Relay.working_jobs(working))
 print(json.dumps(out))
 '''
+
+
+class ScopeClock(threading.Thread):
+    """The stand-in kernel's processor counter: every scope in the stand-in pool gets a cpu.stat whose usage_usec is the
+    processor time its members' process trees have used, as the kernel's would (decision: jobs-in-a-measured-pool). The
+    file is replaced whole, so a reader never sees half of it."""
+
+    def __init__(self, root):
+        super().__init__(daemon=True)
+        self.pool = root / f'user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service' / 'agentjobs.slice'
+        self.stopped = threading.Event()
+
+    @staticmethod
+    def table():
+        out = {}
+        for entry in os.listdir('/proc'):
+            if entry.isdigit():
+                try:
+                    rest = Path(f'/proc/{entry}/stat').read_text().rsplit(')', 1)[1].split()
+                except (OSError, IndexError):
+                    continue
+                out[int(entry)] = (int(rest[1]), int(rest[11]) + int(rest[12]))
+        return out
+
+    def once(self):
+        table, children = self.table(), {}
+        for pid, (parent, _) in table.items():
+            children.setdefault(parent, []).append(pid)
+        for scope in self.pool.glob('agentjob-*.scope') if self.pool.is_dir() else []:
+            try:
+                todo = [int(line) for line in (scope / 'cgroup.procs').read_text().split()]
+            except (OSError, ValueError):
+                continue
+            ticks = 0
+            while todo:
+                pid = todo.pop()
+                ticks += table.get(pid, (0, 0))[1]
+                todo += children.get(pid, [])
+            temporary = scope / 'cpu.stat.new'
+            temporary.write_text(f'usage_usec {ticks * 1_000_000 // os.sysconf("SC_CLK_TCK")}\nuser_usec 0\n')
+            temporary.replace(scope / 'cpu.stat')
+
+    def run(self):
+        while not self.stopped.wait(0.2):
+            self.once()
 
 
 class Contract(unittest.TestCase):
@@ -84,10 +130,15 @@ class Contract(unittest.TestCase):
                                   *command, env=env, cwd=self.folder)
 
     def read(self, library, configs):
+        clock = ScopeClock(self.work / 'cgroup')
+        clock.once()
+        clock.start()
+        self.addCleanup(clock.stopped.set)
         env = {**self.fixture.env, 'AGENT_PAIR_CLAIMS': str(self.claims), 'AGENT_PAIR_TIME_SCALE': '0.003',
                'TMUX': f'{SERVER},1,0'}
         result = subprocess.run([sys.executable, '-I', '-c', READER, library, json.dumps(configs)], env=env,
                                 capture_output=True, text=True, timeout=60)
+        clock.stopped.set()
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
@@ -127,6 +178,9 @@ class Contract(unittest.TestCase):
                     self.assertEqual(seen[f'{shape} A'], sorted([busy.pid, sleeper.pid, older.pid]), shape)
                     self.assertEqual(seen[f'{shape} B'], sorted([neighbour.pid, older.pid]), shape)
                 self.assertEqual(seen['working'], [busy.pid])   # a sleeping job stops keeping the PC on; the busy one does not
+                if name == 'this checkout':     # from v4.2.2 a job in the pool is measured by its scope's counter
+                    self.assertEqual({job['source'] for job in jobs.values()}, {'scope'})
+                    self.assertTrue(all(job['unit'].startswith('agentjob-') for job in jobs.values()))
 
     def test_completion_signals_and_workers_leave_no_claim(self):
         done = self.start(['sh', '-c', 'exit 0'], pane='%11')

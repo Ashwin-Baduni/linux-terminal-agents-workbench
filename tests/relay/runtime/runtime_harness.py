@@ -108,8 +108,11 @@ class Team:
     """One version 4 relay of a shape, joined agents in panes %1..%n. hook() writes an event file as a member's hook
     does; step() runs one loop step of the relay (its own step: controls, events, timers, delivery, status)."""
 
-    def __init__(self, test, shape='pair', task='Build the loader.', agents=None, pair=None, folder=None):
+    def __init__(self, test, shape='pair', task='Build the loader.', agents=None, pair=None, folder=None, rules=None):
+        """rules: the revision of version 4's rules its config names; None: the revision its tests were written for
+        (2 for the pair and the four, 3 for the three), every newer case naming 4 itself."""
         self.test, self.shape, self.roles = test, shape, ROLES[shape]
+        self.rules = rules
         self.agents = {role: (agents or {}).get(role, 'claude') for role in self.roles}
         if folder is None:
             folder = Path(tempfile.mkdtemp(prefix='v4-runtime-'))
@@ -131,8 +134,8 @@ class Team:
         rid = '20260101-000000-' + uuid.uuid4().hex[:6]
         (self.directory / 'events' / 'done').mkdir(parents=True)   # the relay's loop() makes it; step() does not
         (self.base / 'project').mkdir(exist_ok=True)
-        # the pair and the four run here under revision 2, as their tests were written; the three exists only under 3
-        rules = 3 if self.shape == 'three' else 2
+        # the pair and the four run here under revision 2, as their tests were written; the three exists only from 3
+        rules = self.rules or (3 if self.shape == 'three' else 2)
         config = {'id': rid, 'shape': self.shape, 'protocol': 4, 'v4_rules': rules, 'order': list(self.roles),
                   'folder': str(self.base / 'project'),
                   'task': task, 'joined': True, 'shutdown': False, 'session': '$0', 'roles': {}, 'setup': {},

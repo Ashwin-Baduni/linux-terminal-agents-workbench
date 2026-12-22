@@ -19,6 +19,7 @@ new request or plan, a withdrawal), an answer that names no item is held, with t
 member says which item it answers or drops the draft. A repair that comes alone keeps the older rule.
 
 The READY rule (policy.py): before the relay runs, a member joins only by the end of the turn its brief started."""
+from . import registry
 from .types import EXPECTS_REPLY, Fault
 
 REVISION = 3
@@ -80,3 +81,51 @@ def repair_faults(st, turn, reading, leaf):
                   f'this delivery brings a repair for {named} beside new work, so the answer must name its item: '
                   f'PAIR-REPLY #N or PAIR-RESULT #N for the old item or the new one, or drop the draft with '
                   f'PAIR-DRAFT {drafts[0] if drafts else "D1"} drop')]
+
+
+# --- what a reply's drafts and waits must hold (requests.decide) -----------------------------------------------------
+def draft_lines(topo, turn, reading):
+    """A PAIR-DRAFT line with more than its ids and drop on it, and a PAIR-DRAFT that names a draft to resend with
+    nothing to resend it with (no other part; for a worker, no plain text either), are faults: the draft stays held. An
+    ID alone cannot mark a draft resent (decision: relay-texts-v4-0-4)."""
+    faults, drafts = [], [p for p in reading.parts if p.word == 'DRAFT']
+    for part in [p for p in drafts if p.extra]:
+        faults.append(Fault('draft-line', part.line, f'line {part.line}: the PAIR-DRAFT line holds only its draft ids, '
+                                                     'or its ids and drop'))
+    resend = [d for p in drafts if not p.drop and not p.extra for d in p.drafts]
+    others = [p for p in reading.parts if p.word != 'DRAFT']
+    plain = reading.preamble and turn.role in topo.leaves
+    if resend and not others and not plain and not any(p.body.strip() for p in drafts):
+        faults.append(Fault('draft-empty', 0, f'{" ".join(resend)} still needs its reply: an ID alone cannot mark a '
+                                              'draft resent'))
+    return faults
+
+
+def fill_loose_drafts(st, turn, parts):
+    """PAIR-DRAFT D3 with a bare header: the header sends the held text as it was."""
+    named = [d for p in parts if p.word == 'DRAFT' and not p.drop for d in p.drafts]
+    bare = [p for p in parts if p.word in registry.SENDING and not p.body.strip()]
+    if len(named) == 1 and len(bare) == 1 and named[0] in st.drafts and st.drafts[named[0]].loose:
+        bare[0].body = st.drafts[named[0]].text
+
+
+def closing_conflict(st, turn, effects, part):
+    """Revision 4: a wait on the item a reply or result in the same reply closes, named or (unnumbered) the item the
+    turn is about. The fault keeps its code and says which word closes it and the two ways out (decision:
+    rules-revision-4); a reply that is only progress (a plan, a parent with open work) closes nothing and is no
+    conflict."""
+    if st.rules < 4:
+        return None
+    number = part.number
+    if number is None:
+        bound = turn.bound
+        number = bound.number if bound is not None and bound.holder == turn.role else None
+    closer = next((e for e in effects if e.get('closes') is not None and e['closes'] == number), None)
+    if closer is None:
+        return None
+    item, word = st.items[number], 'RESULT' if closer['kind'] == 'result' else 'REPLY'
+    what = 'the result' if word == 'RESULT' else 'the reply'
+    wait = f'PAIR-WAIT #{number}' if part.number is not None else 'PAIR-WAIT'
+    return Fault('wait-target', part.line, f'PAIR-{word} #{number} would close #{number}. {wait} needs it open',
+                 fix=f'If finished, resend {what} without the wait. If your job is running, send the wait without '
+                     f'{what}. Use PAIR-FYI {item.issuer} #{number} for progress.')

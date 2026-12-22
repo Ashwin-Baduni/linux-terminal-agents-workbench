@@ -7,7 +7,7 @@ started, its text is the reply that closes it (progress when it also waits, an u
 is open); on its own turn the text goes to its lead as an FYI. Length plays no part, and nothing is guessed."""
 from dataclasses import dataclass
 
-from . import answers, grammar, registry
+from . import answers, grammar, questions, registry
 from .types import EXPECTS_REPLY, MINUTE, Fault
 
 WAIT_DEFAULT, WAIT_MIN, WAIT_MAX = 30 * MINUTE, 1 * MINUTE, 240 * MINUTE
@@ -186,13 +186,26 @@ def simple(do):
 
 HANDLERS = {'request': request, 'reply': reply, 'fyi': fyi, 'accept': accept, 'cancel': cancel, 'handoff': handoff,
             'result': result, 'wait': wait, 'done': done, 'draft': draft, 'nothing': simple('quiet'),
-            'note': simple('note'), 'ask': simple('ask'), 'stuck': simple('stuck')}
+            'note': questions.note, 'ask': simple('ask'), 'stuck': simple('stuck')}
+# What may leave a turn the human started (one list for decide and the policy): the parts the agent addressed on purpose,
+# the top's PAIR-DONE with the confirmation it may need, and under revision 4 a settlement of the agent's own question.
+HUMAN_WORDS = registry.SENDING + ('ACCEPT', 'CANCEL', 'DRAFT', 'DONE')
+HUMAN_EFFECTS = ('send', 'accept', 'cancel', 'draft', 'done', 'confirm', 'settle')
+
+
+def from_human_turn(part, settle):
+    """Whether this part of a turn the human started is acted on. settle: the turn may settle a question (a human turn
+    whose start the relay saw; never an unseen or unknown one)."""
+    return part.word in HUMAN_WORDS or (settle and part.word == 'NOTE' and part.question is not None)
 
 
 # --- a whole reply ---------------------------------------------------------------------------------------------------
-def decide(st, topo, turn, reading, human=False):
-    """(faults, effects) for one reading. human: a turn the human started, where only addressed parts may leave."""
+def decide(st, topo, turn, reading, human=False, settle=True):
+    """(faults, effects) for one reading. human: a turn the human started, where only addressed parts may leave;
+    settle: whether such a turn may settle a question (from_human_turn)."""
     faults, effects, parts = list(reading.faults), [], reading.parts
+    if human and not settle:   # an unseen start: a settlement in it is private text, nothing more
+        faults = [f for f in faults if f.code != 'settle-header']
     words = [p.word for p in parts]
     if 'NOTHING' in words and len(parts) > 1:
         faults.append(Fault('nothing-with-parts', 0, 'Use PAIR-NOTHING alone, or leave it out and send the parts'))
@@ -200,10 +213,12 @@ def decide(st, topo, turn, reading, human=False):
         faults.append(Fault('result-with-request', 0, 'PAIR-RESULT closes the plan; it cannot come with a new request'))
     if 'DONE' in words and any(w in registry.SENDING for w in words):
         faults.append(Fault('done-with-work', 0, 'PAIR-DONE ends the relay; it cannot come with new work'))
-    _fill_loose_drafts(st, turn, parts)
-    faults += _draft_lines(topo, turn, reading)
+    answers.fill_loose_drafts(st, turn, parts)
+    faults += answers.draft_lines(topo, turn, reading)
     from .finish import refusals   # here: finish reaches mail, which reaches this module
     faults += refusals(st, reading) + answers.repair_faults(st, turn, reading, turn.role in topo.leaves)
+    if not human or settle:
+        faults += questions.twice(parts)
     for part in parts:
         word = registry.WORDS[part.word]
         if not topo.may_use(turn.role, word.who):
@@ -213,7 +228,7 @@ def decide(st, topo, turn, reading, human=False):
         elif word.body == 'none' and part.body.strip():
             code = 'draft-with-text' if part.word == 'DRAFT' else 'nothing-with-text'
             faults.append(Fault(code, part.line, f'PAIR-{part.word} takes no text under it'))
-        elif not human or part.word in registry.SENDING + ('ACCEPT', 'CANCEL', 'DRAFT', 'DONE'):
+        elif not human or from_human_turn(part, settle):
             fault, effect = HANDLERS[word.effect](st, topo, turn, part)
             faults += [fault] if fault else []
             effects += [effect] if effect else []
@@ -231,31 +246,6 @@ def decide(st, topo, turn, reading, human=False):
     return [], effects
 
 
-def _draft_lines(topo, turn, reading):
-    """A PAIR-DRAFT line with more than its ids and drop on it, and a PAIR-DRAFT that names a draft to resend with
-    nothing to resend it with (no other part; for a worker, no plain text either), are faults: the draft stays held. An
-    ID alone cannot mark a draft resent (decision: relay-texts-v4-0-4)."""
-    faults, drafts = [], [p for p in reading.parts if p.word == 'DRAFT']
-    for part in [p for p in drafts if p.extra]:
-        faults.append(Fault('draft-line', part.line, f'line {part.line}: the PAIR-DRAFT line holds only its draft ids, '
-                                                     'or its ids and drop'))
-    resend = [d for p in drafts if not p.drop and not p.extra for d in p.drafts]
-    others = [p for p in reading.parts if p.word != 'DRAFT']
-    plain = reading.preamble and turn.role in topo.leaves
-    if resend and not others and not plain and not any(p.body.strip() for p in drafts):
-        faults.append(Fault('draft-empty', 0, f'{" ".join(resend)} still needs its reply: an ID alone cannot mark a '
-                                              'draft resent'))
-    return faults
-
-
-def _fill_loose_drafts(st, turn, parts):
-    """PAIR-DRAFT D3 with a bare header: the header sends the held text as it was."""
-    named = [d for p in parts if p.word == 'DRAFT' and not p.drop for d in p.drafts]
-    bare = [p for p in parts if p.word in registry.SENDING and not p.body.strip()]
-    if len(named) == 1 and len(bare) == 1 and named[0] in st.drafts and st.drafts[named[0]].loose:
-        bare[0].body = st.drafts[named[0]].text
-
-
 def _bind_waits(st, turn, effects):
     """A wait belongs to one item: the one it names, else the one this turn is about, else the only one left once
     this reply's own closures are counted, else the agent's own job (0)."""
@@ -263,6 +253,10 @@ def _bind_waits(st, turn, effects):
     left = [i.number for i in held(st, turn.role) if i.number not in closing]
     for effect in [e for e in effects if e['do'] == 'wait']:
         part = effect.pop('part')
+        conflict = answers.closing_conflict(st, turn, effects, part)
+        if conflict:
+            faults.append(conflict)
+            continue
         if part.number is not None and part.number not in left:
             faults.append(Fault('wait-target', part.line, f'PAIR-WAIT #{part.number}: you hold no open item '
                                                           f'#{part.number} (yours: {", ".join(f"#{n}" for n in left) or "none"})'))

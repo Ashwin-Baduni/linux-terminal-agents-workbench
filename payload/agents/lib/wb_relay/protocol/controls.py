@@ -6,7 +6,7 @@ The brief is a short core, the same for every model (round 1, section 4): who is
 reach, the one rule for writing a reply, one worked request and reply, how to stay quiet, that the human's talk is
 private, and the path of the file with every word. The files hold the full vocabulary with legal and illegal
 examples. Pure: rendering returns text; writing files is the runtime's."""
-from . import notes, registry, unattended
+from . import notes, questions, registry, unattended
 from .teaching import duty, purpose, two_parts, worked  # noqa: F401 (the briefs and the reference files use them)
 from .types import MINUTE
 
@@ -223,7 +223,12 @@ def relay_writes(topo, role):
              f'- **A wait alarm on #41** (it has renewed its PAIR-WAIT), about an item you gave out: its holder '
              f'answered {unattended.ALARM_WAKES} or more wakes with another wait, and no new report reached you for '
              f'{int(unattended.ALARM_QUIET // MINUTE)} minutes or more. Check the job with its holder. The relay says '
-             'this once per item.']
+             'this once per item.',
+             # The ordinary question's timeout (questions.py; decision: rules-revision-4).
+             f'- **Q2 had no answer after {int(questions.LIMIT // MINUTE)} minutes**: your PAIR-ASK timed out after '
+             f'{int(questions.LIMIT // MINUTE)} minutes of running relay time. Continue within the permission you have. '
+             'Record your choice or what you left pending with PAIR-NOTE Q2 alone on its line and a short reason below. '
+             'A later answer still reaches you: follow it.']
     if role in topo.hubs:
         lines.append('- **About the worker** (an escalation): an item below you has not moved. It names the item, the '
                      'holder and the time. Ask for an update with PAIR-REQUEST to the holder, or to the agent between '

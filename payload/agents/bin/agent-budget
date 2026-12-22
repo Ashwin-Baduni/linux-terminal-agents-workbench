@@ -1532,8 +1532,9 @@ def not_file_cache(sample):
 
 
 class Watcher(threading.Thread):
-    """Samples the job's scope, the pool, the host and the desktop session while the job runs. Cheap on purpose: the
-    relay counts this wrapper's processor time as the job's, and one second of it in 900 keeps a PC on. Blocking
+    """Samples the job's scope, the pool, the host and the desktop session while the job runs. Cheap on purpose: a
+    relay older than v4.2.2, or one reading a job outside the pool, counts this wrapper's processor time as the job's,
+    and one second of it in 900 keeps a PC on (newer relays read the scope's own counter). Blocking
     waits and a handful of small counter files; never compute(), never a walk of /proc, never the GPU."""
 
     def __init__(self, evidence, scope, pool):
@@ -1565,6 +1566,11 @@ class Watcher(threading.Thread):
             if scope:
                 record["scope"] = scope
                 self.note_scope(scope, kind == "s")
+            # The scope's processor time, a number only: what the relays' idle-job check reads (decision:
+            # jobs-in-a-measured-pool, its update for v4.2.2), so a later case can be read from the record.
+            cpu = read_pairs(self.scope / "cpu.stat", ("usage_usec",))
+            if cpu.get("usage_usec") is not None:
+                record["cpu_usec"] = cpu["usage_usec"]
         pool = group_sample(self.pool, hierarchical=True) if self.pool else {}
         if pool:
             record["pool"] = pool

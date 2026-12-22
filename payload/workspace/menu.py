@@ -168,8 +168,9 @@ def relay_master(facts):
     status = relay.get('status') or {}
     mode = status.get('mode', 'running')
     rows = []
-    if question_text(status) and mode != 'stopped':
-        rows.append(Row(f'Question for you (1) · from the {question_from(relay)[0]}', do='relay/answer'))
+    if mode != 'stopped':
+        rows += question_rows(status, 'master')
+    rows += record_rows(relay)
     if relay.get('notes'):
         count = relay.get('notes_count') or 0
         rows.append(Row(f'Notes for you ({count})' if count else 'Notes for you', do='relay/read/notes'))
@@ -180,8 +181,10 @@ def relay_master(facts):
     elif mode in ('running', 'waiting'):
         rows.append(Row('Pause relay', do='relay/pause'))
     rows += retry_rows(status)
-    rows += [Row('Position', go='relay/strip'), Row('Relay log', do='relay/read/log'),
-             Row('Conversation', do='relay/read/conversation'), SEP, pc_row(facts), SEP]
+    # A stopped strip read through its record link (decision: rules-revision-4) only reads: it is never moved.
+    rows += [] if relay.get('record_only') else [Row('Position', go='relay/strip')]
+    rows += [Row('Relay log', do='relay/read/log'), Row('Conversation', do='relay/read/conversation'), SEP,
+             pc_row(facts), SEP]
     if mode == 'stopped':
         rows.append(Row('Close relay strip', do='relay/close-strip'))
     elif relay.get('joined'):
@@ -420,8 +423,8 @@ def relay_menu(path, rest, facts):
         rows += retry_rows(status)
         if mode != 'stopped':
             rows += typing_rows(status)
-        if question_text(status) and mode != 'stopped':
-            rows.append(Row(f"Answer the {question_from(relay)[0]}'s question", do='relay/answer'))
+        if mode != 'stopped':
+            rows += question_rows(status, 'controls')
         # Skip only for a pair's outstanding coder report (Codex's review: four agents have no rounds to skip).
         if not four and status.get('ball') == 'coder' and status.get('open_round'):
             rows.append(Row(more('Skip coder report'), go='relay/skip'))
@@ -435,7 +438,13 @@ def relay_menu(path, rest, facts):
     if what == 'read':
         return Menu(title + ' · Read', [Row('Conversation', do='relay/read/conversation'),
                                         Row('Notes for you', do='relay/read/notes' if relay.get('notes') else None),
+                                        *record_rows(relay),
                                         Row('Relay log', do='relay/read/log')], back='relay')
+    if what == 'choose':
+        # The open questions, blocking first, each by its own number: the box opens on the one chosen.
+        return Menu(title + ' · Questions for you', [
+            Row(f"Q{q['id']} · from the {q['by']}" + (' · it cannot go on' if q['blocking'] else ''),
+                do=f"relay/answer/{q['id']}") for q in open_questions(status)], back='.')
     if what == 'strip':
         where = relay.get('position', 'bottom')
         return Menu(title + ' · Position', [Row(('✓ ' if where == side else '  ') + side.title(), do='relay/strip/' + side)
@@ -450,6 +459,46 @@ def relay_menu(path, rest, facts):
             label = f'Stop {every} agents'
         return Menu(title + ' · End', [Row(label, do='relay/end')], back='relay')
     raise ValueError('Unknown menu: ' + path)
+
+
+def open_questions(status):
+    """The relay's open questions as the status lists them, each with its own number (a version 4 relay, four agents
+    under version 3): [{'id', 'by', 'text', 'blocking', 'asked'}], blocking first, then by number. [] for a relay whose
+    questions have no numbers (a pair under the older rules, four agents under version 2): it keeps its one manual
+    answer (question_text)."""
+    found = []
+    for question in status.get('questions') or []:
+        number = question.get('id') if isinstance(question, dict) else None
+        if isinstance(number, int) and not isinstance(number, bool) and str(question.get('text') or ''):
+            found.append({'id': number, 'by': str(question.get('by') or 'orchestrator'), 'text': str(question['text']),
+                          'blocking': bool(question.get('blocking')), 'asked': question.get('asked')})
+    return sorted(found, key=lambda q: (not q['blocking'], q['id']))
+
+
+def question_rows(status, where):
+    """The row that opens the answer box, with the real count: one question opens it on that question's number;
+    several open a step to choose among them; a relay whose questions have no numbers keeps its one manual answer."""
+    found = open_questions(status)
+    if len(found) > 1:
+        return [Row(f'Questions for you ({len(found)})', go='relay/choose')]
+    if found:
+        q = found[0]
+        label = (f"Question for you (1) · from the {q['by']}" if where == 'master'
+                 else f"Answer the {q['by']}'s question")
+        return [Row(label, do=f"relay/answer/{q['id']}")]
+    if question_text(status):
+        by = str((status.get('question') or {}).get('by') or 'orchestrator') if isinstance(status.get('question'), dict) \
+            else 'orchestrator'
+        return [Row(f'Question for you (1) · from the {by}' if where == 'master' else f"Answer the {by}'s question",
+                    do='relay/answer')]
+    return []
+
+
+def record_rows(relay):
+    """Questions (n), beside Notes: every question the relay was asked and how it ended, from its record (revision 4
+    of version 4's rules, also after the relay stopped). None for a relay without a record."""
+    count = relay.get('record_count')
+    return [Row(f'Questions ({count})', do='relay/questions')] if count else []
 
 
 def question_text(status):
@@ -535,19 +584,14 @@ def words(ws, text):
                      for line in text.split('\n'))
 
 
-def question_from(relay):
-    """Who asked the relay's open question: (role, pane name, 'HH:MM' or ''). The status names the member in 'by';
-    without it the orchestrator asked (the only member that could, before 2026-12-10)."""
-    question = (relay.get('status') or {}).get('question')
+def question_from(relay, question=None):
+    """Who asked the relay's open question (or the one given): (role, pane name, 'HH:MM' or ''). The status names the
+    member in 'by'; without it the orchestrator asked (the only member that could, before 2026-12-10)."""
+    question = question if question is not None else (relay.get('status') or {}).get('question')
     question = question if isinstance(question, dict) else {}
     role = str(question.get('by') or 'orchestrator')
     name = (((relay.get('config') or {}).get('roles') or {}).get(role) or {}).get('name') or ''
-    asked = question.get('asked')
-    when = ''
-    if isinstance(asked, (int, float)) and not isinstance(asked, bool):
-        day = time.strftime('%Y-%m-%d', time.localtime(asked))
-        when = time.strftime('%H:%M' if day == time.strftime('%Y-%m-%d') else '%d %b %H:%M', time.localtime(asked))
-    return role, name, when
+    return role, name, when_words(question.get('asked'))
 
 
 def wrapped(text, width=88):
@@ -663,7 +707,7 @@ def detect_agent(ws, info):
 FIELDS = ['pane_id', 'pane_pid', 'pane_current_command', 'pane_current_path', 'pane_left', 'pane_top', 'pane_width',
           'pane_height', 'window_id', 'window_index', 'window_name', 'window_width', 'window_height',
           'window_zoomed_flag', 'session_id', 'session_path', '@name', '@pair_dir', '@pair_role', '@relay_no',
-          '@relay_title', '@workspace_status', '@clicked', '@clicked_line', '@clicked_x']
+          '@relay_title', '@workspace_status', '@clicked', '@clicked_line', '@clicked_x', '@relay_record']
 
 
 def relay_facts(directory):
@@ -688,9 +732,28 @@ def relay_facts(directory):
         except OSError:
             count = 0
     notes = count or bool(status.get('notes')) or (directory / 'notes.md').exists()
+    record = read_json(directory / 'questions.json', {}) or {}   # revision 4's record (wb_relay runtime/record.py)
+    asked = record.get('questions') if isinstance(record, dict) and isinstance(record.get('questions'), list) else []
     return {'notes_count': count, 'dir': str(directory), 'shape': shape, 'legacy': legacy, 'status': status, 'config': config,
             'joined': joined, 'number': config.get('number'), 'position': config.get('relay_position', 'bottom'),
-            'notes': notes}
+            'notes': notes, 'record': [q for q in asked if isinstance(q, dict)], 'record_count': len(asked)}
+
+
+def record_link(me):
+    """A stopped relay's strip: its read-only link to the relay's folder (@relay_record, set when a revision 4 relay
+    stops; decision: rules-revision-4), trusted only when that folder names this very pane as its strip. The relay it
+    gives reads only (record_only): stopped whatever its status says, never answered, paused or revived."""
+    folder = me.get('@relay_record') or ''
+    if not folder or me.get('@pair_dir'):
+        return None
+    config = read_json(Path(folder) / 'config.json', {}) or {}
+    if not isinstance(config, dict) or config.get('relay_pane') != me['pane_id']:
+        return None
+    relay = relay_facts(folder)
+    relay['status'] = {**relay['status'], 'mode': 'stopped', 'question': None, 'questions': [], 'resumable': False,
+                       'retry': []}
+    relay['record_only'] = True
+    return relay
 
 
 def gather(ws, pane_id, models=True):
@@ -729,7 +792,7 @@ def gather(ws, pane_id, models=True):
     plan = read_json(PAIR_STATE / 'shutdown.json', {}) or {}
     boot = boot_time()
     on = bool(plan.get('on')) and (plan.get('since') or 0) >= boot
-    relay = relay_facts(me['@pair_dir']) if me['@pair_dir'] else None
+    relay = relay_facts(me['@pair_dir']) if me['@pair_dir'] else record_link(me)
     if relay and not relay['number']:
         relay['number'] = me['@relay_no'] or ''
     facts = {'pane': pane_id, 'name': name, 'kind': kind, 'agent': me['agent'], 'command': me['pane_current_command'],
@@ -1098,10 +1161,73 @@ def notes_box(ws, relay):
         ws.spawn(['gnome-text-editor', path])
 
 
+def record_capable(relay):
+    """Whether the relay runs revision 4 of version 4's rules or later (its status says so): only it has a record and
+    checks an answer's question as it applies."""
+    rules = (relay.get('status') or {}).get('v4_rules')
+    return isinstance(rules, int) and not isinstance(rules, bool) and rules >= 4
+
+
+def when_words(stamp):
+    """'HH:MM' today, 'DD Mon HH:MM' before; '' for no time."""
+    if not isinstance(stamp, (int, float)) or isinstance(stamp, bool):
+        return ''
+    day = time.strftime('%Y-%m-%d', time.localtime(stamp))
+    return time.strftime('%H:%M' if day == time.strftime('%Y-%m-%d') else '%d %b %H:%M', time.localtime(stamp))
+
+
+def questions_markup(ws, relay, budget=30):
+    """The record as a dialog's text, newest first: when it was asked, who asked (its role's colour), its number and
+    how it ended (red while it still waits for the human), the whole question, and its asker's reason when it settled
+    it. Only as many as fit (budget, in lines); the rest are counted. Returns (markup, lines)."""
+    roles = (relay.get('config') or {}).get('roles') or {}
+    blocks, used = [], 0
+    for question in reversed(relay.get('record') or []):
+        role, text = str(question.get('by') or ''), str(question.get('text') or '')
+        reason = question.get('reason')
+        body = wrapped(text) + ('\n\nReason: ' + wrapped(str(reason)) if reason else '')
+        lines = body.count('\n') + 3
+        if blocks and used + lines > budget:
+            break
+        name = (roles.get(role) or {}).get('name') or ''
+        outcome = str(question.get('outcome') or '')
+        head = headed(ws, when_words(question.get('asked')), role, role_name(role) + (' · ' + name if name else ''))
+        state = f"Q{question.get('id')}" + (' · it could not go on without you' if question.get('blocking') else '') \
+            + f' · {outcome}'
+        waiting = outcome == 'open'
+        blocks.append(head + '   ' + coloured(ws.markup(state), PROBLEM_COLOUR if waiting else SIDE_COLOUR, bold=waiting)
+                      + '\n' + words(ws, body))
+        used += lines
+    older = len(relay.get('record') or []) - len(blocks)
+    if older:
+        blocks.append(coloured(f'{older} older question{"s" if older != 1 else ""} not shown.', SIDE_COLOUR, bold=False))
+        used += 2
+    return '\n\n'.join(blocks), used
+
+
+def questions_box(ws, relay):
+    """Every question the relay was asked and how it ended, from its record; read only (decision: rules-revision-4)."""
+    count = len(relay.get('record') or [])
+    title = relay_label(relay) + f' · Questions ({count})'
+    text, lines = questions_markup(ws, relay)
+    own = getattr(ws, 'own_dialog', None)
+    if own and PALETTE:
+        found = own({'title': PALETTE.pango(title), 'window_title': title, 'text': text, 'ok': 'Close', 'cancel': None,
+                     'width': 700, 'height': min(900, 150 + 21 * lines)})
+        if found is not None:
+            return
+    plain = '\n\n'.join(f"Q{q.get('id')} · {q.get('by')} · {q.get('outcome')}\n{q.get('text')}"
+                         + (f"\nReason: {q.get('reason')}" if q.get('reason') else '')
+                         for q in reversed(relay.get('record') or []))
+    ws.dialog('info', title, plain, '--width=700')
+
+
 def relay_action(ws, facts, what):
     relay = facts['relay']
     if not relay:
         raise ValueError('This pane is not in a relay any more.')
+    if relay.get('record_only') and what.split('/')[0] not in ('read', 'questions', 'close-strip'):
+        raise ValueError('This relay has stopped: its strip only shows what it recorded.')
     # The same agent-pair commands for a pair and four agents (the shared contract); a relay started by agent-chain
     # before the merge (legacy) is still run by agent-chain, so its controls go there.
     directory, legacy = relay['dir'], relay.get('legacy')
@@ -1122,9 +1248,19 @@ def relay_action(ws, facts, what):
         # asked it, never to another asker or the orchestrator.
         asked = question_id(relay['status'])
         role, name, when = question_from(relay)
+        stuck = relay['status'].get('mode') == 'waiting' and 'need' in str(relay['status'].get('reason') or '')
+        if len(parts) > 1:
+            # The question chosen by its number, looked up in the whole list as the status has it now; gone: nothing is
+            # asked and nothing sent (fail closed). Its own blocking flag heads the box.
+            chosen = next((q for q in open_questions(relay['status']) if str(q['id']) == parts[1]), None)
+            if chosen is None:
+                ws.dialog('info', relay_label(relay), f'Question Q{parts[1]} is no longer open: it was answered, settled '
+                          'or timed out, or the relay ended. Nothing was sent.')
+                return
+            question, asked, stuck = chosen['text'], chosen['id'], chosen['blocking']
+            role, name, when = question_from(relay, chosen)
         who = role_name(role) + (' · ' + name if name else '')
         # The same heading as a note: time, who, then what it did. A relay that waits for the human says so.
-        stuck = relay['status'].get('mode') == 'waiting' and 'need' in str(relay['status'].get('reason') or '')
         head = headed(ws, when, role, who, 'cannot go on without you' if stuck else 'asks you')
         title = relay_label(relay) + (f' · The {role} needs you' if stuck else f' · The {role} asks')
         # The whole question, never cut: a part that scrolls in the own dialog, or read first in zenity's fallback.
@@ -1136,12 +1272,17 @@ def relay_action(ws, facts, what):
                 with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as file:
                     file.write(answer)
                 try:
+                    # Revision 4 checks again as the answer applies that the question is still open: an ordinary Send
+                    # never becomes a late answer (decision: rules-revision-4); older relays' commands lack the option.
+                    expect = ['--expect-open'] if asked is not None and record_capable(relay) else []
                     run_tool([PAIR_BIN, 'control', directory, 'answer', '--text-file', file.name]
-                             + (['--question', str(asked)] if asked is not None else []))
+                             + (['--question', str(asked)] if asked is not None else []) + expect)
                 finally:
                     os.unlink(file.name)
     elif parts[0] == 'read' and parts[1] == 'notes':
         notes_box(ws, relay)
+    elif parts[0] == 'questions':   # before the generic read branch: the record has its own box
+        questions_box(ws, relay)
     elif parts[0] == 'read' and facts.get('pane') and not legacy:
         # In colours, as a tab of this workspace; the text editor showed them plain.
         ws.relay_view(facts['pane'], directory, parts[1], relay.get('number'))

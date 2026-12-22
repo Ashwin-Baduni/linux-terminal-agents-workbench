@@ -51,6 +51,7 @@ class Timers:
         relay.sync_shutdown()
         relay.startup_warning()
         relay.panes_alive()
+        self.publish_questions()   # at the start, after a restart, and whenever the questions changed (record.py)
         relay.save()
 
     def busy(self):
@@ -135,6 +136,8 @@ class Timers:
             for _, attempt in sorted(self.attempts.items()):
                 if attempt['state'] == 'intent' or (revived and attempt['state'] == 'typed'):
                     out += self.not_started_now(attempt, now)
+            # A question's running time stops at its last checkpoint: the time the relay was down never counts.
+            out += self.v4.reopened(now, revived)
             if revived:
                 for role in list(self.rec['turns']):
                     out += self.close_unseen(role, 'the workspace closed')

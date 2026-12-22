@@ -140,6 +140,24 @@ def v4_section(runs, human):
             'When the human types into a ready agent\'s pane between relay turns, its hook adds this line, unseen by the '
             'human:\n\n']
     out += [folded(f'{shape.title()}: to the {role}', text) for shape, lines in human.items() for role, text in lines.items()]
+    questions = runs['questions']
+    from wb_relay.protocol import questions as asked_rules
+    out += ['\n### Questions (revision 4: relays started from v4.2.2)\n\n',
+            'An ordinary question (PAIR-ASK) waits 15 minutes of the relay\'s running time for an answer; a pause does '
+            'not count. Then it times out and its asker hears it once. The asker can settle its own question with '
+            'PAIR-NOTE and its number alone on a line, and the reason below; the reason goes to the notes for the '
+            'human. A reply and a wait on the same item are held, with what to send instead. From a third sample run, '
+            'a pair under revision 4 (its replies are samples too). Its task: "' + deck_v4.QUESTIONS_TASK + '"\n\n',
+            folded('An answer to the coder\'s question', pastes(questions['log'], 'coder', 'answer to your question]')[0]),
+            folded('The coder\'s other question timed out', pastes(questions['log'], 'coder', 'your question Q')[0]),
+            folded('A reply and a wait on the same request, held', pastes(questions['log'], 'coder', 'your reply was held]')[0]),
+            'When the human types to a member with open questions, the line its hook adds says how to settle one; '
+            'while the relay is paused it says only that nothing is passed on:\n\n',
+            folded('One open question', asked_rules.human_hint([2], False)),
+            folded('Several open questions', asked_rules.human_hint([2, 5], False)),
+            folded('While the relay is paused', asked_rules.human_hint([2], True)),
+            folded('The notes for the human (notes.md of this run)', questions['files'].get('notes.md', '')),
+            folded('The record of every question (questions.json of this run)', questions['files'].get('questions.json', ''))]
     out += ['\n### At the end\n\n',
             'PAIR-DONE ends the relay, after a confirmation when work is still open: its summary and every PAIR-NOTE go '
             'to the notes for the human, and every agent is told the relay is off.\n\n',

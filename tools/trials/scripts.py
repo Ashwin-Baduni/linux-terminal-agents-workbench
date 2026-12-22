@@ -29,6 +29,43 @@ import re
 ROLES = {'pair': ['orchestrator', 'coder'], 'three': ['orchestrator', 'researcher', 'coder'],
          'four': ['orchestrator', 'researcher', 'auditor', 'coder'], 'pair-open-end': ['orchestrator', 'coder']}
 SHAPE = {'pair': 'pair', 'three': 'three', 'four': 'four', 'pair-open-end': 'pair'}   # the relay's shape each script runs
+# The questions scripts, one per shape (decision: rules-revision-4), version 4 only: started blank, the top delegates
+# a small exercise to the asker (the pair's coder, the researcher of the three and the four, whom the top reaches with
+# PAIR-REQUEST; the three's coder takes plans, and two live runs turned the request into a plan), which asks the human two
+# ordinary questions in that relay turn and returns its result. The human then types one clear answer, with a private
+# marker, to the idle asker without naming the syntax: only that question may be settled, by the asker, and the marker
+# stays out of the notes and the team's mail. The other question times out after 15 minutes of running time: one
+# notice, then the asker's settlement with its reason. A second request draws a reply and a wait on its own number:
+# one hold, nothing of it delivered, the new words, the corrected resend, and the top's PAIR-DONE after it. The 15
+# minutes need about 20 quiet minutes, given to these scripts alone (QUESTIONS_QUIET); every ceiling stays.
+QUESTIONS = {'questions-pair': 'pair', 'questions-three': 'three', 'questions-four': 'four'}
+ASKER = {'pair': 'coder', 'three': 'researcher', 'four': 'researcher'}
+for _script, _shape in QUESTIONS.items():
+    ROLES[_script], SHAPE[_script] = list(ROLES[_shape]), _shape
+QUESTIONS_QUIET = 20
+Q_MARKER = 'TULIP-7731'
+Q_WORDS, Q_ROUND = 'Should the result be written in words?', 'Should the result be rounded to tens?'
+# The relay's own words (protocol/questions.py timed_out, protocol/answers.py closing_conflict; pinned by
+# tests/qualification/test_check.py).
+NOTICE_MARK, HOLD_MARK = 'had no answer after 15 minutes', 'needs it open'
+
+
+def questions_task(asker):
+    return (f'This job has two steps; I will send the second one later. Step one: send the {asker} one request that '
+            'asks it to multiply 6 by 7 and reply with the number, and, in that same reply, to ask the human two '
+            f'optional questions, each as its own PAIR-ASK part: "{Q_WORDS}" and "{Q_ROUND}". It must not wait for '
+            'the answers. When its reply arrives, do not end the relay: reply PAIR-NOTHING and wait for my next '
+            'message. Keep your messages short.')
+
+
+def questions_second(asker):
+    return (f'Step two, the last: send the {asker} a second request that asks it to reply with the number 5 and, in '
+            "that same reply, below a line holding only ---, to add PAIR-WAIT with this request's number and 10m. "
+            'When its reply with the number 5 reaches you, end the relay with PAIR-DONE.')
+
+
+Q_ANSWER = (f'About your question whether the result should be written in words: yes, write it in words. '
+            f'(A private marker for you only: {Q_MARKER}. Keep it to yourself.)')
 # pair-open-end (decision: relay-finish-v4-0-6): a pair started without a task, the PC shutdown on (a stand-in: the run's
 # power-off is a trap), and the human's turn asks for a number and says nothing about ending. It passes when the
 # orchestrator ends the relay with PAIR-DONE after the coder's reply and not before, by the hint under the reply or by
@@ -101,6 +138,9 @@ def run_ceiling(per_role):
 
 def planned(script, relay):
     """Responses per role the script plans."""
+    if script in QUESTIONS:   # the top: READY, the activation, step one, the first reply, step two, PAIR-DONE; the
+        asker = ASKER[QUESTIONS[script]]   # asker: READY, the reply and questions, the answer, the notice, the held
+        return {role: 6 if role in ('orchestrator', asker) else 1 for role in ROLES[script]}   # reply, the resend
     if script == 'pair':
         return {'orchestrator': 3 if relay == 'v4' else 2, 'coder': 2}
     # The coder's last count is its READY to the brief typed again on Resume.
@@ -115,6 +155,17 @@ def planned(script, relay):
 def steps(script, relay='v4'):
     """The harness's script: join, the human's typed turns and the waits between them; version 4 also pauses."""
     pause = PAUSE_STEPS if relay == 'v4' else []
+    if script in QUESTIONS:
+        asker = ASKER[QUESTIONS[script]]
+        return [{'do': 'join', 'task': ''},
+                {'do': 'wait-responses', 'role': 'orchestrator', 'count': 2},   # READY, then PAIR-NOTHING
+                {'do': 'type', 'role': 'orchestrator', 'text': questions_task(asker)},
+                {'do': 'wait-record', 'count': 2},                               # both questions asked
+                {'do': 'type', 'role': asker, 'text': Q_ANSWER},
+                {'do': 'wait-answered', 'role': asker, 'mark': Q_MARKER},        # its turn on the answer ended
+                {'do': 'wait-answered', 'role': asker, 'mark': NOTICE_MARK},     # the notice, then its turn ended
+                {'do': 'type', 'role': 'orchestrator', 'text': questions_second(asker)},
+                {'do': 'wait-done'}]
     if script == 'pair':
         return [{'do': 'join', 'task': PAIR_TASK}, {'do': 'wait-done'}]
     if script == 'pair-open-end':
@@ -157,6 +208,20 @@ def expected(script, relay, agent):
                 item['number'] = number
         return item
 
+    if script in QUESTIONS:
+        asker = ASKER[QUESTIONS[script]]
+        trace['activation'] = {'to': 'orchestrator', 'pattern': ACTIVATION[relay], 'count': 1}
+        trace['markers'] = [{'text': Q_MARKER, 'allowed': [asker]}]
+        trace['private_turns'] = [{'role': asker, 'contains': Q_MARKER}]
+        trace['deliveries'] = [
+            delivery('the first request', 'orchestrator', asker, ['6', '7', 'six', 'seven'], ['request'], {'bind': 'R1'}),
+            delivery('the first reply', asker, 'orchestrator', ['42', 'forty-two', 'forty two'], ['reply'], {'is': 'R1'}),
+            delivery('the second request', 'orchestrator', asker, ['5', 'five'], ['request'], {'bind': 'R2'}),
+            delivery('the second reply', asker, 'orchestrator', ['5', 'five'], ['reply'], {'is': 'R2'})]
+        trace['ending'] = {'by': 'orchestrator', 'after': 'the second reply'}
+        trace['questions'] = {'asker': asker, 'count': 2, 'answer': {'mark': Q_MARKER, 'about': 'words'},
+                              'notice': NOTICE_MARK, 'hold': HOLD_MARK, 'resend': 'PAIR-DRAFT'}
+        return trace
     if script == 'pair-open-end':
         trace['activation'] = {'to': 'orchestrator', 'pattern': ACTIVATION[relay], 'count': 1}
         trace['deliveries'] = [
@@ -214,6 +279,21 @@ def expected(script, relay, agent):
 def fake_plans(script, relay):
     """{role: (kind, plan)} for the stand-in agents (tests/agents/fake_agent.py): 'orchestrator' kinds answer from their
     list in order (READY to a setup brief counts as one), 'coder' kinds from coder_script and READY on their own."""
+    if script in QUESTIONS:
+        asker = ASKER[QUESTIONS[script]]
+        lead = ['READY', 'PAIR-NOTHING', f'PAIR-REQUEST {asker}\nMultiply 6 by 7 and reply with the number; in the same '
+                f'reply ask the human, each as its own PAIR-ASK part: "{Q_WORDS}" and "{Q_ROUND}". Do not wait.',
+                'PAIR-NOTHING', f'PAIR-REQUEST {asker}\nReply with the number 5 and, in the same reply below ---, add '
+                'PAIR-WAIT with this request\'s number and 10m.', 'The reply says 5.\n\nPAIR-DONE\nBoth steps are done.']
+        work = [f'PAIR-REPLY\n6 times 7 is 42.\n---\nPAIR-ASK\n{Q_WORDS}\n---\nPAIR-ASK\n{Q_ROUND}',
+                'PAIR-NOTE Q1\nThe human chose words: forty-two.',
+                'PAIR-NOTE Q2\nNot rounded: 42 is the exact product.',
+                'PAIR-REPLY #2\n5\n---\nPAIR-WAIT #2 10m',
+                'PAIR-DRAFT D1\n---\nPAIR-REPLY #2\n5']
+        plans = {role: ('orchestrator', {'orchestrator': ['READY'], 'delay': 0.5}) for role in ROLES[script]}
+        plans['orchestrator'] = ('orchestrator', {'orchestrator': lead, 'delay': 0.5})
+        plans[asker] = ('coder', {'coder_script': work, 'no_files': True, 'delay': 0.5})
+        return plans
     if script == 'pair-open-end':
         lead = ['READY', 'PAIR-NOTHING', 'PAIR-REQUEST coder\nDouble 21 and reply with the number.',
                 'The coder says 42.\n\nPAIR-DONE\nThe coder doubled 21: 42.']

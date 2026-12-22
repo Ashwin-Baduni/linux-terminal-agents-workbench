@@ -17,13 +17,25 @@ from .types import (COUNTERS, KNOWN_PROTOCOLS, KNOWN_RULES, PROTOCOL, Delivery, 
                     ProtocolError, Question, State, Timer)
 
 FORMAT = 1
-FORMATS = {1: 1, 2: 2, 3: 3}   # the format each revision of the rules is saved in
+FORMATS = {1: 1, 2: 2, 3: 3, 4: 4}   # the format each revision of the rules is saved in
 # State fields that hold records keyed by one of their own fields: (field, record class, that field).
 RECORDS = (('items', Item, 'number'), ('messages', Message, 'id'), ('deliveries', Delivery, 'id'),
            ('drafts', Draft, 'id'), ('questions', Question, 'id'), ('incidents', Incident, 'item'))
 # Record fields that are tuples (a list in the data).
 TUPLES = {Delivery: ('messages', 'prefaces', 'holds'), Draft: ('codes',)}
 SETS = ('ready', 'remind', 'brief_paused')
+# Record fields revision 4 added (decision: rules-revision-4), left out of the data while they hold their default, so a
+# relay under revisions 1 to 3 dumps byte for byte as it did before they existed, and load gives them their default.
+LATER = {Question: ('limit', 'used', 'since', 'seen', 'closed', 'reason', 'notice_id'), Message: ('question',)}
+
+
+def _row(record):
+    row = _plain(asdict(record))
+    defaults = {f.name: f.default for f in fields(record)}
+    for name in LATER.get(type(record), ()):
+        if row[name] == defaults[name]:
+            del row[name]
+    return row
 PAIRED = ('timers', 'talk')   # dicts keyed by a tuple: (role, item or 'retry'), (sender, receiver)
 
 
@@ -51,7 +63,7 @@ def dump(state):
                 or (field.name == 'reminded' and value == 0) or (field.name in ('failures', 'resumes') and not value):
             continue   # as data from before they existed: a revision 1 relay dumps as it always did
         if field.name in records:
-            data[field.name] = [_plain(asdict(r)) for _, r in sorted(value.items(), key=lambda kv: _order(kv[0]))]
+            data[field.name] = [_row(r) for _, r in sorted(value.items(), key=lambda kv: _order(kv[0]))]
         elif field.name in SETS:
             data[field.name] = sorted(value)
         elif field.name in PAIRED:

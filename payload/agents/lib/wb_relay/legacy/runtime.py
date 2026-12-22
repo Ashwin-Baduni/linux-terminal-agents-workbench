@@ -1203,23 +1203,38 @@ class Relay(TypedBox):
         return found
 
     def working_jobs(self):
-        """Jobs started through agent-budget that used the processor in the last JOB_IDLE; a new one counts at first.
-        One that has done nothing that long (finished but never exited, or hung) is left out, and said once."""
+        """Jobs started through agent-budget that used JOB_CPU of processor time in the last JOB_IDLE; a new one counts
+        at first. A job agent-budget placed in the pool is measured by its own scope's counter, which keeps the time of
+        children that already exited; any other by its live process tree. A new source or identity, or a counter that
+        went backwards, starts the time again; a pool job whose counter cannot be read keeps the PC on, said once.
+        One that has done nothing that long (finished but never exited, or hung) is left out, and said once (decision:
+        jobs-in-a-measured-pool)."""
         seen = self.__dict__.setdefault('job_seen', {})
         idle_said = self.__dict__.setdefault('job_idle_said', set())
         now, tick = time.monotonic(), os.sysconf('SC_CLK_TCK')
         working = []
         for job in budget_jobs():
-            key = (job['pid'], job.get('start'))
-            ticks, since = seen.get(key, (None, now))
-            if ticks is None or job['ticks'] - ticks >= JOB_CPU * tick:
-                seen[key] = ticks, since = job['ticks'], now
+            source = job.get('source') or 'tree'
+            key = (job['pid'], job.get('start'), source, job.get('unit'))
+            if source == 'unreadable':
+                working.append(job)
+                if key not in idle_said:
+                    idle_said.add(key)
+                    self.say('A job keeps the PC on', 'shutdown',
+                             detail=f'{job_line(job)}: its processor time cannot be read, so it counts as working')
+                continue
+            usage = job['usage'] if job.get('usage') is not None else job['ticks']
+            step = JOB_CPU * (1_000_000 if source == 'scope' else tick)
+            baseline, since = seen.get(key, (None, now))
+            if baseline is None or usage < baseline or usage - baseline >= step:
+                seen[key] = baseline, since = usage, now
             if now - since < JOB_IDLE * TIME_SCALE:
                 working.append(job)
             elif key not in idle_said:
                 idle_said.add(key)
                 self.say('A job no longer keeps the PC on', 'shutdown',
-                         detail=f'{job_line(job)} has used no processor time for {minutes(round(JOB_IDLE * TIME_SCALE))}')
+                         detail=f'{job_line(job)}. No processor time of one second was detected for this job in '
+                                f'{minutes(round(JOB_IDLE * TIME_SCALE))}.')
         return working
 
     def pair_jobs(self):
@@ -1304,6 +1319,11 @@ class Relay(TypedBox):
                 time.sleep(2)
             time.sleep(0.4)
         self.save()
+        # A relay with a record keeps a read-only link to its folder on its strip until the strip closes (a pane option
+        # release never touches), so the menu can still read its Notes and Questions (decision: rules-revision-4).
+        link = getattr(self.policy, 'record_link', None)
+        if link:
+            link()
         # The policy says which ends may switch the PC off (a pair: done or parked; four agents: only their PAIR-DONE).
         shutdown = self.policy.may_power_off() and shutdown_plan()['on']
         # Pair controls stay reachable to cancel the shutdown. The panes go first, so the agents' answers to the

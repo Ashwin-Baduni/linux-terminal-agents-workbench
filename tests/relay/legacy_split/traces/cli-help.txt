@@ -212,6 +212,7 @@ exit 0
 --- stdout
 usage: agent-pair control [-h] [--role ROLE] [--bound BOUND]
                           [--text-file TEXT_FILE] [--question N]
+                          [--expect-open]
                           pair {pause,resume,skip,answer,paste-once,discarded}
 
 positional arguments:
@@ -234,6 +235,11 @@ options:
                         is no question N. Without it, the first open
                         question's asker gets it. Refused for a relay whose
                         questions have no numbers
+  --expect-open         For answer with --question, on a relay under revision
+                        4 of version 4's rules: send it only if that question
+                        is still open when the relay applies it (a question
+                        that timed out meanwhile gets no late answer by
+                        accident; your words stay in the conversation)
 
 $ agent-pair status --help
 exit 0

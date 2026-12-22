@@ -55,6 +55,23 @@ PAIR_SCRIPT = [
                            'PAIR-NOTE\nDates are written as 2026-01-01, so a spreadsheet sorts them correctly.'),
     (20, 'reply', 'orchestrator', 'PAIR-DONE\nThe CSV export is in and checked: six columns, each with its test.'),
 ]
+# Revision 4's questions (decision: rules-revision-4): two ordinary questions, one answered and one that times out and
+# is settled by its asker, then a reply and a wait on the same request, held, and its corrected resend.
+QUESTIONS_TASK = 'Compare the row counts of the two exports.'
+QUESTIONS_SCRIPT = [
+    (0, 'reply', 'orchestrator', 'READY'),
+    (0, 'reply', 'coder', 'READY'),
+    (1, 'reply', 'orchestrator', 'PAIR-REQUEST coder 30m\nCount the rows of the two exports and compare them.'),
+    (3, 'reply', 'coder', 'PAIR-ASK\nShould archived rows count as well?\n---\nPAIR-ASK\nShould the test data be left '
+                          'out?\n---\nPAIR-WAIT #2 30m'),
+    (10, 'answer', None, 'Yes, count the archived rows.'),
+    (10, 'reply', 'coder', 'Archived rows are counted now.\n---\nPAIR-WAIT #2 30m'),
+    (11, 'reply', 'orchestrator', 'Noted.\nPAIR-NOTHING'),
+    (18, 'reply', 'coder', 'PAIR-NOTE Q2\nI left the test data out: neither export contains it.\n---\nPAIR-WAIT #2 10m'),
+    (28, 'reply', 'coder', 'PAIR-REPLY #2\nBoth exports have 40 rows.\n---\nPAIR-WAIT #2 10m'),
+    (29, 'reply', 'coder', 'PAIR-DRAFT D1\n---\nPAIR-REPLY #2\nBoth exports have 40 rows.'),
+    (30, 'reply', 'orchestrator', 'PAIR-DONE\nBoth exports are checked: 40 rows each.'),
+]
 FOUR_SCRIPT = [
     *[(0, 'reply', role, 'READY') for role in ROLES['four']],
     (4, 'reply', 'orchestrator', 'PAIR-REQUEST researcher\nWhich PDF library fits what the reports page already uses? '
@@ -115,7 +132,7 @@ def refuse_codex():
 class Run:
     """One relay of a shape in its own folder under base, through the harness's Team (the real runtime)."""
 
-    def __init__(self, h, pair, base, shape, task, launched=()):
+    def __init__(self, h, pair, base, shape, task, launched=(), rules=None):
         self.h, self.base, self.shape, self.roles = h, base, shape, ROLES[shape]
         state = base / '.local/state/agent-pair'
         self.directory = state / 'pairs' / RELAY_ID
@@ -125,6 +142,8 @@ class Run:
         config = {'id': RELAY_ID, 'shape': shape, 'protocol': 4, 'order': list(self.roles), 'folder': str(base / 'project'),
                   'task': task, 'joined': True, 'shutdown': False, 'session': '$0', 'roles': {}, 'setup': {},
                   'panes': {role: f'%{i}' for i, role in enumerate(self.roles, 1)}, 'controls': str(self.controls)}
+        if rules:   # the sample runs above keep the rules they were made with; a newer revision is its own run
+            config['v4_rules'] = rules
         for i, role in enumerate(self.roles, 1):
             config['roles'][role] = {'agent': 'claude', 'model': '', 'effort': '', 'label': f'Claude · Agent {i}',
                                      'name': f'Agent {i}', 'attached': role not in launched, 'token': f'{RELAY_ID}:{role}',
@@ -299,6 +318,13 @@ def runs(repo, scratch):
         run.play([(0, 'reply', 'orchestrator', 'READY'), (0, 'reply', 'coder', 'READY'),
                   (1, 'reply', 'orchestrator', 'PAIR-NOTHING')])
         out['activation'] = {'log': run.log}
+    finally:
+        run.close()
+    run = Run(h, pair, base / 'questions', 'pair', QUESTIONS_TASK, rules=4)
+    try:
+        run.play(QUESTIONS_SCRIPT)
+        run.farewell()
+        out['questions'] = {'log': run.log, 'files': run.files('notes.md', 'questions.json')}
     finally:
         run.close()
     from wb_relay import selection

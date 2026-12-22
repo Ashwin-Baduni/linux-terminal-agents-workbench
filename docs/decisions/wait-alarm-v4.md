@@ -25,3 +25,7 @@ A stalled job is seen within about an hour; a job that reports something new eac
 ## How to check
 
 `tests/run.py protocol`: one alarm for ten renewals, none before two wake-ups or for early renewals, duplicate wait parts counted once, a new report resets the count but never the alarm, and the counts survive a reload.
+
+## Update (2026-12-21, with v4.2.2): notes on the person's task count
+
+[rules-revision-4](rules-revision-4.md) amends this record for relays started from v4.2.2. On the person's task, a note its holder saved for the person, different from its last one, is a new report: it resets the count and the clock and uses up the wake that started its turn. The alarm's words for the person say that no new note was saved and suggest checking the pane. Items an agent issued keep the rule above.

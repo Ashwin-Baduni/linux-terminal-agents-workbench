@@ -5,7 +5,7 @@ moves on deliveries and members (typing, failures, interruptions, urgent mail, c
 which Relay mixes in; the turns, the human's controls and time are here."""
 import re
 
-from . import comeback, effects, finish, grammar, mail, notes, recovery, requests, state_io, topology, unattended
+from . import comeback, effects, finish, grammar, mail, notes, questions, recovery, requests, state_io, topology, unattended
 from .moves import Moves
 from .types import KNOWN_PROTOCOLS, KNOWN_RULES, PROTOCOL, RULES, Effect, ProtocolError, State
 
@@ -20,9 +20,9 @@ def says_ready(text):
     return bool(SETUP_READY.match(text) or HEADED_READY.fullmatch(text.strip()))
 ASK_READY = 3  # notes asking a member for READY; after that only the human is told
 HUMAN_WROTE = 'the human wrote to you'
-# What may leave a turn the human started: the parts the agent addressed on purpose, and the top's PAIR-DONE (with the
-# confirmation it may need first).
-HUMAN_TURN_EFFECTS = ('send', 'accept', 'cancel', 'draft', 'done', 'confirm')
+# What may leave a turn the human started: the parts the agent addressed on purpose, the top's PAIR-DONE (with the
+# confirmation it may need first) and, under revision 4, a settlement of the agent's own question (requests.HUMAN_EFFECTS).
+HUMAN_TURN_EFFECTS = requests.HUMAN_EFFECTS
 
 
 class Relay(Moves):
@@ -87,13 +87,14 @@ class Relay(Moves):
     # --- deliveries and members: moves.Moves (typing, failures, interruptions, urgent mail, clear, compaction) -------
 
     # --- turns ------------------------------------------------------------------------------------------------------------------
-    def turn_ended(self, role, text, now, origin='relay', delivery=None):
+    def turn_ended(self, role, text, now, origin='relay', delivery=None, settle=True):
         """A turn of this member ended. delivery: the one that started it (only a started delivery to this member
         counts; a turn never settles another). origin: 'relay', 'auto' (its own tool) or 'you' (the human). A turn
-        the human started settles no delivery, whatever id comes with it."""
+        the human started settles no delivery, whatever id comes with it. settle: False for a turn the runtime counts
+        as the human's without having seen it start (unseen, or of unknown origin): it settles no question."""
         st, text = self.state, text or ''
         if origin == 'you':
-            return recovery.taken_over(st, self.topo, role, now, HUMAN_WROTE) + self._human_turn(role, text, now)
+            return recovery.taken_over(st, self.topo, role, now, HUMAN_WROTE) + self._human_turn(role, text, now, settle)
         found = st.deliveries.get(delivery)
         found = found if found and found.to == role and found.state == 'started' else None
         if not found and role in st.brief_paused and says_ready(text) and st.rules < 3:   # revision 3: answers.py
@@ -121,7 +122,7 @@ class Relay(Moves):
         wakes = tuple((m.id, m.about) for m in mail.messages(st, found) if m.kind == 'wake') if found else ()
         turn = requests.Turn(role, origin, now, mail.bound(st, found), kinds, confirm, wakes,
                              tuple(found.messages) if found else ())
-        reading = grammar.read(text, self.topo, role, st.members)
+        reading = grammar.read(text, self.topo, role, st.members, st.rules)
         faults, todo = requests.decide(st, self.topo, turn, reading)
         if faults:
             return recovery.hold(st, self.topo, role, text, faults, reading.parts, now, reading.preamble)
@@ -153,15 +154,16 @@ class Relay(Moves):
             return [Effect('checkpoint', role, text)]
         return [Effect('late checkpoint', role, text)]
 
-    def _human_turn(self, role, text, now):
-        """A turn the human started stays with them: only parts the agent addressed on purpose leave it, and the top's
-        PAIR-DONE ends the relay."""
+    def _human_turn(self, role, text, now, settle=True):
+        """A turn the human started stays with them: only parts the agent addressed on purpose leave it, the top's
+        PAIR-DONE ends the relay, and (revision 4) the agent may settle its own question. What is refused is said on
+        the strip in words that quote nothing; nothing of it is held or repaired."""
         st = self.state
         if st.life != 'running':
             return [Effect('ignored', role, f'the relay is {st.life}')]
-        reading = grammar.read(text, self.topo, role, st.members)
+        reading = grammar.read(text, self.topo, role, st.members, st.rules)
         turn = requests.Turn(role, 'you', now)
-        faults, todo = requests.decide(st, self.topo, turn, reading, human=True)
+        faults, todo = requests.decide(st, self.topo, turn, reading, human=True, settle=settle)
         out = [Effect('private', role, 'its parts for the team were not valid: ' + '; '.join(f.detail for f in faults)
                       if faults else '')]
         if not faults and todo:
@@ -187,35 +189,22 @@ class Relay(Moves):
             return out + self.pause(reason or f"paused from the {role}'s pane", now, busy or {})
         return out  # the turn it starts is private; its end says so
 
-    def answer(self, text, now, question=None):
-        """The human's answer goes to the member that asked, with its question quoted. A question number that does not
-        exist, or one already answered, is refused: nothing is sent and the saved answer stands."""
-        st = self.state
-        if question is not None:
-            found = st.questions.get(question)
-            if found is None or found.state == 'answered':
-                why = 'no such question' if found is None else 'it is already answered; the first answer stands'
-                return [Effect('refused', None, f'answer to question {question}: {why}', tone='problem')]
-        else:
-            found = next((q for q in sorted(st.questions.values(), key=lambda q: (not q.blocking, q.id)) if q.state == 'open'), None)
-        if found is None:
-            mail.queue(st, self.topo.top, 'human', 'answer', text, now, what='a message from the human')
-            return [Effect('answer', self.topo.top)]
-        late = found.state == 'expired'
-        found.state, found.answer, found.answered = 'answered', text, now
-        unattended.answered(st, found, now)
-        mail.queue(st, found.role, 'human', 'answer', notes.answer_body(found.text, text), now,
-                   what=('late answer to your question' if late else 'answer to your question'))
-        return [Effect('answer', found.role)]
+    def answer(self, text, now, question=None, expect=None):
+        """The human's answer goes to the member that asked, with its question quoted (questions.answer)."""
+        return questions.answer(self.state, self.topo, text, now, question, expect)
 
     def pause(self, reason, now, busy):
+        """Under revision 4 a question whose time ran out before the pause times out first; the rest stop waiting."""
         st = self.state
+        out = questions.expire(st, now)
+        questions.stop_clocks(st, now)
         asked = [r for r in self.topo.order if busy.get(r) or mail.in_flight(st, r) or any(t.role == r for t in st.timers.values())]
         number = st.next('pause')
         for role in asked:
             mail.queue(st, role, 'relay', 'checkpoint', notes.checkpoint(reason), now, what='pause', pause=number)
         st.life, st.pause = 'paused', {'reason': reason, 'asked': asked, 'in': [], 'number': number}
-        return [Effect('paused', None, 'checkpoint queued for the ' + ', '.join(asked) if asked else 'nobody was in a turn')]
+        return out + [Effect('paused', None, 'checkpoint queued for the ' + ', '.join(asked) if asked
+                             else 'nobody was in a turn')]
 
     def resume(self, now, mid=()):
         """The human's Resume of a pause: the clocks start again (comeback.clocks), each member that holds work gets one
@@ -247,6 +236,11 @@ class Relay(Moves):
         comeback.clocks(st, now, items)
         return [Effect('retried', None, comeback.said('retried', queued, waits))]
 
+    def reopened(self, now, revived):
+        """A runtime opened this relay on its saved state (revived: after the Workspace was closed). Only the question
+        clocks care: the time it was not running does not count (questions.reopened)."""
+        return questions.reopened(self.state, now, revived)
+
     def held_lifted(self, now):
         """The runtime's own hold (a reopened Workspace) ended: the clocks start again as after a pause."""
         comeback.clocks(self.state, now)
@@ -271,8 +265,10 @@ class Relay(Moves):
             return []
         busy = busy or {}
         shutdown_on = st.shutdown is not None if shutdown_on is None else shutdown_on
-        return (unattended.expire(st, self.topo, now) + finish.check(st, self.topo, now) + recovery.timers_due(st, now, busy)
-                + recovery.ladder(st, self.topo, now, busy, shutdown_on) + finish.remind(st, self.topo, now, busy))
+        out = (unattended.expire(st, self.topo, now) + finish.check(st, self.topo, now) + recovery.timers_due(st, now, busy)
+               + recovery.ladder(st, self.topo, now, busy, shutdown_on) + finish.remind(st, self.topo, now, busy))
+        questions.checkpoint(st, now)
+        return out + questions.expire(st, now)   # after the ladder: a relay it stopped keeps the question open
 
     # --- views ------------------------------------------------------------------------------------------------------------------
     def power_off_allowed(self):

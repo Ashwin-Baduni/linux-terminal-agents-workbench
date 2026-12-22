@@ -29,7 +29,7 @@ print = Late(system, 'print')
 V4 = 4
 # The revision of version 4's rules a relay started now follows, saved in its config before setup as v4_rules (a
 # config with none ran revision 1; decision: relay-finish-v4-0-6).
-V4_RULES = 3   # revision 3 since v4.1 (decision: rules-revision-3)
+V4_RULES = 4   # revision 4 since v4.2.2 (decision: rules-revision-4)
 V4_SHAPES = ('pair', 'three', 'four')
 CHOICES = ('4', 'legacy')           # what --protocol, AGENT_PAIR_PROTOCOL and the setting take
 DEFAULT_NEW = '4'                   # the rules of a new session when nothing else chooses (decision: v4-default)

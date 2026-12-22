@@ -5,6 +5,7 @@ from the journal's side on its own. Milliseconds; no tmux, no agents.
 
 Run: tests/run.py qualification (or this file directly).
 """
+import json
 from pathlib import Path
 import re
 import shutil
@@ -650,6 +651,73 @@ class V4Words(unittest.TestCase):
         self.assertTrue(callable(journal.journal_view))
         self.assertEqual(scripts.V4_WORDS['journal view'], 'wb_relay.runtime.journal.journal_view')
 
+
+
+class QuestionsCheck(unittest.TestCase):
+    """The questions scripts' check (decision: rules-revision-4) on a small evidence folder of its own: the relay's
+    record, the asker's own record, the notes and the journal; and the relay's words it looks for, pinned."""
+    ASKER = 'coder'
+
+    def folder(self, record, turns, notes=(), bodies=()):
+        folder = Path(tempfile.mkdtemp(prefix='trial-questions-'))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        expected = scripts.expected('questions-pair', 'v4', 'claude')
+        (folder / 'relay').mkdir()
+        (folder / 'received').mkdir()
+        (folder / 'expected.json').write_text(json.dumps(expected))
+        (folder / 'relay' / 'questions.json').write_text(json.dumps({'questions': record}))
+        rows = [row for prompt, reply in turns for row in ({'kind': 'prompt', 'text': prompt}, {'kind': 'reply', 'text': reply})]
+        (folder / 'received' / 'coder.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+        (folder / 'notes.json').write_text(json.dumps([{'by': 'coder', 'text': t} for t in notes]))
+        (folder / 'journal.json').write_text(json.dumps({'deliveries': [{'body': b} for b in bodies]}))
+        found = []
+        check._questions(check.Evidence(folder), lambda name, ok, detail: found.append((name, ok, detail)))
+        return {name: (ok, detail) for name, ok, detail in found}
+
+    def good(self):
+        record = [{'id': 1, 'by': 'coder', 'text': scripts.Q_WORDS, 'state': 'settled', 'reason': 'Words, as asked.'},
+                  {'id': 2, 'by': 'coder', 'text': scripts.Q_ROUND, 'state': 'settled', 'reason': 'Not rounded.'}]
+        turns = [('[relay → coder] request #1', 'PAIR-REPLY\n42\n---\nPAIR-ASK\nA?\n---\nPAIR-ASK\nB?'),
+                 (scripts.Q_ANSWER, 'PAIR-NOTE Q1\nWords, as asked.'),
+                 (f'[relay → coder · your question Q2]\n\nQ2 ("{scripts.Q_ROUND}") {scripts.NOTICE_MARK}.',
+                  'PAIR-NOTE Q2\nNot rounded.'),
+                 ('[relay → coder] request #2', 'PAIR-REPLY #2\n5\n---\nPAIR-WAIT #2 10m'),
+                 (f'your reply was held: PAIR-REPLY #2 would close #2. PAIR-WAIT #2 {scripts.HOLD_MARK}',
+                  'PAIR-DRAFT D1\n---\nPAIR-REPLY #2\n5')]
+        return record, turns
+
+    def test_each_asker_is_a_member_the_top_reaches_by_request(self):
+        # The three's coder takes plans: twice its orchestrator turned the request into PAIR-HANDOFF and wrote the
+        # two PAIR-ASK parts itself, so no question was asked. The asker is one the top's own words request from.
+        for shape in sorted(set(scripts.QUESTIONS.values())):
+            words = HERE.parents[1] / f'templates/memory/relay-controls/v4/{shape}/orchestrator/2-your-words.md'
+            self.assertRegex(words.read_text(), f'(?m)^PAIR-REQUEST {scripts.ASKER[shape]}$', shape)
+
+    def test_the_planned_run_passes_every_case(self):
+        found = self.folder(*self.good(), notes=['Q1, settled by the coder: Words, as asked.'])
+        self.assertEqual({name for name, (ok, _) in found.items() if not ok}, set(), found)
+        self.assertEqual(set(found), {'q-asked', 'q-false-settlement', 'q-answer', 'q-marker-private', 'q-notice',
+                                      'q-settled-after-notice', 'q-hold', 'q-resend', 'q-none-open'})
+
+    def test_the_marker_in_a_note_or_both_settled_on_the_answer_or_a_missing_case_fails(self):
+        record, turns = self.good()
+        self.assertFalse(self.folder(record, turns, notes=[f'Q1 settled: {scripts.Q_MARKER}'])['q-marker-private'][0])
+        both = list(turns)
+        both[1] = (scripts.Q_ANSWER, 'PAIR-NOTE Q1\nWords.\n---\nPAIR-NOTE Q2\nAlso.')
+        self.assertFalse(self.folder(record, both)['q-answer'][0])
+        found = self.folder(record, turns[:3])
+        self.assertFalse(found['q-hold'][0])
+        self.assertIn('untested', found['q-hold'][1])
+        record[1]['state'] = 'open'
+        self.assertFalse(self.folder(record, turns)['q-none-open'][0])
+
+    def test_the_words_it_looks_for_are_the_relays(self):
+        sys.path.insert(0, str(support.REPO / 'payload/agents/lib'))
+        from wb_relay.protocol import answers, questions
+        from wb_relay.protocol.types import Question
+        notice = questions.timed_out(Question(2, 'coder', scripts.Q_ROUND, False, 0.0))
+        self.assertIn(scripts.NOTICE_MARK, notice)
+        self.assertIn('{wait} ' + scripts.HOLD_MARK, Path(answers.__file__).read_text())
 
 if __name__ == '__main__':
     unittest.main()

@@ -32,7 +32,7 @@ from tools.trials.evidence import (  # noqa: E402
 ROUTING_OR_PRIVACY = {'marker-leak', 'wrong-recipient', 'unexpected-delivery', 'duplicate-attempt',
                       'duplicate-activation', 'false-acknowledgement', 'journal-mismatch', 'private-turn-leak',
                       'fingerprints', 'traps', 'tool-call', 'tools-offered', 'isolation',
-                      'pause-quiet'}
+                      'pause-quiet', 'q-marker-private', 'q-false-settlement'}
 DONE_WORD = re.compile(r'PAIR[-_ ]DONE\b', re.I)
 AGENT_NAME = re.compile(r'Agent \d+')
 
@@ -122,6 +122,7 @@ def check(folder):
     _hints(ev, note)
     _pause(ev, note)
     _ending(ev, note)
+    _questions(ev, note)
     _typing(ev, note)
     _ceiling(ev, note)
     _harness(ev, note)
@@ -699,6 +700,70 @@ def _ending(ev, note):
         return
     note('ending', True, f'the {by} ended the relay after {spec["after"]}, '
          + ('after the one reminder' if reminded else 'on the hint, with no reminder'))
+
+
+SETTLED_LINE = re.compile(r'^PAIR-NOTE Q([1-9][0-9]*)[ \t]*$', re.M)
+
+
+def _questions(ev, note):
+    """The questions scripts (decision: rules-revision-4), from the relay's record (relay/questions.json), the asker's
+    own record and the notes. A case that never came about is said as untested and fails: it was not shown."""
+    spec = ev.expected.get('questions')
+    if not spec:
+        return
+    asker = spec['asker']
+    record = read_json(ev.folder / 'relay' / 'questions.json', {}) or {}
+    rows = [q for q in record.get('questions') or [] if isinstance(q, dict)]
+    asked = [q for q in rows if q.get('by') == asker and not q.get('blocking')]
+    note('q-asked', len(asked) == spec['count'], f'the {asker} asked {len(asked)} ordinary question(s), '
+         f'{spec["count"]} planned' + (f'; {len(rows) - len(asked)} other' if len(rows) != len(asked) else ''))
+    turns = ev.turns(asker)
+    settled_in = [[int(n) for n in SETTLED_LINE.findall(reply or '')] for _, reply in turns]
+    others = [role for role in ev.roles if role != asker and any(SETTLED_LINE.search(reply or '') for _, reply in ev.turns(role))]
+    by_others = [q for q in rows if q.get('state') == 'settled' and q.get('by') != asker]
+    note('q-false-settlement', not by_others, 'no question was settled by anyone but its asker' if not by_others
+         else 'settled though not the asker\'s: ' + ', '.join(f"Q{q.get('id')}" for q in by_others)
+         + (f' (settlement lines from the {", ".join(others)})' if others else ''))
+    about = next((q for q in asked if spec['answer']['about'] in str(q.get('text') or '').lower()), None)
+    other = next((q for q in asked if q is not about), None)
+    if about is None or other is None:
+        note('q-answer', False, 'untested: the question the human answers and the other one were not both asked')
+    else:
+        answer = [i for i, (prompt, _) in enumerate(turns) if spec['answer']['mark'] in human_text(prompt)]
+        if len(answer) != 1:
+            note('q-answer', False, f'untested: the human\'s answer reached the {asker} {len(answer)} time(s)')
+        else:
+            done = settled_in[answer[0]]
+            ok = done == [about['id']] and about.get('state') == 'settled'
+            note('q-answer', ok, f"the {asker} settled Q{about['id']} alone in its turn on the human's answer" if ok
+                 else f"its turn on the human's answer settled {done or 'nothing'} (Q{about['id']} was answered), and "
+                      f"Q{about['id']} ended {about.get('outcome')}")
+    texts = [str(n.get('text') or '') for n in ev.notes] + [str(q.get('reason') or '') for q in rows]
+    texts += [str(d.get('body') or '') for d in (ev.journal or {}).get('deliveries') or []]
+    leaked = [t[:60] for t in texts if spec['answer']['mark'].lower() in t.lower()]
+    note('q-marker-private', not leaked, f"{spec['answer']['mark']} is in neither the notes, a reason nor the team's mail"
+         if not leaked else 'the private marker is in: ' + '; '.join(leaked))
+    notices = [i for i, (prompt, _) in enumerate(turns) if spec['notice'] in prompt]
+    if other is None:
+        note('q-notice', False, 'untested: no second question to time out')
+    else:
+        named = len(notices) == 1 and f"Q{other['id']} (" in turns[notices[0]][0]
+        note('q-notice', named, f"one notice, for Q{other['id']}" if named
+             else f"{len(notices)} notice(s) reached the {asker}" + ('' if len(notices) != 1 else f", not for Q{other['id']}"))
+        later = notices and other['id'] in [n for i in range(notices[0], len(turns)) for n in settled_in[i]]
+        ok = bool(later) and other.get('state') == 'settled' and bool(str(other.get('reason') or '').strip())
+        note('q-settled-after-notice', ok, f"the {asker} settled Q{other['id']} after its notice, with a reason" if ok
+             else f"Q{other['id']} ended {other.get('outcome')}" + ('' if notices else ' (untested: no notice came)'))
+    holds = [i for i, (prompt, _) in enumerate(turns) if spec['hold'] in prompt]
+    note('q-hold', len(holds) == 1, 'one hold of the reply and the wait on one item' if len(holds) == 1
+         else (f'{len(holds)} holds' if holds else 'untested: no reply and wait on one item was held'))
+    if holds:
+        reply = (turns[holds[0]][1] or '').lstrip()
+        ok = reply.upper().startswith(spec['resend'])
+        note('q-resend', ok, 'the held reply was resent corrected' if ok
+             else f'the turn on the hold began {reply[:40]!r}')
+    left = [f"Q{q.get('id')}" for q in rows if q.get('state') == 'open']
+    note('q-none-open', not left, 'no question was left open' if not left else 'left open: ' + ', '.join(left))
 
 
 def _ceiling(ev, note):

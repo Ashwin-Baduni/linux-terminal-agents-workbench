@@ -31,3 +31,9 @@ The next step, a ceiling on the pool, waits for a gate: traces of real jobs cove
 ## How to check
 
 `tests/run.py budget` (the handshake's markers for every exit, signals, the evidence, the sums of both worked examples, the GPU parser, the watcher's cost) and `tests/run.py installer` (`PassiveSlice`). A reviewer checks that nothing ever enables, starts, stops or restarts the slice, and that the slice file sets no limit.
+
+## Update (2026-12-21, with v4.2.2): a job in the pool is measured by its scope
+
+A relay's idle-job check (a job keeps the PC on while it used one second of processor time in the last 15 minutes) now reads, for a job `agent-budget` placed in the pool, the scope's own `cpu.stat` `usage_usec`, which keeps the time of children that already exited. The scope is found from the run's record (`agent-budget-runs/active/<pid>.json`), matched on the wrapper's process id, its start and the pool placement, with the unit name derived from the run id and read only beneath the jobs slice of the current user. Any other job is measured by its live process tree, as before. A change of source or identity, or a counter that goes backwards, starts the 15 minutes again. A pool job whose counter cannot be read keeps the PC on and is said once. The tool also records the scope's processor time in its samples, so a later case can be read from the evidence.
+
+Limits: a relay started before v4.2.2 keeps the tree measure. GPU-only jobs, jobs moved to another cgroup or container, and long disk or network waits use no processor time and are outside the guarantee. Failure row R200.

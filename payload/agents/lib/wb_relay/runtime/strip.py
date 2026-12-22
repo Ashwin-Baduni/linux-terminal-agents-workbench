@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from .. import system
 from ..legacy.grammar import question_line
+from ..protocol.questions import LIMIT
 from ..system import Late
 
 notify = Late(system, 'notify')
@@ -92,6 +93,13 @@ def line(effect):
     if what == 'expired':
         return (f"Nobody answered the {role}'s question; it is told to go on", 'problem', detail, '', False,
                 (f'Agent relay — the {role} goes on without your answer', detail))
+    # Revision 4 (decision: rules-revision-4): no notification and no question text, so nothing reaches a lock screen.
+    if what == 'timed out':
+        return (f"The {role}'s question {detail} had no answer in {int(LIMIT // 60)} minutes", 'problem',
+                'it is closed for the lists; its asker is told once to go on within its permission, and the record keeps '
+                'it under Questions', '', False, None)
+    if what == 'settled':
+        return f'The {role} settled its question {detail}', '', 'its reason is in Notes and under Questions', '', False, None
     if what == 'question open':
         return (f"The {role}'s question is still open", 'problem', detail, 'answer it with Question for you, here on the '
                 'strip, or agent-pair control <relay> answer --question <number>', True, None)

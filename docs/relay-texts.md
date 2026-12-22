@@ -683,6 +683,120 @@ When the human types into a ready agent's pane between relay turns, its hook add
 
 </details>
 
+### Questions (revision 4: relays started from v4.2.2)
+
+An ordinary question (PAIR-ASK) waits 15 minutes of the relay's running time for an answer; a pause does not count. Then it times out and its asker hears it once. The asker can settle its own question with PAIR-NOTE and its number alone on a line, and the reason below; the reason goes to the notes for the human. A reply and a wait on the same item are held, with what to send instead. From a third sample run, a pair under revision 4 (its replies are samples too). Its task: "Compare the row counts of the two exports."
+
+<details>
+<summary>An answer to the coder's question (34 words)</summary>
+
+````text
+[human → coder · Agent 2 · answer to your question]
+
+Your question was: "Should archived rows count as well?"
+
+Yes, count the archived rows.
+
+[relay → coder] Use the human's answer to continue.
+````
+
+</details>
+<details>
+<summary>The coder's other question timed out (50 words)</summary>
+
+````text
+[relay → coder · Agent 2 · your question Q2]
+
+Q2 ("Should the test data be left out?") had no answer after 15 minutes. Continue within the permission you have. Record your choice or what you left pending with PAIR-NOTE Q2 and a short reason below. Follow any later answer.
+````
+
+</details>
+<details>
+<summary>A reply and a wait on the same request, held (97 words)</summary>
+
+````text
+[relay → coder · Agent 2 · your reply was held]
+
+Draft D1 (your PAIR-REPLY) was held: PAIR-REPLY #2 would close #2. PAIR-WAIT #2 needs it open. No part of it was delivered. If finished, resend the reply without the wait. If your job is running, send the wait without the reply. Use PAIR-FYI orchestrator #2 for progress. To resend D1, put PAIR-DRAFT D1 alone on the first line, then a line containing only ---, then the complete corrected reply.
+
+[relay → coder] To discard draft D1, send PAIR-DRAFT D1 drop on a line of its own.
+````
+
+</details>
+When the human types to a member with open questions, the line its hook adds says how to settle one; while the relay is paused it says only that nothing is passed on:
+
+<details>
+<summary>One open question (22 words)</summary>
+
+````text
+If your question Q2 is settled, put PAIR-NOTE Q2 on its own line and a short reason below. Leave private details out.
+````
+
+</details>
+<details>
+<summary>Several open questions (32 words)</summary>
+
+````text
+Your open questions are Q2 and Q5. If one is settled, put PAIR-NOTE and its number, like PAIR-NOTE Q2, on its own line and a short reason below. Leave private details out.
+````
+
+</details>
+<details>
+<summary>While the relay is paused (17 words)</summary>
+
+````text
+The relay is paused, so nothing in your answer is passed on until the human resumes it.
+````
+
+</details>
+<details>
+<summary>The notes for the human (notes.md of this run) (32 words)</summary>
+
+````text
+- 2026-01-01 21:18 · Coder: Q2, settled by the coder: I left the test data out: neither export contains it.
+- 2026-01-01 21:30 · Orchestrator: Both exports are checked: 40 rows each.
+
+````
+
+</details>
+<details>
+<summary>The record of every question (questions.json of this run) (74 words)</summary>
+
+````text
+{
+ "relay": "20260101-000000-sample",
+ "rules": 4,
+ "life": "stopped",
+ "end_reason": "done",
+ "questions": [
+  {
+   "id": 1,
+   "by": "coder",
+   "asked": 1767301380.08,
+   "blocking": false,
+   "text": "Should archived rows count as well?",
+   "outcome": "answered",
+   "state": "answered",
+   "answered": 1767301800.08
+  },
+  {
+   "id": 2,
+   "by": "coder",
+   "asked": 1767301380.08,
+   "blocking": false,
+   "text": "Should the test data be left out?",
+   "outcome": "settled by its asker",
+   "state": "settled",
+   "closed": 1767302280.1399999,
+   "reason": "I left the test data out: neither export contains it."
+  }
+ ]
+}
+
+````
+
+</details>
+
 ### At the end
 
 PAIR-DONE ends the relay, after a confirmation when work is still open: its summary and every PAIR-NOTE go to the notes for the human, and every agent is told the relay is off.

@@ -5,7 +5,7 @@ Closure needs delivery (round 1, finding 3): a reply or result the loop check ho
 stays open with the held result attached until it is released. ACCEPT and CANCEL act on the exact item they name; a
 withdrawn request that was never typed is dropped, one already seen gets a note to stop. Nothing replaces anything
 implicitly: a new hand-off over an open plan needs the planner's confirmation."""
-from . import finish, mail, notes, recovery, requests, unattended
+from . import finish, mail, notes, questions, recovery, requests, unattended
 from .types import Effect, Question, Timer
 
 
@@ -13,8 +13,12 @@ def apply(st, topo, turn, effects):
     """The outcomes of a checked reply's effects, in order: reports first, then waits, and PAIR-DONE last, judged
     against the state the rest left (finish.judge; decision: relay-finish-v4-0-6)."""
     parent = requests.context(st, turn)
-    outcomes = []
-    for effect in ([e for e in effects if e['do'] not in ('wait', 'done')] + [e for e in effects if e['do'] == 'wait']):
+    outcomes, first = [], [e for e in effects if e['do'] not in ('wait', 'done')]
+    for effect in first:
+        outcomes += DO[effect['do']](st, topo, turn, effect, parent)
+    # Revision 4: the turn's explicit notes as one report on the human's task its author holds, before its waits count.
+    unattended.noted(st, turn, [e['text'] for e in first if e['do'] == 'note'])
+    for effect in [e for e in effects if e['do'] == 'wait']:
         outcomes += DO[effect['do']](st, topo, turn, effect, parent)
     for effect in [e for e in effects if e['do'] == 'done']:
         outcomes += finish.judge(st, topo, turn, effect, applied(outcomes))
@@ -103,6 +107,7 @@ def ask(st, topo, turn, effect, parent, blocking=False):
         return stopped  # on notice after its question expired under the shutdown
     number = st.next('question')
     st.questions[number] = Question(number, turn.role, effect['text'], blocking, turn.now)
+    questions.opened(st, st.questions[number], turn.now)
     return [Effect('stuck' if blocking else 'question', turn.role, effect['text'], tone='problem')]
 
 
@@ -126,6 +131,10 @@ def draft(st, topo, turn, effect, parent):
     return [Effect('resolved', turn.role, f"{', '.join(effect['ids'])} {state}")]
 
 
-DO = {'send': send, 'accept': accept, 'cancel': cancel, 'note': note, 'ask': ask, 'wait': wait,
+def settle(st, topo, turn, effect, parent):
+    return questions.settle(st, turn.role, effect['question'], effect['text'], turn.now)
+
+
+DO = {'send': send, 'accept': accept, 'cancel': cancel, 'note': note, 'ask': ask, 'wait': wait, 'settle': settle,
       'confirm': confirm, 'draft': draft, 'quiet': lambda st, topo, turn, e, p: [Effect('quiet', turn.role)],
       'stuck': lambda st, topo, turn, e, p: ask(st, topo, turn, e, p, blocking=True)}

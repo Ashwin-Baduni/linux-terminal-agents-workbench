@@ -154,6 +154,10 @@ def main():
                                   "question you were shown (status --json: question.id). The answer then goes only to that "
                                   "question's asker, or to nobody when there is no question N. Without it, the first open "
                                   "question's asker gets it. Refused for a relay whose questions have no numbers")
+    controlling.add_argument('--expect-open', action='store_true',
+                             help='For answer with --question, on a relay under revision 4 of version 4\'s rules: send it '
+                                  'only if that question is still open when the relay applies it (a question that timed '
+                                  'out meanwhile gets no late answer by accident; your words stay in the conversation)')
     showing = sub.add_parser('status', help="The relay's state; inside an agent's pane, its own pair")
     showing.add_argument('pair', type=Path, nargs='?')
     showing.add_argument('--json', action='store_true')
@@ -278,6 +282,8 @@ def main():
                 raise ValueError('An answer needs --text-file with the text.')
             if args.question is not None and args.name != 'answer':
                 raise ValueError('--question goes with answer only.')
+            if args.expect_open and args.question is None:
+                raise ValueError('--expect-open goes with answer --question N only.')
             if args.name == 'skip':
                 refuse_skip(args.pair)
             if args.question is not None and not policy_for(read_json(Path(args.pair) / 'config.json', {})).NUMBERED_QUESTIONS:
@@ -288,6 +294,7 @@ def main():
                 raise ValueError(f'{args.name} needs --role and --bound.')
             send_control(args.pair, args.name, **({'text': text} if text else {}),
                          **({'question': args.question} if args.question is not None else {}),
+                         **({'expect': 'open'} if args.expect_open else {}),
                          **({'role': args.role, 'bound': args.bound} if args.role else {}))
         elif args.command == 'cancel-shutdown':
             send_control(args.pair, 'shutdown-cancel')

@@ -793,6 +793,106 @@ class RelayStripFirstList(unittest.TestCase):
         self.assertIn('Copy everything', labels(menu.build('.', facts(relay=self.strip()))))
 
 
+
+class QuestionsByNumber(unittest.TestCase):
+    """Revision 4 of version 4's rules (decision: rules-revision-4): the real count of open questions, a step to choose
+    among several, the answer box on the chosen number (checked again as it applies), the record of every question
+    (Questions (n)) and a stopped strip read through its record link. Relays whose questions have no numbers (a pair
+    under the older rules, four agents under version 2) keep their one manual answer."""
+    setUp, tearDown, folder, calls = RelayFolders.setUp, RelayFolders.tearDown, RelayFolders.folder, RelayFolders.calls
+    ASKED = [{'id': 2, 'by': 'coder', 'text': 'Which branch?', 'blocking': False, 'asked': 1},
+             {'id': 5, 'by': 'auditor', 'text': 'Which GPU?', 'blocking': True, 'asked': 2},
+             {'id': 7, 'by': 'researcher', 'text': 'Which year?', 'blocking': False, 'asked': 3}]
+
+    def relay(self, questions, rules=4, **more):
+        status = {'mode': 'running', 'protocol': 4, 'questions': questions, 'question': (questions or [None])[0]}
+        if rules:
+            status['v4_rules'] = rules
+        return dict({'shape': 'four', 'legacy': False, 'number': 2, 'dir': '/x', 'status': status, 'config': {},
+                     'joined': True, 'position': 'bottom', 'notes': False}, **more)
+
+    def test_several_open_questions_give_the_real_count_and_a_choice_blocking_first(self):
+        relay = self.relay(self.ASKED)
+        for path, kind in (('.', 'relay'), ('relay', 'agent')):
+            shown = menu.build(path, facts(kind=kind, relay=relay))
+            self.assertEqual(row(shown, 'Questions for you (3)').go, 'relay/choose', path)
+        choose = menu.build('relay/choose', facts(kind='relay', relay=relay))
+        self.assertEqual([(r.label, r.do) for r in choose.rows],
+                         [('Q5 · from the auditor · it cannot go on', 'relay/answer/5'),
+                          ('Q2 · from the coder', 'relay/answer/2'), ('Q7 · from the researcher', 'relay/answer/7')])
+
+    def test_one_open_question_opens_the_box_on_its_number(self):
+        relay = self.relay(self.ASKED[:1])
+        self.assertEqual(row(menu.build('.', facts(kind='relay', relay=relay)), 'Question for you (1) · from the coder').do,
+                         'relay/answer/2')
+        self.assertEqual(row(menu.build('relay', facts(relay=relay)), "Answer the coder's question").do, 'relay/answer/2')
+
+    def test_questions_without_numbers_keep_the_one_manual_answer(self):
+        legacy_pair = self.relay([], rules=None, shape='pair')
+        legacy_pair['status']['question'] = {'text': 'Which GPU?', 'by': 'coder'}
+        four_v2 = self.relay([{'text': 'Which GPU?', 'by': 'auditor'}], rules=None)
+        for relay in (legacy_pair, four_v2):
+            self.assertEqual([r.do for r in menu.build('.', facts(kind='relay', relay=relay)).rows
+                              if r is not menu.SEP and r.label.startswith('Question for you')], ['relay/answer'])
+
+    def test_four_agents_under_version_3_are_numbered_too(self):
+        relay = self.relay(self.ASKED[:2], rules=None)    # version 3 lists its questions by number, without a record
+        self.assertEqual(row(menu.build('.', facts(kind='relay', relay=relay)), 'Questions for you (2)').go, 'relay/choose')
+        self.assertNotIn('--expect-open', ' '.join(' '.join(c) for c in self.calls(relay, 'answer/5')))
+
+    def test_the_chosen_number_is_sent_and_checked_again_as_it_applies(self):
+        made = self.calls(self.relay(self.ASKED), 'answer/7')
+        sent = next(c for c in made if 'answer' in c)
+        self.assertEqual(sent[sent.index('--question') + 1], '7')
+        self.assertIn('--expect-open', sent)
+
+    def test_a_number_no_longer_open_sends_nothing(self):
+        shown = []
+
+        class Ws:
+            dialog = staticmethod(lambda *args: shown.append(args))
+        with mock.patch.object(menu, 'run_tool', lambda *a, **k: self.fail('nothing may be sent')):
+            menu.relay_action(Ws, {'relay': self.relay(self.ASKED[:1])}, 'answer/5')
+        self.assertIn('Question Q5 is no longer open', shown[0][2])
+
+    def test_the_record_gives_questions_n_also_after_the_relay_stopped(self):
+        record = {'questions': [{'id': 1, 'by': 'coder', 'text': 'Which branch?', 'outcome': 'settled by its asker',
+                                 'reason': 'Main, as the plan says.', 'asked': 1},
+                                {'id': 2, 'by': 'coder', 'text': 'Which year?', 'outcome': 'timed out', 'asked': 2}]}
+        folder = self.folder('pairs', 'r', {'number': 3, 'joined': True, 'relay_pane': '%40'},
+                             {'mode': 'stopped', 'v4_rules': 4})
+        (folder / 'questions.json').write_text(json.dumps(record))
+        relay = menu.relay_facts(folder)
+        stopped = menu.build('.', facts(kind='relay', relay=relay))
+        self.assertEqual(row(stopped, 'Questions (2)').do, 'relay/questions')
+        self.assertIn('Questions (2)', labels(menu.build('relay/read', facts(relay=relay))))
+
+        class Ws:
+            markup = staticmethod(lambda text: str(text))
+        text, _ = menu.questions_markup(Ws, relay)
+        self.assertLess(text.index('Q2 · timed out'), text.index('Q1 · settled by its asker'))   # newest first
+        self.assertIn('Reason: Main, as the plan says.', text)
+
+    def test_a_stopped_strip_reads_its_record_through_its_link_and_does_nothing_else(self):
+        folder = self.folder('pairs', 'r', {'number': 3, 'joined': True, 'relay_pane': '%40'},
+                             {'mode': 'running', 'v4_rules': 4, 'questions': self.ASKED})
+        (folder / 'questions.json').write_text(json.dumps({'questions': self.ASKED}))
+        me = {'pane_id': '%40', '@relay_record': str(folder), '@pair_dir': ''}
+        relay = menu.record_link(me)
+        self.assertTrue(relay['record_only'])
+        self.assertEqual((relay['status']['mode'], relay['status']['questions']), ('stopped', []))
+        shown = labels(menu.build('.', facts(kind='relay', relay=relay)))
+        self.assertEqual(shown[0], 'Questions (3)')
+        self.assertNotIn('Position', shown)
+        self.assertFalse([label for label in shown if label.startswith(('Question for you', 'Questions for you',
+                                                                          'Resume', 'Pause'))])
+        for what in ('pause', 'resume', 'answer/2', 'strip/top', 'end'):
+            with self.assertRaises(ValueError, msg=what):
+                menu.relay_action(None, {'relay': relay}, what)
+        self.assertIsNone(menu.record_link(dict(me, pane_id='%41')))          # another pane: not its strip
+        self.assertIsNone(menu.record_link(dict(me, **{'@pair_dir': '/y'})))  # a live relay's strip reads that relay
+        self.assertIsNone(menu.record_link(dict(me, **{'@relay_record': ''})))
+
 class Panes(unittest.TestCase):
     def test_split_asks_the_side_and_move_dims_sides_without_a_neighbour(self):
         self.assertEqual(labels(menu.build('split', facts()))[:4], ['Left', 'Right', 'Up', 'Down'])

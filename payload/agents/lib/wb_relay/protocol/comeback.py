@@ -15,7 +15,7 @@ What a recovery queues, decided when it is made, from the state then:
   the item closed, or a withdrawal or checkpoint nothing; the record is cleared
 The same rule serves the end of the human's own turn with the member (recovery.human_done): every interruption it
 covers is marked together, a note already waiting is reused, and an automatic retry of the same failure is cancelled."""
-from . import mail, notes, recovery, requests
+from . import mail, notes, questions, recovery, requests
 from .types import EXPECTS_REPLY, Effect
 
 NOTHING = ('cancel', 'checkpoint')   # a delivery of only these kinds leaves nothing to recover
@@ -176,6 +176,7 @@ def clocks(st, now, items=None):
                 incident.stage = max(0, incident.stage - 1)
     if items is None:
         st.quiet = None
+        questions.start_clocks(st, now)
 
 
 # --- the resume remark ---------------------------------------------------------------------------------------------------
