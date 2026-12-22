@@ -468,7 +468,7 @@ class WholeQuestion(unittest.TestCase):
             pickers.run_listbox = real
         return found[0]
 
-    def shown(self, spec, scroll=True, drag=False):
+    def shown(self, spec, scroll=True, drag=False, photograph=False):
         """Show the spec in the real dialog, turn the mouse wheel over the question (or drag its scroll bar to the end),
         then Escape: its report."""
         proc = subprocess.Popen([sys.executable, str(LISTBOX)], env=dict(self.env, LISTBOX_REPORT='1'),
@@ -494,6 +494,14 @@ class WholeQuestion(unittest.TestCase):
             for _ in range(8):
                 subprocess.run(['xdotool', 'click', '--repeat', '20', '--delay', '10', '5'], env=xenv, check=False)
             time.sleep(0.5)
+        if photograph:
+            width, height = self.SIZE
+            subprocess.run(['xdotool', 'mousemove', str(width - 1), str(height - 1)], env=xenv, check=False)
+            time.sleep(0.5)
+            self.frame = subprocess.run(
+                ['ffmpeg', '-loglevel', 'error', '-f', 'x11grab', '-video_size', f'{width}x{height}', '-draw_mouse', '0',
+                 '-i', DISPLAY, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+                env=xenv, capture_output=True, timeout=30, check=True).stdout
         subprocess.run(['xdotool', 'key', 'Escape'], env=xenv, check=False)
         try:
             _, err = proc.communicate(timeout=10)
@@ -579,6 +587,46 @@ class TallQuestion(WholeQuestion):
         global DISPLAY
         DISPLAY = cls.enterClassContext(support.virtual_display(f'{cls.SIZE[0]}x{cls.SIZE[1]}x24')).name
         cls.env = themed_env()
+
+    def track(self, geometry):
+        """Where the bar stands, at the right edge of the question: the upright stretch with no background showing
+        that holds the most of the bar's two greys, as its length and how many pixels of each it has."""
+        greys = {'trough': palette.rgb(palette.EDGE), 'slider': palette.rgb(palette.SIDE)}
+        black = palette.rgb(palette.BACKGROUND)
+        width, left, top = self.SIZE[0], int(geometry['X']), int(geometry['Y'])
+        best = {'length': 0, 'trough': 0, 'slider': 0}
+        for x in range(left + int(geometry['WIDTH']) - 36, left + int(geometry['WIDTH']) - 31):
+            run = dict.fromkeys(best, 0)
+            for y in range(top, top + int(geometry['HEIGHT'])):
+                at = (y * width + x) * 3
+                pixel = self.frame[at:at + 3]
+                if sum(abs(a - b) for a, b in zip(pixel, black)) <= 12:
+                    run = dict.fromkeys(best, 0)
+                    continue
+                run['length'] += 1
+                for name, grey in greys.items():
+                    run[name] += sum(abs(a - b) for a, b in zip(pixel, grey)) <= 6
+                if (run['trough'] + run['slider'], run['length']) > (best['trough'] + best['slider'], best['length']):
+                    best = dict(run)
+        return best
+
+    @unittest.skipUnless(shutil.which('ffmpeg'), 'needs ffmpeg to photograph the virtual display')
+    def test_the_bar_that_stays_has_a_track_over_the_whole_question(self):
+        height, tracks = {}, {}
+        for count in (1, 10, 60, 600):
+            question = '\n'.join(f'Line {n}: should the archived rows be counted with the others?'
+                                 for n in range(1, count + 1))
+            _, geometry = self.shown(self.spec_from_menu(question), scroll=False, photograph=True)
+            height[count], tracks[count] = int(geometry['HEIGHT']), self.track(geometry)
+        for count in (1, 10):   # it all fits: neither a track nor a slider
+            self.assertLess(tracks[count]['trough'] + tracks[count]['slider'], 8, (count, tracks))
+        # What the area grew by over a one-line question, at least: the bar runs the whole way down it.
+        self.assertGreaterEqual(tracks[60]['length'], height[60] - height[1], (tracks, height))
+        self.assertGreater(tracks[60]['slider'], 40, tracks)    # long enough to be taken hold of
+        self.assertGreater(tracks[60]['trough'], 40, tracks)    # and track left for it to move in
+        # Six hundred lines: a slider in proportion would be some 20 pixels; it keeps a length that can be taken.
+        self.assertGreaterEqual(tracks[600]['slider'], 40, tracks)
+        print(f'\nthe bar in pixels, beside sixty lines: {tracks[60]}, beside six hundred: {tracks[600]}', flush=True)
 
     def test_one_ten_and_sixty_lines(self):
         heights = {}

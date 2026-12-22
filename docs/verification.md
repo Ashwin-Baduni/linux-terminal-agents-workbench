@@ -1,5 +1,15 @@
 # Verification record
 
+## The track of the question's scroll bar — 2026-12-22, "Official release v4.2.9"
+
+No small Haiku trials: no text an agent reads changed.
+- **On a virtual display, by the screen's pixels** (`TallQuestion` in `tests/workspace/test_listbox.py`): beside a sixty-line question the bar stood 493 pixels high, 221 of them slider and 270 track; beside six hundred lines the slider kept 46 of its 48; beside one line and ten lines neither was drawn.
+- **The answer field,** overfilled, photographed before and after: not one pixel differs. It keeps the overlay bar that shows while it scrolls.
+- **Seen live, of v4.2.8's box:** the person looked at it and asked for the track.
+- **A real desktop, for this release:** not looked at.
+
+**The gate.** `tests/run.py --changed=<v4.2.8> --wide`, the suites the change reaches (7), no display, through `agent-budget run`: **passed**. 24 of 24 scripts; 575 tests passed, none failed, 1 was skipped, in 4 min 56 s.
+
 ## The answer box's line and scroll bar — 2026-12-22, "Official release v4.2.8"
 
 No small Haiku trials: no text an agent reads changed.

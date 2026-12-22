@@ -115,3 +115,20 @@ frame > border { border: 1px solid #2f2f2f; border-radius: 12px; }
 popover > contents { background-color: #0e0e0e; border: 1px solid #2f2f2f; color: #e4e4e4; }
 popover listview > row:selected, popover listview > row:hover { background-color: #1c1c1c; color: #ff91c8; }
 scrollbar slider { background-color: #4a4a4a; }
+/* A scroll bar that is drawn all the time (the question an agent asked, where it scrolls): a thin track in the edge
+   grey that the slider, in the side grey, visibly runs in. The overlay kind, which comes and goes, is left as it is. */
+window.messagedialog scrollbar.vertical:not(.overlay-indicator) { background-color: transparent; border: none; box-shadow: none; }
+window.messagedialog scrollbar.vertical:not(.overlay-indicator) > range > trough {
+  background-color: #2f2f2f;
+  border: none;
+  border-radius: 999px;
+  margin: 0 0 0 6px;
+}
+window.messagedialog scrollbar.vertical:not(.overlay-indicator) > range > trough > slider {
+  background-color: #9698a8;
+  border: none;
+  border-radius: 999px;
+  margin: 0;
+  min-width: 6px;
+  min-height: 48px;
+}

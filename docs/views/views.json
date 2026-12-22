@@ -5,7 +5,7 @@
  "seconds": {
   "texts": 0.6,
   "tmux": 15.9,
-  "dialogs": 43.3,
+  "dialogs": 43.4,
   "total": 61.5
  },
  "slides": [
@@ -1339,7 +1339,7 @@
   },
   "dialogs": {
    "payload/workspace/listbox.py": "bc4fa1fe64af7eab",
-   "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "11e959ce53da9e83",
+   "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "99cd22d0ee430e8a",
    "tests/support.py": "b2fbd77c87833264"
   },
   "relay": {
@@ -1354,7 +1354,7 @@
    "payload/agents/lib/wb_relay/models.py": "f6e0f9760d3c7e85",
    "payload/agents/lib/wb_relay/panes.py": "4481c05853d443c8",
    "payload/agents/lib/wb_relay/pickers.py": "0253c05311c7465d",
-   "payload/agents/lib/wb_relay/release.py": "758c8bcb4ccd9a6c",
+   "payload/agents/lib/wb_relay/release.py": "400588a4a9d346bb",
    "payload/agents/lib/wb_relay/selection.py": "0eed87ac03f9fc1d",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
    "payload/agents/lib/wb_relay/shutdown.py": "7b58161c1b3952d4",
@@ -5351,6 +5351,6 @@
    ]
   }
  },
- "bytes": 961766,
- "html_sha256": "651a64320adbcf96a374abd7b3c7648f3af4c04c1afa7a28ecc60f60e3b73d11"
+ "bytes": 961834,
+ "html_sha256": "cb8ed91cea9e27c94caa95ac40d33d27bdbc667a9a0e493ca69494841604b737"
 }

@@ -227,6 +227,11 @@ class CopiesMeanTheSame(unittest.TestCase):
                           if rule.get('box-shadow', 'none') != 'none'}, {})   # no bar on any dialog list row
         self.assertEqual(rules['columnview > listview > row']['color'], palette.TEXT)
         self.assertEqual(rules['window.messagedialog .message-area box > label']['color'], palette.SIDE)  # Explanations.
+        # The scroll bar that stays: a track in the edge grey, its slider in the side grey, long enough to be taken.
+        stays = 'window.messagedialog scrollbar.vertical:not(.overlay-indicator) > range > trough'
+        self.assertEqual((rules[stays]['background-color'], rules[stays + ' > slider']['background-color']),
+                         (palette.EDGE, palette.SIDE))
+        self.assertEqual(rules[stays + ' > slider']['min-height'], '48px')
 
     def test_the_clipboard_list(self):
         css = (HOME / '.local/share/gnome-shell/extensions/clipboard-list@linux-terminal-agents-workbench/'
