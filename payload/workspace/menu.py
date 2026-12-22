@@ -536,8 +536,7 @@ def tmux_label(text):
 LABEL_CHARS, LABEL_LINES = 1500, 24
 
 
-def form(ws, title, text, fields, ok, width=640, height=420, question=None, watch=None, opened=False, heading=None,
-         below=None):
+def form(ws, title, text, fields, ok, width=640, height=420, question=None, watch=None, opened=False, heading=None):
     """A form (a task, an answer) in the Workspace's own dialog, its heading in colour; zenity --forms if that cannot
     run. question: plain text shown whole above the fields (an agent's question), never cut. watch: the question the
     own dialog watches while it is open (listbox.py); zenity cannot. opened: the box opens by itself, so it is the own
@@ -551,7 +550,7 @@ def form(ws, title, text, fields, ok, width=640, height=420, question=None, watc
                  {'label': PALETTE.pango(label), 'multiline': True} for label in fields]
         found = own({'title': heading or PALETTE.pango(title), 'window_title': title, 'text': text, 'fields': shape,
                      'ok': ok, 'width': width, 'height': height, **({'question': question} if question else {}),
-                     **({'below': below} if below else {}), **({'watch': watch} if watch else {}),
+                     **({'watch': watch} if watch else {}),
                      **({'opened': True} if opened else {})})
         if found is not None:
             return found[1] if found[0] == 0 else None
@@ -1445,17 +1444,14 @@ def answer_shown(ws, relay, parts, expected, legacy):
     heading = headed(ws, when, role, who, 'cannot go on without you' if stuck else 'asks you')
     title = relay_label(relay) + (f' · The {role} needs you' if stuck else f' · The {role} asks')
     head = '\n'.join(coloured(ws.markup(line), SIDE_COLOUR, bold=False) for line in where_lines(ws, relay))
-    watch = below = None
-    if opened:
-        below = coloured(ws.markup(f'Opened by itself because the {role} asks. Send: click or Ctrl+Enter.'),
-                         SIDE_COLOUR, bold=False)
+    watch = None
     if watched(relay) and chosen is not None:
         watch = {'status': str(Path(directory) / 'status.json'), 'record': str(Path(directory) / 'questions.json'),
                  'relay': relay['status'].get('relay_id'), 'question': chosen['id'], 'by': chosen['by'],
                  'asked': chosen['asked']}
     # The whole question, never cut: a part that scrolls in the own dialog, or read first in zenity's fallback.
     answer = (form(ws, title, head, ['Your answer'], 'Send answer', question=question, watch=watch,
-                   opened=opened, heading=heading, below=below) or '').strip()
+                   opened=opened, heading=heading) or '').strip()
     if not answer:
         return
     if legacy:

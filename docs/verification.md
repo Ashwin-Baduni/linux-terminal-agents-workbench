@@ -1,5 +1,14 @@
 # Verification record
 
+## The answer box's line and scroll bar — 2026-12-22, "Official release v4.2.8"
+
+No small Haiku trials: no text an agent reads changed.
+- **On a virtual display:** a one-line and a ten-line question show no scroll bar; a sixty-line question shows one before anything is scrolled, and its last line is reached by dragging it (`TallQuestion` in `tests/workspace/test_listbox.py`). The dialog was 342, 505 and 810 pixels tall for the three on a 1080-pixel-high screen. The box was photographed again.
+- **Seen live, of v4.2.7's layout** (about 21:45, on the real desktop): the person looked at the installed box with a long question, opened in its opened-by-itself form by a sample script with no relay behind it, and found the layout good. That is the layout and the placement of a tall box seen once, not a relay opening it.
+- **A real desktop, for this release:** not looked at.
+
+**The gate.** `tests/run.py --changed=<v4.2.7> --wide`, in lanes and 4 shards, no display, through `agent-budget run`: **passed**. 90 of 90 scripts; 2,230 tests passed, none failed, 13 failed as expected, 4 were skipped (two need the network, two are optional), in 16 min 14 s.
+
 ## The answer box that opens by itself — 2026-12-22, "Official release v4.2.7"
 
 No small Haiku trials: no text an agent reads changed.

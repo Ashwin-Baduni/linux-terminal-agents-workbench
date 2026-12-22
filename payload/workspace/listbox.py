@@ -13,7 +13,7 @@ Input: one JSON object on stdin:
    "extra": ["Back"], "width": 520, "height": 300}
 A form instead of a list (zenity --forms): "fields": [{"label": markup, "multiline": true, "text": ""}, ...] and
 "separator"; it prints the values joined by the separator and exits 0 on the main button. A field with no label has
-none; a multiline one is "height" pixels tall (120 by default). "below": markup under the fields.
+none; a multiline one is "height" pixels tall (120 by default).
 "question": plain text above the fields, shown whole: read-only, wrapped by word and by character, its lines and
 indentation kept and markup never read. The dialog is as tall as the question needs, up to three quarters of the
 screen; only beyond that does the question scroll in a part of its own ("question_height" bounds that part instead).
@@ -274,13 +274,16 @@ def fit_again_when_shown(scroll, asked, words, room):
 
 def question_report(dialog, asked, fields):
     """For the tests (LISTBOX_REPORT), when the dialog closes: the question's whole text, whether its part scrolls,
-    whether its last line is in view now, where the focus is, and the window's height."""
+    whether a scroll bar stands beside it, whether its last line is in view now, where the focus is, and the window's
+    height."""
     buffer = asked.get_buffer()
-    adjustment = asked.get_parent().get_vadjustment() if asked.get_parent() else None
+    scroll = asked.get_parent()
+    adjustment = scroll.get_vadjustment() if scroll else None
     end = buffer.get_end_iter()
     last, seen = asked.get_iter_location(end), asked.get_visible_rect()
     return {'text': buffer.get_text(buffer.get_start_iter(), end, False),
             'scrolls': bool(adjustment and adjustment.get_upper() > adjustment.get_page_size() + 1),
+            'bar': bool(scroll and scroll.get_vscrollbar().get_mapped() and not scroll.get_overlay_scrolling()),
             'last_line_in_view': seen.y <= last.y and last.y + last.height <= seen.y + seen.height + 1,
             'focus_on_answer': bool(fields) and fields[0].has_focus(), 'height': dialog.get_height(),
             'field_named': bool(fields) and Gtk.test_accessible_has_property(fields[0], Gtk.AccessibleProperty.LABEL)}
@@ -364,8 +367,9 @@ def run(spec):
                                  top_margin=2, bottom_margin=2)
             asked.add_css_class('question')
             asked.get_buffer().set_text(str(spec['question']))   # plain text: no markup is read
+            # No overlay bar: where the question scrolls, its bar is drawn all the time and says there is more.
             scroll = Gtk.ScrolledWindow(child=asked, hscrollbar_policy=Gtk.PolicyType.NEVER,
-                                        propagate_natural_height=True)
+                                        propagate_natural_height=True, overlay_scrolling=False)
             box.append(scroll)
         fields, selection, view = [], None, None
         composing = ['']   # what an input method is putting together: typing has begun though the field looks empty
@@ -392,10 +396,6 @@ def run(spec):
                     fields.append(entry)
                 if field.get('name'):   # not shown: what a screen reader calls a field that has no label over it
                     fields[-1].update_property([Gtk.AccessibleProperty.LABEL], [field['name']])
-            if spec.get('below'):
-                below = Gtk.Label(xalign=0, wrap=True, use_markup=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
-                below.set_markup(spec['below'])
-                box.append(below)
         elif message:
             pass  # Only the words and the buttons.
         else:

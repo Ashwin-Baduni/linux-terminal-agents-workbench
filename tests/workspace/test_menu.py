@@ -1250,11 +1250,12 @@ class WatchedAnswer(unittest.TestCase):
                 code = ended.code
         return code, specs, calls, boxes, ran
 
-    def test_a_box_that_opens_by_itself_says_so_and_sends_like_any(self):
+    def test_a_box_that_opens_by_itself_has_no_line_of_its_own_and_sends_like_any(self):
         directory = self.made()
         code, specs, calls, boxes, ran = self.opened_box(directory)
         self.assertEqual((code, specs[0]['opened'], boxes, ran), (0, True, [], []))
-        self.assertIn('Opened by itself because the coder asks. Send: click or Ctrl+Enter.', specs[0]['below'])
+        self.assertNotIn('Opened by itself', json.dumps(specs[0]))   # nothing under the field but its state
+        self.assertNotIn('below', specs[0])
         self.assertIn('--expect-open', calls[0])
         self.assertNotIn('opened', self.run_box(directory)[0][0])   # one he opens is as before
 

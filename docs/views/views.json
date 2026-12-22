@@ -4,9 +4,9 @@
  "html": "docs/views/index.html",
  "seconds": {
   "texts": 0.6,
-  "tmux": 16.0,
-  "dialogs": 43.5,
-  "total": 61.8
+  "tmux": 15.9,
+  "dialogs": 43.3,
+  "total": 61.5
  },
  "slides": [
   {
@@ -1312,7 +1312,7 @@
    "payload/workspace/tmux/agent-terminal.conf": "d9768cb27db68326",
    "payload/workspace/tmux/workspace-tabs.sh": "33c953006679641e",
    "payload/workspace/tmux/workspace.conf": "d5a51c291ed31aef",
-   "payload/workspace/menu.py": "9d6863b14e4fb42d",
+   "payload/workspace/menu.py": "022eb68098b49643",
    "payload/workspace/workspace.py": "a8a21579a76965c7",
    "payload/workspace/lib/wb_workspace/__init__.py": "7bb9d8b06089161d",
    "payload/workspace/lib/wb_workspace/actions.py": "0a63a8a7908a961d",
@@ -1338,7 +1338,7 @@
    "payload/workspace/bin/workspace-control": "bb3c14f3878a79bd"
   },
   "dialogs": {
-   "payload/workspace/listbox.py": "8526f427cab26261",
+   "payload/workspace/listbox.py": "bc4fa1fe64af7eab",
    "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "11e959ce53da9e83",
    "tests/support.py": "b2fbd77c87833264"
   },
@@ -1354,7 +1354,7 @@
    "payload/agents/lib/wb_relay/models.py": "f6e0f9760d3c7e85",
    "payload/agents/lib/wb_relay/panes.py": "4481c05853d443c8",
    "payload/agents/lib/wb_relay/pickers.py": "0253c05311c7465d",
-   "payload/agents/lib/wb_relay/release.py": "5f0b76d713d69e87",
+   "payload/agents/lib/wb_relay/release.py": "758c8bcb4ccd9a6c",
    "payload/agents/lib/wb_relay/selection.py": "0eed87ac03f9fc1d",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
    "payload/agents/lib/wb_relay/shutdown.py": "7b58161c1b3952d4",
@@ -5351,6 +5351,6 @@
    ]
   }
  },
- "bytes": 961990,
- "html_sha256": "864e04f90f74eec6e3ac0ba74b833859444610dee96723fe7c7b8c3680484f7b"
+ "bytes": 961766,
+ "html_sha256": "651a64320adbcf96a374abd7b3c7648f3af4c04c1afa7a28ecc60f60e3b73d11"
 }

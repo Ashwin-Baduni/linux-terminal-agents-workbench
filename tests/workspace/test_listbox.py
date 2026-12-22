@@ -468,8 +468,9 @@ class WholeQuestion(unittest.TestCase):
             pickers.run_listbox = real
         return found[0]
 
-    def shown(self, spec, scroll=True):
-        """Show the spec in the real dialog, turn the mouse wheel over the question, then Escape: its report."""
+    def shown(self, spec, scroll=True, drag=False):
+        """Show the spec in the real dialog, turn the mouse wheel over the question (or drag its scroll bar to the end),
+        then Escape: its report."""
         proc = subprocess.Popen([sys.executable, str(LISTBOX)], env=dict(self.env, LISTBOX_REPORT='1'),
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         proc.stdin.write(json.dumps(spec))
@@ -479,7 +480,15 @@ class WholeQuestion(unittest.TestCase):
         found = subprocess.run(['xdotool', 'search', '--sync', '--name', spec['window_title'], 'getwindowgeometry',
                                 '--shell'], env=xenv, capture_output=True, text=True, timeout=10).stdout
         geometry = dict(line.split('=') for line in found.split() if '=' in line)
-        if scroll and geometry:
+        if drag and geometry:
+            # The bar stands at the right edge of the question: take it near its top and pull past the bottom.
+            x = str(int(geometry['X']) + int(geometry['WIDTH']) - 33)
+            top, bottom = int(geometry['Y']) + 140, int(geometry['Y']) + int(geometry['HEIGHT'])
+            for step in (['mousemove', x, str(top)], ['mousedown', '1'], ['mousemove', x, str(bottom)],
+                         ['mouseup', '1']):
+                subprocess.run(['xdotool', *step], env=xenv, check=False)
+                time.sleep(0.3)
+        elif scroll and geometry:
             x, y = int(geometry['X']) + int(geometry['WIDTH']) // 2, int(geometry['Y']) + 140
             subprocess.run(['xdotool', 'mousemove', str(x), str(y)], env=xenv, check=False)
             for _ in range(8):
@@ -576,10 +585,16 @@ class TallQuestion(WholeQuestion):
         for count in (1, 10, 60):
             question = '\n'.join(f'Line {n}: should the archived rows be counted with the others?'
                                  for n in range(1, count + 1))
-            report, geometry = self.shown(self.spec_from_menu(question), scroll=count == 60)
+            report, geometry = self.shown(self.spec_from_menu(question), scroll=False)
             heights[count] = int(geometry['HEIGHT'])
             self.assertEqual(report['scrolls'], count == 60, (count, report['height'], heights))
-            self.assertTrue(report['last_line_in_view'], count)
+            # A bar stands there before anything is scrolled, and only where there is more to read.
+            self.assertEqual(report['bar'], count == 60, (count, report))
+            self.assertEqual(report['last_line_in_view'], count != 60, count)
+            if count == 60:
+                reached, _ = self.shown(self.spec_from_menu(question), drag=True)
+                self.assertTrue(reached['last_line_in_view'], 'the last line was not reached with the bar')
+                self.assertTrue(reached['focus_on_answer'])
             self.assertTrue(report['focus_on_answer'], count)
             self.assertTrue(report['field_named'], count)               # no label shown, and still named
         print(f'\ndialog heights on a {self.SIZE[1]} high screen: {heights}', flush=True)
