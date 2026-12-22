@@ -245,16 +245,20 @@ def record_results(path):
     original, depth = unittest.TextTestRunner.run, [0]
 
     def run(runner, test):
-        passed, make = [], runner._makeResult
+        passed, begun, make = [], [], runner._makeResult
 
         def counting():
             result = make()
-            add = result.addSuccess
+            add, start = result.addSuccess, result.startTest
 
             def success(case):
                 passed.append(case)
                 add(case)
-            result.addSuccess = success
+
+            def started(case):
+                begun.append(_test_name(case))
+                start(case)
+            result.addSuccess, result.startTest = success, started
             return result
 
         found = test.countTestCases()
@@ -274,7 +278,16 @@ def record_results(path):
                     'passed': len(passed), 'failed': len(result.failures), 'errors': len(result.errors),
                     'skipped': [[_test_name(case), reason] for case, reason in result.skipped],
                     'expected_failures': [_test_name(case) for case, _ in result.expectedFailures],
-                    'unexpected_successes': [_test_name(case) for case in result.unexpectedSuccesses]}
+                    'unexpected_successes': [_test_name(case) for case in result.unexpectedSuccesses],
+                    # Names and outcomes (decision: release-gate-in-lanes): every test begun, and one entry per
+                    # outcome, a subtest's and a class's or module's as what they are.
+                    'begun': begun,
+                    'tests': [_outcome(case, 'passed') for case in passed]
+                    + [_outcome(case, 'failed') for case, _ in result.failures]
+                    + [_outcome(case, 'error') for case, _ in result.errors]
+                    + [_outcome(case, 'failed as expected') for case, _ in result.expectedFailures]
+                    + [_outcome(case, 'passed unexpectedly') for case in result.unexpectedSuccesses]
+                    + [_outcome(case, 'skipped', reason=reason) for case, reason in result.skipped]}
             with open(path, 'a') as file:
                 file.write(json.dumps(line) + '\n')
         return result
@@ -285,6 +298,18 @@ def record_results(path):
 def _test_name(case):
     """Class.test for a test in the suite's own script, the full id otherwise; a subtest counts as its test."""
     return getattr(case, 'test_case', case).id().removeprefix('__main__.')
+
+
+def _outcome(case, outcome, **more):
+    """One outcome for the record: {'id', 'outcome'}, with 'subtest' for a subtest's own outcome and 'level' ('class'
+    or 'module') for one unittest gives a setUpClass, setUpModule or their tear-downs, which is no single test."""
+    import unittest
+    entry = {'id': _test_name(case), 'outcome': outcome}
+    if hasattr(case, 'test_case'):
+        entry['subtest'] = case._subDescription()
+    elif not isinstance(case, unittest.TestCase):
+        entry['level'] = 'module' if 'Module' in entry['id'].split(' ', 1)[0] else 'class'
+    return {**entry, **more}
 
 
 # --- after a suite: what the traps recorded, what is still running --------------------------------------------------

@@ -45,6 +45,8 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
+Since v4.2.3 the release gate runs its nine longest scripts in three lanes side by side. On one tree those nine took 25 min 14 s one at a time and 9 min 14 s in lanes, with the same 403 passing tests and the same outcome for each test. The wide run of the batch of v4.2.3 to v4.2.5 will be its first gate in lanes.
+
 The latest run, on 2026-12-22, tested the batch of v4.2.1 and v4.2.2, in which an ordinary relay question times out and its asker settles it. One wide selection covered both releases: 2,344 tests passed in 91 suite scripts, none failed, 13 known relay faults failed as expected, and there was no safety problem. The sealed small Haiku trials of the questions scripts passed in the pair. The four failed one check: its small orchestrator left the question texts out, so the settlement on an answer was not exercised. The three failed three checks: its researcher resent a held reply without the draft line, so the relay ended partial with nothing lost (R201, open). Together the runs showed the timeout notice, the settlement after it and the reply-and-wait refusal in every shape, and the settlement on an answer in the pair and the three. Nine saved samples keep revisions 1 to 3 byte for byte.
 
 The run before it, on 2026-12-21, tested v4.2.1, which keeps seven closed workspaces and lets you pin one. Its wide selection passed 2,268 tests in 89 suite scripts, with no safety problem; 7 tests in two scripts failed, both faults of this release (the README drawing's star, a deck built before the release label changed), fixed and run again by name with 166 passing. 13 known relay faults failed as expected.

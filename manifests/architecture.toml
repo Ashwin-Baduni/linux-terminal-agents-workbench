@@ -199,7 +199,7 @@ install = ""
 paths = ["tests/run.py", "tests/support.py", "manifests/architecture.toml"]
 tests = []
 public = ["the test runner (a change here runs every test)"]
-uses = { repo = "import" }   # the runner imports tools/ci/{changed,reaper,shard}.py
+uses = { repo = "import" }   # the runner imports tools/ci/{changed,lanes,reaper,shard}.py
 
 # --- known wrong edges ---------------------------------------------------------------------------------------
 
@@ -247,7 +247,8 @@ until = "kept while old relay folders can exist"
 [run-everything]
 paths = ["tests/run.py", "tests/support.py", "manifests/architecture.toml",
          "installer/stage.py", "installer/manifest.py", "manifests/files.toml", "manifests/components.toml",
-         "pyproject.toml", "tools/ci/architecture.py", "tools/ci/changed.py", "tools/ci/reaper.py", "tools/ci/shard.py"]
+         "pyproject.toml", "tools/ci/architecture.py", "tools/ci/changed.py", "tools/ci/reaper.py", "tools/ci/shard.py",
+         "tools/ci/lanes.py"]
 
 # --- what each suite reads (tests/run.py --changed; decision: changed-two-selections) --------------------------
 

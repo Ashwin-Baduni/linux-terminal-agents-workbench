@@ -1,5 +1,15 @@
 # Verification record
 
+## Lanes measured on one tree — 2026-12-22, "Official release v4.2.3"
+
+v4.2.3 runs the release gate's long scripts side by side in three lanes (decision: release-gate-in-lanes). It is the first release of a batch with v4.2.4 and v4.2.5. The batch's one wide run, in lanes, is v4.2.3's gate too, and its entry will follow above this one. Measured so far, on the same tree, through `agent-budget run`, with no display:
+- **The baseline:** the nine lane scripts one at a time, 4 shards (`tests/run.py --scripts <the nine> --serial --shards 4`). It ran from 10:18 to 10:43, 25 min 14 s. All 9 scripts passed: 403 tests passed and 1 was skipped (the network check of the official installers).
+- **In lanes:** the same nine (`--scripts <the nine> --lanes --shards 4`). It ran from 10:44 to 10:53, 9 min 14 s. Lane A (the three relay scripts) took 9 min 14 s, B (the qualification harness) 8 min 31 s, and C (the five others) 7 min 29 s. All 9 passed with the same counts.
+- **Compared:** `tools/ci/lanes.py compare` found the 404 outcomes the same, test by test.
+- **Resources:** a claim of 12 threads and 5 GB. The job's scope peaked at 0.8 GB. The processor's pressure over the lanes went up by 0.3 points and memory's by 0.
+- **Found by it:** the report gave every lane the time the last one ended. A lane's time is now taken when its output closes, and `test_lanes.py` checks that a shorter lane reports a shorter time.
+- **Not same-tree evidence:** the 35 min 36 s of v4.2.2's wide run came from the earlier release's tree. The 55 min of 2026-12-21 was a run without the shards.
+
 ## Offline and live run and install for the batch — 2026-12-22, "Official release v4.2.2"
 
 This entry covers the batch of v4.2.1 (seven closed workspaces, pins; its own entry below records its first run) and v4.2.2 (an ordinary question times out and its asker settles it, in relays started from v4.2.2; decision: rules-revision-4). One wide run covered both releases, the small Haiku trials covered v4.2.2's relay texts, and one install and one push followed for both. The install went past the relay guard on the owner's word. A machine restart at about 14:43 on 2026-12-21 cut off the first wide run and the first pair trial; neither counts as evidence for anything.

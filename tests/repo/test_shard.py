@@ -235,11 +235,14 @@ class Sharded(unittest.TestCase):
                 self.assertEqual(code, serial_code)
                 (one,), (four,) = serial['suites'], sharded['suites']
                 self.assertEqual((one['shards'], four['shards']), (1, 4))
-                for report in (one, four):
-                    del report['seconds'], report['shards']
+                for report in (one, four):   # what differs by how it ran: the time, the shards, the order of outcomes
+                    del report['seconds'], report['shards'], report['start'], report['end'], report['overlapped']
+                    report['tests'] = sorted(report['tests'], key=json.dumps)
                 self.assertEqual(four, one)
-                self.assertEqual({key: value for key, value in sharded.items() if key != 'suites'},
-                                 {key: value for key, value in serial.items() if key != 'suites'})
+                how = ('suites', 'mode', 'wall_seconds')   # how it ran: its shards and its time
+                self.assertEqual({key: value for key, value in sharded.items() if key not in how},
+                                 {key: value for key, value in serial.items() if key not in how})
+                self.assertEqual((serial['mode']['shards'], sharded['mode']['shards']), (1, 4))
                 self.assertEqual(len(sharded['required_skips']), 0 if declared else 1)
                 self.assertEqual(sharded['suites'][0]['skipped'][0]['optional'], declared)
 

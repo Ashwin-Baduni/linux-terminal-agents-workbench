@@ -134,18 +134,20 @@ def scratch(test):
 
 
 class Runner(unittest.TestCase):
-    def runner(self, scripts, *options, optional=None, report=False, patches=()):
+    def runner(self, scripts, *options, optional=None, report=False, patches=(), plain=()):
         """tests/run.py on made-up suites {name: source}: (exit status, what it printed, the --report JSON or None).
         optional: {(suite name, test): why}, declared for the script that suite runs. patches: applied around the run
-        only (this test's own folders are made before)."""
+        only (this test's own folders are made before). plain: the suites whose script is counted from its printed
+        lines by design (COUNTED_FROM_OUTPUT); every other one must leave a record."""
         folder = scratch(self)
         suites = {}
         for name, text in scripts.items():
             (folder / f'{name}.py').write_text(text)
             suites[name] = [str(folder / f'{name}.py')]
         declared = {(suites[name][0], test): why for (name, test), why in (optional or {}).items()}
+        printed = tuple(suites[name][0] for name in plain)
         return self.main(folder, suites, options, report, mock.patch.object(run, 'OPTIONAL_SKIPS', declared, create=True),
-                         *patches)
+                         mock.patch.object(run, 'COUNTED_FROM_OUTPUT', printed), *patches)
 
     def main(self, folder, suites, options, report, *patches):
         """run.main() with these suites and options, its report in folder; the suites' standard error is kept out of
@@ -243,7 +245,7 @@ class Runner(unittest.TestCase):
 
     def test_a_suite_that_passed_no_check_is_skip_not_pass(self):
         code, printed, report = self.runner({'budget': SKIPS_ITS_CHECKS, 'nothing': ALL_SKIPPED, 'silent': SAYS_NOTHING,
-                                             'plain': PLAIN_PASSES}, report=True)
+                                             'plain': PLAIN_PASSES}, report=True, plain=('budget', 'silent', 'plain'))
         self.assertEqual(code, 0)   # skips leave an ordinary run green
         for name in ('budget', 'nothing', 'silent'):
             self.assertTrue(self.line(printed, name).lstrip().startswith('SKIP'), self.line(printed, name))
