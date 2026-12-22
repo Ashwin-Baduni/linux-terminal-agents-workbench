@@ -4,6 +4,7 @@
 Run: tests/run.py menu   (instant; or run this file directly)
 """
 import importlib.util
+import html
 import json
 import os
 import re
@@ -542,32 +543,66 @@ class RelayFolders(unittest.TestCase):
         class Ws:
             @staticmethod
             def run(args, **kwargs):
-                seen.append(args)
+                seen.append((args, kwargs))
                 return mock.Mock(returncode=1, stdout='')
 
-            markup = staticmethod(lambda text: re.sub(r'[\x00-\x1f\x7f]', ' ', str(text)))  # As the real one.
+            markup = staticmethod(lambda text: html.escape(re.sub(r'[\x00-\x1f\x7f]', ' ', str(text))))  # As the real one.
             themed = staticmethod(lambda: {})
             spawn = staticmethod(lambda args, **kwargs: opened.append(args))
 
         menu.relay_action(Ws, {'relay': relay}, 'read/notes')
         self.assertEqual(opened, [])  # A box, not the text editor.
-        title = next(a for a in seen[0] if a.startswith('--title='))
-        shown = next(a for a in seen[0] if a.startswith('--text='))
-        self.assertIn('Notes for you (2)', title)
-        self.assertLess(shown.index('Auditor · Agent 3'), shown.index('Coder · Agent 4'))  # Newest first.
+        args, kwargs = seen[0]
+        self.assertIn('--text-info', args)   # Without the own dialog: zenity's box that scrolls, plain text.
+        self.assertIn('--title=Relay 2 · Notes for you (2)', args)
+        self.assertNotIn('<span', kwargs['input'])
+        self.assertLess(kwargs['input'].index('Auditor · Agent 3'), kwargs['input'].index('Coder · Agent 4'))  # Newest first.
+        self.assertNotIn('file', ' '.join(args).lower())
+
+        boxes = []
+        Ws.own_dialog = staticmethod(lambda spec: boxes.append(spec) or (0, ''))
+        menu.relay_action(Ws, {'relay': relay}, 'read/notes')
+        spec = boxes[0]
+        shown = spec['read']
+        self.assertEqual((spec['ok'], spec['cancel'], 'rows' in spec), ('Close', None, False))   # Close, nothing else.
         self.assertIn(menu.ROLE_COLOURS['auditor'], shown)
         self.assertIn(menu.ROLE_COLOURS['coder'], shown)
         self.assertIn(menu.TIME_COLOUR, shown)  # Times are blue, as on the relay strip.
         self.assertNotIn(menu.SIDE_COLOUR, shown)
-        self.assertIn('09 Dec 23:10', shown)  # Another day shows its date.
-        # Its one row opens the file itself; a relay folder with notes the box cannot read opens the file at once.
-        Ws.run = staticmethod(lambda args, **kwargs: mock.Mock(returncode=0, stdout='file\n'))
+        self.assertIn('09 Dec 23:10', shown)
+        self.assertIn('10 Dec 13:46', shown)
+
+        # Every note, however many and however long, its lines and indentation as written.
+        long = 'first line\n\n    four spaces in\n  - a list\n' + 'word ' * 500
+        (directory / 'notes.md').write_text(''.join(
+            f'- 2026-12-10 10:{n % 60:02d} · Coder: note {n}\n' for n in range(200))
+            + '- 2026-12-10 14:00 · Coder: ' + long.replace('\n', '\n  ') + '\n')
+        self.assertEqual(menu.read_notes(directory / 'notes.md')[-1]['text'], long.rstrip())
         menu.relay_action(Ws, {'relay': relay}, 'read/notes')
-        self.assertEqual(opened, [['gnome-text-editor', directory / 'notes.md']])
-        many = [{'day': '2026-12-10', 'time': '10:00', 'who': 'Coder', 'text': 'x'}] * 40
-        markup, lines = menu.notes_markup(Ws, relay, many)
-        self.assertLessEqual(lines, 34)
-        self.assertIn('older notes in the notes file', markup)
+        shown = html.unescape(re.sub(r'<[^>]*>', '', boxes[-1]['read']))
+        self.assertIn('Notes for you (201)', boxes[-1]['window_title'])
+        self.assertIn('note 0', shown.split('\n\n')[-1])
+        self.assertIn('first line\n\n    four spaces in\n  - a list\n' + 'word ' * 499 + 'word', shown)
+
+        # A file that is not a list of notes is shown as it is, in the same box; no editor is opened.
+        (directory / 'notes.md').write_text('# By hand\n\nnothing & <nothing>\n')
+        menu.relay_action(Ws, {'relay': relay}, 'read/notes')
+        self.assertEqual(html.unescape(re.sub(r'<[^>]*>', '', boxes[-1]['read'])), '# By hand\n\nnothing & <nothing>')
+        self.assertEqual(boxes[-1]['window_title'], 'Relay 2 · Notes for you')
+        (directory / 'notes.md').unlink()
+        menu.notes_box(Ws, relay)
+        self.assertIn('cannot be read', boxes[-1]['read'])
+        self.assertEqual(opened, [])
+
+        # The workspace comes first in the heading, when it can be read (decision: notes-and-questions-are-read-whole).
+        Ws.tmux = staticmethod(lambda *args, **kwargs: mock.Mock(stdout='Workspace 3\n'))
+        (directory / 'config.json').write_text(json.dumps({'shape': 'four', 'number': 2, 'relay_pane': '%9'}))
+        there = menu.relay_facts(directory)
+        (directory / 'notes.md').write_text('- 2026-12-10 13:46 · Coder: done\n')
+        menu.notes_box(Ws, there)
+        self.assertEqual(boxes[-1]['window_title'], 'Workspace 3 · Relay 2 · Notes for you (1)')
+        menu.questions_box(Ws, dict(there, record=[]))
+        self.assertEqual(boxes[-1]['window_title'], 'Workspace 3 · Relay 2 · Questions (0)')
 
     def test_system_usage_and_agent_jobs_open_as_tabs_of_the_workspace(self):
         calls = []
@@ -871,9 +906,44 @@ class QuestionsByNumber(unittest.TestCase):
 
         class Ws:
             markup = staticmethod(lambda text: str(text))
-        text, _ = menu.questions_markup(Ws, relay)
-        self.assertLess(text.index('Q2 · timed out'), text.index('Q1 · settled by its asker'))   # newest first
+        text = menu.questions_markup(Ws, relay)
+
+        def plain(markup):
+            return re.sub(r'<[^>]*>', '', markup)
+        self.assertLess(plain(text).index('Q2 · Unanswered'), plain(text).index('Q1 · Settled by the coder'))   # newest first
         self.assertIn('Reason: Main, as the plan says.', text)
+
+        # What became of each, in words and colour, in its heading line.
+        kinds = [('answered', False), ('timed out', False), ('open', True), ('settled by its asker', False),
+                 ('left open at the end', False), ('something newer', False)]
+        each = [{'id': n, 'by': 'coder', 'text': f'Question {n}?', 'outcome': outcome, 'blocking': blocking, 'asked': n,
+                 **({'reason': 'As before.'} if outcome == 'settled by its asker' else {})}
+                for n, (outcome, blocking) in enumerate(kinds, 1)]
+        shown = menu.questions_markup(Ws, dict(relay, record=each)).split('\n\n<span')
+        by_number = {int(re.search(r'Q(\d) · ', plain('<span' + block)).group(1)): block for block in shown
+                     if re.search(r'Q\d · ', plain('<span' + block))}
+        for number, said, colour in ((1, 'Answered', menu.DONE_COLOUR), (2, 'Unanswered', menu.PROBLEM_COLOUR),
+                                     (3, 'Waiting for you', menu.PROBLEM_COLOUR),
+                                     (4, 'Settled by the coder', menu.TEXT_COLOUR),
+                                     (5, 'Left open when the relay ended', menu.TEXT_COLOUR),
+                                     (6, 'something newer', menu.TEXT_COLOUR)):
+            self.assertIn(f'<span foreground="{colour}"><b>{said}</b></span>', by_number[number], said)
+        whole = plain('\n\n<span'.join(shown))
+        self.assertIn('Question 2?\n\nThe coder was told to go on by itself.', whole)
+        self.assertNotIn('Question 4?\n\nThe coder was told', whole)
+        self.assertIn('Waiting for you · it could not go on without you', whole)
+
+        # Every question, however many there are, in a box with Close alone.
+        many = [{'id': n, 'by': 'coder', 'text': f'Question {n}?\n\n' + 'detail\n' * 20, 'outcome': 'timed out', 'asked': n}
+                for n in range(1, 41)]
+        boxes = []
+        Ws.own_dialog = staticmethod(lambda spec: boxes.append(spec) or (0, ''))
+        menu.questions_box(Ws, dict(relay, record=many))
+        self.assertEqual((boxes[0]['ok'], boxes[0]['cancel']), ('Close', None))
+        self.assertIn('Questions (40)', boxes[0]['window_title'])
+        for n in (1, 40):
+            self.assertIn(f'Question {n}?', boxes[0]['read'])
+        self.assertNotIn('not shown', boxes[0]['read'])
 
     def test_a_stopped_strip_reads_its_record_through_its_link_and_does_nothing_else(self):
         folder = self.folder('pairs', 'r', {'number': 3, 'joined': True, 'relay_pane': '%40'},
@@ -1120,7 +1190,7 @@ class WatchedAnswer(unittest.TestCase):
         self.assertEqual(plain(spec['title']), f"{menu.when_words(1000.0)}   Coder · Agent 1 asks you")
         self.assertIn(menu.PROBLEM_COLOUR, spec['title'])
         self.assertEqual(spec['window_title'], 'Relay 2 · The coder asks')
-        self.assertEqual(plain(spec['text']), 'Relay 2 · Workspace 3\n~/projects/site')
+        self.assertEqual(plain(spec['text']), 'Workspace 3 · Relay 2\n~/projects/site')
         self.assertIn(menu.SIDE_COLOUR, spec['text'])
         self.assertEqual(asked[0], ('display-message', '-p', '-t', '%9', '#{@workspace_label}'))
         # No label over the one field; a screen reader still has a name for it.

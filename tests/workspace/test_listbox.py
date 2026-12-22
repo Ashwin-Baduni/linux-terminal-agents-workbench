@@ -529,6 +529,51 @@ class WholeQuestion(unittest.TestCase):
                 self.assertTrue(report['focus_on_answer'])
                 self.assertLessEqual(int(geometry['HEIGHT']), SCREEN[1])     # heading and buttons on the screen
 
+    def reading(self, markup):
+        """The box of the relay's notes and questions (decision: notes-and-questions-are-read-whole)."""
+        return {'title': 'Reading', 'window_title': 'Reading', 'read': markup, 'ok': 'Close', 'cancel': None,
+                'width': 700}
+
+    def test_what_is_only_to_be_read_scrolls_to_its_end_and_never_widens_the_box(self):
+        # A table, a path or a link with no space in it, a code block, one long line: the box keeps its width.
+        wide = ('| report | rows | time |\n|---|---|---|\n| ' + 'quarterly ' * 40 + '| 100000 | 60 s |\n'
+                + '/very/long/' + 'folder-' * 90 + 'name.py\n' + 'https://example.org/' + 'a1b2' * 150 + '\n'
+                + '```\n' + '    value = ' + 'x' * 300 + '\n```\n' + 'word ' * 200)
+        words = wide + '\n\n' + 'one more line\n' * 300 + 'LAST LINE'
+        heading = {'title': 'Workspace 3 · Relay 1 · ' + 'a very long heading ' * 8 + '(10)'}   # it wraps
+        report, geometry = self.shown(dict(self.reading('<b>' + words + '</b>'), **heading))
+        self.assertEqual(report['text'], words)
+        self.assertTrue(report['scrolls'] and report['bar'] and report['last_line_in_view'], report)
+        self.assertEqual(int(geometry['WIDTH']), 700)   # the window's own width, as asked
+        self.assertLessEqual(int(geometry['HEIGHT']), SCREEN[1] * 3 // 4)
+
+    def test_a_short_reading_takes_its_natural_height_with_no_bar(self):
+        report, geometry = self.shown(self.reading('All done.'), scroll=False)
+        self.assertEqual((report['text'], report['scrolls'], report['bar'], int(geometry['WIDTH'])),
+                         ('All done.', False, False, 700))
+        self.assertLess(int(geometry['HEIGHT']), 250)
+
+    @unittest.skipUnless(shutil.which('xclip'), 'needs xclip')
+    def test_what_is_read_is_selected_and_copied_by_keys_and_close_is_no_answer(self):
+        proc = subprocess.Popen([sys.executable, str(LISTBOX)], env=self.env, stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.addCleanup(proc.kill)
+        proc.stdin.write(json.dumps(self.reading('first line\n  second &amp; last')))
+        proc.stdin.close()
+        xenv = dict(os.environ, DISPLAY=DISPLAY)
+        xenv.pop('WAYLAND_DISPLAY', None)
+        subprocess.run(['xdotool', 'search', '--sync', '--name', 'Reading'], env=xenv, capture_output=True, timeout=10)
+        time.sleep(1.5)
+        for key in ('ctrl+a', 'ctrl+c'):
+            subprocess.run(['xdotool', 'key', key], env=xenv, check=False)
+            time.sleep(0.3)
+        copied = subprocess.run(['xclip', '-o', '-selection', 'clipboard'], env=xenv, capture_output=True, text=True,
+                                timeout=10).stdout
+        self.assertEqual(copied, 'first line\n  second & last')
+        subprocess.run(['xdotool', 'key', 'Return'], env=xenv, check=False)
+        out, _ = proc.communicate(timeout=10)
+        self.assertEqual((proc.returncode, out), (0, ''))
+
     def test_a_short_question_takes_its_natural_height_and_needs_no_scrolling(self):
         spec = self.spec_from_menu('Should archived rows count as well?')
         report, _ = self.shown(spec, scroll=False)

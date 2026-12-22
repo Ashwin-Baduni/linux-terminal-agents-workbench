@@ -19,6 +19,10 @@ indentation kept and markup never read. The dialog is as tall as the question ne
 screen; only beyond that does the question scroll in a part of its own ("question_height" bounds that part instead).
 The heading and the buttons stay in view, and the focus and the printed value stay with the fields (decision:
 plain-and-true-views).
+"read": markup to be read and nothing else (the relay's notes and questions; decision: notes-and-questions-are-read-whole),
+in a part that is sized and scrolls like the question's: read-only, its lines kept and wrapped by word and by
+character, so no long word widens the dialog. It takes the keyboard, so it scrolls by keys and its words can be
+selected and copied.
 A message (zenity --info, --error, --question): neither "rows" nor "fields"; the main button exits 0, Cancel 1.
 "cancel": null leaves out the Cancel button (a message with only OK).
 "list_max": the list's own height in pixels before it scrolls (560 by default).
@@ -291,10 +295,13 @@ def question_room(dialog, scroll, spec):
 QUESTION_SIDES = 58
 
 
-def fit_question(scroll, asked, words, room, width):
+def fit_question(scroll, asked, words, room, width, marked=False):
     """Make the question's part as tall as its words wrapped to this width, up to room. A text view does not know its
-    wrapped height until it has a width, so left to itself the dialog stays a few lines tall under any question."""
+    wrapped height until it has a width, so left to itself the dialog stays a few lines tall under any question.
+    marked: the words are markup (bold ones are wider, and can wrap a line earlier)."""
     layout = asked.create_pango_layout(words)
+    if marked:
+        layout.set_markup(words)
     layout.set_width(width * Pango.SCALE)
     layout.set_wrap(Pango.WrapMode.WORD_CHAR)
     margins = asked.get_top_margin() + asked.get_bottom_margin()
@@ -305,13 +312,13 @@ def fit_question(scroll, asked, words, room, width):
     scroll.set_min_content_height(min(room, tall))
 
 
-def fit_again_when_shown(scroll, asked, words, room):
+def fit_again_when_shown(scroll, asked, words, room, marked=False):
     """The same once more with the width the words really got, at the first frame that has one."""
     def measure(*_args):
         width = asked.get_width()
         if width <= 0:
             return True   # not laid out yet: ask again at the next frame
-        fit_question(scroll, asked, words, room, width)
+        fit_question(scroll, asked, words, room, width, marked)
         return False
     asked.add_tick_callback(measure)
 
@@ -389,8 +396,10 @@ def run(spec):
         dialog.add_css_class('own')
         dialog.set_title(spec.get('window_title') or 'Workspace')  # The window list's name: plain words.
         message = 'rows' not in spec and 'fields' not in spec
+        reading = spec.get('read')
+        shown = spec.get('question') or reading   # what stands in the part that grows and then scrolls
         dialog.set_default_size(int(spec.get('width', 440 if message else 520)),
-                                -1 if spec.get('question') else int(spec.get('height', -1 if message else 300)))
+                                -1 if shown else int(spec.get('height', -1 if message else 300)))
         rows = spec.get('rows', [])
         pin = spec.get('pin_action') if 'rows' in spec else None
         pinned = set(map(str, pin.get('pinned', []))) if pin is not None else set()
@@ -404,13 +413,18 @@ def run(spec):
                 words.add_css_class('message-words')  # The sentence itself, white (above a list: grey explanation).
             box.append(words)
         asked = scroll = None
-        if spec.get('question'):
-            # The whole question an agent asked, never cut: a label cannot scroll, so a long one pushed the answer and
-            # the buttons off the screen or had to be cut (decision: plain-and-true-views).
-            asked = Gtk.TextView(editable=False, cursor_visible=False, focusable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR,
-                                 top_margin=2, bottom_margin=2)
+        if shown:
+            # The whole question an agent asked, or all there is to read, never cut: a label cannot scroll, so a long
+            # one pushed the answer and the buttons off the screen or had to be cut (decision: plain-and-true-views).
+            asked = Gtk.TextView(editable=False, cursor_visible=False, focusable=bool(reading),
+                                 wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=2, bottom_margin=2)
             asked.add_css_class('question')
-            asked.get_buffer().set_text(str(spec['question']))   # plain text: no markup is read
+            buffer = asked.get_buffer()
+            if reading:
+                buffer.insert_markup(buffer.get_start_iter(), str(reading), -1)
+                buffer.place_cursor(buffer.get_start_iter())   # keys start at the top, not where the words ended
+            else:
+                buffer.set_text(str(shown))   # plain text: no markup is read
             # No overlay bar: where the question scrolls, its bar is drawn all the time and says there is more.
             scroll = Gtk.ScrolledWindow(child=asked, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                         propagate_natural_height=True, overlay_scrolling=False)
@@ -564,19 +578,21 @@ def run(spec):
             scroll.set_max_content_height(room)
             # Before the window is shown: it is placed by the size it has then, and one that grows afterwards may
             # hang off the bottom of the screen.
-            fit_question(scroll, asked, str(spec['question']), room, int(spec.get('width', 520)) - QUESTION_SIDES)
+            fit_question(scroll, asked, str(shown), room, int(spec.get('width', 520)) - QUESTION_SIDES, bool(reading))
         dialog.connect('response', lambda _d, response: finish(response))
         if view is not None:
             view.connect('activate', lambda _v, position: (selection.set_selected(position), dialog.response('ok')))
         dialog.present()
         if scroll is not None:
-            fit_again_when_shown(scroll, asked, str(spec['question']), room)
+            fit_again_when_shown(scroll, asked, str(shown), room, bool(reading))
         if opened:
             guard_keys(dialog, fields, composing)
         if spec.get('watch') and fields:
             watching(dialog, box, fields, composing, spec['watch'])
         if fields or view is not None:
             (fields[0] if fields else view).grab_focus()
+        elif reading:
+            asked.grab_focus()
         if start_at is not None:   # The row chosen again after a pin changed: in view, and where the arrow keys start.
             view.scroll_to(start_at, None, Gtk.ListScrollFlags.FOCUS | Gtk.ListScrollFlags.SELECT, None)
         if os.environ.get('LISTBOX_REPORT') and view is not None:  # For the tests: each drawn row's text colour.

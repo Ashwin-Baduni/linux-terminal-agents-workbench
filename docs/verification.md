@@ -1,5 +1,17 @@
 # Verification record
 
+## Notes and questions read to the end — 2026-12-23, "Official release v4.3.2"
+
+No small Haiku trials: no text an agent reads changed. All on one machine, with no display.
+- **On a virtual display, the real box:** 700 wide and at most three quarters of the screen's height with a table, a long path, a link and a code line in it; scrolls to its last line with its bar; a one-line note takes its natural height with no bar; its words are selected and copied by keys, and Enter and Escape only close.
+- **Time to open,** on an 800-pixel-high virtual screen: a one-note box was on the screen in 0.50 s and one with 201 long notes in 0.59 s.
+- **The new tests** of every note and question, of the heading's order and of each question's state.
+- **The views deck,** built again with the new reader: 961,354 bytes, 48 slides.
+- **Seen live:** the person opened both boxes from this checkout on the real desktop, with made-up content, and found them in order; the workspace in the heading was asked for then and was not looked at again.
+- **Not shown:** the installed boxes on a real relay, and zenity's fallback on a real desktop.
+
+**The gate.** `tests/run.py --changed=<v4.3.1> --wide`, no display, 12 threads, through `agent-budget run`: **passed**. 91 of 91 scripts; 2,314 tests passed, none failed, 13 failed as expected, 4 were skipped (two need the network, two are optional), in 2 min 15 s.
+
 ## Received work only, the answer box and errors — 2026-12-23, "Official release v4.3.1"
 
 All on one machine, with no display.

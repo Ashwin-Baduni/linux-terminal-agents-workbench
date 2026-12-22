@@ -46,7 +46,7 @@ To add a role: give it a colour in `ROLE_COLOURS` (rule 4 below), add its entry 
 7. **Terminal colour only for a person.** Colour goes to a terminal only when `palette.wanted(stream)` is true. Pipes, files, an agent's captured output and `NO_COLOR` stay plain; `CLICOLOR_FORCE=1` forces colour. Text typed into an agent's chat is never coloured, because escape codes would reach the model.
 8. **Headings read the same everywhere:** the time (blue), then who (role colour, bold), then what happened ("asks you" and "cannot go on without you" in red), then the text in white.
 9. **Grey is for side remarks only.** Never grey for words a person must read.
-10. **Red means only "needs you".** A label that needs the person says what for: Permission required, Clarification requested, Stuck, Stalled, Unreachable, Error.
+10. **Red means only "needs you".** A label that needs the person says what for: Permission required, Clarification requested, Stuck, Stalled, Unreachable, Error. One exception, set by the owner: in the Questions box a question whose time ran out reads **Unanswered** in red, though nothing is asked of the person now (decision: [notes-and-questions-are-read-whole](../decisions/notes-and-questions-are-read-whole.md)).
 11. **What cannot be coloured stays plain.** Desktop notifications, window titles (they use coloured dots instead), zenity drop-down forms and text typed into an agent's chat. Listed in `SUMMARY.md` under "Known and left open".
 
 ## Buttons and rows
@@ -73,7 +73,9 @@ Decision: [buttons-by-kind](../decisions/README.md).
 6. **Plain labels:** no trailing "…" on buttons and no `›` on rows.
 7. **Mouse first:** add no keyboard shortcut unless asked. Lead docs with the mouse path.
 8. **The Workspace's own dialog** (`payload/workspace/listbox.py`) shows lists, forms, messages and questions, because zenity cannot colour a row. Zenity is the fallback (exit code 3). The dialog refuses to start without a named display, and a named display it cannot reach is Cancel (exit code 1), because zenity could not show there either.
-9. **Agents are only "Agent N".** A new agent is asked only as Claude or Codex: no model or effort step, since `/model` in the agent does that.
+9. **Words to be read are never cut.** A box that only shows text (notes, questions) shows all of it, keeps its width, and scrolls past three quarters of the screen with its heading and button in view; its one button is **Close** (decision: [notes-and-questions-are-read-whole](../decisions/notes-and-questions-are-read-whole.md)).
+10. **The workspace comes first.** Where a relay is named with its workspace, the order is `Workspace 3 · Relay 2`.
+11. **Agents are only "Agent N".** A new agent is asked only as Claude or Codex: no model or effort step, since `/model` in the agent does that.
 
 Decision: [menus-narrow-down](../decisions/README.md).
 

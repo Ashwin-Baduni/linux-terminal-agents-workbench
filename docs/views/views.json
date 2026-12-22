@@ -5,8 +5,8 @@
  "seconds": {
   "texts": 0.6,
   "tmux": 15.9,
-  "dialogs": 43.6,
-  "total": 61.8
+  "dialogs": 43.2,
+  "total": 61.4
  },
  "slides": [
   {
@@ -1300,7 +1300,7 @@
   "builder": {
    "docs/views/build.py": "94fd72484b26e203",
    "docs/views/deck_arch.py": "a5d90c4dd1d8848c",
-   "docs/views/deck_explorer.py": "fe9aa979d680a8cc",
+   "docs/views/deck_explorer.py": "6860591d0e07004b",
    "docs/views/deck_v4.py": "8e3d431b88e62ac9"
   },
   "palette": {
@@ -1312,7 +1312,7 @@
    "payload/workspace/tmux/agent-terminal.conf": "d9768cb27db68326",
    "payload/workspace/tmux/workspace-tabs.sh": "33c953006679641e",
    "payload/workspace/tmux/workspace.conf": "d5a51c291ed31aef",
-   "payload/workspace/menu.py": "66d5d2d2e2eb111e",
+   "payload/workspace/menu.py": "ae1166abb6fc24bb",
    "payload/workspace/workspace.py": "a8a21579a76965c7",
    "payload/workspace/lib/wb_workspace/__init__.py": "7bb9d8b06089161d",
    "payload/workspace/lib/wb_workspace/actions.py": "2d9432faeb1831ec",
@@ -1338,8 +1338,8 @@
    "payload/workspace/bin/workspace-control": "bb3c14f3878a79bd"
   },
   "dialogs": {
-   "payload/workspace/listbox.py": "0e4d8a9c44cd9139",
-   "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "99cd22d0ee430e8a",
+   "payload/workspace/listbox.py": "9d5549cb152eb969",
+   "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "0c9ea1eb556a72bf",
    "tests/support.py": "5aacd82c44cad074"
   },
   "relay": {
@@ -1354,7 +1354,7 @@
    "payload/agents/lib/wb_relay/models.py": "f6e0f9760d3c7e85",
    "payload/agents/lib/wb_relay/panes.py": "4481c05853d443c8",
    "payload/agents/lib/wb_relay/pickers.py": "2056d493ad533763",
-   "payload/agents/lib/wb_relay/release.py": "5e02217b729300d8",
+   "payload/agents/lib/wb_relay/release.py": "6db9d6e8258b22bc",
    "payload/agents/lib/wb_relay/selection.py": "72f07810c9188612",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
    "payload/agents/lib/wb_relay/shutdown.py": "7b58161c1b3952d4",
@@ -4940,7 +4940,7 @@
   "palette": "b56a4e8de3b4c4cf",
   "explorer": {
    "steps": "25a24235d249c6b4",
-   "dialogs": "b9145f6057ec3609",
+   "dialogs": "d546930e564cd319",
    "targets": "78b2ef4dd5fc786d",
    "contexts": "57ed1c50e7f2c7ed",
    "guides": "383c8f60ede142cc",
@@ -5352,6 +5352,6 @@
    ]
   }
  },
- "bytes": 961774,
- "html_sha256": "88028d9bcf7cf014c9a1097f0a1abc022d8b362b7831dd9b7e8234ce9beb6db4"
+ "bytes": 961354,
+ "html_sha256": "5312b7d74abb4cde62ea55eacb64d586e18fa946efc3729c4ab0e652396c7b16"
 }

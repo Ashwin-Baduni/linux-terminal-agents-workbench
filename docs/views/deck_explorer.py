@@ -361,7 +361,9 @@ def dialog_page(spec, kind_of):
     if kind == 'chooser':
         return {'k': kind, 't': esc(spec['chooser'])}
     shown = {'k': kind, 't': pango_html(spec.get('title') or ''), 'w': esc(spec.get('window_title') or ''),
-             'x': pango_html(spec.get('text') or ''), 'b': button_list(spec, kind_of)}
+             'x': pango_html(spec.get('text') or spec.get('read') or ''), 'b': button_list(spec, kind_of)}
+    if 'read' in spec:
+        shown['q'] = 1   # words to be read, not a message's sentence: they stand left, like the box draws them
     if 'rows' in spec:
         shown['r'] = [[pango_html(str(cell)) for cell in row[1:]] for row in spec['rows']]
     if 'rows' in spec and spec.get('pin_action'):
@@ -710,7 +712,7 @@ JS = r"""
     var d=document.createElement('div');d.className='xd';
     if(x.k==='chooser'){d.innerHTML='<div class="xw">'+x.t+'</div><div class="xx msg">GNOME’s own folder chooser opens here (not styled by the Workspace).</div>';return d;}
     var h=(x.t?'<div class="xh">'+x.t+'</div>':'<div class="xw">'+x.w+'</div>');
-    d.innerHTML=h+(x.x?'<div class="xx'+(x.r||x.f?'':' msg')+'">'+x.x+'</div>':'');
+    d.innerHTML=h+(x.x?'<div class="xx'+(x.r||x.f||x.q?'':' msg')+'">'+x.x+'</div>':'');
     if(x.r){var l=document.createElement('div');l.className='xl';x.r.forEach(function(r,i){var e=document.createElement('div');
       e.className='row'+(i===0?' sel':'')+(x.p?' p'+x.p[i]:'');e.innerHTML=r.map(function(c){return '<span>'+c+'</span>';}).join('');
       e.addEventListener('click',function(){[].forEach.call(l.children,function(o){o.classList.remove('sel');});e.classList.add('sel');if(d.xf)d.xf(i);});

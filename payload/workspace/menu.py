@@ -15,6 +15,7 @@ import importlib.util
 import json
 import contextlib
 import fcntl
+import html
 import os
 from pathlib import Path
 import re
@@ -58,9 +59,9 @@ PALETTE = _load_palette()
 if PALETTE:
     ROLE_COLOURS = {**PALETTE.ROLES, 'relay': PALETTE.TEXT}
     TIME_COLOUR, TEXT_COLOUR, SIDE_COLOUR = PALETTE.TIME, PALETTE.READ, PALETTE.SIDE
-    PROBLEM_COLOUR = PALETTE.PROBLEM
+    PROBLEM_COLOUR, DONE_COLOUR = PALETTE.PROBLEM, PALETTE.DONE
 else:
-    ROLE_COLOURS, TIME_COLOUR, TEXT_COLOUR, SIDE_COLOUR, PROBLEM_COLOUR = {}, None, None, None, None
+    ROLE_COLOURS, TIME_COLOUR, TEXT_COLOUR, SIDE_COLOUR, PROBLEM_COLOUR, DONE_COLOUR = {}, None, None, None, None, None
 
 
 def role_name(role):
@@ -591,7 +592,7 @@ def words(ws, text):
     """The words to read, in pure white, line by line: the Workspace's markup() turns every control character,
     line breaks too, into a space, which put a wrapped question back on one line as wide as the screen (seen on a
     photograph of the real box, 2026-12-10; the tests' stand-in markup had hidden it)."""
-    return '\n'.join(coloured(ws.markup(line), TEXT_COLOUR, bold=False) if line.strip() else ''
+    return '\n'.join(coloured(ws.markup(line.expandtabs(4)), TEXT_COLOUR, bold=False) if line.strip() else ''
                      for line in text.split('\n'))
 
 
@@ -1104,72 +1105,63 @@ def read_notes(path):
     '- 2026-12-10 13:46 · Auditor: text', a note's further lines indented under it."""
     notes = []
     try:
-        lines = Path(path).read_text().splitlines()
+        lines = Path(path).read_text(errors='replace').split('\n')
     except OSError:
         return notes
     for line in lines:
         match = NOTE_LINE.fullmatch(line)
         if match:
             notes.append({'day': match[1], 'time': match[2], 'who': match[3].strip(), 'text': match[4]})
-        elif line.strip() and notes:
-            notes[-1]['text'] += '\n' + line.strip()
+        elif notes:   # the writer's own lines, blank ones and indentation kept: the two spaces in front taken off
+            notes[-1]['text'] += '\n' + line.removeprefix('  ')
         elif line.strip():
-            notes.append({'day': '', 'time': '', 'who': '', 'text': line.strip()})
+            notes.append({'day': '', 'time': '', 'who': '', 'text': line})
+    for note in notes:
+        note['text'] = note['text'].rstrip()
     return notes
 
 
-def notes_markup(ws, relay, notes, budget=30):
-    """The notes as a dialog's text, newest first: the time in grey, who wrote it in its role's colour, then the note
-    (in the text file one had to read carefully for who said what and when). Only as many as
-    fit the box (budget, in lines); the rest are in the file. Returns (markup, lines)."""
+def notes_markup(ws, relay, notes):
+    """Every note as a dialog's text, newest first: the date and time, who wrote it in its role's colour, then the note
+    as it was written (in the text file one had to read carefully for who said what and when)."""
     roles = (relay.get('config') or {}).get('roles') or {}
-    today = time.strftime('%Y-%m-%d')
-    blocks, used = [], 0
+    blocks = []
     for note in reversed(notes):
-        body = wrapped(note['text'])
-        lines = body.count('\n') + 3
-        if blocks and used + lines > budget:
-            break
         role = note['who'].lower()
         name = (roles.get(role) or {}).get('name') or ''
         who = note['who'] + (' · ' + name if name else '')
         when = note['time']
-        if note['day'] and note['day'] != today:
+        if note['day']:
             with contextlib.suppress(ValueError):
                 when = time.strftime('%d %b', time.strptime(note['day'], '%Y-%m-%d')) + ' ' + note['time']
         head = headed(ws, when, role, who)
-        blocks.append((head + '\n' if head else '') + words(ws, body))
-        used += lines
-    older = len(notes) - len(blocks)
-    if older:
-        blocks.append(coloured(f'{older} older note{"s" if older != 1 else ""} in the notes file.', SIDE_COLOUR, bold=False))
-        used += 2
-    return '\n\n'.join(blocks), used
+        blocks.append((head + '\n' if head else '') + words(ws, note['text']))
+    return '\n\n'.join(blocks)
+
+
+def reader(ws, title, markup):
+    """A box only to be read, with Close: as tall as its words up to three quarters of the screen, then it scrolls, its
+    heading and button in view (decision: notes-and-questions-are-read-whole). zenity's text box, which scrolls too,
+    where the own dialog cannot run."""
+    own = getattr(ws, 'own_dialog', None)
+    if own and PALETTE and own({'title': PALETTE.pango(title), 'window_title': title, 'read': markup, 'ok': 'Close',
+                                'cancel': None, 'width': 700}) is not None:
+        return
+    ws.run(['zenity', '--text-info', '--title=' + title, '--width=700', '--height=600', '--ok-label=Close'],
+           check=False, env=ws.themed(), input=html.unescape(re.sub(r'<[^>]*>', '', markup)))
 
 
 def notes_box(ws, relay):
     path = Path(relay['dir']) / 'notes.md'
     notes = read_notes(path)
-    if not notes:
-        ws.spawn(['gnome-text-editor', path])  # Nothing this box can read: the file itself.
+    if any(note['day'] for note in notes):
+        reader(ws, place_label(ws, relay) + f' · Notes for you ({len(notes)})', notes_markup(ws, relay, notes))
         return
-    text, lines = notes_markup(ws, relay, notes)
-    own = getattr(ws, 'own_dialog', None)
-    if own and PALETTE:
-        title = relay_label(relay) + f' · Notes for you ({len(notes)})'
-        found = own({'title': PALETTE.pango(title), 'window_title': title, 'text': text,
-                     'rows': [['file', 'Open the notes file']], 'ok': 'Open', 'cancel': 'Close', 'width': 700,
-                     'height': min(900, 190 + 21 * lines)})
-        if found is not None:
-            if found == (0, 'file'):
-                ws.spawn(['gnome-text-editor', path])
-            return
-    result = ws.run(['zenity', '--list', '--title=' + relay_label(relay) + f' · Notes for you ({len(notes)})',
-                     '--width=700', f'--height={min(900, 190 + 21 * lines)}', '--text=' + text, '--column=ID',
-                     '--column=Action', '--hide-column=1', '--print-column=1', '--hide-header', '--ok-label=Open',
-                     '--cancel-label=Close', 'file', 'Open the notes file'], check=False, env=ws.themed())
-    if result.returncode == 0 and result.stdout.strip() == 'file':
-        ws.spawn(['gnome-text-editor', path])
+    try:   # nothing in it reads as a note: the words as they are
+        text = path.read_text(errors='replace').rstrip()
+    except OSError:
+        text = 'The notes file cannot be read.'
+    reader(ws, place_label(ws, relay) + ' · Notes for you', words(ws, text))
 
 
 def record_capable(relay):
@@ -1187,50 +1179,44 @@ def when_words(stamp):
     return time.strftime('%H:%M' if day == time.strftime('%Y-%m-%d') else '%d %b %H:%M', time.localtime(stamp))
 
 
-def questions_markup(ws, relay, budget=30):
-    """The record as a dialog's text, newest first: when it was asked, who asked (its role's colour), its number and
-    how it ended (red while it still waits for the human), the whole question, and its asker's reason when it settled
-    it. Only as many as fit (budget, in lines); the rest are counted. Returns (markup, lines)."""
+def became(outcome, role):
+    """What became of a question, for its heading line: (words, colour). Red where it waits for the human and, by the
+    human's own wish, where its time ran out unanswered (decision: notes-and-questions-are-read-whole). An outcome
+    this Workspace does not know is shown as recorded."""
+    return {'open': ('Waiting for you', PROBLEM_COLOUR), 'answered': ('Answered', DONE_COLOUR),
+            'timed out': ('Unanswered', PROBLEM_COLOUR), 'settled by its asker': (f'Settled by the {role}', TEXT_COLOUR),
+            'left open at the end': ('Left open when the relay ended', TEXT_COLOUR)}.get(outcome, (outcome, TEXT_COLOUR))
+
+
+def questions_markup(ws, relay):
+    """The whole record as a dialog's text, newest first: when it was asked, who asked (its role's colour), its number
+    and what became of it in words and colour, the question as written, and what followed: its asker's reason when it
+    settled it, or that it went on by itself when the time ran out."""
     roles = (relay.get('config') or {}).get('roles') or {}
-    blocks, used = [], 0
+    blocks = []
     for question in reversed(relay.get('record') or []):
         role, text = str(question.get('by') or ''), str(question.get('text') or '')
-        reason = question.get('reason')
-        body = wrapped(text) + ('\n\nReason: ' + wrapped(str(reason)) if reason else '')
-        lines = body.count('\n') + 3
-        if blocks and used + lines > budget:
-            break
-        name = (roles.get(role) or {}).get('name') or ''
         outcome = str(question.get('outcome') or '')
+        asker = role or 'asker'
+        after = []
+        if outcome == 'timed out':
+            after.append(f'The {asker} was told to go on by itself.')
+        if question.get('reason'):
+            after.append('Reason: ' + str(question['reason']))
+        name = (roles.get(role) or {}).get('name') or ''
         head = headed(ws, when_words(question.get('asked')), role, role_name(role) + (' · ' + name if name else ''))
-        state = f"Q{question.get('id')}" + (' · it could not go on without you' if question.get('blocking') else '') \
-            + f' · {outcome}'
-        waiting = outcome == 'open'
-        blocks.append(head + '   ' + coloured(ws.markup(state), PROBLEM_COLOUR if waiting else SIDE_COLOUR, bold=waiting)
-                      + '\n' + words(ws, body))
-        used += lines
-    older = len(relay.get('record') or []) - len(blocks)
-    if older:
-        blocks.append(coloured(f'{older} older question{"s" if older != 1 else ""} not shown.', SIDE_COLOUR, bold=False))
-        used += 2
-    return '\n\n'.join(blocks), used
+        said, colour = became(outcome, asker)
+        state = coloured(ws.markup(f"Q{question.get('id')} · "), TEXT_COLOUR) + coloured(ws.markup(said), colour)
+        if question.get('blocking'):
+            state += coloured(ws.markup(' · it could not go on without you'),
+                              PROBLEM_COLOUR if outcome == 'open' else TEXT_COLOUR)
+        blocks.append(head + '   ' + state + '\n' + words(ws, '\n\n'.join([text, *after])))
+    return '\n\n'.join(blocks)
 
 
 def questions_box(ws, relay):
     """Every question the relay was asked and how it ended, from its record; read only (decision: rules-revision-4)."""
-    count = len(relay.get('record') or [])
-    title = relay_label(relay) + f' · Questions ({count})'
-    text, lines = questions_markup(ws, relay)
-    own = getattr(ws, 'own_dialog', None)
-    if own and PALETTE:
-        found = own({'title': PALETTE.pango(title), 'window_title': title, 'text': text, 'ok': 'Close', 'cancel': None,
-                     'width': 700, 'height': min(900, 150 + 21 * lines)})
-        if found is not None:
-            return
-    plain = '\n\n'.join(f"Q{q.get('id')} · {q.get('by')} · {q.get('outcome')}\n{q.get('text')}"
-                         + (f"\nReason: {q.get('reason')}" if q.get('reason') else '')
-                         for q in reversed(relay.get('record') or []))
-    ws.dialog('info', title, plain, '--width=700')
+    reader(ws, place_label(ws, relay) + f" · Questions ({len(relay.get('record') or [])})", questions_markup(ws, relay))
 
 
 # --- the answer box (decision: the-question-banner) -----------------------------------------------------------------
@@ -1435,9 +1421,9 @@ def answer_question(ws, relay, parts, expected=None):
                 held.close()
 
 
-def where_lines(ws, relay):
-    """Which relay a question comes from: 'Relay 2 · Workspace 3' (the relay alone when its workspace cannot be read),
-    then the folder it works in, the home written as ~."""
+def place_label(ws, relay):
+    """Which relay of which workspace, the workspace first: 'Workspace 3 · Relay 2'; the relay alone when its workspace
+    cannot be read."""
     config = relay.get('config') or {}
     pane = config.get('relay_pane') or next(iter((config.get('panes') or {}).values()), None)
     label = ''
@@ -1445,8 +1431,13 @@ def where_lines(ws, relay):
     if tmux and pane:
         with contextlib.suppress(ValueError, OSError, subprocess.SubprocessError):
             label = str(tmux('display-message', '-p', '-t', pane, '#{@workspace_label}', check=False).stdout).strip()
-    lines = [relay_label(relay) + (' · ' + label if label else '')]
-    folder = str(config.get('folder') or '')
+    return (label + ' · ' if label else '') + relay_label(relay)
+
+
+def where_lines(ws, relay):
+    """Which relay a question comes from (place_label), then the folder it works in, the home written as ~."""
+    lines = [place_label(ws, relay)]
+    folder = str((relay.get('config') or {}).get('folder') or '')
     if folder:
         home = str(HOME)
         lines.append('~' + folder[len(home):] if folder == home or folder.startswith(home + '/') else folder)
