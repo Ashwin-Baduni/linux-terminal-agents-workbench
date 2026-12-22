@@ -76,9 +76,11 @@ Sign-ins and a pair of authenticated agents still need your accounts. Hardware-s
 
 These are known and not fixed yet:
 
+- A question written on the same line as its word, without a colon (`PAIR-ASK Should …?`), is read as ordinary text: it travels with the reply, you are not asked and nobody is told.
 - When a job is ended at its memory wall, the desktop shows its own "Device memory is nearly full" message. The tool cannot prevent that without weakening the wall, so the message stays.
 - Rolling back to a release before v4.2.1 brings back its rule of five closed workspaces with no pins: its next save forgets the closed workspaces past five, pinned or not. Copy `~/.local/state/workspace/workspaces/` aside first ([workspaces-kept-and-pinned](docs/decisions/workspaces-kept-and-pinned.md)).
-- A relay's question does not open a window or a banner by itself, the answer box does not watch its question while it is open, and an agent taking a question sends no receipt; these wait for v4.2.3 ([rules-revision-4](docs/decisions/rules-revision-4.md)).
+- A relay's question does not open a window or a banner by itself, the answer box does not watch its question while it is open, and an agent taking a question sends no receipt; these wait for v4.2.6 ([rules-revision-4](docs/decisions/rules-revision-4.md)).
+- Since v4.2.5 the guard on typing recognises Codex's real input box; before it, no message was typed into a Codex member by itself. Only the empty box was shown on the real client. A paste into a real Codex and its Enter are not yet shown; a paste the guard does not recognise is held, and a box with an attached image, the voice strip or an unknown hint is not typed into ([the-relay-does-not-type-over-a-draft](docs/decisions/the-relay-does-not-type-over-a-draft.md)).
 - The idle-job check keeps the PC on only for a job that uses processor time: GPU-only jobs, jobs moved to another cgroup or container, and long disk or network waits are outside it, and a relay started before v4.2.2 keeps measuring the live process tree ([jobs-in-a-measured-pool](docs/decisions/jobs-in-a-measured-pool.md)).
 - The cache credit of v4.2.0 is an estimate, provisional until the owner confirms it. What stays booked is freed only when the kernel lets go of it; the tool frees nothing ([a-wall-per-job](docs/decisions/a-wall-per-job.md)).
 

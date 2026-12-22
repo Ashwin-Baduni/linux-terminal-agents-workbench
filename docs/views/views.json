@@ -4,9 +4,9 @@
  "html": "docs/views/index.html",
  "seconds": {
   "texts": 0.6,
-  "tmux": 15.8,
-  "dialogs": 43.6,
-  "total": 61.6
+  "tmux": 15.9,
+  "dialogs": 44.7,
+  "total": 62.9
  },
  "slides": [
   {
@@ -1348,12 +1348,12 @@
    "payload/agents/lib/wb_relay/__main__.py": "5adaf8586353afae",
    "payload/agents/lib/wb_relay/cli.py": "d290227aea393c14",
    "payload/agents/lib/wb_relay/dispatch.py": "328edc3f4a62efab",
-   "payload/agents/lib/wb_relay/guard.py": "1fea6029f205d1f9",
+   "payload/agents/lib/wb_relay/guard.py": "5e1b141b1dbefc33",
    "payload/agents/lib/wb_relay/lifecycle.py": "e32655afee506030",
    "payload/agents/lib/wb_relay/models.py": "f6e0f9760d3c7e85",
    "payload/agents/lib/wb_relay/panes.py": "4481c05853d443c8",
    "payload/agents/lib/wb_relay/pickers.py": "a00ec0c23e89f054",
-   "payload/agents/lib/wb_relay/release.py": "28f0b557845d2ba8",
+   "payload/agents/lib/wb_relay/release.py": "e2e2f9adcf9d54ca",
    "payload/agents/lib/wb_relay/selection.py": "0eed87ac03f9fc1d",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
    "payload/agents/lib/wb_relay/shutdown.py": "7b58161c1b3952d4",
@@ -5348,6 +5348,6 @@
    ]
   }
  },
- "bytes": 962150,
- "html_sha256": "6a56557ad52544a3c28dc74d9c086b163c77350e904e4f855add95b1ef6cfb3f"
+ "bytes": 962018,
+ "html_sha256": "86bda4d2454a774e7b0089a958b783e7ed1a4f712d5f0c6cd201a4e19f25430e"
 }

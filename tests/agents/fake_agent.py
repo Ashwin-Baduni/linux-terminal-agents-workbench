@@ -239,12 +239,14 @@ def command(name):
 
 class Screen:
     """The fake's input box, drawn like the client's at the foot of the screen (Claude: "❯" and a no-break space
-    between two borders; Codex: "›"), so the relay's guard on typing reads it as it reads the real one: a paste of
+    between two borders; Codex: "›" on a band of its own background, no borders, as in the frames saved from the real
+    client), so the relay's guard on typing reads it as it reads the real one: a paste of
     three or more line breaks is a numbered label in Claude, one of more than 1,000 characters a label in Codex, others
     shown as typed; Enter empties it. The transcript scrolls above it."""
 
     def __init__(self, real):
         self.real, self.shown, self.chips, self.top = real, '', 0, None
+        self.said, self.sized = '', None
 
     def size(self):
         try:
@@ -256,6 +258,7 @@ class Screen:
     def write(self, text):
         width, height = self.size()
         foot = height - 2 - len(self.rows(width, height))   # the box's top border; the transcript scrolls above it
+        self.said = (self.said + text)[-20000:]
         self.real.write(f'\x1b[1;{foot - 1}r\x1b[{foot - 1};1H' + text)
         self.draw()
 
@@ -284,6 +287,8 @@ class Screen:
         self.draw()
 
     def rows(self, width, height):
+        if not CLAUDE:
+            return self.folded(width - 3)[-max(1, height - 6):]
         room, rows = max(10, width - 2), []
         for line in self.shown.split('\n'):
             while len(line) > room:
@@ -292,17 +297,54 @@ class Screen:
             rows.append(line)
         return rows[-max(1, height - 6):]   # a box taller than the pane loses its first rows, as Codex's does
 
+    def folded(self, room):
+        """The box's text as Codex lays it out: words on a row while they fit, and a blank row after a full one."""
+        rows = []
+        for line in self.shown.split('\n'):
+            row = None
+            for word in line.split(' '):
+                if row is None:
+                    row = word
+                elif len(row) + 1 + len(word) <= room:
+                    row += ' ' + word
+                else:
+                    rows.append(row)
+                    row = word
+                while len(row) > room:
+                    rows.append(row[:room])
+                    row = row[room:]
+            rows.append(row)
+            if len(row) == room:
+                rows.append('')
+        return rows
+
     def draw(self):
         width, height = self.size()
         rows = self.rows(width, height)
         mark = '❯\xa0' if CLAUDE else '› '
         first = height - 1 - len(rows)
         top, self.top = min(first - 1, self.top or first - 1), first - 1   # a box that shrank leaves no stale rows
-        out = f'\x1b[1;{first - 2}r' + ''.join(f'\x1b[{row};1H\x1b[2K' for row in range(max(1, top), height + 1))
-        out += f'\x1b[{first - 1};1H' + '─' * width
-        for i, row in enumerate(rows):
-            out += f'\x1b[{first + i};1H' + (mark if i == 0 else '  ') + row
-        out += f'\x1b[{height - 1};1H' + '─' * width + f'\x1b[{height};1H  ? for shortcuts'
+        resized, self.sized = self.sized not in (None, (width, height)), (width, height)
+        out = f'\x1b[1;{first - 2}r' + ''.join(f'\x1b[{row};1H\x1b[2K' for row in range(1 if resized else max(1, top),
+                                                                                    height + 1))
+        if resized:   # tmux moved the old rows: the screen is drawn whole again, as the clients do, or a box stays behind
+            lines = self.said.split('\n')[-max(1, first - 2):]
+            out += f'\x1b[{max(1, first - 1 - len(lines))};1H' + '\n'.join(lines)
+        if CLAUDE:
+            out += f'\x1b[{first - 1};1H' + '─' * width
+            for i, row in enumerate(rows):
+                out += f'\x1b[{first + i};1H' + (mark if i == 0 else '  ') + row
+            out += f'\x1b[{height - 1};1H' + '─' * width + f'\x1b[{height};1H  ? for shortcuts'
+        else:
+            band, blank = '\x1b[48;2;30;30;30m', ' ' * width
+            out += f'\x1b[{first - 1};1H{band}{blank}\x1b[0m'
+            for i, row in enumerate(rows):
+                pad = ' ' * max(0, width - 2 - len(row))
+                if i == 0 and not self.shown:
+                    row, pad = '\x1b[2mAsk Codex to do anything\x1b[22m', ' ' * max(0, width - 26)
+                start = '\x1b[1m›\x1b[22m ' if i == 0 else '  '
+                out += f'\x1b[{first + i};1H{band}{start}{row}{pad}\x1b[0m'
+            out += f'\x1b[{height - 1};1H{band}{blank}\x1b[0m\x1b[{height};1H  a made-up model · ~/a-made-up-folder'
         out += f'\x1b[{height - 2};{3 + len(rows[-1])}H'
         self.real.write(out)
         self.real.flush()

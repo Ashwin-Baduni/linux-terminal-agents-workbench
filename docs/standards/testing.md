@@ -14,6 +14,7 @@ Tests exercise this checkout, installed into a scratch home, and nothing else. T
 8. **No secrets or real data.** Fixtures are made up: neutral names, made-up conversation ids, no quotes from private work.
 9. **A fix comes with a test that fails without it.** Run the test against the code before the fix and say so in the change.
 10. **Times in tests.** Use a fake clock or a time scale (`AGENT_PAIR_TIME_SCALE`) rather than sleeping, and state any real wait.
+11. **Another program's screen comes from the real one.** A stand-in that draws a client's screen copies a frame saved from the real client (letters and digits masked, the styling kept), and a test reads the saved frames. A stand-in drawn from a description once let the typing guard miss Codex's real input box, with every test green.
 
 What enforces these today, in `tests/support.py` and `tests/run.py`:
 - **Environment:** suites inherit only an allowlist of the caller's environment (no `AGENT_PAIR_*`, `WORKSPACE_*`, `PYTHONPATH`, `XDG_*_HOME` or session pointers), with a private `TMPDIR`.

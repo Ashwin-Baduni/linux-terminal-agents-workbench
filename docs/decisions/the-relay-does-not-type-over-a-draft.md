@@ -4,7 +4,7 @@
 - Date: 2026-12-20
 - Follows: [mail-that-waits-is-shown](mail-that-waits-is-shown.md), [relays-keep-their-release](relays-keep-their-release.md)
 - Applies to: `payload/agents/lib/wb_relay/guard.py`, `payload/agents/lib/wb_relay/legacy/typed_box.py`, every route that types (`legacy/runtime.py` `send`, `deliver`, `farewell`; `runtime/delivery.py` `deliver_to`, `paste`, `by_hand`), `runtime/inbox.py` (`classify`, `second_submit`), `protocol/moves.py` (`combined`), `payload/workspace/menu.py` (`typing_lines`, `typing_rows`)
-- Enforced by: `tests/relay/runtime/test_guard.py`, `tests/relay/runtime/test_typing.py`, `tests/agents/test_offline.py`, `tests/workspace/test_menu.py`, review
+- Enforced by: `tests/relay/runtime/test_guard.py`, `tests/relay/runtime/test_frames.py`, `tests/relay/runtime/test_typing.py`, `tests/agents/test_offline.py`, `tests/workspace/test_menu.py`, review
 
 ## Decision
 
@@ -88,3 +88,19 @@ In the small Haiku trial of the four, Claude showed a dim suggested prompt in th
 ## Update (2026-12-21, with v4.1.9): a label in a narrow pane, and a full last row
 
 The wide run found two more ways the guard held a correct paste. In a pane about 27 columns wide, as when four agents sit side by side in one window, Claude's label wraps over two rows, and the guard took a label only on one row. A label now counts when its rows are exactly the label, split where the client wraps, by the same rule a text shown as typed follows (`fits()`), with the cursor after it. Claude's number is still the one free part and is still checked against the mark. How the real Claude wraps a label was not measured, so both a break at a space and a cut at a full row are taken; anything else is held, as before. Second, when the last row of a paste fills the pane to its edge, tmux reports the cursor on the last column, not one past it (a pending wrap), and that now counts as after the last character, for a text and a label alike. The same run showed that one offline test still expected the second Enter that this decision removed; the test now expects none.
+
+## Update (2026-12-22, with v4.2.5): Codex's box has no borders
+
+The guard looked for Codex's box between two border rows, as Claude draws its own. Real Codex draws no border: its box is a band of one background across the pane (a blank row, the row with "›", any continuation rows, a blank row), with the folder and the title under it. So from v4.1.8 the guard never recognised it, and no message was typed into a Codex member. The tests passed because their stand-in screen had been drawn from a description, with borders (R212).
+
+An independent review of the fix against the source of Codex 0.177.4 then showed that the band alone was not enough: an attached image or the voice strip sits in the same band above an ordinary empty prompt, so relay mail would have been sent with it. These are the rules.
+
+- **Recognised:** the full-width band that holds the cursor, with exactly one blank row of the band above the row that starts "› " and nothing of the band above that. An attached image, the voice strip or a box cut at the screen's top is not the plain box, so nothing is pasted, and if it appears after the paste, Enter is not pressed.
+- **Empty:** only the main chat's own hint, "Ask Codex to do anything", dim, with "›" not dim and the cursor shown at the start of the row. A blank row, spaces, the side chat's hint, an unknown hint and a disabled box are refused. Another hint gives its own reason ("Codex's empty-box text is not the one this release knows"), so a later change of Codex's wording does not read as a busy pane. A dim ↑ or ↓ at a row's end, Codex's scroll mark, counts as hidden rows.
+- **After the paste:** Codex's own layout is expected, row for row and cursor included: the text is three cells narrower than the pane, a word goes on the row while it fits, a line that fills its last row gets a blank row for the cursor, and a label has nothing after it. What cannot be predicted (a word wider than the box, spaces hanging past it) is held, and so is any other layout. A text with C1 control characters is never pasted, on any client.
+- **Voice and dictation:** the voice strip is refused as above. The footer under the box is not read: it holds the folder and a title a person or a model wrote. Speech typed in from outside Codex cannot be seen before it lands.
+- **Not supported, and never typed into:** the "»" prompt, a terminal that draws real borders around the box, very short layouts and shell mode.
+- **Not caught:** as for Claude's label, a different paste of the same length gives the same Codex label.
+- **Shown live:** only the empty box, on two real panes, one wide and one narrow. A short text, a wrapped text and a label were not captured: their layout comes from Codex's source and is not yet seen.
+
+Claude's box was checked on six real panes, four of whose frames are kept, and is unchanged. No OpenCode pane was there to check.

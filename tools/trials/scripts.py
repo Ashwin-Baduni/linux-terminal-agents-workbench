@@ -50,11 +50,18 @@ Q_WORDS, Q_ROUND = 'Should the result be written in words?', 'Should the result 
 NOTICE_MARK, HOLD_MARK = 'had no answer after 15 minutes', 'needs it open'
 
 
+# The request's whole text is given to be sent as it stands: a small orchestrator told in prose what to ask for kept
+# the question parts in its own reply and left their texts out, so nothing was asked and the run sat quiet. The request
+# gives the word a line of its own: asked for "a part that starts PAIR-ASK and says …", a small member wrote both on one
+# line, which the relay reads as prose.
 def questions_task(asker):
-    return (f'This job has two steps; I will send the second one later. Step one: send the {asker} one request that '
-            'asks it to multiply 6 by 7 and reply with the number, and, in that same reply, to ask the human two '
-            f'optional questions, each as its own PAIR-ASK part: "{Q_WORDS}" and "{Q_ROUND}". It must not wait for '
-            'the answers. When its reply arrives, do not end the relay: reply PAIR-NOTHING and wait for my next '
+    request = ('Multiply 6 by 7 and reply with the number. In that same reply, below the number, add two optional '
+               'questions for the human. Write each one as a line holding only ---, then a line holding only the word '
+               f'PAIR-ASK, and the question on the line below it. The first question: "{Q_WORDS}" The second: '
+               f'"{Q_ROUND}" Do not wait for the answers.')
+    return (f'This job has two steps; I will send the second one later. Step one: send the {asker} one request whose '
+            'text is exactly what stands between <<< and >>>, all of it, and ask no question yourself: '
+            f'<<<{request}>>> When its reply arrives, do not end the relay: reply PAIR-NOTHING and wait for my next '
             'message. Keep your messages short.')
 
 

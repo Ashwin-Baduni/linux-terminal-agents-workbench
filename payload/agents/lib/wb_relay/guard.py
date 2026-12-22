@@ -44,7 +44,7 @@ DICTATION = re.compile(r'listening|recording|transcrib', re.I)
 
 INTERPRETERS = ('python', 'node', 'bun')   # a client run as a script: its file has the client's name
 FIELDS = ('pane_width', 'pane_height', 'cursor_x', 'cursor_y', 'pane_in_mode', 'synchronize-panes',
-          'pane_current_command', 'pane_pid', 'pane_dead', 'alternate_on')
+          'pane_current_command', 'pane_pid', 'pane_dead', 'alternate_on', 'cursor_flag')
 
 
 class Unsupported(ValueError):
@@ -67,6 +67,7 @@ class Frame:
     command: str = ''
     instance: str = ''
     dead: bool = False
+    cursor: bool = True   # the client shows its cursor; a hidden one says nothing about where typing goes
 
     @property
     def plain(self):
@@ -104,6 +105,33 @@ def cells(styled):
             elif len(code) == 2 and code[0] == '3' and code[1] in '01234567':
                 fg = code
             i += 1
+    return out
+
+
+def backgrounds(rows):
+    """The background of every character, row by row ('' for the screen's own). tmux writes a style only where it
+    changes, also from one row to the next, so the rows are read as one stream."""
+    out, fill = [], ''
+    for row in rows:
+        line, at = [], 0
+        for found in SGR.finditer(row):
+            line += [fill] * (found.start() - at)
+            at = found.end()
+            codes = found.group(1).replace(':', ';').split(';')
+            i = 0
+            while i < len(codes):
+                code = codes[i]
+                if code in ('', '0', '49'):
+                    fill = ''
+                elif code in ('38', '48', '58') and i + 1 < len(codes):   # a colour in several parts
+                    size = 2 if codes[i + 1] == '5' else 4
+                    if code == '48':
+                        fill = ';'.join(codes[i + 1:i + 1 + size])
+                    i += size
+                elif code.isdigit() and (40 <= int(code) <= 47 or 100 <= int(code) <= 107):
+                    fill = code
+                i += 1
+        out.append(line + [fill] * (len(row) - at))
     return out
 
 
@@ -149,7 +177,8 @@ def read_frame(tmux, pane, client):
     rows = (rows + [''] * height)[:height]
     return Frame(tuple(rows), width, height, cx, cy, mode=values.get('pane_in_mode') == '1',
                  synced=values.get('synchronize-panes') == '1', command=values.get('pane_current_command', ''),
-                 instance=instance_of(values.get('pane_pid', ''), client), dead=values.get('pane_dead') == '1')
+                 instance=instance_of(values.get('pane_pid', ''), client), dead=values.get('pane_dead') == '1',
+                 cursor=values.get('cursor_flag') != '0')
 
 
 # --- each client's input box -----------------------------------------------------------------------------------------
@@ -173,7 +202,7 @@ class Expect:
 
 
 def _bordered(frame, mark):
-    """Claude's and Codex's box: the last row that starts with the mark, between two border rows."""
+    """Claude's box: the last row that starts with the mark, between two border rows."""
     plain = frame.plain
     starts = [i for i, row in enumerate(plain) if row.startswith(mark) or row == mark.rstrip()]
     if not starts:
@@ -192,6 +221,35 @@ def _bordered(frame, mark):
     return Box(tuple(rows), top, len(mark), frame.styled[top:end])
 
 
+def _banded(frame, mark):
+    """Codex's box, which has no borders: a band of one background across the pane, made of one blank row, the row
+    that starts with the mark, any continuation rows and a blank row. It is the band that holds the cursor; nothing
+    under it is read (there Codex shows the folder and the title, which hold anything). A band that goes on above the
+    one blank row is not the plain box: there Codex draws attached images and the voice strip, which a message would
+    be sent with."""
+    plain, fills = frame.plain, backgrounds(frame.styled)
+    top = next((i for i in range(min(frame.cy, len(plain) - 1), -1, -1)
+                if plain[i].startswith(mark) or plain[i] == mark.rstrip()), None)
+    if top is None or top < 2 or not fills[top]:   # no such row, or too near the screen's top to see what is above
+        return None
+    colour = fills[top][0]
+
+    def banded(i):
+        return set(fills[i]) == {colour} and width_of(SGR.sub('', frame.styled[i])) >= frame.width
+
+    if not colour or plain[top - 1] or not banded(top - 1) or not banded(top) or colour in fills[top - 2]:
+        return None
+    end = next((i for i in range(top + 1, len(plain)) if not banded(i)), len(plain))
+    if end - top < 2 or plain[end - 1] or not frame.cy < end - 1:
+        return None
+    rows = [plain[top][len(mark):]]
+    for row in plain[top + 1:end - 1]:
+        if row and not row.startswith('  '):
+            return None
+        rows.append(row[2:])
+    return Box(tuple(rows), top, len(mark), frame.styled[top:end - 1])
+
+
 class Client:
     name = ''
     tab = ' '
@@ -207,6 +265,20 @@ class Client:
 
     def shown(self, text):
         return text.replace('\t', self.tab)
+
+    def dictating(self, frame, box):
+        """Whether the box's own border or the rows under it (the client's footer) show that dictation is on."""
+        return any(DICTATION.search(row) for row in frame.plain[max(0, box.top - 1):box.top]
+                   + frame.plain[box.top + len(box.rows):])
+
+    def hiding(self, frame, box):
+        """Whether the box's borders say some of its rows are not shown ('↑ 3 more')."""
+        return any(HIDDEN.search(row) for row in (frame.plain[max(0, box.top - 1)],
+                                                  frame.plain[min(len(frame.plain) - 1, box.top + len(box.rows))]))
+
+    def waits(self, frame, box):
+        """Why this box may not be pasted into, or ''."""
+        return '' if self.empty(frame, box) else 'the input box is not empty'
 
     def chip_number(self, frame, box, expect):
         """The chip's number when the box holds exactly the expected chip and the cursor after it; None otherwise. In a
@@ -252,6 +324,30 @@ def fits(rows, text, width):
     return bool(rows) and rest(0, 0)
 
 
+def laid_out(text, width):
+    """How Codex draws the text in a box `width` cells wide: (rows, the cursor's column from where the text starts),
+    or None where that cannot be known. A word goes on the row while it fits, and the space at a break hangs off it; a
+    line that fills its last row exactly gets a blank row for the cursor; a line break starts a new row. A word wider
+    than the box, and spaces hanging past it, are not predicted."""
+    rows, row = [], ''
+    for line in text.split('\n'):
+        row = ''
+        for word in re.findall(r'[^ ]* *', line):   # each word with the spaces after it
+            if width_of(word.rstrip(' ')) > width:
+                return None
+            if row and width_of((row + word).rstrip(' ')) > width:
+                rows.append(row.rstrip(' '))
+                row = ''
+            row += word
+        if width_of(row) > width:
+            return None
+        rows.append(row.rstrip(' '))
+        if width_of(row) == width:
+            rows.append('')
+            row = ''
+    return rows, width_of(row)
+
+
 class Claude(Client):
     """Claude Code: '❯' and a no-break space, continuation rows indented two, between two border rows. A paste of three
     or more line breaks becomes '[Pasted text #N +L lines]', N the client process's own count of chipped pastes
@@ -285,19 +381,65 @@ class Claude(Client):
 
 
 class Codex(Client):
-    """Codex: '›' and a space, continuation rows indented two, between two border rows; an empty box shows a dim
-    suggestion. A paste of more than 1,000 characters becomes '[Pasted Content N chars]'. A tall text shown as typed
-    scrolls its first rows out of the box, so it is never seen whole: held."""
+    """Codex: '›' and a space, continuation rows indented two, on a band of its own background with no borders
+    (_banded); the text is three cells narrower than the pane and is drawn by laid_out. An empty box shows the main
+    chat's dim hint, and only that hint, word for word, counts as empty: a blank row, another hint (the side chat's,
+    or a later release's) or a disabled box never does. A paste of more than 1,000 characters becomes
+    '[Pasted Content N chars]'. A tall text scrolls its first rows out of the box, so it is never seen whole: held.
+    Not supported, and so never typed into: the '»' prompt, a terminal that draws real borders, very short layouts
+    and shell mode."""
     name, tab = 'codex', ' '
+    HINT = 'Ask Codex to do anything'
 
     def box(self, frame):
-        return _bordered(frame, '› ')
+        return _banded(frame, '› ')
+
+    def hinted(self, frame, box):
+        """One row, the cursor shown at its start, "›" not dim, and nothing after it but dim text: an empty box with a
+        hint in it, whatever the hint says."""
+        if len(box.rows) != 1 or not frame.cursor or (frame.cy, frame.cx) != (box.top, box.left):
+            return False
+        mark, *rest = cells(box.styled[0])
+        shown = [c for c in rest if not c[0].isspace()]
+        return mark[:2] == ('›', False) and bool(shown) and all(dim for _, dim, _ in shown)
 
     def empty(self, frame, box):
-        if len(box.rows) != 1 or (frame.cy, frame.cx) != (box.top, box.left):
+        return self.hinted(frame, box) and box.rows[0] == self.HINT
+
+    def waits(self, frame, box):
+        if self.hinted(frame, box) and box.rows[0] != self.HINT:
+            return "Codex's empty-box text is not the one this release knows"
+        return super().waits(frame, box)
+
+    def dictating(self, frame, box):
+        """Codex draws its voice strip in the band above the box, which _banded refuses; a word in place of the hint
+        is not the hint. Under the box is the footer, with a title a person or a model wrote, so it is not read."""
+        return False
+
+    def hiding(self, frame, box):
+        """A dim ↑ or ↓ at a row's end is Codex's scroll mark: there is more above or below what the box shows."""
+        for row in box.styled:
+            shown = [c for c in cells(row) if not c[0].isspace()]
+            if shown and shown[-1][0] in '↑↓' and shown[-1][1]:
+                return True
+        return False
+
+    def drawn(self, frame, box, text):
+        """Whether the box shows the text exactly as Codex lays it out, the cursor shown after it."""
+        found = laid_out(text, frame.width - box.left - 1)
+        if not found or not frame.cursor:
             return False
-        shown = [c for c in cells(box.styled[0])[box.left:] if not c[0].isspace()]
-        return all(dim for _, dim, _ in shown)
+        rows, column = found
+        return (list(box.rows) == [row.replace('\xa0', ' ').rstrip() for row in rows]
+                and (frame.cy, frame.cx) == (box.top + len(rows) - 1, box.left + column))
+
+    def raw_shown(self, frame, box, expect):
+        return self.drawn(frame, box, expect.text)
+
+    def chip_number(self, frame, box, expect):
+        """0 when the box holds exactly the expected label: Codex numbers none, and the " #2" it adds to a second
+        pending paste of the same length is not this one."""
+        return 0 if self.drawn(frame, box, expect.label) else None
 
     def expect(self, text):
         if len(text) > 1000:
@@ -354,7 +496,7 @@ def expectation(client, text):
     carries control characters is never pasted."""
     if client not in KNOWN:
         raise Unsupported(f'the relay cannot check what {client or "this program"} shows')
-    if any(ch == '\x1b' or (ord(ch) < 0x20 and ch not in '\n\t') or ch == '\x7f' for ch in text):
+    if any((ord(ch) < 0x20 and ch not in '\n\t') or 0x7f <= ord(ch) <= 0x9f for ch in text):   # C0, DEL and C1
         raise Unsupported('the text holds control characters')
     return KNOWN[client].expect(text)
 
@@ -372,18 +514,6 @@ def unsafe(frame, client):
     if not frame.instance:
         return f'the {client} program in the pane could not be identified'
     return ''
-
-
-def dictating(frame, box):
-    """Whether the box's own border or the rows under it (the client's footer) show that dictation is on."""
-    return any(DICTATION.search(row) for row in frame.plain[max(0, box.top - 1):box.top]
-               + frame.plain[box.top + len(box.rows):])
-
-
-def hiding(frame, box):
-    """Whether the box's borders say some of its rows are not shown ('↑ 3 more')."""
-    return any(HIDDEN.search(row) for row in (frame.plain[max(0, box.top - 1)],
-                                               frame.plain[min(len(frame.plain) - 1, box.top + len(box.rows))]))
 
 
 # --- the guarded paste -------------------------------------------------------------------------------------------------
@@ -469,12 +599,13 @@ class Guard:
         box = shape.box(frame)
         if box is None:
             return None, frame, 'the input box was not recognised'
-        if dictating(frame, box):
+        if shape.dictating(frame, box):
             return None, frame, 'dictation is on'
-        if hiding(frame, box):
+        if shape.hiding(frame, box):
             return None, frame, 'some rows of the input box are hidden'
-        if not shape.empty(frame, box):
-            return None, frame, 'the input box is not empty'
+        reason = shape.waits(frame, box)
+        if reason:
+            return None, frame, reason
         return (frame.place(), box.rows, frame.cx, frame.cy), frame, ''
 
     def empty_box(self, pane, client, shape, watched=None):
@@ -508,9 +639,9 @@ class Guard:
                 return latched, reason
             box = shape.box(frame) if frame is not None else None
             ok = False
-            if box is not None and dictating(frame, box):
+            if box is not None and shape.dictating(frame, box):
                 return latched, 'dictation is on'
-            if box is not None and hiding(frame, box):
+            if box is not None and shape.hiding(frame, box):
                 return latched, 'some rows of the input box are hidden'
             if box is not None and expect.kind == 'chip':
                 number = shape.chip_number(frame, box, expect)

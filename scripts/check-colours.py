@@ -54,6 +54,7 @@ KINDS = {
     'fixture': 'a test asserting an exact rendering: only palette colours',
     'generated': 'written by a generator (generator = its source): not scanned',
     'third-party': "another project's theme (listed in manifests/third-party.toml): not scanned",
+    'capture': "a screen saved from another program, its letters and digits masked: that program's colours; not scanned",
     'baseline': 'known debt, scanned like code: only on the lines pinned in `allow`',
     'check': "a standards check and its self-test data: not scanned",
 }
@@ -187,7 +188,7 @@ def check_file(name: str, text: str, entry, palette: dict[str, str], pinned=Fals
     """(findings, notes, markers) for one file under its allow-list entry (None: code). pinned: leave out the entry's
     `allow`, so every finding shows (for --pins)."""
     kind = entry.kind if entry else 'code'
-    if kind in ('palette', 'generated', 'third-party', 'check'):
+    if kind in ('palette', 'generated', 'third-party', 'capture', 'check'):
         return [], [], []
     lines = text.splitlines()
     problems, markers = [], []

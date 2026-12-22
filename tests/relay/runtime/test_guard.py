@@ -122,6 +122,23 @@ class BeforeAnyWrite(Clean):
         screen.type(PANE, 'a made-up draft')
         self.assertIn('not empty', self.queued(screen).reason)
 
+    def test_a_codex_draft_and_codex_dictation(self):
+        screen = FakeScreen()
+        screen.type(PANE, 'a made-up draft')
+        self.assertIn('not empty', self.queued(screen, client='codex').reason)
+        screen = FakeScreen()
+        screen.pane(PANE)['dictation'] = True   # Codex's voice strip stands in the band above the box
+        self.assertIn('not recognised', self.queued(screen, client='codex').reason)
+
+    def test_a_codex_box_with_an_image_another_hint_or_no_cursor(self):
+        for change, reason in (({'above': ['[Image #1]']}, 'not recognised'),
+                               ({'dim': 'Ask something else'}, 'not the one this release knows'),
+                               ({'cursor': False}, 'not empty')):
+            with self.subTest(change=change):
+                screen = FakeScreen()
+                screen.pane(PANE).update(change)
+                self.assertIn(reason, self.queued(screen, client='codex').reason)
+
     def test_dim_text_that_is_not_the_placeholder(self):
         screen = FakeScreen()
         screen.type(PANE, '\x1b[2mmade-up speech\x1b[0m')
@@ -255,6 +272,12 @@ class AfterAPossiblePaste(Clean):
     def test_dictation_after_the_paste(self):
         self.held(lambda screen: after_paste(lambda n: screen.pane(PANE).update(dictation=True) if n == 2 else None))
 
+    def test_an_image_or_the_voice_strip_appearing_after_the_paste(self):
+        for change in ({'above': ['[Image #1]']}, {'dictation': True}):
+            with self.subTest(change=change):
+                self.held(lambda screen: after_paste(lambda n: screen.pane(PANE).update(change) if n == 1 else None),
+                          text=SHORT, client='codex')
+
     def test_a_veto_between_paste_and_enter(self):
         calls = []
         self.held(veto=lambda: '' if not calls.append(1) and len(calls) == 1 else 'paused')
@@ -297,12 +320,12 @@ class Fits(unittest.TestCase):
         self.assertFalse(guard.fits(['aaaa', 'bbbb', 'cccc', 'x'], text, 10))
 
     def test_a_last_row_filled_to_the_edge_leaves_the_cursor_on_the_last_column(self):
-        # Seen in the Workspace's reopen test: a Codex note whose last row filled the pane was held, because tmux
-        # reports the cursor on the last column (a pending wrap), not one past it.
+        # A row filled to the pane's edge leaves the cursor on the last column (a terminal's pending wrap), not one
+        # past it. Codex lays out its own rows and cursor: test_frames.py.
         width, text = 20, 'x' * 18 + ' ' + 'y' * 18
-        rows = ('', '─' * width, '› ' + 'x' * 18, '  ' + 'y' * 18, '─' * width, '')
+        rows = ('', '─' * width, '❯\xa0' + 'x' * 18, '  ' + 'y' * 18, '─' * width, '')
         box = guard.Box(tuple(r[2:] for r in rows[2:4]), 2, 2, rows[2:4])
-        client = guard.KNOWN['codex']
+        client = guard.KNOWN['claude']
         for cursor, shown in (((width - 1, 3), True), ((5, 3), False), ((2, 4), False)):
             frame = guard.Frame(rows, width, len(rows), *cursor)
             self.assertEqual(client.raw_shown(frame, box, guard.Expect('raw', text=text)), shown, cursor)

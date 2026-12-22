@@ -265,10 +265,32 @@ allow = [
 ]
 
 [[colour]]
+path = "tests/relay/runtime/frames/*.json"
+kind = "capture"
+reason = "A declared exception for other programs' colours in test fixtures: screens saved from the real Claude and Codex, masked, so the guard on typing is tested on what they really draw."
+
+[[colour]]
+path = "tests/relay/runtime/test_frames.py"
+kind = "fixture"
+reason = "Builds variants of a saved Codex frame, on the band colour Codex draws."
+allow = [
+  "BAND = '\\x1b[48;2;30;30;30m'",
+]
+
+[[colour]]
+path = "tests/agents/fake_agent.py"
+kind = "fixture"
+reason = "A stand-in agent draws Codex's input band in Codex's own colour, so the relay's empty-box check meets it."
+allow = [
+  "band, blank = '\\x1b[48;2;30;30;30m', ' ' * width",
+]
+
+[[colour]]
 path = "tests/relay/fake_screen.py"
 kind = "fixture"
-reason = "A stand-in screen draws OpenCode's grey placeholder as OpenCode does, so the relay's empty-box check meets it."
+reason = "A stand-in screen draws OpenCode's grey placeholder and Codex's input band as the real clients do, so the relay's empty-box check meets them."
 allow = [
+  "BAND = '\\x1b[48;2;30;30;30m'          # Codex's input band, as its saved frames have it",
   "text = '\\x1b[38;5;8mAsk anything…\\x1b[38;5;15m' if placeholder else row",
 ]
 
