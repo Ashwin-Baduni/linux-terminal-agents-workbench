@@ -3013,15 +3013,26 @@ class AgentControls(RelayUnit):
         pair.CLAIMS.mkdir(parents=True, exist_ok=True)
         idle = subprocess.Popen(['sleep', '60'])
         self.addCleanup(idle.kill)
-        busy = subprocess.Popen([sys.executable, '-c', 'import time\nend = time.time() + 4\nwhile time.time() < end: pass'])
+        busy = subprocess.Popen([sys.executable, '-c', 'while True: pass'])
         self.addCleanup(busy.kill)
         table = pair.process_table()
         for name, proc in (('idle', idle), ('busy', busy)):
             (pair.CLAIMS / f'{name}.claim').write_text(json.dumps({'agent': 'claude-coder', 'pid': proc.pid,
                                                                    'start': table[proc.pid][1], 'what': name + ' job'}))
+
+        def used():   # the processor time the busy loop has had, in seconds
+            fields = Path(f'/proc/{busy.pid}/stat').read_text().rsplit(')', 1)[1].split()
+            return (int(fields[11]) + int(fields[12])) / os.sysconf('SC_CLK_TCK')
+
+        first = time.monotonic()
         self.assertEqual(sorted(job['what'] for job in relay.working_jobs()), ['busy job', 'idle job'])  # New: both count.
-        time.sleep(1.5)
-        with mock.patch.object(pair.time, 'monotonic', return_value=time.monotonic() + 1.0):
+        # A busy job is one that gained JOB_CPU of processor time: wait for that much, however long the machine takes
+        # to give it, and read the clock as if the idle time had passed since the first look. The cap means "broken".
+        gained = used() + 1.2
+        while used() < gained:
+            self.assertLess(time.monotonic() - first, 120, 'the busy loop got almost no processor time')
+            time.sleep(0.1)
+        with mock.patch.object(pair.time, 'monotonic', return_value=first + 2.5):
             working = [job['what'] for job in relay.working_jobs()]
         self.assertEqual(working, ['busy job'])  # The sleeper used no processor time.
         self.assertIn('A job no longer keeps the PC on', (directory / 'relay.log').read_text())

@@ -79,7 +79,8 @@ INHERITED = (
 )
 OUTSIDE_THE_REAL_HOME_ONLY = ('SHELL', 'TERMINFO', 'TERMINFO_DIRS')
 # Set by environment() itself, whatever the caller had.
-SET_HERE = ('HOME', 'WORKBENCH_STAGE', 'LANG', 'PYTHONDONTWRITEBYTECODE', 'GIT_CONFIG_NOSYSTEM', 'PATH', 'TMPDIR',
+SET_HERE = ('HOME', 'WORKBENCH_STAGE', 'WORKBENCH_NESTED', 'LANG', 'PYTHONDONTWRITEBYTECODE', 'GIT_CONFIG_NOSYSTEM',
+            'PATH', 'TMPDIR',
             'TMUX_TMPDIR', 'WORKSPACE_TMUX_SOCKET', 'AGENT_PAIR_POWEROFF', 'AGENT_PAIR_SAVE_COMMAND', 'WAYLAND_DISPLAY',
             'AGENT_PAIR_BANNER',
             'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS')
@@ -184,6 +185,7 @@ def environment(home):
            if key in INHERITED and (key not in OUTSIDE_THE_REAL_HOME_ONLY or not any(
                _in_real_home(entry) for entry in value.split(os.pathsep) if entry))}
     env.update(HOME=str(home), WORKBENCH_STAGE=str(home), LANG=LOCALE, PYTHONDONTWRITEBYTECODE='1', GIT_CONFIG_NOSYSTEM='1',
+               WORKBENCH_NESTED='1',   # a runner started inside a suite opens no pool of its parent's size (tests/run.py)
                # The suites' temporary files stay in the run: a private folder next to the home (a short path, as unix
                # sockets made under it have a length limit), removed with the run's scratch folder.
                PATH=path, TMPDIR=str(_private_folder(home.parent / 'tmp')), TMUX_TMPDIR=str(_private_folder(safety / 'tmux')),
@@ -281,7 +283,7 @@ def record_results(path):
                     'skipped': [[_test_name(case), reason] for case, reason in result.skipped],
                     'expected_failures': [_test_name(case) for case, _ in result.expectedFailures],
                     'unexpected_successes': [_test_name(case) for case in result.unexpectedSuccesses],
-                    # Names and outcomes (decision: release-gate-in-lanes): every test begun, and one entry per
+                    # Names and outcomes (decision: a-pool-of-test-runners): every test begun, and one entry per
                     # outcome, a subtest's and a class's or module's as what they are.
                     'begun': begun,
                     'tests': [_outcome(case, 'passed') for case in passed]

@@ -25,6 +25,7 @@ The relay suite took 877.9 s serially and 257.9 s in 4 shards (the longest shard
 - Each shard is checked for leftovers like a suite, and stopping the runner ends every shard ([runner-ends-what-it-starts](runner-ends-what-it-starts.md)).
 - The report JSON gives each script's `shards`; a release run in shards writes the same report as a serial one.
 - Update 2026-12-22: the release gate also runs whole scripts side by side in lanes, and `--changed --wide` uses 4 shards by default ([release-gate-in-lanes](release-gate-in-lanes.md)). A shard must now begin exactly the tests it was given, counted with multiplicity, and a shard interrupted by a signal keeps its group until the cleanup has ended it.
+- Update 2026-12-23: `SPLITS` replaces `SHARDABLE`, a shard is a unit of the pool, and every run of several scripts uses the pool ([a-pool-of-test-runners](a-pool-of-test-runners.md)).
 
 ## How to check
 

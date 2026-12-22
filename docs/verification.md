@@ -1,5 +1,13 @@
 # Verification record
 
+## The pool of test runners — 2026-12-23, "Official release v4.3.0"
+
+No small Haiku trials: no text an agent reads changed. All on one machine, through `agent-budget run`, with no display.
+- **The whole set, once** (`tests/run.py`, 12 threads offered, a pool of 36): 97 suite scripts in 3 min 45 s (224 s); 96 passed and 1 failed; 2,491 tests passed, 1 failed, 13 failed as expected, 4 were skipped. The failure is the views deck's digest of `tests/support.py`, which this release changes; the deck is built once, at the end of this batch.
+- **Split against unsplit:** the seven scripts split for the first time, each also run with no split at all, side by side, and compared by test id (`tools/ci/pool.py compare`): the qualification harness 34 outcomes, `test_changed.py` 68, the v4 sessions 8, the own dialog 39, the budget tool's walls 42, pool 20 and contract 4, all the same.
+- **Before:** the gate of v4.2.8, in lanes and 4 shards, took 16 min 14 s for 90 scripts.
+- **Not shown:** a machine with fewer threads, or one without bubblewrap.
+
 ## The track of the question's scroll bar — 2026-12-22, "Official release v4.2.9"
 
 No small Haiku trials: no text an agent reads changed.

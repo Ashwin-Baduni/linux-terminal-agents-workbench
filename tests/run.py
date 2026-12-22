@@ -15,14 +15,10 @@
                                 --changed=BASE counts from another commit, and --dry-run says which suites it would
                                 run, and why (and what --wide would add), without running them. Name no suites with it.
   tests/run.py --quick --except views   leave named suites out (never in release mode)
-  tests/run.py --shards 4       split the relay suite (SHARDABLE) over 4 processes, each with a scratch home and
-                                tmux socket of its own; its counts are the sum, equal to a serial run's
-                                (tools/ci/shard.py)
-  tests/run.py --lanes          run the selected scripts of LANES in their lanes, side by side, each lane a child
-                                runner with a scratch root, home, socket, marker and process groups of its own; then
-                                every other script alone, as before (tools/ci/lanes.py). --changed --wide does this
-                                with 4 shards by default; --serial (with --shards N where wanted) is the way back.
-  tests/run.py --scripts agents/test_offline.py --serial --shards 4
+  tests/run.py --jobs 8         run at most 8 units at once in the pool (see Pool below)
+  tests/run.py --serial         no pool: one script at a time, unsplit, in this process
+  tests/run.py --shards 4       split every script of SPLITS into 4 parts instead of its own number
+  tests/run.py --scripts agents/test_offline.py
                                 run exactly these scripts, each named as SUITES lists it (to rerun one alone)
   tests/run.py --keep           leave the scratch folder for inspection
   tests/run.py --require-all    release mode: a skipped check fails the run unless OPTIONAL_SKIPS declares it
@@ -65,11 +61,20 @@ missing or wrong, or a safety problem is found; SKIP when it passed no check (ev
 or the runner could not start it); PASS otherwise. Skips and expected failures leave an ordinary
 run green.
 
-Lanes. A failure in a lane fails the run and is never turned green; the runner prints the command that runs the script
-alone. The report adds, per script, its start and end on the shared clock, its lane ("alone" for the parent's), the
-scripts that overlapped it and the signal that ended it; per run, the wall time and the processor and memory pressure
-over the lanes (/proc/pressure). Two whole runs at the same time are not made safe: the cleanup self-test finds its
-helpers among all processes by their sleep durations.
+Pool. A run of several scripts (or of one that splits) runs them side by side as units, a unit being a script or one
+part of a split script (SPLITS, tools/ci/shard.py), each in a child runner with a scratch root, home, traps, tmux
+folder and socket, counts, marker and process groups of its own (tools/ci/pool.py). How many at once: three a thread
+of the budget offered, at most SLOT_CAP, fewer for a small claim; SLOTS_WITHOUT_OFFER without one. The longest start
+first (LONG_FIRST). A script that looks at every process gets a process list of its own (PRIVATE_PROCESSES). What
+measures, or cannot share the machine, runs after the pool, one at a time, each with its reason (ALONE, ALONE_TESTS).
+A listed script whose listing fails, is empty or cut short fails and is never run whole instead. A run started inside
+a suite opens no pool unless it asks for one. --lanes is accepted for one release as a name for the pool.
+
+A failure in the pool fails the run and is never turned green; the runner prints the command that runs the script
+alone (a pass there means "load suspected", nothing more). The report adds, per script, its start and end on the shared
+clock and the scripts that overlapped it; per unit, its times; per run, the wall time, the processor and memory
+pressure over the pool (/proc/pressure) and, for a wide run, what the narrower choices would have run (shadow). Two
+whole runs at the same time are not made safe.
 
 Release mode (--require-all) also fails the run on every skip that OPTIONAL_SKIPS does not
 declare and on every suite that passed no check, so a release claims only what ran. It runs every suite: the runner
@@ -80,6 +85,8 @@ import argparse
 import codecs
 import contextlib
 from dataclasses import asdict, dataclass, field
+import functools
+import io
 import json
 import os
 from pathlib import Path
@@ -98,7 +105,7 @@ REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'tools/ci'))
 import changed  # noqa: E402
-import lanes  # noqa: E402
+import pool  # noqa: E402
 import reaper  # noqa: E402
 import shard  # noqa: E402
 import support  # noqa: E402
@@ -107,8 +114,8 @@ SUITES = {
     'repo': ['repo/test_repo.py', 'repo/test_publication.py', 'repo/test_test_safety.py', 'repo/test_run_results.py',
              'repo/test_architecture.py', 'repo/test_boundaries.py'],
     'standards': ['repo/test_standards.py'],
-    # The runner and its tools (tools/ci): ending what a run started, choosing suites from a change, sharding, lanes.
-    'tooling': ['repo/test_run_cleanup.py', 'repo/test_changed.py', 'repo/test_shard.py', 'repo/test_lanes.py'],
+    # The runner and its tools (tools/ci): ending what a run started, choosing suites from a change, sharding, the pool.
+    'tooling': ['repo/test_run_cleanup.py', 'repo/test_changed.py', 'repo/test_shard.py', 'repo/test_pool.py'],
     'installer': ['installer/test_installer.py', 'installer/test_memory_rules_merge.py', 'installer/test_generations.py',
                   'installer/test_relay_pins.py'],
     'memory': ['memory/test_ai_memory.py', 'memory/starter/test_starter_content.py',
@@ -224,12 +231,12 @@ class Result:
     shards: int = 1            # the parallel processes the script ran in (--shards); its counts are the sum
     evidence: list = field(default_factory=list)   # what is wrong with its record (a lost record...): fails it
     tests: list = field(default_factory=list)      # {'id', 'outcome'[, 'subtest' | 'level'][, 'reason']} per outcome
-    lane: str = 'alone'        # the lane it ran in, or 'alone' for the parent's own scripts
+    unit: str = 'alone'        # how it ran: in the 'pool', 'alone' (also: in this process), or both
     start: float | None = None   # on the clock parent and children share (time.time())
     end: float | None = None
     overlapped: list = field(default_factory=list)   # the scripts that ran at the same time
     exit_signal: str | None = None   # the signal that ended it, when one did
-    rerun: str | None = None   # for a failure in a lane: the command that runs it alone
+    rerun: str | None = None   # for a failure in the pool: the command that runs it alone
 
     @property
     def verdict(self):
@@ -256,7 +263,7 @@ class Result:
 
     @classmethod
     def from_report(cls, item):
-        """A Result from a report's entry (a lane's child runner wrote it); the fields the report adds are dropped."""
+        """A Result from a report's entry (a unit's child runner wrote it); the fields the report adds are dropped."""
         known = {name for name in cls.__dataclass_fields__}
         return cls(**{name: value for name, value in item.items() if name in known})
 
@@ -287,30 +294,45 @@ BOOTSTRAP = '; '.join(BOOT)
 # The same start, except that the script only lists its tests (tools/ci/shard.py), before the path is put back.
 LISTING = '; '.join(BOOT[:8] + [f'sys.path.insert(0, {str(HERE.parent / "tools/ci")!r})', 'import shard',
                                 'shard.list_instead_of_run()'] + BOOT[8:])
-# Scripts whose tests are independent of each other, so --shards may split them over processes. Each test makes its
-# own folders and tmux socket (tests/agents/test_offline.py: PairTest.setUp; the version 2 four-agent fakes the same, in
-# FourWithFakes.setUp, and the version 3 ones in Four3WithFakes.setUp); a script is added only once its tests give the
-# same results split as whole. agents/v3/test_four3_fake.py joined once its main ran only the names it is given.
-SHARDABLE = ('agents/test_offline.py', 'agents/test_four_fake.py', 'agents/v3/test_four3_fake.py')
+# Scripts whose tests are independent of each other, and the parts the pool splits each into. Each test makes its own
+# folders and sockets (tests/agents/test_offline.py: PairTest.setUp and the like); a script is added only once a split
+# run of it gave the same test ids and outcomes as an unsplit one (tools/ci/pool.py compare).
+SPLITS = {'qualification/test_harness.py': 8, 'agents/test_offline.py': 16, 'agents/test_four_fake.py': 9,
+          'agents/v3/test_four3_fake.py': 7, 'repo/test_changed.py': 4, 'relay/selection/test_v4_sessions.py': 8,
+          'workspace/test_listbox.py': 4, 'agents/test_agent_budget_walls.py': 4, 'agents/test_agent_budget_pool.py': 3,
+          'agents/test_budget_contract.py': 2}
 # The plain scripts, counted from the PASS, FAIL and SKIP lines they print by design. Every other script is a unittest
 # script and must leave a valid record (a lost one fails it).
 COUNTED_FROM_OUTPUT = ('workspace/check_workspace.py', 'agents/test_agent_budget.py')
-# The release gate's lanes (decision: release-gate-in-lanes): fixed lists of the long scripts, each run one after
-# another in a child runner of its own while the other lanes run theirs; every other script runs afterwards, alone.
-# The budget suite, the scripts that need a screen and the cleanup self-tests stay out of every lane.
-LANES = {
-    'A': ('agents/test_offline.py', 'agents/test_four_fake.py', 'agents/v3/test_four3_fake.py'),
-    'B': ('qualification/test_harness.py',),
-    'C': ('repo/test_changed.py', 'relay/selection/test_v4_sessions.py', 'qualification/test_preflight.py',
-          'qualification/test_restore_drill.py', 'installer/test_installer.py'),
+# The pool (decision: a-pool-of-test-runners). The units that take longest start first, so that none is left to run on
+# its own at the end; the order is advice and nothing depends on it.
+LONG_FIRST = ('qualification/test_harness.py', 'agents/test_offline.py', 'repo/test_changed.py',
+              'qualification/test_restore_drill.py', 'relay/selection/test_v4_sessions.py',
+              'workspace/test_listbox.py', 'agents/test_agent_budget_walls.py', 'qualification/test_preflight.py',
+              'agents/test_budget_contract.py', 'agents/test_agent_budget_pool.py')
+# What runs after the pool, one at a time: whole scripts, then single tests of a script, each with why.
+ALONE = {'repo/test_test_safety.py': 'a display number it freed, taken by a neighbour, would read as a leak'}
+ALONE_TESTS = {
+    'agents/test_agent_budget_pool.py': (('Cheap.test_the_watcher_costs_almost_nothing',),
+                                         'it measures processor time'),
+    'agents/test_agent_budget_walls.py': (('WallsCheap.test_the_watcher_costs_almost_nothing',),
+                                          'it measures processor time'),
+    'agents/test_budget_contract.py': (('Contract.test_every_generation_reads_the_jobs_alike',
+                                        'ContractWalls.test_every_generation_reads_the_jobs_alike'),
+                                       'it compares readings taken at the same moment'),
 }
-LANE_PREFIX = 'wbt-'   # a lane's scratch root, <base>/wbt-a-XXXXXXXX: 10 bytes shorter than workbench-tests-XXXXXXXX
-# Statements a lane's child runner runs after importing this module and before main(): empty, except in the tooling
-# tests, which give their children the made-up tables they gave the parent.
-CHILD_PATCH = ()
+# Scripts that look at every process on the machine: in the pool each gets a process list of its own; where that does
+# not work (no bubblewrap), each runs alone.
+PRIVATE_PROCESSES = ('repo/test_run_cleanup.py', 'agents/test_agent_budget.py')
+SLOTS_PER_THREAD = 3         # units mostly wait; 34 to 37 at once were measured on 10 processors
+SLOT_CAP = 36
+SLOTS_WITHOUT_OFFER = 8      # no budget offered: a small run surprises nobody
+SLOT_GB, SLOT_SPARE_GB = 0.1, 1.5   # memory a unit needs, and what the budget suite alone holds
+UNIT_PREFIX = 'wbt-u-'       # a unit's scratch root, <base>/wbt-u-XXXXXXXX: 10 bytes shorter than workbench-tests-XXXXXXXX
 SOCKET_PATH_MAX = 107        # bytes a unix socket's path holds (tools/trials/sandbox.py)
 LONGEST_SOCKET_TAIL = 76     # the qualification harness's longest socket path below a scratch root: 105 bytes in all
                              # under /tmp/workbench-tests-XXXXXXXX
+LISTING_SECONDS = 120        # a script's listing that takes longer is ended and fails it
 
 
 def command(script, env):
@@ -326,15 +348,6 @@ def command(script, env):
     except ImportError:
         return None
     return [sys.executable, *run]
-
-
-class Interrupted(BaseException):
-    """SIGTERM, SIGINT or SIGHUP reached the runner. Not an Exception, so nothing in the runner can swallow it before
-    the cleanup in main() has ended what the run started."""
-
-    def __init__(self, signum):
-        super().__init__(signum)
-        self.signum = signum
 
 
 class Stop:
@@ -356,7 +369,7 @@ def listen(stop):
             return
         stop.signum = signum
         if not stop.cleaning:
-            raise Interrupted(signum)
+            raise pool.Interrupted(signum)
 
     previous = {}
     for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
@@ -416,24 +429,30 @@ class Owned(set):
         super().__init__()
         self.run_id = run_id
         self.told = set()
-        self.registry = registry   # a lane's child runner: tells the parent each group it starts and retires
+        self.leaders = {}          # {pgid: its leader's start time}: a number handed out again is never signalled
+        self.registry = registry   # a unit's child runner: tells the parent each group it starts and retires
 
     def add(self, pgid):
         super().add(pgid)
+        self.leaders[pgid] = reaper.start_of(pgid) or 0
         if self.registry:
-            proc = reaper.read(pgid)
-            self.registry.register(pgid, proc.started if proc else 0)
+            self.registry.register(pgid, self.leaders[pgid])
 
     def clear(self):
         if self.registry:
             for pgid in sorted(self):
                 self.registry.retire(pgid)
+        self.leaders.clear()
         super().clear()
+
+    def live(self):
+        """The group numbers that may still be signalled."""
+        return reaper.ours(self.leaders)
 
 
 def owned_by_the_run(groups):
     """The processes the run started and may end: those in its process groups, and those carrying its marker."""
-    return reaper.unique(reaper.members(groups), reaper.marked(groups.run_id))
+    return reaper.unique(reaper.members(groups.live()), reaper.marked(groups.run_id))
 
 
 def say_what_is_left_alone(groups, scratch, mine):
@@ -460,7 +479,7 @@ def sweep(groups, scratch):
         print('Left running by this suite, without the run\'s environment marker (ending them):', flush=True)
         for proc in found:
             print('  ' + reaper.shown(proc), flush=True)
-    ended = reaper.end(found, groups) if found else []
+    ended = reaper.end(found, groups.live()) if found else []
     killed = [str(e.proc.pid) for e in ended if e.how == 'KILL']
     if killed:
         print('  needed KILL: ' + ' '.join(killed), flush=True)
@@ -479,7 +498,7 @@ def end_run(groups, scratch, stop):
         found = owned_by_the_run(groups)
         if not found:
             break
-        ended += reaper.end(found, groups, hurry=lambda: stop.again)
+        ended += reaper.end(found, groups.live(), hurry=lambda: stop.again)
     print(f'Ended {len(ended)} process(es):' if ended else 'Nothing of the run was still running.', flush=True)
     for e in ended:
         print(f'  {reaper.shown(e.proc)}' + (' (needed KILL)' if e.how == 'KILL' else ''), flush=True)
@@ -487,76 +506,54 @@ def end_run(groups, scratch, stop):
     return name
 
 
-def list_tests(script, env, cwd):
-    """The ids of the tests a unittest script defines, found by running it with unittest.main() replaced by a listing
-    (tools/ci/shard.py). Empty when the script lists none (it is not a unittest script, or it failed to load)."""
-    done = subprocess.run([sys.executable, '-c', LISTING, str(HERE / script)], cwd=cwd, env=env, capture_output=True,
-                          text=True, start_new_session=True)
-    return shard.tests_in(done.stdout)
-
-
-def run_shards(result, script, shards, scratch, env, record, groups, optional, linger=2.0):
-    """Run one unittest script as parallel processes, each with a staged home, tmux folder and socket of its own and
-    its share of the tests, and fill in result as if the script had run once: the shards' counts are added up, the
-    first non-zero exit is the script's, and a shard that lost or never ran a test shows as a safety problem (the total
-    found must equal the script's tests). Output lines carry their shard, "[2/4] ...". Returns False, having run
-    nothing, when the script lists fewer than two tests."""
-    tests = list_tests(script, env, scratch)
-    parts = shard.split(tests, shards)
-    if len(parts) < 2:
-        return False
-    started = time.monotonic()
-    running = {}
-    for number, part in enumerate(parts, 1):
-        home = scratch / f'shard-{record.stem}-{number}' / 'home'
-        support.check_home(home)
-        support.stage_everything(home)
-        shard_env = dict(support.environment(home), **{reaper.MARKER: groups.run_id})
-        shard_env['WORKSPACE_TMUX_SOCKET'] = support.check_socket(f'{env["WORKSPACE_TMUX_SOCKET"]}-{number}')
-        counts = record.with_name(f'{record.stem}-{number}.jsonl')
-        process = subprocess.Popen(command(script, shard_env) + part, cwd=scratch,
-                                   env=dict(shard_env, **{support.RESULTS: str(counts)}), stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT, start_new_session=True)
+def list_tests(script, env, cwd, groups=None):
+    """(the ids of the tests a unittest script defines, what is wrong with the listing or None), found by running the
+    script with unittest.main() replaced by a listing (tools/ci/shard.py). A listing is test code too: it runs in a
+    stage with the run's marker and a group of its own, its exit is checked, and what it leaves is ended and fails it.
+    Its output goes to files, so nothing left running can hold it open."""
+    groups = Owned(secrets.token_hex(8)) if groups is None else groups
+    env = dict(env, **{reaper.MARKER: groups.run_id})
+    with tempfile.TemporaryFile(dir=cwd) as out, tempfile.TemporaryFile(dir=cwd) as said:
+        process = subprocess.Popen([sys.executable, '-c', LISTING, str(HERE / script)], cwd=cwd, env=env, stdout=out,
+                                   stderr=said, start_new_session=True)
         groups.add(process.pid)
-        running[number] = (process, home, counts)
-    try:
-        shard.pump({number: process for number, (process, _, _) in running.items()},
-                   lambda number, line: print(f'[{number}/{len(parts)}] {line}', flush=True), linger)
-        result.exit = next((code for code in (process.wait() for process, _, _ in running.values()) if code), 0)
-        result.seconds = time.monotonic() - started
-        record.write_text(''.join(counts.read_text() for _, _, counts in running.values() if counts.exists()))
-        count(result, record, [], optional, check=False)
-        for number, (_, _, counts) in running.items():   # each shard left a record and began exactly its tests
-            records, problems = lanes.load(counts)
-            result.evidence += [f'shard {number}/{len(parts)}: {problem}' for problem in
-                                problems + lanes.compare_assigned(parts[number - 1], records)]
-        result.shards = len(parts)
-        result.safety = [f'shard {number}/{len(parts)}: {problem}' for number, (_, home, _) in running.items()
-                         for problem in support.check_after(home)] + sweep(groups, scratch)
-        if result.found != len(tests):
-            result.safety.append(f'the {len(parts)} shards found {result.found} of the script\'s {len(tests)} tests '
-                                 '(a shard stopped early, or ran a test twice)')
-        groups.clear()   # only once the shards' cleanup is done: after a signal, end_run() still needs their groups
-    finally:
-        for process, _, _ in running.values():
-            process.stdout.close()
-    return True
+        try:
+            code = process.wait(timeout=LISTING_SECONDS)
+        except subprocess.TimeoutExpired:
+            code = None
+        left = support.check_after(Path(env['HOME']), wait=0.5) + sweep(groups, cwd)
+        groups.clear()
+        process.wait()
+        out.seek(0)
+        said.seek(0)
+        output, errors = (stream.read().decode(errors='replace') for stream in (out, said))
+    tests = shard.tests_in(output)
+    if code != 0:
+        sys.stdout.write(errors[-3000:])
+        return tests, 'its listing did not end' if code is None else f'its listing failed (exit {code})'
+    if left:
+        return tests, 'its listing: ' + '; '.join(left)
+    if shard.listed(output) != len(tests):
+        return tests, 'its listing is not complete'
+    if not tests:
+        return tests, 'it listed no test'
+    twice = sorted({test for test in tests if tests.count(test) > 1})
+    return tests, f'its listing names a test twice: {", ".join(twice)}' if twice else None
 
 
-def run_script(result, script, argv, env, scratch, home, record, groups, optional, shards):
-    """Run one suite script, split into `shards` processes where it may be, and fill in result (exit status, seconds,
-    counts, safety problems)."""
+def run_script(result, script, argv, env, scratch, home, record, groups, optional, assigned=None):
+    """Run one suite script and fill in result (exit status, seconds, counts, safety problems). assigned: the tests of
+    a split script this run is given, which must be exactly the tests it begins."""
     started = time.monotonic()
     result.start = time.time()
     try:
-        split = shards > 1 and script in SHARDABLE
-        if split and run_shards(result, script, shards, scratch, env, record, groups, optional):
-            return
-        result.exit, marks, output = run_suite(argv, scratch, dict(env, **{support.RESULTS: str(record)}),
-                                               groups=groups)
+        result.exit, marks, output = run_suite(argv + (assigned or []), scratch,
+                                               dict(env, **{support.RESULTS: str(record)}), groups=groups)
         try:
             result.seconds = time.monotonic() - started
             count(result, record, marks, optional)
+            if assigned is not None:
+                result.evidence += pool.compare_assigned(assigned, pool.load(record)[0])
             result.safety = support.check_after(home) + sweep(groups, scratch)
             groups.clear()   # only once its cleanup is done: after a signal, end_run() still needs the group
         finally:
@@ -567,16 +564,14 @@ def run_script(result, script, argv, env, scratch, home, record, groups, optiona
             result.exit_signal = signal.Signals(-result.exit).name
 
 
-def count(result, record, marks, optional, check=True):
+def count(result, record, marks, optional):
     """Fill in result's counts and outcomes: from the suite's unittest records, or, for a script in COUNTED_FROM_OUTPUT,
-    from its result lines. check: a missing or invalid record is a problem of the script's evidence (a sharded
-    script's records are checked shard by shard)."""
+    from its result lines. A missing or invalid record is a problem of the script's evidence."""
     if result.script in COUNTED_FROM_OUTPUT:
         records, problems = [], []
     else:
-        records, problems = lanes.load(record)
-    if check:
-        result.evidence += problems
+        records, problems = pool.load(record)
+    result.evidence += problems
 
     def skip(test, reason):
         """'optional': whether the skip leaves release mode green (OPTIONAL_SKIPS names it); 'why': the reason it may."""
@@ -612,12 +607,12 @@ def totals(results):
 
 def summary(results, late, require_all, optional, interrupted=None, problems=()):
     """Print the summary; returns (green, the required skips). interrupted: the name of the signal that stopped
-    the run. problems: the run's own, such as a lane whose report is missing or whose cleanup is uncertain."""
+    the run. problems: the run's own, such as a unit whose report is missing or whose cleanup is uncertain."""
     print('\nSummary (found: the tests a suite has; executed: those that ran to an outcome, skips not counted)')
     width = max((len(r.script) for r in results), default=0)
     for r in results:
         notes = [f'{r.seconds:.1f} s'] + ([f'{r.shards} shards'] if r.shards > 1 else [])
-        notes += [f'lane {r.lane}'] if r.lane != 'alone' else []
+        notes += [r.unit] if r.unit != 'alone' else []
         notes += [f'exit {r.exit}'] if r.exit else []
         notes += [f'{len(r.safety)} safety problem(s), listed above'] if r.safety else []
         notes += [f'evidence: {"; ".join(r.evidence)}'] if r.evidence else []
@@ -642,7 +637,7 @@ def summary(results, late, require_all, optional, interrupted=None, problems=())
     required = [(r, skip) for r in results for skip in r.required_skips()]
     reruns = [r for r in results if r.rerun]
     if reruns:
-        print('\nFailed in a lane; to run it alone (a pass there means "load suspected", never a green gate):')
+        print('\nFailed in the pool; to run it alone (a pass there means "load suspected", never a green gate):')
         for r in reruns:
             print(f'  {r.rerun}')
     if problems:
@@ -686,6 +681,12 @@ def choose_changed(base, quick, wide=False, dry_run=False):
     slow = [name for name in selection.suites if quick and name in SLOW]
     selection.suites = [name for name in selection.suites if name not in slow]
     print('\n'.join(changed.report(selection, where)))
+    if wide:
+        selection.shadow = {'narrow': changed.narrow(files, arch, SUITES, REPO, proved).suites,
+                            'raw': changed.raw(files, arch, SUITES, REPO)}
+    elif not selection.everything and set(selection.suites) == set(changed.wide(files, arch, SUITES, REPO,
+                                                                                proved).suites):
+        print("This choice equals the release run's (--wide): do not run both on one tree.")
     if dry_run and not wide:
         more = [name for name in changed.wide(files, arch, SUITES, REPO, proved).suites if name not in selection.suites]
         print('--wide would add: ' + (', '.join(more) if more else 'nothing'))
@@ -705,20 +706,18 @@ def parse(argv=None):
                              'before the batch); files on the direct list run only what reads them')
     parser.add_argument('--wide', action='store_true',
                         help='with --changed: the wide selection, run once before a release (it contains the narrow '
-                             'one); in lanes and 4 shards unless --serial, --quick or --shards N says otherwise')
+                             'one)')
     parser.add_argument('--dry-run', action='store_true',
                         help='with --changed: say which suites it chooses, run nothing')
     parser.add_argument('--shards', type=int, metavar='N',
-                        help='run each script that may be split (the relay suite) as N parallel processes, each in a '
-                             'scratch home and tmux socket of its own; the counts are the sum (default 1, or 4 for '
-                             '--changed --wide)')
+                        help='split every script of SPLITS into N parts instead of its own number')
+    parser.add_argument('--jobs', type=int, metavar='N', help='run at most N units at once')
     parser.add_argument('--scripts', nargs='+', metavar='PATH',
                         help='run exactly these scripts, each named as SUITES lists it; not with suites, --changed, '
                              '--except or --require-all')
-    parser.add_argument('--lanes', action='store_true',
-                        help='run the selected scripts of LANES in their lanes, side by side, then the rest alone')
+    parser.add_argument('--lanes', action='store_true', help='a name for the pool, kept for one release')
     parser.add_argument('--serial', action='store_true',
-                        help='no lanes, and one shard unless --shards N is given: one script at a time')
+                        help='no pool: one script at a time, unsplit, in this process')
     parser.add_argument('--except', dest='left_out', nargs='+', default=[], metavar='NAME',
                         help='leave these suites, or these scripts of a suite (as SUITES lists them), out of the '
                              'run; not in release mode; put it last')
@@ -726,11 +725,9 @@ def parse(argv=None):
     parser.add_argument('--require-all', action='store_true',
                         help='release mode: any skip not declared in OPTIONAL_SKIPS fails the run')
     parser.add_argument('--report', metavar='FILE', type=Path, help='also write the results to FILE as JSON')
-    # A lane's child runner, started by the parent runner only: its lane, the scratch root and the registry the parent
-    # made for it. Its marker comes in its own environment (reaper.MARKER).
-    parser.add_argument('--lane-of', choices=sorted(LANES), help=argparse.SUPPRESS)
-    parser.add_argument('--lane-root', type=Path, help=argparse.SUPPRESS)
-    parser.add_argument('--lane-registry', type=Path, help=argparse.SUPPRESS)
+    # A unit's child runner, started by the parent runner only: the file that tells it its script, tests, scratch
+    # root, registry and report. Its marker comes in its own environment (reaper.MARKER).
+    parser.add_argument('--unit', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     unknown = [name for name in args.suites if name not in SUITES]
     if unknown:
@@ -751,8 +748,14 @@ def parse(argv=None):
         parser.error('--dry-run goes with --changed')
     if args.wide and not args.changed:
         parser.error('--wide goes with --changed')
-    if args.lanes and args.serial:
-        parser.error('--lanes and --serial ask for opposite things; give one')
+    if args.jobs is not None and args.jobs < 1:
+        parser.error('--jobs takes a number of one or more')
+    for given, name in ((args.lanes, '--lanes'), (args.jobs and args.jobs > 1, '--jobs'),
+                        (args.shards and args.shards > 1, '--shards')):
+        if args.serial and given:
+            parser.error(f'--serial and {name} ask for opposite things; give one')
+    if args.unit and (args.suites or args.changed or args.scripts or args.left_out or args.require_all):
+        parser.error('--unit comes from the parent runner and takes no choice of suites')
     if args.scripts is not None:
         unknown = [path for path in args.scripts if path not in scripts]
         twice = sorted({path for path in args.scripts if args.scripts.count(path) > 1})
@@ -764,220 +767,253 @@ def parse(argv=None):
                             (args.require_all, '--require-all')):
             if given:
                 parser.error(f'--scripts runs exactly the scripts it names: not with {name}')
-    lane_options = (args.lane_of, args.lane_root, args.lane_registry)
-    if any(lane_options) and not (all(lane_options) and args.scripts and not args.lanes):
-        parser.error('--lane-of, --lane-root and --lane-registry go together with --scripts, from the parent runner')
     return parser, args
 
 
-def mode(args):
-    """(lanes wanted, shards, why): --changed --wide runs in lanes and 4 shards unless --serial, --quick or an explicit
-    --shards N says otherwise (each for what it governs); --lanes asks for lanes in any run; a lane's child never
-    starts lanes."""
-    default = bool(args.changed and args.wide and not args.serial and not args.quick and not args.lane_of)
-    shards = args.shards if args.shards is not None else 4 if default else 1
-    wanted = (args.lanes or default) and not args.lane_of
-    why = ('lane ' + args.lane_of + ' of a parent run' if args.lane_of else
-           '--lanes' if args.lanes else 'the default of --changed --wide' if default else
-           '--serial' if args.serial else '--quick' if args.quick and args.changed and args.wide else
-           'the default of every run but --changed --wide')
-    return wanted, shards, why
+def number(text, kind=int):
+    try:
+        return kind(text)
+    except (TypeError, ValueError):
+        return 0
 
 
-def lane_plan(pairs):
-    """{lane: [scripts]} of the selected lane scripts, in the selection's order; {} when they fall in one lane or none,
-    for then no child is needed."""
-    plan = {name: [script for _, script in pairs if script in listed] for name, listed in LANES.items()}
-    plan = {name: scripts for name, scripts in plan.items() if scripts}
-    return plan if len(plan) > 1 else {}
+def pool_size(args):
+    """(slots, why): how many units may run at once. Three a thread of the budget offered (AGENT_BUDGET_THREADS), since
+    units mostly wait, with a cap and less for a small claim of memory; SLOTS_WITHOUT_OFFER without an offer. --jobs
+    decides instead, --serial means one, and a run started inside a suite opens no pool unless it asks for one."""
+    if args.serial:
+        return 1, '--serial'
+    if args.jobs:
+        return args.jobs, '--jobs'
+    if os.environ.get('WORKBENCH_NESTED'):
+        return args.shards or 1, 'a run inside a run: no pool unless it asks for one'
+    threads = number(os.environ.get('AGENT_BUDGET_THREADS'))
+    if not threads:
+        return SLOTS_WITHOUT_OFFER, 'no budget offered'
+    slots, why = min(SLOT_CAP, SLOTS_PER_THREAD * threads), f'{threads} thread(s) offered'
+    memory = number(os.environ.get('AGENT_BUDGET_RAM_GB'), float)
+    if memory and slots > max(2, int((memory - SLOT_SPARE_GB) / SLOT_GB)):
+        slots, why = max(2, int((memory - SLOT_SPARE_GB) / SLOT_GB)), f'{memory:g} GB claimed'
+    return slots, why
 
 
-def socket_room(base):
-    """The bytes left for the longest socket path (the qualification harness's) below a lane's scratch root under base;
-    negative when it would not fit."""
-    root = os.path.join(str(base), f'{LANE_PREFIX}b-XXXXXXXX')
-    return SOCKET_PATH_MAX - len(os.fsencode(root)) - LONGEST_SOCKET_TAIL
+@functools.lru_cache(maxsize=None)
+def private_processes_work():
+    """Whether a unit can have a process list of its own here (bubblewrap, unprivileged namespaces)."""
+    if not shutil.which('bwrap'):
+        return False
+    try:
+        return subprocess.run([*pool.PRIVATE, 'true'], capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def labels(pairs):
+    """{script: the name its units carry}: the file's name, with its folder where two files share one."""
+    stems = [Path(script).stem for _, script in pairs]
+    return {script: Path(script).stem if stems.count(Path(script).stem) == 1
+            else f'{Path(script).parent.name}/{Path(script).stem}' for _, script in pairs}
+
+
+def plan_units(pairs, splits, env, scratch, groups):
+    """(units of the pool, units that run after it one at a time, {script: its tests' number} for the listed scripts,
+    [a failed Result for each script whose listing cannot be trusted]). splits: --shards N, or None for SPLITS."""
+    together, alone, totals, broken = [], [], {}, []
+    names = labels(pairs)
+    for suite, script in pairs:
+        name = names[script]
+        private = script in PRIVATE_PROCESSES and private_processes_work()
+        reason = ALONE.get(script)
+        if script in PRIVATE_PROCESSES and not private:
+            reason = ('it looks at every process, and no process list of its own works here (bubblewrap)')
+        if reason:
+            alone.append(pool.Unit(name, suite, script, phase='alone', reason=reason))
+            continue
+        apart, why = ALONE_TESTS.get(script, ((), ''))
+        parts = (splits or SPLITS[script]) if script in SPLITS else 1
+        if parts < 2 and not apart:
+            together.append(pool.Unit(name, suite, script, private=private))
+            continue
+        tests, problem = list_tests(script, env, scratch, groups)
+        if problem:
+            print(f'EVIDENCE: {script}: {problem}', flush=True)
+            broken.append(Result(suite, script, counted_by='runner', evidence=[problem]))
+            continue
+        totals[script] = len(tests)
+        shares = shard.split([test for test in tests if test not in apart], parts)
+        together += [pool.Unit(f'{name} {number_}/{len(shares)}' if len(shares) > 1 else name, suite, script,
+                               tests=share, private=private) for number_, share in enumerate(shares, 1)]
+        measured = [test for test in tests if test in apart]
+        if measured:
+            alone.append(pool.Unit(f'{name} alone', suite, script, tests=measured, phase='alone', reason=why))
+    first = {script: index for index, script in enumerate(LONG_FIRST)}
+    together.sort(key=lambda unit: first.get(unit.script, len(first)))   # a stable sort: then the table's order
+    return together, alone, totals, broken
+
+
+def unit_command(spec):
+    """A unit's child runner: this module from a clean start (the caller's environment, not the parent's stage), told
+    everything by its spec file."""
+    boot = '; '.join(['import sys', f'sys.path.insert(0, {str(HERE)!r})', 'import run', 'sys.exit(run.main())'])
+    return [sys.executable, '-c', boot, '--unit', str(spec)]
+
+
+def start_unit(unit, number_, folder):
+    """Make the unit's root, marker, registry and spec, then start its child. They exist before the child does, so a
+    signal during the start still finds what the child began by the marker."""
+    unit.root = Path(tempfile.mkdtemp(prefix=UNIT_PREFIX, dir=support.scratch_root()))
+    unit.marker = secrets.token_hex(8)
+    unit.registry = pool.Registry(folder / f'{number_}.groups')
+    unit.report, unit.spec = folder / f'{number_}.json', folder / f'{number_}.spec'
+    unit.spec.write_text(json.dumps({'suite': unit.suite, 'script': unit.script, 'tests': unit.tests,
+                                     'root': str(unit.root), 'registry': str(unit.registry.path),
+                                     'report': str(unit.report), 'counted': unit.script in COUNTED_FROM_OUTPUT}))
+    argv = unit_command(unit.spec)
+    unit.started = time.time()
+    unit.process = subprocess.Popen(pool.PRIVATE + argv if unit.private else argv, cwd=unit.root,
+                                    env=dict(os.environ, **{reaper.MARKER: unit.marker}), stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, start_new_session=True)
+    unit.leader = reaper.start_of(unit.process.pid) or 0
+    print(f'Unit {unit.label}: pid {unit.process.pid}, scratch root {unit.root}'
+          + (f' (alone: {unit.reason})' if unit.phase == 'alone' else ''), flush=True)
+
+
+def collect(unit, optional, stopped):
+    """(the unit's Result, problems of the run): the report must cover its script once and fit its exit; a missing
+    report, another script in it, an interruption the parent did not cause and the child's final-cleanup problems are
+    the run's problems. Without a result, one that fails on its evidence."""
+    problems, items, report, name = [], [], None, f'unit {unit.label}'
+    try:
+        report = json.loads(unit.report.read_text())
+        items = [item for item in report['suites'] if isinstance(item, dict) and 'script' in item]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        report = None
+        problems.append(f'{name}: its runner left no report (exit {unit.exit})')
+    if report is not None:
+        if report.get('exit') != unit.exit:
+            problems.append(f'{name}: its runner exited {unit.exit}, its report says {report.get("exit")}')
+        if report.get('interrupted') and not stopped:
+            problems.append(f'{name}: its runner was interrupted by {report["interrupted"]}')
+        problems += [f'{name}: {problem} (found at its final cleanup)' for problem in report.get('final_cleanup') or []]
+        problems += [f'{name}: its report has {script}, which is not its script'
+                     for script in sorted({item['script'] for item in items} - {unit.script})]
+    found = [item for item in items if item['script'] == unit.script]
+    if len(found) == 1:
+        result = Result.from_report(found[0])
+        for skip in result.skipped:   # the parent's declarations decide what release mode accepts
+            why = optional.get((unit.script, skip['test']), '')
+            skip.pop('why', None)
+            skip.update(optional=bool(why), **({'why': why} if why else {}))
+    else:
+        result = Result(unit.suite, unit.script, exit=unit.exit, counted_by='runner')
+        result.evidence.append(f'{name}: its report has this script {len(found)} time(s), not once')
+    return result, problems
+
+
+def merge(suite, script, parts, total):
+    """One Result for a script from its units' results, as if it had run once: the counts added up, the first non-zero
+    exit, every problem under its unit's name. parts: [(unit, Result or None when it never started)]; total: the
+    number of tests the script listed (None where it was not listed), which the parts together must have found."""
+    if len(parts) == 1 and parts[0][1] is not None and parts[0][0].tests is None:
+        return parts[0][1]
+    merged = Result(suite, script, shards=len(parts))
+    done = [(unit, result) for unit, result in parts if result is not None]
+    for unit, result in parts:
+        if result is None:
+            merged.evidence.append(f'{unit.label}: not started')
+            continue
+        merged.evidence += [f'{unit.label}: {problem}' for problem in result.evidence]
+        merged.safety += [f'{unit.label}: {problem}' for problem in result.safety]
+    if not done:
+        return merged
+    exits = [result.exit for _, result in done if result.exit is not None]
+    merged.exit = next((code for code in exits if code), 0) if exits else None
+    merged.exit_signal = next((result.exit_signal for _, result in done if result.exit_signal), None)
+    merged.start, merged.end = min(unit.started for unit, _ in done), max(unit.ended for unit, _ in done)
+    merged.seconds = max(0.0, merged.end - merged.start)
+    merged.counted_by = done[0][1].counted_by
+    merged.unit = ' and '.join(sorted({unit.phase for unit, _ in done}, reverse=True))
+    merged.found = sum(result.found or 0 for _, result in done)
+    merged.started = sum(result.started or 0 for _, result in done)
+    for name in ('executed', 'passed', 'failed', 'errors'):
+        setattr(merged, name, sum(getattr(result, name) for _, result in done))
+    for name in ('expected_failures', 'unexpected_successes', 'skipped', 'tests'):
+        setattr(merged, name, [item for _, result in done for item in getattr(result, name)])
+    if total is not None and merged.found != total:
+        merged.safety.append(f'the {len(parts)} shards found {merged.found} of the script\'s {total} tests '
+                             '(a shard stopped early, or ran a test twice)')
+    return merged
 
 
 @dataclass
-class Lane:
-    """One lane of a run: what the parent made for it before the child started, and how the child ended."""
-    name: str
-    scripts: list
-    root: Path
-    marker: str
-    registry: lanes.Registry
-    report: Path
-    process: subprocess.Popen | None = None
-    started: float = 0.0
-    ended: float = 0.0
-    exit: int | None = None
+class Pooled:
+    """What the pool's units gave: their results, the run's problems, and whether a cleanup is uncertain."""
+    units: list = field(default_factory=list)      # every unit planned, in the order planned
+    results: dict = field(default_factory=dict)    # {id(unit): Result}
+    totals: dict = field(default_factory=dict)
+    broken: list = field(default_factory=list)
+    problems: list = field(default_factory=list)
+    uncertain: bool = False
+    pressure: dict | None = None
 
 
-def child_command(lane, shards):
-    """The child runner of a lane: this module from a clean start (the caller's environment, not the parent's stage),
-    told its lane, root, registry and report, running exactly its scripts. CHILD_PATCH runs before main()."""
-    boot = '; '.join(['import sys', f'sys.path.insert(0, {str(HERE)!r})', 'import run', *CHILD_PATCH,
-                      'sys.exit(run.main())'])
-    return [sys.executable, '-c', boot, '--lane-of', lane.name, '--lane-root', str(lane.root), '--lane-registry',
-            str(lane.registry.path), '--report', str(lane.report), '--shards', str(shards), '--scripts', *lane.scripts]
+def run_pool(state, pairs, slots, splits, env, scratch, groups, optional, stop, keep):
+    """Plan the units, run the pool, then what runs alone, one at a time; an alone unit never starts while a cleanup is
+    uncertain. state (a Pooled) is filled as they end, so an interrupted run still reports what ran."""
+    together, alone, state.totals, state.broken = plan_units(pairs, splits, env, scratch, groups)
+    state.units = together + alone
+    folder = scratch / 'units'   # the specs, registries and reports: outside the units' roots
+    folder.mkdir()
+    numbers = {id(unit): number_ for number_, unit in enumerate(state.units, 1)}
+
+    def start(unit):
+        start_unit(unit, numbers[id(unit)], folder)
+
+    def finish(unit, running):
+        stop.cleaning = True   # a signal that comes now is acted on once this unit is settled
+        problems, unsure = pool.settle(unit, running, hurry=lambda: stop.again)
+        result, more = collect(unit, optional, stop.signum is not None)
+        stop.cleaning = stop.signum is not None
+        unit.ended = unit.ended or time.time()
+        result.unit = unit.phase
+        state.results[id(unit)] = result
+        state.problems += problems + more
+        state.uncertain = state.uncertain or unsure
+        print(f'Unit {unit.label}: {result.verdict} after {unit.ended - unit.started:.1f} s', flush=True)
+        if unit.root and not keep:
+            shutil.rmtree(unit.root, ignore_errors=True)
+        elif unit.root:
+            print(f'Unit {unit.label}: scratch root kept: {unit.root}', flush=True)
+
+    before = pool.pressure()
+    pool.run_units(together, slots, start, finish, stop)
+    state.pressure = pool.pressure_change(before, pool.pressure())
+    if stop.signum is not None:
+        raise pool.Interrupted(stop.signum)
+    if alone and state.uncertain:
+        state.problems.append("a unit's cleanup is uncertain: what runs alone was not started")
+    else:
+        pool.run_units(alone, 1, start, finish, stop)
+    if stop.signum is not None:
+        raise pool.Interrupted(stop.signum)
 
 
-def start_lanes(plan, shards, folder, started):
-    """Start one child runner per lane, side by side. Each lane's marker and scratch root (a sibling of the run's,
-    under the same base) exist, and the lane is in started, before its child does: a signal during the start still
-    finds what the child began by the marker."""
-    base = support.scratch_root()
-    for name, scripts in plan.items():
-        root = Path(tempfile.mkdtemp(prefix=f'{LANE_PREFIX}{name.lower()}-', dir=base))
-        lane = Lane(name, scripts, root, secrets.token_hex(8), lanes.Registry(folder / f'{name}.groups'),
-                    folder / f'{name}.json')
-        started.append(lane)
-        lane.started = time.time()
-        lane.process = subprocess.Popen(child_command(lane, shards), cwd=root,
-                                        env=dict(os.environ, **{reaper.MARKER: lane.marker}),
-                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
-        print(f'Lane {name}: pid {lane.process.pid}, {len(scripts)} script(s), scratch root {root}', flush=True)
-
-
-def follow(started, stop=None, limit=None, linger=2.0):
-    """Pass on the lanes' output, each line with its lane's name, until every child has ended. After a signal (stop),
-    a second one is passed on to the children so their cleanup hurries too; limit: seconds after which a child still
-    running is killed (what it began is then found by its marker and registry like any lane's)."""
-    running = [lane for lane in started if lane.process]
-    partial = {lane.name: b'' for lane in running}
-    ended, forwarded = {}, False
-    deadline = time.monotonic() + limit if limit else None
-    while running:
-        if stop and stop.again and not forwarded:
-            forwarded = True
-            for lane in running:
-                with contextlib.suppress(OSError):
-                    os.kill(lane.process.pid, stop.signum)
-        if deadline and time.monotonic() > deadline:
-            for lane in running:
-                with contextlib.suppress(OSError):
-                    os.kill(lane.process.pid, signal.SIGKILL)
-            deadline = None
-        for lane in list(running):
-            if lane.name not in ended and lane.process.poll() is not None:
-                ended[lane.name] = time.monotonic()
-                lane.ended = time.time()
-            if lane.name in ended and time.monotonic() > ended[lane.name] + linger:
-                running.remove(lane)
-        pipes = {lane.process.stdout.fileno(): lane for lane in running}
-        if not pipes:
-            break
-        for fd in select.select(list(pipes), [], [], 0.5)[0]:
-            lane = pipes[fd]
-            chunk = os.read(fd, 65536)
-            if not chunk:   # its output closed: the child is ending, and this is its lane's end time
-                running.remove(lane)
-                lane.ended = lane.ended or time.time()
-                continue
-            *lines, partial[lane.name] = (partial[lane.name] + chunk).split(b'\n')
-            for line in lines:
-                print(f'[{lane.name}] {line.decode("utf-8", errors="replace")}', flush=True)
-    for lane in started:
-        if lane.process:
-            lane.exit = lane.process.wait()
-            lane.ended = lane.ended or time.time()
-            lane.process.stdout.close()
-        if partial.get(lane.name):
-            print(f'[{lane.name}] {partial[lane.name].decode("utf-8", errors="replace")}', flush=True)
-
-
-def collect(lane, suite_of, optional, stopped):
-    """(results, problems) of a lane that ended: its report's results, which must cover exactly its scripts, each once;
-    a missing report, a script missing or extra, a report that does not match the child's exit, an interruption the
-    parent did not cause and the child's final-cleanup problems are the run's problems. A script without a result gets
-    one that fails on its evidence."""
-    problems, items = [], []
-    try:
-        report = json.loads(lane.report.read_text())
-        items = [item for item in report['suites'] if isinstance(item, dict) and 'script' in item]
-    except (OSError, ValueError, KeyError, TypeError):
-        report = None
-        problems.append(f'lane {lane.name}: its runner left no report (exit {lane.exit})')
-    if report is not None:
-        if report.get('exit') != lane.exit:
-            problems.append(f'lane {lane.name}: its runner exited {lane.exit}, its report says {report.get("exit")}')
-        if report.get('interrupted') and not stopped:
-            problems.append(f'lane {lane.name}: its runner was interrupted by {report["interrupted"]}')
-        problems += [f'lane {lane.name}: {problem} (found at its final cleanup)' for problem in
-                     report.get('final_cleanup') or []]
-        extra = sorted({item['script'] for item in items} - set(lane.scripts))
-        problems += [f'lane {lane.name}: its report has {script}, which is not its script' for script in extra]
-    results = []
-    for script in lane.scripts:
-        found = [item for item in items if item['script'] == script]
-        if len(found) == 1:
-            result = Result.from_report(found[0])
-            for skip in result.skipped:   # the parent's declarations decide what release mode accepts
-                why = optional.get((script, skip['test']), '')
-                skip.pop('why', None)
-                skip.update(optional=bool(why), **({'why': why} if why else {}))
-        else:
-            result = Result(suite_of[script], script)
-            result.evidence.append(f'lane {lane.name}: its report has this script {len(found)} time(s), not once')
-        result.lane = lane.name
+def pooled_results(state):
+    """One Result per script from the units, and the listings that failed."""
+    by_script = {}
+    for unit in state.units:
+        by_script.setdefault(unit.script, []).append((unit, state.results.get(id(unit))))
+    results = [merge(parts[0][0].suite, script, parts, state.totals.get(script)) for script, parts in by_script.items()
+               if any(result is not None for _, result in parts) or state.uncertain]
+    for result in results:
         if result.verdict == 'FAIL':
-            result.rerun = f'tests/run.py --scripts {script} --serial --shards {result.shards}'
-        results.append(result)
-    return results, problems
+            result.rerun = f'tests/run.py --scripts {result.script}'
+    return results + state.broken
 
 
-def check_lane(lane, stop=None):
-    """End what the lane left running (its registered groups, its child's own group, what carries its marker) and say
-    so; returns (problems, uncertain)."""
-    groups = lane.registry.live()
-    if groups is None:
-        return [f'lane {lane.name}: its registry of process groups could not be read'], True
-    hurry = (lambda: stop.again) if stop else (lambda: False)
-    owned = set(groups) | ({lane.process.pid} if lane.process else set())
-    ended, left = lanes.clean(lane.marker, owned, hurry=hurry)
-    problems = [f'lane {lane.name}: left running: {reaper.shown(e.proc)}' + (' (needed KILL)' if e.how == 'KILL' else '')
-                for e in ended]
-    problems += [f'lane {lane.name}: still running after its cleanup: {reaper.shown(proc)}' for proc in left]
-    for problem in problems:
-        print('SAFETY: ' + problem, flush=True)
-    return problems, bool(left)
-
-
-def run_lanes(plan, shards, folder, suite_of, optional, stop, keep):
-    """Run the lanes side by side and check each: (results, problems, uncertain, the lanes, pressure). A signal stops
-    nothing in the middle: every child is told, its output read while it cleans up, and every lane is checked."""
-    started, before = [], lanes.pressure()
-    try:
-        start_lanes(plan, shards, folder, started)
-        follow(started)
-        stop.cleaning = True   # every lane is checked whatever comes now; a signal that comes is acted on afterwards
-    except Interrupted:
-        stop.cleaning = True
-        for lane in started:
-            if lane.process and lane.process.poll() is None:
-                with contextlib.suppress(OSError):
-                    os.kill(lane.process.pid, stop.signum)
-        follow(started, stop=stop, limit=120)
-    after = lanes.pressure()
-    signalled = stop.signum is not None
-    results, problems, uncertain = [], [], False
-    for lane in started:
-        lane_results, lane_problems = collect(lane, suite_of, optional, signalled)
-        cleaned, unsure = check_lane(lane, stop)
-        results += lane_results
-        problems += lane_problems + cleaned
-        uncertain = uncertain or unsure
-        if keep:
-            print(f'Lane {lane.name}: scratch root kept: {lane.root}', flush=True)
-        else:
-            shutil.rmtree(lane.root, ignore_errors=True)
-    stop.cleaning = stop.signum is not None
-    return results, problems, uncertain, started, lanes.pressure_change(before, after)
-
-
-def run_alone(pairs, env, scratch, home, records, groups, optional, shards, results):
-    """The parent's own scripts, one after another, as before lanes: each appended to results as it starts."""
+def run_alone(pairs, env, scratch, home, records, groups, optional, results, assigned=None):
+    """Suites' scripts in this process, one after another: each appended to results as it starts. assigned: the tests a
+    unit's child was given of its one script."""
     for name, script in pairs:
         print(f'\n=== {name}: {script}', flush=True)
         result = Result(name, script)
@@ -992,7 +1028,7 @@ def run_alone(pairs, env, scratch, home, records, groups, optional, shards, resu
                 result.skipped[0]['why'] = optional[(script, WHOLE_SUITE)]
             continue
         run_script(result, script, argv, env, scratch, home, records / f'{len(results)}.jsonl', groups, optional,
-                   shards)
+                   assigned)
         for problem in result.safety:
             print('SAFETY: ' + problem, flush=True)
         for problem in result.evidence:
@@ -1006,15 +1042,26 @@ def overlaps(results):
         r.overlapped = [o.script for o in timed if o is not r and o.start < r.end and o.end > r.start]
 
 
-def scratch_for(args):
-    """The run's scratch folder: a new one under the system's temporary base, or, for a lane's child, the empty root
+def shadow(selection, results, problems, interrupted):
+    """What the narrower choices would have run, and for every failure whether each held it (never acted on: the wide
+    selection runs). A problem of the run or an interruption belongs to no suite, so neither can say: None."""
+    narrow, raw = selection.shadow['narrow'], selection.shadow['raw']
+    found = [{'script': r.script, 'suite': r.suite, 'narrow': r.suite in narrow, 'raw': r.suite in raw}
+             for r in results if r.verdict == 'FAIL']
+    found += [{'problem': what, 'narrow': None, 'raw': None}
+              for what in [*problems, *([f'interrupted by {interrupted}'] if interrupted else [])]]
+    return {**selection.shadow, 'failures': found}
+
+
+def scratch_for(unit_root):
+    """The run's scratch folder: a new one under the system's temporary base, or, for a unit's child, the empty root
     its parent made there. Refuses (LiveHome) what is neither."""
-    if not args.lane_of:   # in the system's temporary folder, never the caller's TMPDIR, which may name a home folder
+    if unit_root is None:   # in the system's temporary folder, never the caller's TMPDIR, which may name a home folder
         return Path(tempfile.mkdtemp(prefix='workbench-tests-', dir=support.scratch_root()))
-    root = args.lane_root.resolve()
-    if root.parent != support.scratch_root().resolve() or not root.name.startswith(LANE_PREFIX) \
+    root = Path(unit_root).resolve()
+    if root.parent != support.scratch_root().resolve() or not root.name.startswith(UNIT_PREFIX) \
             or not root.is_dir() or any(root.iterdir()):
-        raise support.LiveHome(f'{args.lane_root} is not an empty lane root its parent made under the system base')
+        raise support.LiveHome(f'{unit_root} is not an empty unit root its parent made under the system base')
     return root
 
 
@@ -1023,12 +1070,23 @@ def main(argv=None):
         sys.exit('The tests need Python 3.11 or newer.')
     began = time.time()
     parser, args = parse(argv)
+    spec, assigned = None, None
+    if args.unit:
+        spec = json.loads(args.unit.read_text())
+        assigned = spec['tests']
+        if assigned is not None and not assigned:
+            sys.exit('Refusing to run: a unit given no test would run its whole script')
+        globals()['COUNTED_FROM_OUTPUT'] = (spec['script'],) if spec['counted'] else ()
+        args.report = Path(spec['report'])
     selection = choose_changed(args.changed, args.quick, args.wide, args.dry_run) if args.changed else None
     suite_of = {}
     for name, listed in SUITES.items():
         for script in listed:
             suite_of.setdefault(script, name)
-    if args.scripts is not None:
+    if spec:
+        chosen, left_out = [], []
+        pairs = [(spec['suite'], spec['script'])]
+    elif args.scripts is not None:
         chosen, left_out = [], []
         pairs = [(suite_of[script], script) for script in args.scripts]
     else:
@@ -1046,31 +1104,28 @@ def main(argv=None):
             parser.error('release mode (--require-all) runs every suite, but this run would leave out: '
                          + ', '.join(missing))
         pairs = [(name, script) for name in chosen for script in SUITES[name] if script not in left_out]
-    wanted, shards, why = mode(args)
-    plan = lane_plan(pairs) if wanted else {}
-    in_lanes = {script for scripts in plan.values() for script in scripts}
-    alone = [(name, script) for name, script in pairs if script not in in_lanes]
-    if plan:
-        print(f'Mode: lanes {", ".join(f"{name} ({len(s)} script(s))" for name, s in plan.items())} side by side, then '
-              f'{len(alone)} script(s) alone; {shards} shard(s) for a script that splits ({why})', flush=True)
-    else:
-        print(f'Mode: one script at a time, {shards} shard(s) for a script that splits ({why}'
-              + ('; the selected lane scripts are in one lane or none' if wanted else '') + ')', flush=True)
+    slots, why = pool_size(args)
+    pooled = not spec and slots > 1 and (len(pairs) > 1 or any(s in SPLITS or s in ALONE_TESTS for _, s in pairs))
+    if not spec:
+        if args.lanes:
+            print('--lanes is now the pool (this name goes in the next release).', flush=True)
+        print(f'Mode: a pool of {slots}, each unit a child runner ({why})' if pooled else
+              f'Mode: one script at a time, unsplit ({why})', flush=True)
     if args.dry_run:
         return 0
     optional = dict(OPTIONAL_SKIPS)
     try:
-        scratch = scratch_for(args)
+        scratch = scratch_for(spec['root'] if spec else None)
     except support.LiveHome as error:
         sys.exit(f'Refusing to run: {error}')
     home = scratch / 'home'
-    results, late, problems, started, pressure = [], [], [], [], None
+    results, late, state = [], [], Pooled()
     env = None
-    if args.lane_of:
+    if spec:
         marker = os.environ.get(reaper.MARKER, '')
         if not re.fullmatch(r'[0-9a-f]{16}', marker):
-            sys.exit('Refusing to run: a lane runner needs the marker its parent made, in its environment')
-        groups = Owned(marker, lanes.Registry(args.lane_registry))
+            sys.exit('Refusing to run: a unit runner needs the marker its parent made, in its environment')
+        groups = Owned(marker, pool.Registry(spec['registry']))
     else:
         groups = Owned(secrets.token_hex(8))
     stop = Stop()
@@ -1082,32 +1137,24 @@ def main(argv=None):
             except support.LiveHome as error:
                 sys.exit(f'Refusing to run: {error}')
             written = support.stage_everything(home)
-            print(f'Staged {len(written)} files into {home}', flush=True)
             env = dict(support.environment(home), **{reaper.MARKER: groups.run_id})   # who started a suite's processes
-            print(f'Test safety: tmux socket {env["WORKSPACE_TMUX_SOCKET"]} in {env["TMUX_TMPDIR"]}; '
-                  f'traps in {Path(env["AGENT_PAIR_POWEROFF"]).parent}; no screen', flush=True)
+            if not spec:
+                print(f'Staged {len(written)} files into {home}', flush=True)
+                print(f'Test safety: tmux socket {env["WORKSPACE_TMUX_SOCKET"]} in {env["TMUX_TMPDIR"]}; '
+                      f'traps in {Path(env["AGENT_PAIR_POWEROFF"]).parent}; no screen', flush=True)
             records = scratch / 'results'
             records.mkdir()
-            if plan:
-                folder = scratch / 'lanes'   # the lanes' registries and reports: outside their roots
-                folder.mkdir()
-                lane_results, problems, uncertain, started, pressure = run_lanes(
-                    plan, shards, folder, suite_of, optional, stop, args.keep)
-                results += lane_results
-                if stop.signum is not None:
-                    raise Interrupted(stop.signum)
-                if uncertain:
-                    problems.append("a lane's cleanup is uncertain: the scripts that run alone were not started")
-                    alone = []
-            run_alone(alone, env, scratch, home, records, groups, optional, shards, results)
-        except Interrupted:
+            if pooled:
+                run_pool(state, pairs, slots, args.shards, env, scratch, groups, optional, stop, args.keep)
+            else:
+                run_alone(pairs, env, scratch, home, records, groups, optional, results, assigned)
+        except pool.Interrupted:
             pass   # stop.signum says which: the cleanup below ends what the run started
         finally:
             stop.cleaning = True   # a further signal now only shortens the grace periods
             if stop.signum is not None:
                 end_run(groups, scratch, stop)
-                if results and results[-1].exit is None and results[-1].counted_by == '' \
-                        and results[-1].lane == 'alone':
+                if results and results[-1].exit is None and results[-1].counted_by == '':
                     results[-1].exit = 128 + stop.signum   # the suite that was running when the signal came
             if env is not None:   # a run that ended some other way: what it left running is stopped too
                 late = support.check_after(home, wait=0)
@@ -1115,25 +1162,34 @@ def main(argv=None):
                     print(f'SAFETY: {problem} (found at the final cleanup)', flush=True)
             if args.keep:
                 print(f'\nScratch folder kept: {scratch}')
-            elif not args.lane_of:   # a lane's root is its parent's to remove
+            elif not spec:   # a unit's root is its parent's to remove
                 shutil.rmtree(scratch, ignore_errors=True)
+        results += pooled_results(state)
         order = {script: index for index, (_, script) in enumerate(pairs)}
         results.sort(key=lambda r: order.get(r.script, len(order)))
         overlaps(results)
         interrupted = signal.Signals(stop.signum).name if stop.signum is not None else None
-        green, required = summary(results, late, args.require_all, optional, interrupted, problems)
+        with contextlib.redirect_stdout(io.StringIO()) if spec else contextlib.nullcontext():
+            green, required = summary(results, late, args.require_all, optional, interrupted, state.problems)
         code = 128 + stop.signum if interrupted else 0 if green else 1
         if args.report:
-            write_report(args, code, green, interrupted, left_out, selection, results, late, required, problems,
-                         started, pressure, shards, why, time.time() - began)
+            run_facts = {'mode': {'pool': slots if pooled else 0, 'shards': args.shards or 1, 'why': why},
+                         'wall_seconds': round(time.time() - began, 1),
+                         'units': {unit.label: {'script': unit.script, 'phase': unit.phase, 'start': unit.started,
+                                                'end': unit.ended, 'exit': unit.exit,
+                                                'tests': None if unit.tests is None else len(unit.tests)}
+                                   for unit in state.units if unit.process is not None},
+                         'pressure': state.pressure, 'problems': list(state.problems)}
+            if selection and args.wide:
+                run_facts['shadow'] = shadow(selection, results, state.problems, interrupted)
+            write_report(args, code, green, interrupted, left_out, selection, results, late, required, run_facts)
         return code
     finally:
-        for number, handler in handlers.items():
-            signal.signal(number, handler)
+        for number_, handler in handlers.items():
+            signal.signal(number_, handler)
 
 
-def write_report(args, code, green, interrupted, left_out, selection, results, late, required, problems, started,
-                 pressure, shards, why, wall):
+def write_report(args, code, green, interrupted, left_out, selection, results, late, required, run_facts):
     suites = [dict(asdict(r), verdict=r.verdict, seconds=round(r.seconds, 1)) for r in results]
     args.report.write_text(json.dumps({
         'require_all': args.require_all, 'green': green, 'exit': code, 'interrupted': interrupted,
@@ -1143,13 +1199,7 @@ def write_report(args, code, green, interrupted, left_out, selection, results, l
             'notes': selection.notes, 'wide': args.wide, 'base': selection.base,
             'why': selection.why, 'triggers': selection.triggers, 'forcing': selection.forcing,
             'components': selection.components, 'label_proof': selection.proved},
-        'mode': {'lanes': [lane.name for lane in started], 'shards': shards, 'why': why},
-        'wall_seconds': round(wall, 1),
-        'lanes': {lane.name: {'scripts': lane.scripts, 'exit': lane.exit,
-                              'seconds': round(lane.ended - lane.started, 1) if lane.ended else None}
-                  for lane in started},
-        'pressure': pressure,
-        'problems': list(problems),
+        **run_facts,
         'totals': totals(results), 'suites': suites, 'final_cleanup': late,
         'required_skips': [{'script': r.script, **skip} for r, skip in required]}, indent=2) + '\n')
 

@@ -199,7 +199,7 @@ install = ""
 paths = ["tests/run.py", "tests/support.py", "manifests/architecture.toml"]
 tests = []
 public = ["the test runner (a change here runs every test)"]
-uses = { repo = "import" }   # the runner imports tools/ci/{changed,lanes,reaper,shard}.py
+uses = { repo = "import" }   # the runner imports tools/ci/{changed,pool,reaper,shard}.py
 
 # --- known wrong edges ---------------------------------------------------------------------------------------
 
@@ -248,7 +248,7 @@ until = "kept while old relay folders can exist"
 paths = ["tests/run.py", "tests/support.py", "manifests/architecture.toml",
          "installer/stage.py", "installer/manifest.py", "manifests/files.toml", "manifests/components.toml",
          "pyproject.toml", "tools/ci/architecture.py", "tools/ci/changed.py", "tools/ci/reaper.py", "tools/ci/shard.py",
-         "tools/ci/lanes.py"]
+         "tools/ci/pool.py"]
 
 # --- what each suite reads (tests/run.py --changed; decision: changed-two-selections) --------------------------
 
@@ -274,6 +274,7 @@ always = ["repo", "standards"]
 "installer/fsops.py" = ["tests/repo/test_repo.py"]
 ".agent_log.md" = ["tests/installer/test_relay_pins.py"]                       # the label against the newest heading
 "payload/agents/lib/wb_relay/release.py" = ["tests/installer/test_relay_pins.py"]
+"payload/agents/lib/wb_relay/selection.py" = ["tests/qualification/test_harness.py"]   # which relay a trial starts
 "docs/media/workspace.svg" = ["tests/workspace/test_menu.py"]                  # the drawn pairing rows
 "manifests/standards-allowlist.toml" = ["tests/workspace/test_palette.py", "tests/workspace/test_listbox.py"]   # the chosen fill
 "docs/views/deck_v4.py" = ["tests/relay/legacy_golden/test_texts_doc.py"]     # the relay text generator imports it

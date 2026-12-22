@@ -35,7 +35,7 @@ OWNED = ('3171', '3172', '3174', '3175', '3177', '3178')
 # the two observers the tests start themselves.
 UNOWNED = ('3173', '3176', '3180', '3181')
 RUNNER = ('import sys; sys.path.insert(0, {tests!r}); import run; run.SUITES = {{"made-up": [{script!r}]}}; '
-          'run.SHARDABLE = ({script!r},); sys.argv = ["run.py", *{options!r}, "made-up"]; sys.exit(run.main())')
+          'run.SPLITS = {{{script!r}: 1}}; sys.argv = ["run.py", *{options!r}, "made-up"]; sys.exit(run.main())')
 # What a suite does when it starts helpers: each line says how one of them hides from a naive cleanup.
 STARTS_HELPERS = '''
 import os, subprocess, sys, time
@@ -225,8 +225,9 @@ class Runner(unittest.TestCase):
         self.start(HOLDS_IN_SHARDS, '--shards', '2')
         scratch = self.scratch_of_the_run()
         observers = self.observers(scratch)
-        self.wait_for_line('[1/2] READY')
-        self.wait_for_line('[2/2] READY')
+        script = self.id().rsplit('.', 1)[1]
+        self.wait_for_line(f'[{script} 1/2] READY')
+        self.wait_for_line(f'[{script} 2/2] READY')
         self.wait_for_helpers('3177', '3178')
         self.process.send_signal(signal.SIGTERM)
         code = self.process.wait(timeout=60)

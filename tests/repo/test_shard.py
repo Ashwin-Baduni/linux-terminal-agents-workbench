@@ -86,28 +86,31 @@ EVERY_ID = ['Base.test_inherited_one', 'Base.test_inherited_two', 'Child.test_in
 class Shardable(unittest.TestCase):
     """Which scripts the runner may split: those whose tests are independent, shown to give a serial run's results."""
 
-    def test_the_relay_suite_and_the_version_2_four_agent_fakes_may_be_split(self):
-        self.assertEqual(set(run.SHARDABLE) - {'agents/v3/test_four3_fake.py'},
-                         {'agents/test_offline.py', 'agents/test_four_fake.py'})
+    def test_the_scripts_that_split_are_those_shown_to_give_an_unsplit_runs_results(self):
+        self.assertEqual(set(run.SPLITS), {
+            'qualification/test_harness.py', 'agents/test_offline.py', 'agents/test_four_fake.py',
+            'agents/v3/test_four3_fake.py', 'repo/test_changed.py', 'relay/selection/test_v4_sessions.py',
+            'workspace/test_listbox.py', 'agents/test_agent_budget_walls.py', 'agents/test_agent_budget_pool.py',
+            'agents/test_budget_contract.py'})
 
     def test_the_version_3_fake_suite_is_split_only_once_its_main_takes_the_names_it_is_given(self):
         # Its main runs the whole class Four3WithFakes whatever names follow, so each shard would run all 7 tests
         # (35 found for 7: the runner's own count check caught it). When its main takes the names, add it.
         text = (TESTS / 'agents/v3/test_four3_fake.py').read_text()
         forced = "unittest.main(argv=[sys.argv[0], 'Four3WithFakes'] + sys.argv[1:])" in text
-        self.assertEqual('agents/v3/test_four3_fake.py' in run.SHARDABLE, not forced)
+        self.assertEqual('agents/v3/test_four3_fake.py' in run.SPLITS, not forced)
 
-    def test_every_shardable_script_is_in_a_suite_and_lists_its_tests(self):
+    def test_every_split_script_is_in_a_suite_and_lists_its_tests(self):
         suites = {script for scripts in run.SUITES.values() for script in scripts}
         home = Path(tempfile.mkdtemp(prefix='shardable-')) / 'home'
         self.addCleanup(shutil.rmtree, home.parent, ignore_errors=True)
         support.stage_everything(home)
         env = support.environment(home)
-        for script in run.SHARDABLE:
+        for script in run.SPLITS:
             self.assertIn(script, suites)
-            tests = run.list_tests(script, env, home.parent)
+            tests, problem = run.list_tests(script, env, home.parent)
+            self.assertIsNone(problem, script)
             self.assertGreater(len(tests), 1, f'{script} lists {len(tests)} test(s), so it cannot be split')
-            self.assertEqual(len(tests), len(set(tests)), script)
 
 
 class Dealing(unittest.TestCase):
@@ -135,8 +138,10 @@ class Dealing(unittest.TestCase):
         self.assertEqual(shard.split(['a', 'b'], 0), [['a', 'b']])
 
     def test_a_listing_is_read_from_its_marked_lines_only(self):
-        output = 'loading...\nTEST A.test_x\nnoise\nTEST B.test_y \n'
+        output = 'loading...\nTEST A.test_x\nnoise\nTEST B.test_y \nLISTED 2\n'
         self.assertEqual(shard.tests_in(output), ['A.test_x', 'B.test_y'])
+        self.assertEqual(shard.listed(output), 2)
+        self.assertIsNone(shard.listed('TEST A.test_x\n'))
 
 
 class Reading(unittest.TestCase):
@@ -176,7 +181,7 @@ class Sharded(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             for patch in (mock.patch.object(sys, 'argv', ['run.py', *options, '--report', str(report), 'made-up']),
                           mock.patch.object(run, 'SUITES', {'made-up': [script]}),
-                          mock.patch.object(run, 'SHARDABLE', (script,)),
+                          mock.patch.object(run, 'SPLITS', {script: 1}),
                           mock.patch.object(run, 'OPTIONAL_SKIPS', optional or {}),
                           contextlib.redirect_stdout(out)):
                 stack.enter_context(patch)
@@ -197,7 +202,7 @@ class Sharded(unittest.TestCase):
         script = self.script(SCRIPT)
         home = self.folder / 'home'
         support.stage_everything(home)
-        self.assertEqual(run.list_tests(script, support.environment(home), self.folder), EVERY_ID)
+        self.assertEqual(run.list_tests(script, support.environment(home), self.folder), (EVERY_ID, None))
         self.assertEqual(self.seen(), [])
 
     def test_a_sharded_run_gives_the_results_of_a_serial_one(self):
@@ -215,8 +220,8 @@ class Sharded(unittest.TestCase):
         self.assertEqual((code, serial_code), (1, 1))   # the made-up failure and error fail it either way
         self.assertEqual(sharded['totals'], serial['totals'])
         self.assertIn('3 shards', printed)
-        self.assertIn('[1/3] ', printed)
-        self.assertIn('[3/3] ', printed)
+        self.assertIn('[made_up 1/3] ', printed)
+        self.assertIn('[made_up 3/3] ', printed)
         # Every test ran once, wherever it ran.
         self.assertEqual(sorted(test for test, *_ in self.seen()), sorted(test for test, *_ in serial_seen))
         self.assertEqual(len(self.seen()), 11)
@@ -237,9 +242,10 @@ class Sharded(unittest.TestCase):
                 self.assertEqual((one['shards'], four['shards']), (1, 4))
                 for report in (one, four):   # what differs by how it ran: the time, the shards, the order of outcomes
                     del report['seconds'], report['shards'], report['start'], report['end'], report['overlapped']
+                    del report['unit'], report['rerun']
                     report['tests'] = sorted(report['tests'], key=json.dumps)
                 self.assertEqual(four, one)
-                how = ('suites', 'mode', 'wall_seconds')   # how it ran: its shards and its time
+                how = ('suites', 'mode', 'wall_seconds', 'units', 'pressure')   # how it ran: its shards and its time
                 self.assertEqual({key: value for key, value in sharded.items() if key not in how},
                                  {key: value for key, value in serial.items() if key not in how})
                 self.assertEqual((serial['mode']['shards'], sharded['mode']['shards']), (1, 4))
@@ -253,9 +259,9 @@ class Sharded(unittest.TestCase):
         homes, sockets, folders = ({row[index] for row in seen} for index in (1, 2, 3))
         self.assertEqual((len(homes), len(sockets), len(folders)), (3, 3, 3), seen)
         for home in homes:
-            self.assertRegex(home, r'/workbench-tests-[^/]+/shard-[^/]+/home$')
+            self.assertRegex(home, r'/wbt-u-[^/]+/home$')
         for socket in sockets:
-            self.assertRegex(socket, r'^workbench-tests-\d+-[123]$')
+            self.assertRegex(socket, r'^workbench-tests-\d+$')
             self.assertNotEqual(socket, support.LIVE_SOCKET)
         # One shard's tests all ran in that shard's own folders.
         by_home = {}

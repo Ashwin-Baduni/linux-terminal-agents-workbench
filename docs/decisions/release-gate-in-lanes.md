@@ -1,6 +1,6 @@
 # The release gate runs its long scripts side by side, in fixed lanes of child runners
 
-- Status: accepted
+- Status: superseded by [a-pool-of-test-runners](a-pool-of-test-runners.md)
 - Date: 2026-12-22
 - Applies to: `tests/run.py` (`LANES`, `--lanes`, `--serial`, `--scripts`, `COUNTED_FROM_OUTPUT`, the report), `tests/support.py` (`record_results`), `tools/ci/lanes.py`
 - Enforced by: `tests/run.py tooling` (`tests/repo/test_lanes.py`, `test_shard.py`, `test_run_cleanup.py`), `tests/repo/test_run_results.py`; the parent's check of every lane's report and cleanup

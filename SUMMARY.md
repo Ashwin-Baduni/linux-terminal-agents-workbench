@@ -45,7 +45,7 @@ The scratch folder is left for inspection. A real rollback uses `./install.sh --
 
 ## Verification and limits
 
-Since v4.2.3 the release gate runs its nine longest scripts in three lanes side by side. On one tree those nine took 25 min 14 s one at a time and 9 min 14 s in lanes, with the same 403 passing tests and the same outcome for each test. The wide run of the batch of v4.2.3 to v4.2.5 will be its first gate in lanes.
+Since v4.3.0 a test run is a pool: every script, and every part of a long one, runs side by side in a child runner of its own, three a thread of the budget offered and at most 36, and only what measures the machine runs alone. On 2026-12-23 all 97 scripts took 3 min 45 s with 12 threads; the gate of v4.2.8, in three lanes, took 16 min 14 s. The seven scripts split for the first time gave the same outcome for each of their 215 tests as unsplit.
 
 The latest run, on 2026-12-22, tested the batch of v4.2.1 and v4.2.2, in which an ordinary relay question times out and its asker settles it. One wide selection covered both releases: 2,344 tests passed in 91 suite scripts, none failed, 13 known relay faults failed as expected, and there was no safety problem. The sealed small Haiku trials of the questions scripts passed in the pair. The four failed one check: its small orchestrator left the question texts out, so the settlement on an answer was not exercised. The three failed three checks: its researcher resent a held reply without the draft line, so the relay ended partial with nothing lost (R201, open). Together the runs showed the timeout notice, the settlement after it and the reply-and-wait refusal in every shape, and the settlement on an answer in the pair and the three. Nine saved samples keep revisions 1 to 3 byte for byte.
 

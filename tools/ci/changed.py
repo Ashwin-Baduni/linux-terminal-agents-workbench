@@ -429,6 +429,19 @@ def wide(changed, arch, suites, repo=architecture.REPO, proved=()):
 select = wide   # the release run's selection; tests/run.py --changed without --wide uses narrow()
 
 
+def raw(changed, arch, suites, repo=architecture.REPO):
+    """The suites the declared inputs, the direct readers and the changed scripts alone would choose, with no forced
+    path, no suite that always runs and no fallback: recorded beside a wide run, never acted on (shadow)."""
+    files, scripts = sorted(set(changed)), suite_of_script(suites)
+    found = set(direct(files, arch, suites, repo))
+    for path in files:
+        found |= {name for name, globs in arch.inputs.items()
+                  if name in suites and any(architecture.matches(glob, path) for glob in globs)}
+        if path in scripts:
+            found.add(scripts[path])
+    return [name for name in suites if name in found]
+
+
 def explain(selection, arch, suites, repo=architecture.REPO, proved=(), wide_mode=False):
     """{suite: {'paths': the changed paths that put it there, 'rules': how}} for the report. A path triggers a suite
     when the selection of that path alone holds it (both selections are unions over paths). Rules: 'forced' (a

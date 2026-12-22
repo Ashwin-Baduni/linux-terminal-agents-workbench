@@ -49,6 +49,21 @@ def read(pid):
     return Proc(int(pid), int(stat[2]), stat[0], int(stat[19]), command or '(exiting)')
 
 
+def start_of(pid):
+    """The start time of the process with this pid, a zombie's too, or None when there is none."""
+    try:
+        return int(Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def ours(groups):
+    """The numbers of {pgid: its leader's start time} that may still be signalled: all but one whose leader is now
+    another process, which was therefore handed out again. A leader that is gone says nothing: members may be left."""
+    return {pgid for pgid, started in groups.items()
+            if not (started and (now := start_of(pgid)) is not None and now != started)}
+
+
 def everything():
     """Every readable process that is not a zombie."""
     found = (read(entry.name) for entry in Path('/proc').iterdir() if entry.name.isdigit())

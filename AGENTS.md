@@ -44,7 +44,7 @@ Working on a shared machine: run one shell action per command, with no loops or 
 tests/run.py --quick                  # every suite but the slow relay one, in a scratch home
 tests/run.py relay four safety conformance legacy-split   # when relay behaviour changes
 tests/run.py --changed                # while working: the suites whose inputs the change touches (decision: changed-two-selections)
-tests/run.py --changed --wide --report <file>   # before a release, once: the wide selection, in lanes and 4 shards; never full runs over and over (decision: test-what-changed)
+tests/run.py --changed --wide --report <file>   # before a release, once: the wide selection, in the pool; never full runs over and over (decision: test-what-changed)
 scripts/check-colours.py              # S3, S4 (--self-test checks the check itself)
 scripts/check-clock.py                # S5
 scripts/check-public.py --history --patterns <private file outside the repo>   # S7

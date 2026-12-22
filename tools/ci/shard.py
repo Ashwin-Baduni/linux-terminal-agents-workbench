@@ -11,7 +11,8 @@ import select
 import sys
 import time
 
-TEST = 'TEST '   # what a listing line starts with
+TEST = 'TEST '     # what a listing line starts with
+LISTED = 'LISTED '  # its last line: how many it printed, so that a listing cut short is seen
 
 
 def iterate(suite):
@@ -30,8 +31,11 @@ def list_instead_of_run():
 
     def listing(*args, **kwargs):
         loader = unittest.TestLoader()
+        count = 0
         for case in iterate(loader.loadTestsFromModule(sys.modules['__main__'])):
             print(TEST + case.id().removeprefix('__main__.'), flush=True)
+            count += 1
+        print(f'{LISTED}{count}', flush=True)
         sys.exit(0)
 
     unittest.main = listing
@@ -40,6 +44,12 @@ def list_instead_of_run():
 def tests_in(output):
     """The test ids in a listing's output, in the order printed."""
     return [line[len(TEST):].strip() for line in output.splitlines() if line.startswith(TEST)]
+
+
+def listed(output):
+    """The number of tests a listing says it printed, at its end; None when it never got there."""
+    counts = [line[len(LISTED):] for line in output.splitlines() if line.startswith(LISTED)]
+    return int(counts[-1]) if counts and counts[-1].isdigit() else None
 
 
 def split(tests, count):
