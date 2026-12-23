@@ -995,6 +995,14 @@ class QuestionsByNumber(unittest.TestCase):
         self.assertNotIn('Question 4?\n\nThe coder was told', whole)
         self.assertIn('Waiting for you · it could not go on without you', whole)
 
+        # Settled after its time ran out: still unanswered, then what its asker did (decision: rules-revision-7).
+        late = [{'id': 1, 'by': 'coder', 'text': 'Which year?', 'outcome': 'settled by its asker', 'unanswered': True,
+                 'reason': 'This year.', 'asked': 1}]
+        shown = menu.questions_markup(Ws, dict(relay, record=late))
+        self.assertIn(f'<span foreground="{menu.PROBLEM_COLOUR}"><b>Unanswered</b></span>', shown)
+        self.assertIn('Which year?\n\nThe coder decided: This year.', plain(shown))
+        self.assertNotIn('Settled by', shown)
+
         # Every question, however many there are, in a box with Close alone.
         many = [{'id': n, 'by': 'coder', 'text': f'Question {n}?\n\n' + 'detail\n' * 20, 'outcome': 'timed out', 'asked': n}
                 for n in range(1, 41)]

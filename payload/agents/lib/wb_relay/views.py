@@ -40,6 +40,8 @@ TIMES = re.compile(r'\b\d{1,2}:\d{2}(?::\d{2})?\b|\b\d+(?:\.\d+)?[ -]?(?:seconds
 # The relay's own name, as its label shows it: white whatever the line's tone. Every other name (the roles and the
 # human) is the palette's to find, from the role catalogue (decision: role-catalogue).
 RELAY_WORD = re.compile(r'\bRelay\b')
+# Red inside a line of the normal colour: a question nobody answered in time, as the Questions list shows it.
+UNANSWERED = re.compile(r'\bUnanswered\b')
 
 
 def _palette():
@@ -72,14 +74,17 @@ def paint(text, rgb, bold=True):
     return f'\x1b[{"1;" if bold else ""}38;2;{rgb[0]};{rgb[1]};{rgb[2]}m{text}\x1b[0m' if text else ''
 
 
-def colour(text, base, names=True, bold=True, you=True):
+def colour(text, base, names=True, bold=True, you=True, alarm=False):
     """The sentence in its tone's colour, every mention of an agent or the human in theirs, and times in blue.
     you=False: words one agent wrote to another, where "you" is that agent, not the human (left in the base colour).
+    alarm: the relay's own words about an event, where Unanswered is red.
     The names are the palette's marks(); without a palette only the times and the word Relay stand out."""
     marks = [(start, end, PALETTE.rgb(hex_)) for start, end, hex_ in PALETTE.marks(text, you)] if names and PALETTE else []
     if names:
         marks += [(m.start(), m.end(), WHITE) for m in RELAY_WORD.finditer(text)
                   if not any(start <= m.start() < end for start, end, _ in marks)]
+    if alarm:
+        marks += [(m.start(), m.end(), TONES['problem']) for m in UNANSWERED.finditer(text)]
     marks += [(m.start(), m.end(), BLUE) for m in TIMES.finditer(text)
               if not any(start <= m.start() < end for start, end, _ in marks)]
     parts, last = [], 0
@@ -107,7 +112,7 @@ def strip_lines(text, tone='', detail='', message='', columns=None, for_you=Fals
         shown = part if len(part) <= room - 3 else part[:max(room - 4, 0)] + '…'
         tail += paint(' · ', WHITE) + (colour(shown, FOR_YOU if for_you else DIM, you=for_you) if plain else colour(shown, GREY))
         room -= len(shown) + 3
-    line = paint(stamp, BLUE) + '  ' + colour(text, TONES[tone])
+    line = paint(stamp, BLUE) + '  ' + colour(text, TONES[tone], alarm=True)
     if columns >= 100:
         return [line + tail]  # The wide bottom strip: the action and its particulars share one line.
     return [line] + (['     ' + tail] if tail else [])
@@ -173,7 +178,7 @@ def log_row(row):
         return paint(row, GREY)
     text, _, rest = match[2].partition(' · ')
     tone = next((name for name, pattern in LOG_TONES if pattern.search(text)), '')
-    line = paint(match[1], BLUE) + '  ' + colour(text, TONES[tone])
+    line = paint(match[1], BLUE) + '  ' + colour(text, TONES[tone], alarm=True)
     if rest:
         line += paint(' · ', WHITE) + (colour(rest, FOR_YOU) if LOG_FOR_YOU.search(text) else colour(rest, GREY))
     return line

@@ -78,7 +78,7 @@ class SwitchBeforeTick(unittest.TestCase):
                 team.step()        # one step: the switch is read, then the tick expires the question
                 self.assertAlmostEqual(team.state.shutdown, team.clock.time() - 31 * 60, places=1)
                 self.assertEqual(team.state.questions[1].state, 'expired')
-                self.assertIn("Nobody answered the orchestrator's question", team.strip())
+                self.assertIn("Unanswered: the orchestrator's question", team.strip())
 
 
 class OtherRelays(unittest.TestCase):

@@ -627,12 +627,15 @@ class Evidence(Made):
 
 class Options(unittest.TestCase):
     def size(self, *argv, **environment):
+        return self.pool(*argv, **environment)[0]
+
+    def pool(self, *argv, **environment):
         keep = {k: v for k, v in os.environ.items()
                 if k not in ('WORKBENCH_NESTED', 'AGENT_BUDGET_THREADS', 'AGENT_BUDGET_RAM_GB')}
         with contextlib.redirect_stdout(io.StringIO()), mock.patch.dict(os.environ, {**keep, **environment},
                                                                       clear=True):
             _, args = run.parse(list(argv))
-            return run.pool_size(args)[0]
+            return run.pool_size(args)
 
     def refused(self, *argv):
         with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
@@ -648,6 +651,12 @@ class Options(unittest.TestCase):
         self.assertEqual(self.size('relay', AGENT_BUDGET_THREADS='12', AGENT_BUDGET_RAM_GB='8'), 36)
         self.assertEqual(self.size('relay', '--jobs', '5', AGENT_BUDGET_THREADS='12'), 5)
         self.assertEqual(self.size('relay', '--serial', AGENT_BUDGET_THREADS='12'), 1)
+
+    def test_jobs_below_the_offer_is_said_on_the_first_line(self):
+        self.assertEqual(self.pool('relay', '--jobs', '12', AGENT_BUDGET_THREADS='12'),
+                         (12, '--jobs: fewer places than the 36 the budget offers'))
+        self.assertEqual(self.pool('relay', '--jobs', '36', AGENT_BUDGET_THREADS='12'), (36, '--jobs'))
+        self.assertEqual(self.pool('relay', '--jobs', '2'), (2, '--jobs'))                        # no offer to compare
 
     def test_a_run_inside_a_run_opens_no_pool_of_that_size(self):
         inside = {'WORKBENCH_NESTED': '1', 'AGENT_BUDGET_THREADS': '12'}

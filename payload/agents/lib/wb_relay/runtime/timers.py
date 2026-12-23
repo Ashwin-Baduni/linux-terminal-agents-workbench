@@ -188,7 +188,7 @@ class Timers:
                     self.frozen[role] = (screen, now)
                 elif now - since >= STUCK_SECONDS and self.relay.quiet_for(role) >= STUCK_SECONDS:
                     self.frozen.pop(role, None)
-                    self.say(f'The {role} has shown no change for {minutes(STUCK_SECONDS)}; stopping that step.', 'problem')
+                    self.say(f'The {role} has shown no change for {minutes(STUCK_SECONDS)}; stopping that step.')
                     tmux('send-keys', '-t', pane, 'Escape', check=False)
                     self.esc[role] = now
                 continue

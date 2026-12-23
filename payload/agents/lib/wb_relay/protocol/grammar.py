@@ -11,6 +11,7 @@ are never headers. The tolerance rules, as the audit changed them:
   R4  a receiver may be left out only by an author with exactly one partner;
   R5  late reports keep their number (the requests module);
   R6  nothing is forwarded or held for its length (the leaf rule ignores length; see requests).
+From revision 7 a header written wrong, where a part can start, is no longer prose (unreadable).
 A pane name resolves only through the relay's own members: "Agent 2" is a receiver only when a member has that name."""
 import re
 
@@ -36,6 +37,11 @@ def fold(name):
     return ' '.join(str(name).lower().split())
 
 
+def undressed(bare):
+    """The line without its list or emphasis dressing, as a header is matched."""
+    return re.sub(r'^((?:PAIR|pair|Pair)[-_][A-Za-z]+)[*_`]+', r'\1 ', DRESS.sub('', bare))
+
+
 def header(line, number, topology, author, names, rules=RULES):
     """A Part, a Fault (a header that is wrong), or None (ordinary text). rules: the revision of version 4's rules
     (from 4, PAIR-NOTE Q1 alone on its line settles a question, and what reads like such a number after PAIR-NOTE is
@@ -43,8 +49,7 @@ def header(line, number, topology, author, names, rules=RULES):
     bare = line.strip()
     if not bare or bare.startswith('>') or bare.startswith('`') or line.startswith(('    ', '\t')):
         return None
-    core = re.sub(r'^((?:PAIR|pair|Pair)[-_][A-Za-z]+)[*_`]+', r'\1 ', DRESS.sub('', bare))
-    found = EXPLICIT.match(core)
+    found = EXPLICIT.match(undressed(bare))
     if not found:
         return None
     spelled, name = found[1], found[2].upper()
@@ -114,6 +119,37 @@ def one_line_ask(line, number):
     return Fault('ask-line', number, f'line {number}: PAIR-ASK has its question on the same line', question=asked)
 
 
+def unreadable(line, number, topology, author, names):
+    """Revision 7 (decision: rules-revision-7): a line header() took for prose that stands where a part starts and
+    begins with upper-case PAIR and a word, so a header written wrong. A Part when all that is extra is a member's name
+    on HANDOFF, RESULT or REPLY (the policy takes it only if the part goes there anyway); a Fault when it is one to
+    three words, or a receiver or number stands in it; None for prose."""
+    bare = line.strip()
+    if bare.startswith(('>', '`')) or line.startswith(('    ', '\t')):
+        return None
+    found = EXPLICIT.match(undressed(bare))
+    if not found or found[1] != 'PAIR' or found[2].upper() not in WORDS:
+        return None
+    name, rest = found[2].upper(), found[3].strip().strip('*_`').strip().rstrip('.!…')
+    if not rest or rest.startswith(':'):
+        return None
+    left, named, item = rest, None, None
+    for _ in range(2):  # a receiver and a number, in either order
+        numbered, match = ITEM.match(left), RECEIVER.match(left)
+        role = match and (names.get(fold(match[1])) or (fold(match[1]) if fold(match[1]) in topology.order else None))
+        if numbered and item is None:
+            item, left = int(numbered[1]), left[numbered.end():].strip()
+        elif role and named is None:
+            named, left = role, left[match.end():].strip()
+    if named and (not left or left.startswith(':')) and name in ('HANDOFF', 'RESULT', 'REPLY') \
+            and (item is None or name != 'HANDOFF'):
+        return Part(name, line=number, number=item, named=named, body=left[1:].strip())
+    if named is None and item is None and len(rest.split()) > 3:
+        return None
+    return Fault('header-rest', number, f'line {number}: PAIR-{name} has words after it that the relay cannot read',
+                 header=(name, named, item))
+
+
 def receiver(part, rest, number, topology, author, names):
     """Fill part.to from the text after a word that takes a receiver; returns what is left, a Fault, or None (prose)."""
     word = f'PAIR-{part.word}'
@@ -175,6 +211,10 @@ def read(text, topology, author, members, rules=RULES):
             first = current is None and not any(text.strip() for text in preamble)
             if head is None and rules >= 6 and (after_rule or first):
                 head = one_line_ask(line, index)
+            # Where a part can start: first, after a separator, or right after a part that takes no text.
+            bodiless = current is not None and current.word in WORDS and WORDS[current.word].body == 'none'
+            if head is None and rules >= 7 and (after_rule or first or bodiless and not current.body):
+                head = unreadable(line, index, topology, author, names)
         if head is not None:
             ends = current is not None and WORDS.get(current.word) is not None and WORDS[current.word].body == 'none'
             r1 = isinstance(head, Part) and head.word == 'WAIT' and index == last

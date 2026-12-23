@@ -20,6 +20,7 @@ What the relay is for decides every change. Each model runs as its own visible a
 12. **Every strip line uses the palette** (see [colours-and-ui.md](colours-and-ui.md)): the time in blue first, then the roles in their colours and the words in white, with particulars after a dot in grey.
 13. **Nothing is inferred onto work that was not received.** A route that picks the item for a part without a number judges uniqueness first and receipt second, and has its test in every shape (decision: rules-revision-6).
 14. **A command prints its error and opens no window.** The program the person asked shows it, once (decision: errors-shown-by-who-asked).
+15. **A header written wrong is never passed on as prose.** Where a part can start, a line that reads like a header the relay cannot take holds the reply and names the form to send; the relay guesses no receiver (decision: rules-revision-7).
 
 ## Tests for a relay change
 

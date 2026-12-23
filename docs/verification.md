@@ -1,5 +1,12 @@
 # Verification record
 
+## Ten-minute questions and a header written wrong — 2026-12-23, "Official release v4.3.4"
+
+All on one machine, with no display.
+- **One sealed small Haiku trial per shape** of the questions script (pair, three and four), Claude Haiku at low effort with no tools: **all three passed every check**. Each asker put two questions, settled one on the human's answer, got one timeout notice for the other after 10 minutes and settled it with a reason, had one reply held for waiting on the item it closed, resent it with the draft line, and the relay ended done with no question open and no message typed twice.
+- **Not shown live:** the sender's line about mail that waits (no turn lasted five minutes), the notes about a question never answered (both were settled), a header written wrong (no model wrote one; nothing was staged), the longer confirmation note, the **Unanswered** heading in the Questions list, and the new strip colours on a real screen.
+- **Saved samples** of revisions 1 to 6 are byte for byte as released.
+
 ## Every box follows the answer box — 2026-12-23, "Official release v4.3.3"
 
 No small Haiku trials: no relay rule and no text an agent reads changed. All on one machine, with no display.

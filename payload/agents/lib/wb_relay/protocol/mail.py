@@ -143,7 +143,7 @@ def waiting(st, role, now):
     return {'queued': len(queued), 'paused': len(held or ()), 'attempted': len(attempted), 'kinds': kinds}
 
 
-def dispatch(st, topo, role, now, big, folder):
+def dispatch(st, topo, role, now, big, folder, behind=None):
     """The Delivery to type to this agent now, or None (one at a time; nothing after the end; nothing while its
     typing is paused because its brief started no turn after the one repeat)."""
     if st.life == 'stopped' or in_flight(st, role) or role in st.brief_paused:
@@ -185,7 +185,8 @@ def dispatch(st, topo, role, now, big, folder):
         text += f'\n\n({left} more wait for you; they come after this.)'
     line = footer.footer(st, topo, role, batch, big, lambda r: requests.held(st, r)) if not bare else ''
     if line:
-        text += f'\n\n[relay → {role}] {line}'
+        hint = footer.still_queued(st, role, batch, behind, now)
+        text += f'\n\n[relay → {role}] {line}' + (f' {hint}' if hint else '')
     for message in batch:
         message.state = 'typed'
         incident = st.incidents.get(message.about) if message.kind == 'check-in' else None

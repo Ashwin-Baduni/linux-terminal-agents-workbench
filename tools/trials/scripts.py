@@ -34,10 +34,10 @@ SHAPE = {'pair': 'pair', 'three': 'three', 'four': 'four', 'pair-open-end': 'pai
 # PAIR-REQUEST; the three's coder takes plans, and two live runs turned the request into a plan), which asks the human two
 # ordinary questions in that relay turn and returns its result. The human then types one clear answer, with a private
 # marker, to the idle asker without naming the syntax: only that question may be settled, by the asker, and the marker
-# stays out of the notes and the team's mail. The other question times out after 15 minutes of running time: one
+# stays out of the notes and the team's mail. The other question times out after 10 minutes of running time: one
 # notice, then the asker's settlement with its reason. A second request draws a reply and a wait on its own number:
-# one hold, nothing of it delivered, the new words, the corrected resend, and the top's PAIR-DONE after it. The 15
-# minutes need about 20 quiet minutes, given to these scripts alone (QUESTIONS_QUIET); every ceiling stays.
+# one hold, nothing of it delivered, the new words, the corrected resend, and the top's PAIR-DONE after it. The 10
+# minutes need up to 20 quiet minutes, given to these scripts alone (QUESTIONS_QUIET); every ceiling stays.
 QUESTIONS = {'questions-pair': 'pair', 'questions-three': 'three', 'questions-four': 'four'}
 ASKER = {'pair': 'coder', 'three': 'researcher', 'four': 'researcher'}
 for _script, _shape in QUESTIONS.items():
@@ -47,7 +47,7 @@ Q_MARKER = 'TULIP-7731'
 Q_WORDS, Q_ROUND = 'Should the result be written in words?', 'Should the result be rounded to tens?'
 # The relay's own words (protocol/questions.py timed_out, protocol/answers.py closing_conflict; pinned by
 # tests/qualification/test_check.py).
-NOTICE_MARK, HOLD_MARK = 'had no answer after 15 minutes', 'needs it open'
+NOTICE_MARK, HOLD_MARK = 'had no answer after 10 minutes', 'needs it open'
 
 
 # The request's whole text is given to be sent as it stands: a small orchestrator told in prose what to ask for kept

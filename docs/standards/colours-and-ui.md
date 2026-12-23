@@ -49,6 +49,15 @@ To add a role: give it a colour in `ROLE_COLOURS` (rule 4 below), add its entry 
 10. **Red means only "needs you".** A label that needs the person says what for: Permission required, Clarification requested, Stuck, Stalled, Unreachable, Error. One exception, set by the owner: in the Questions box a question whose time ran out reads **Unanswered** in red, though nothing is asked of the person now (decision: [notes-and-questions-are-read-whole](../decisions/notes-and-questions-are-read-whole.md)).
 11. **What cannot be coloured stays plain.** Desktop notifications, window titles (they use coloured dots instead), zenity drop-down forms and text typed into an agent's chat. Listed in `SUMMARY.md` under "Known and left open".
 
+## Which meaning holds where
+
+Rules 10 and 4 hold for the relay's prompts, lines and states. A few surfaces use a colour for something else by design; they are named here so that no new one joins them unnoticed.
+
+- **The relay strip, by where each line comes from** (decision: [red-by-where-it-comes-from](../decisions/red-by-where-it-comes-from.md)). Red only where the person is needed or must check: a question, stuck, a question still open, an answer refused, an alert, a failure that waits for them, a member that never said READY after the last note, a delivery nobody else can settle. In the normal colour: what an agent or the relay goes on with (a loop, a reply held by one, work reported to a lead, an error with a retry planned, an automatic restart, a question whose time ran out). Inside that last line the one word **Unanswered** is red. A reason the person needs stands in the readable words, also in a narrow strip.
+- **Amber** on the strip and the labels: the relay is paused, or anything about the PC shutdown.
+- **tmux's one-line notices** ("Copied everything …") are the normal text on the background (`message-style` in both configurations).
+- **Designed uses elsewhere, kept as they are:** the shell prompt marks a failed command and root in red; the Workspace's file browser draws Close amber, Actions rose and Up green (the standalone one is neutral); Claude Code's theme has its own error and warning colours; a chosen row is rose; the clipboard list's Close is red.
+
 ## Buttons and rows
 
 - At rest a button is dark with plain words and a faint edge by what it does (`palette.button_kind(label)`):

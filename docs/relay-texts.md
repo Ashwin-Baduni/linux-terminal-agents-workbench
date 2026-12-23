@@ -685,7 +685,7 @@ When the human types into a ready agent's pane between relay turns, its hook add
 
 ### Questions (revision 4: relays started from v4.2.2)
 
-An ordinary question (PAIR-ASK) waits 15 minutes of the relay's running time for an answer; a pause does not count. Then it times out and its asker hears it once. The asker can settle its own question with PAIR-NOTE and its number alone on a line, and the reason below; the reason goes to the notes for the human. A reply and a wait on the same item are held, with what to send instead. From a third sample run, a pair under revision 4 (its replies are samples too). Its task: "Compare the row counts of the two exports."
+An ordinary question (PAIR-ASK) waits 10 minutes of the relay's running time for an answer (15 under relays started before v4.3.4); a pause does not count. Then it times out and its asker hears it once. The asker can settle its own question with PAIR-NOTE and its number alone on a line, and the reason below; the reason goes to the notes for the human. A reply and a wait on the same item are held, with what to send instead. From a third sample run, a pair under the newest rules (its replies are samples too). Its task: "Compare the row counts of the two exports."
 
 <details>
 <summary>An answer to the coder's question (34 words)</summary>
@@ -819,6 +819,41 @@ Draft D1 (your PAIR-REPLY) was held: PAIR-REPLY #2 would close #2. PAIR-WAIT #2 
 ````text
 - 2026-01-01 21:07 · Orchestrator: The export has five rows.
 
+````
+
+</details>
+
+### Mail that waits, and a header written wrong (revision 7: relays started from v4.3.4)
+
+A sender whose ordinary messages have waited more than five minutes behind one running turn hears so on the action line of a delivery it gets anyway. A line that reads like a header the relay cannot take, where a part can start, holds the whole reply, and the note gives the form to send. A second plan that needs confirming says that nothing else in that reply went out.
+
+<details>
+<summary>An answer, with how long the orchestrator's own message has waited (48 words)</summary>
+
+````text
+[human → orchestrator · Agent 1 · answer to your question]
+
+Your question was: "Which month should it read?"
+
+March.
+
+[relay → orchestrator] Use the human's answer to continue. One of your messages was still queued for the coder when this was prepared. It had waited 12 minutes.
+````
+
+</details>
+<details>
+<summary>A header without its receiver, held (59 words)</summary>
+
+````text
+Draft D1 was held: line 1: PAIR-FYI has words after it that the relay cannot read. No part of it was delivered. Send it as PAIR-FYI orchestrator #2 alone on its line, with any text under it. To resend D1, put PAIR-DRAFT D1 alone on the first line, then a line containing only ---, then the complete corrected reply.
+````
+
+</details>
+<details>
+<summary>A second plan, to confirm (42 words)</summary>
+
+````text
+Plan #3 is still open, and a new PAIR-HANDOFF replaces it. To change the plan, send the PAIR-HANDOFF again; for a question or a correction, use PAIR-REQUEST or PAIR-FYI. No part of that reply was sent: repeat every part you still want.
 ````
 
 </details>

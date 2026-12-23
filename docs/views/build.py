@@ -1774,7 +1774,7 @@ class Scenes:
         self.mouse('solo', lines[row].index('Close agent') + 2, row, motion=True)
         time.sleep(0.1)
         self.mouse('solo', lines[row].index('Close agent') + 2, row, button=0)
-        self.wait('solo', 'Close this agent?')
+        self.wait('solo', 'End this terminal session?')
         time.sleep(0.3)
         self.keep('menu-solo-close', 'solo', "agent-terminal.conf's confirmation step")
         self.escape('solo')

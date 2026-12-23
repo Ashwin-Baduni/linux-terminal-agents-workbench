@@ -235,6 +235,9 @@ def decide(st, topo, turn, reading, human=False, settle=True):
     """(faults, effects) for one reading. human: a turn the human started, where only addressed parts may leave;
     settle: whether such a turn may settle a question (from_human_turn)."""
     faults, effects, parts = list(reading.faults), [], reading.parts
+    for fault in faults:
+        if fault.header:
+            fault.fix = answers.header_fix(st, topo, turn.role, *fault.header)
     if human and not settle:   # an unseen start: a settlement in it is private text, nothing more
         faults = [f for f in faults if f.code != 'settle-header']
     words = [p.word for p in parts]
@@ -264,6 +267,8 @@ def decide(st, topo, turn, reading, human=False, settle=True):
             faults.append(Fault(code, part.line, f'PAIR-{part.word} takes no text under it'))
         elif not human or from_human_turn(part, settle):
             fault, effect = HANDLERS[word.effect](st, topo, turn, part)
+            if part.named and not fault:
+                fault = answers.wrong_name(topo, part, effect)
             faults += [fault] if fault else []
             effects += [effect] if effect else []
     if faults:

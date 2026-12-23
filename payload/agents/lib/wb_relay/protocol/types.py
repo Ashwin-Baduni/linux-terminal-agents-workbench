@@ -12,9 +12,11 @@ KNOWN_PROTOCOLS = (4,)
 # (decision: rules-revision-3); 4, of every relay started since v4.2.2: questions that time out, settle and leave a
 # record (decision: rules-revision-4); 5, of every relay started since v4.2.4: a plain, exact correction of the simple
 # reply-and-wait conflict settles its draft (decision: rules-revision-5); 6, of every relay started since v4.3.1: work
-# closes or reports only once it has reached its holder (decision: rules-revision-6). One engine runs them all
-# (finish.py, answers.py, questions.py, recovery.py, receipt.py).
-RULES, KNOWN_RULES = 6, (1, 2, 3, 4, 5, 6)
+# closes or reports only once it has reached its holder (decision: rules-revision-6); 7, of every relay started since
+# v4.3.4: a question waits 10 minutes and shows Unanswered, a relay that ends tells the human which questions were
+# never answered, and a sender hears that its mail still waits (decision: rules-revision-7). One engine runs them all
+# (finish.py, answers.py, questions.py, recovery.py, receipt.py, mail.py).
+RULES, KNOWN_RULES = 7, (1, 2, 3, 4, 5, 6, 7)
 MINUTE = 60.0
 
 # Message kinds. A reply-expecting kind binds the turn its delivery starts to its work item.
@@ -55,6 +57,7 @@ class Fault:
     about: dict = None
     unseen: int = None      # revision 6: the item the part names that has not reached its author (receipt.fault)
     question: str = None    # revision 6: the question written on PAIR-ASK's own line (grammar.read)
+    header: tuple = None    # revision 7, a header written wrong: (word, member named, number) (grammar.unreadable)
 
 
 @dataclass
@@ -70,6 +73,7 @@ class Part:
     line: int = 0
     inferred: bool = False  # the receiver was left out and the author has exactly one partner
     question: int = None    # PAIR-NOTE Q1, revision 4: the question it settles (questions.py)
+    named: str = None       # revision 7: a member named on a word that takes none; right only if it goes there
 
 
 @dataclass

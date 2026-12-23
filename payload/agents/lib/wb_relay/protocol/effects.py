@@ -121,7 +121,7 @@ def wait(st, topo, turn, effect, parent):
 
 
 def confirm(st, topo, turn, effect, parent):
-    mail.queue(st, turn.role, 'relay', 'confirm-handoff', notes.confirm_handoff(effect['item']), turn.now,
+    mail.queue(st, turn.role, 'relay', 'confirm-handoff', notes.confirm_handoff(effect['item'], st.rules), turn.now,
                what='before PAIR-HANDOFF')
     return [Effect('held', turn.role, f"asked to confirm PAIR-{effect['what'].upper()}")]
 

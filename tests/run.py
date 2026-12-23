@@ -150,14 +150,14 @@ SUITES = {
                       'relay/runtime/test_review.py', 'relay/runtime/test_shutdown.py', 'relay/runtime/test_comeback.py',
                       'relay/runtime/test_three.py', 'relay/runtime/test_paused.py',
                       'relay/runtime/test_waiting_mail.py', 'relay/runtime/test_guard.py', 'relay/runtime/test_frames.py',
-                      'relay/runtime/test_typing.py', 'relay/runtime/test_revision4.py',
+                      'relay/runtime/test_typing.py', 'relay/runtime/test_revision4.py', 'relay/runtime/test_unanswered.py',
                       'relay/runtime/test_banner_helper.py', 'relay/runtime/test_banner.py', 'relay/runtime/test_box.py'],
     # The pure version 4 protocol (wb_relay.protocol): its rules, words, grammar, controls, topologies and saved state.
     'protocol': ['relay/protocol/test_rules.py', 'relay/protocol/test_registry.py', 'relay/protocol/test_grammar.py',
                  'relay/protocol/test_controls.py', 'relay/protocol/test_topology.py',
                  'relay/protocol/test_state_io.py', 'relay/protocol/test_comeback.py', 'relay/protocol/test_three.py',
                  'relay/protocol/test_paused.py', 'relay/protocol/test_revisions.py',
-                 'relay/protocol/test_revision5.py', 'relay/protocol/test_revision6.py'],
+                 'relay/protocol/test_revision5.py', 'relay/protocol/test_revision6.py', 'relay/protocol/test_revision7.py'],
     # agent-pair as a thin launcher over its wb_relay package: the same help, output, files, briefs and names as the
     # one file had (differential traces), its entry points, version 3 under a qualified name, and the legacy fixes.
     'legacy-split': ['relay/legacy_split/test_traces.py', 'relay/legacy_split/test_entry_points.py',
@@ -780,13 +780,23 @@ def number(text, kind=int):
 def pool_size(args):
     """(slots, why): how many units may run at once. Three a thread of the budget offered (AGENT_BUDGET_THREADS), since
     units mostly wait, with a cap and less for a small claim of memory; SLOTS_WITHOUT_OFFER without an offer. --jobs
-    decides instead, --serial means one, and a run started inside a suite opens no pool unless it asks for one."""
+    decides instead (it says so when that is fewer than the offer gives: it sets places, not threads), --serial means
+    one, and a run started inside a suite opens no pool unless it asks for one."""
     if args.serial:
         return 1, '--serial'
+    nested = os.environ.get('WORKBENCH_NESTED')
     if args.jobs:
+        offered = None if nested or not number(os.environ.get('AGENT_BUDGET_THREADS')) else offered_slots()[0]
+        if offered and args.jobs < offered:
+            return args.jobs, f'--jobs: fewer places than the {offered} the budget offers'
         return args.jobs, '--jobs'
-    if os.environ.get('WORKBENCH_NESTED'):
+    if nested:
         return args.shards or 1, 'a run inside a run: no pool unless it asks for one'
+    return offered_slots()
+
+
+def offered_slots():
+    """(slots, why) from the budget's offer alone."""
     threads = number(os.environ.get('AGENT_BUDGET_THREADS'))
     if not threads:
         return SLOTS_WITHOUT_OFFER, 'no budget offered'

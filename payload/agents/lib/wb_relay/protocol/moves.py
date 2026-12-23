@@ -19,8 +19,8 @@ BRIEF_REPEATS = 1  # a brief that started no turn is queued once more; missed ag
 
 class Moves:
     # --- typing a delivery ---------------------------------------------------------------------------------------------
-    def next_delivery(self, role, now, big=False):
-        return mail.dispatch(self.state, self.topo, role, now, big, self.folder)
+    def next_delivery(self, role, now, big=False, behind=None):
+        return mail.dispatch(self.state, self.topo, role, now, big, self.folder, behind)
 
     def delivery_started(self, delivery, now):
         mail.started(self.state, self.state.deliveries[delivery], now)

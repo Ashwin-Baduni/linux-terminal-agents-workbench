@@ -13,7 +13,7 @@ import time
 from .. import release
 from ..legacy.grammar import clock, question_preview
 from ..legacy.settings import LEAD
-from ..protocol import grammar, mail, notes as protocol_notes, questions as asked_rules, topology
+from ..protocol import grammar, ledger, mail, notes as protocol_notes, questions as asked_rules, topology
 from .banner import CAPABILITY
 
 PARTNER = {'orchestrator': 'coder', 'coder': 'orchestrator', 'researcher': 'orchestrator', 'auditor': 'orchestrator'}
@@ -64,8 +64,8 @@ class Status:
             shown['mode'], shown['reason'] = 'waiting', 'needs you'
         shown['holds_pc'] = holds_pc(shown)
         if asked_rules.applies(st):   # additive, from the validated state; 'rules' keeps its older meaning for the hooks
-            shown.update(v4_rules=st.rules, settle={role: asked_rules.settleable(st, role) for role in self.order},
-                         record=asked_rules.RECORD_FILE)
+            shown.update(v4_rules=st.rules, settle={role: ledger.settleable(st, role) for role in self.order},
+                         record=ledger.RECORD_FILE)
         return shown
 
     def typing_shown(self, status):
@@ -175,7 +175,7 @@ class Status:
         # Revision 4 (decision: rules-revision-4): the truth while paused, else how this member settles its question.
         paused = status.get('life') == 'paused'
         ids = [n for n in ((status.get('settle') or {}).get(role) or []) if isinstance(n, int)]
-        hint = asked_rules.human_hint(ids, paused)
+        hint = ledger.human_hint(ids, paused)
         if paused and rules < 6:   # from revision 6 the line is written for a paused relay (notes.human_line)
             line = line.replace(' To pass something on, ' + line.split(' To pass something on, ')[-1], ')')
         return line[:-1] + ' ' + hint + ')' if hint else line

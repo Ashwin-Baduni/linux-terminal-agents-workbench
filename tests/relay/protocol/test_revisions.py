@@ -22,7 +22,7 @@ import protocol_harness as h  # noqa: E402
 
 h.stage_or_rerun()
 import golden  # noqa: E402
-from wb_relay.protocol import Relay, questions, state_io  # noqa: E402
+from wb_relay.protocol import Relay, ledger, questions, state_io  # noqa: E402
 from wb_relay.protocol.types import RULES  # noqa: E402
 
 SAVED = Path(__file__).resolve().parent / 'saved'
@@ -65,8 +65,8 @@ def repairs(team, role):
 
 
 class OlderRevisions(unittest.TestCase):
-    def test_the_saved_samples_of_revisions_1_to_5_come_out_byte_for_byte(self):
-        for rules in (1, 2, 3, 4, 5):   # each revision's three, recorded with the last code that wrote it
+    def test_the_saved_samples_of_revisions_1_to_6_come_out_byte_for_byte(self):
+        for rules in (1, 2, 3, 4, 5, 6):   # each revision's three, recorded with the last code that wrote it
             for shape in SHAPES:
                 with self.subTest(rules=rules, shape=shape):
                     path = SAVED / f'golden-r{rules}-{shape}.json'
@@ -79,12 +79,14 @@ class OlderRevisions(unittest.TestCase):
             team.later(60, busy={})
             self.assertEqual(question(team).state, 'open', shape)
             self.assertEqual(notices(team, worker), [], shape)
-            self.assertEqual(questions.settleable(team.state, worker), [], shape)
+            self.assertEqual(ledger.settleable(team.state, worker), [], shape)
             dumped = state_io.dump(team.state)
             self.assertNotIn('limit', json.dumps(dumped['questions']), shape)
 
 
 class Clock(unittest.TestCase):
+    """The 15 minutes of revisions 4 to 6; revision 7's ten are in test_revision7.py."""
+
     def test_a_new_relay_keeps_the_clock_through_a_save(self):
         self.assertGreaterEqual(RULES, 4)   # revision 5 keeps revision 4's clock (decision: rules-revision-5)
         for shape in SHAPES:
@@ -97,7 +99,7 @@ class Clock(unittest.TestCase):
 
     def test_it_times_out_after_fifteen_minutes_with_one_notice_for_its_asker(self):
         for shape in SHAPES:
-            team, top, worker, number = with_question(shape)
+            team, top, worker, number = with_question(shape, rules=6)
             team.later(14, busy={})
             self.assertEqual(question(team).state, 'open', shape)
             out = team.later(1, busy={})
@@ -114,7 +116,7 @@ class Clock(unittest.TestCase):
 
     def test_a_pause_stops_the_clock_and_a_resume_starts_it(self):
         for shape in SHAPES:
-            team, top, worker, number = with_question(shape)
+            team, top, worker, number = with_question(shape, rules=6)
             team.later(10, busy={})
             team.relay.pause('lunch', team.now, {})
             team.later(60, busy={})
@@ -128,7 +130,7 @@ class Clock(unittest.TestCase):
     def test_a_revive_gives_back_at_most_a_minute_and_a_crash_restart_counts_from_its_checkpoint(self):
         for shape in SHAPES:
             for revive in (True, False):
-                team, top, worker, number = with_question(shape)
+                team, top, worker, number = with_question(shape, rules=6)
                 for _ in range(5):
                     team.later(1, busy={})                   # a checkpoint each minute: the last at five
                 team.later(0.5, busy={})
@@ -204,8 +206,8 @@ class Settlement(unittest.TestCase):
                 q = question(team)
                 self.assertEqual((q.state, q.reason), ('settled', 'I counted them: the totals need them.'))
                 self.assertIn(('Q1:settled', worker, f'Q1, settled by the {worker}: I counted them: the totals need '
-                               'them.'), questions.owed_notes(team.state))
-                self.assertEqual(questions.record(team.state)[0]['outcome'], 'settled by its asker')
+                               'them.'), ledger.owed_notes(team.state))
+                self.assertEqual(ledger.record(team.state)[0]['outcome'], 'settled by its asker')
 
     def test_near_misses_are_refused_and_prose_stays_a_note(self):
         for text in ('PAIR-NOTE Q 1\nDone.', 'PAIR-NOTE #1\nDone.', 'PAIR-NOTE Q1: done', 'PAIR-NOTE Q01\nDone.',

@@ -5,14 +5,15 @@ from __future__ import annotations
 
 from .. import system
 from ..legacy.grammar import question_line
-from ..protocol.questions import LIMIT
 from ..system import Late
 
 notify = Late(system, 'notify')
 
 
 def line(effect):
-    """(text, tone, detail, message, for_you, notification or None) for one effect, or None when it shows nothing."""
+    """(text, tone, detail, message, for_you, notification or None) for one effect, or None when it shows nothing.
+    'problem', red, only where the human is needed or must check; what the relay or an agent handles is in the normal
+    colour. A reason he needs is the message, for_you, so a narrow strip shows it in readable words."""
     what, role, detail = effect['what'], effect.get('role') or 'relay', effect.get('detail') or ''
     title = role.title()
     if what == 'ready':
@@ -37,7 +38,7 @@ def line(effect):
     if what == 'ending can go on':
         return f'What held the {role}\'s ending has cleared', '', 'it is asked once more', '', False, None
     if what == 'sent':
-        return (f'The {role} sent {detail}', 'problem', '', '', False, None) if '(held' in detail else None
+        return (f'The {role} sent {detail}', '', '', '', False, None) if '(held' in detail else None
     if what == 'question':
         text = question_line(detail)[:300]
         return (f'The {role} asks you a question', 'problem', 'it carries on meanwhile', text, True,
@@ -59,7 +60,7 @@ def line(effect):
     if what == 'alert':
         return f'The {role} needs you', 'problem', '', detail[:300], True, (f'Agent relay — the {role} needs you', detail[:300])
     if what == 'error':
-        return f'The {role} stopped on an error', 'problem', detail, '', False, None
+        return f'The {role} stopped on an error', '', detail, '', False, None      # a retry is already planned
     if what == 'reconcile':
         return f'The {role} is asked about its open work', '', detail, '', False, None
     if what == 'wake':
@@ -69,10 +70,10 @@ def line(effect):
     if what == 'check-in':
         return f'Checking in on the {role}', '', detail, '', False, None
     if what == 'lead told':
-        return (f'The {role} is told about work below it', 'problem', detail, '', False,
+        return (f'The {role} is told about work below it', '', detail, '', False,
                 (f'Agent relay — work is stuck below the {role}', detail))
     if what == 'loop':
-        return f'The {role} is told about a loop', 'problem', '', detail[:300], False, None
+        return f'The {role} is told about a loop', '', '', detail[:300], False, None
     if what == 'paused':
         return 'Paused', 'paused', detail, '', False, None
     if what == 'resumed':   # green: running again (decision: relay-comes-back-v4-0-9)
@@ -80,29 +81,28 @@ def line(effect):
     if what == 'retried':
         return 'Trying again', '', detail, '', False, None
     if what == 'failed':
-        return (f'The {role} needs you', 'problem', detail[:300], '', True,
+        return (f'The {role} needs you', 'problem', '', detail[:300], True,
                 (f'Agent relay — the {role} needs you', detail[:300]))
     if what == 'answer':
         return f'Your answer goes to the {role}.', '', '', '', False, None
     if what == 'refused':
-        return 'Your answer was not sent', 'problem', detail, '', False, None
+        return 'Your answer was not sent', 'problem', '', detail[:300], True, None
     if what == 'checkpoint':
         return f"The {role}'s checkpoint is saved", '', '', detail[:300], False, None
     if what == 'late checkpoint':
         return f"The {role}'s checkpoint came after the pause ended", '', 'it is saved in the notes', detail[:300], False, None
+    # A question whose time ran out: in the normal colour, its one word Unanswered in red, as the Questions list
+    # shows it (views.strip_lines).
     if what == 'expired':
-        return (f"Nobody answered the {role}'s question; it is told to go on", 'problem', detail, '', False,
+        return (f"Unanswered: the {role}'s question", '', 'the PC is set to shut down, so it is told to go on', '', False,
                 (f'Agent relay — the {role} goes on without your answer', detail))
     # Revision 4 (decision: rules-revision-4): no notification and no question text, so nothing reaches a lock screen.
     if what == 'timed out':
-        return (f"The {role}'s question {detail} had no answer in {int(LIMIT // 60)} minutes", 'problem',
-                'it is closed for the lists; its asker is told once to go on within its permission, and the record keeps '
-                'it under Questions', '', False, None)
+        return f"Unanswered: the {role}'s question {detail}", '', 'it is told to go on', '', False, None
     if what == 'settled':
         return f'The {role} settled its question {detail}', '', 'its reason is in Notes and under Questions', '', False, None
     if what == 'question open':
-        return (f"The {role}'s question is still open", 'problem', detail, 'answer it with Question for you, here on the '
-                'strip, or agent-pair control <relay> answer --question <number>', True, None)
+        return f"The {role}'s question is still open", 'problem', detail, 'answer it with Question for you', True, None
     if what == 'compacted':
         return f"The {role}'s conversation was compacted", '', '', '', False, None
     if what == 'interrupted':
@@ -116,7 +116,7 @@ def line(effect):
         return f'The {role} has not said READY', effect.get('tone') or 'quiet', detail, '', False, notice
     if what == 'brief-paused':
         text = f'The {role} has not taken its brief; nothing more is typed to it'
-        return (text, 'problem', 'look at its pane (a question or a dialog may be open), then Resume', '', True,
+        return (text, 'problem', '', 'look at its pane (a question or a dialog may be open), then Resume', True,
                 (f'Agent relay — the {role} has not taken its brief',
                  'Nothing more is typed to it. Look at its pane, then Resume.'))
     if what == 'brief resumed':

@@ -180,7 +180,7 @@ ROLES ('orchestrator', 'coder')
 ROLE_COLOURS {'orchestrator': (203, 166, 247), 'researcher': (108, 243, 220), 'auditor': (245, 196, 81), 'coder': (255, 168, 145), 'you': (255, 145, 200)}
 ROLE_HEX {'orchestrator': '#cba6f7', 'researcher': '#6cf3dc', 'auditor': '#f5c451', 'coder': '#ffa891', 'you': '#ff91c8'}
 RULES 2
-Relay class Relay(TypedBox) 3897dc39130442d0
+Relay class Relay(TypedBox) 20c7b4b2f17f88a5
 RelayView class RelayView(object) 139a972d5c97b16b
 SANDBOX_HELP {True: 'Your partner ({other}) is sandboxed too, so put the NEED: in a PAIR-NOTE: line for the human.', False: 'Your partner ({other}) has full access and will answer.'}
 SANDBOX_OTHER "\nThe {role} ({other}) runs inside a sandbox: it sees only {folder}, with no sudo, drives, keys or browser, and its only network is its model gateway. A report line starting `NEED:` asks for something only you can do. Do it yourself (download, install, run a command) and put the result in {folder}, then tell it where. A file kept outside the folder may be there on purpose, because it is private or too big: do not copy it in just because it was asked for. Do the step that needs it yourself, or give a small harmless excerpt, or ask the human with PAIR-ASK. Never copy in anything private (keys, tokens, browser data, the memory folder): the folder's content goes to a third-party model. Never widen its network (`~/.config/opencode-sandbox/allowed-hosts`) unless the human said so; fetch things yourself instead. Its blocked requests are logged in `~/.local/state/opencode-sandbox/proxy.log`."
@@ -254,7 +254,7 @@ clean def 1b13522be9c60815
 clock def 8a7c251336d92921
 codex_models def 7046dc38ddcd4cff
 codex_server def a13735cb7704f375
-colour def 2ff7e5136a907211
+colour def 18e6128b7cee0420
 control_line def 3dfa798a74097689
 controls def 36baae0bf0aacd7b
 conversation def 1c71a3a088458572
@@ -297,7 +297,7 @@ join_four_locked def a4b746337ce7c5b3
 join_locked def d7cfb3261c6126c8
 label_pair def def0ed631ea2f721
 last_line def 8fa49b27ce97f99a
-log_row def 08d037f897e44dbd
+log_row def a811892895b4f76c
 main def af1d88ba23ba34b4
 marker def eeb8e778eedd3f68
 markup def 6206209aeaa3930b
@@ -319,7 +319,7 @@ parse_spec def 73342cb5f62ec979
 partner_dialog def 7c2c42c316d55981
 place_relay def 0d156eb93f491ce0
 plain_title def f8a05d454f913f1b
-policy_for def aa7139d72a9cbfc6
+policy_for def d9d5714947e5d89b
 process_table def d340c9cd64c653bb
 public_data_folders def 12218a247af3fe25
 public_entries def b80a6662b1b5929f
@@ -363,7 +363,7 @@ split_sends def 4f62ea46b473acc5
 start_dialog def b1b5a2f3b2a2fa2d
 start_from_pane def 2fb8bd25a6b8ae1d
 status_text def 182e3217a236850d
-strip_lines def 29b16d6ebbcd8a69
+strip_lines def 0a8e54facd2b66be
 take_urgent def 012bb8bc499392f6
 talk_row def 49c6fb27c2d41154
 task_label def e486b8b435358ba0

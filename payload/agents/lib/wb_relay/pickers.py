@@ -170,7 +170,7 @@ def box_about(directory, config, question):
         with contextlib.suppress(ValueError, OSError, subprocess.SubprocessError):
             label = str(system.tmux('display-message', '-p', '-t', pane, '#{@workspace_label}',
                                     check=False).stdout).strip()
-    lines = [(f'Relay {number}' if number else 'Relay') + (' · ' + label if label else '')]
+    lines = [(label + ' · ' if label else '') + (f'Relay {number}' if number else 'Relay')]   # the workspace first
     folder, home = str(config.get('folder') or ''), str(system.HOME)
     if folder:
         lines.append('~' + folder[len(home):] if folder == home or folder.startswith(home + '/') else folder)

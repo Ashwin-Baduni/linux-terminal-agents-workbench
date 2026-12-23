@@ -1332,7 +1332,7 @@ def print_status(st, jobs_n=None):
     avail = "no reading" if s["avail"] is None else f"{s['avail']:.1f} GiB"
     swap = "no reading" if s["swap_used"] is None else f"{s['swap_used']:.1f}/{s['swap_total']:.0f} GiB"
     print(f"system: MemAvailable {avail} (reserve {MEM_RESERVE_GB:.0f}), swap in use {swap}, "
-          f"memory pressure some {s['psi']['some']} / full {s['psi']['full']} (STOP above {PSI_SOME_STOP:g} / {PSI_FULL_STOP:g})")
+          f"memory pressure some {s['psi']['some']} / full {s['psi']['full']} (limits {PSI_SOME_STOP:g} / {PSI_FULL_STOP:g})")
     if s["gpu"]:
         g = s["gpu"]
         print(f"GPU: {g['used'] / GIB:.1f} of {g['total'] / GIB:.0f} GiB in use in total, {g['free'] / GIB:.1f} GiB free "
@@ -1408,7 +1408,7 @@ def print_status(st, jobs_n=None):
     for m in st["notes"]:
         print("Note: " + m)
     if st["verdict"] == "OK":
-        print("Start a job with: agent-budget run --agent <you> --ram GB --vram GB --threads N --what <text> -- <command>")
+        print("Start a job with: agent-budget run --agent <agent-name> --ram GB --vram GB --threads N --what <text> -- <command>")
 
 
 # ---------------------------------------------------------------- the evidence of a run
@@ -2173,7 +2173,8 @@ def main():
     sub = top.add_subparsers(dest="cmd_name")
 
     def sizes(p, need=True):
-        p.add_argument("--agent", default=os.environ.get("AGENT_BUDGET_AGENT", "agent"), help="who you are: claude, codex, ...")
+        p.add_argument("--agent", metavar="<agent-name>", default=os.environ.get("AGENT_BUDGET_AGENT", "agent"),
+                       help="the agent's name: claude, codex, ...")
         p.add_argument("--ram", type=amount, required=need, default=0.0, help="GB of RAM the job needs")
         p.add_argument("--vram", type=amount, default=0.0, help="GB of VRAM the job needs (0 = no GPU)")
         p.add_argument("--threads", type=count, required=need, default=1, help="CPU threads the job will use")

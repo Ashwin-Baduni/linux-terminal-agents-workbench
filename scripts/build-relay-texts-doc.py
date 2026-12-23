@@ -141,21 +141,21 @@ def v4_section(runs, human):
             'human:\n\n']
     out += [folded(f'{shape.title()}: to the {role}', text) for shape, lines in human.items() for role, text in lines.items()]
     questions = runs['questions']
-    from wb_relay.protocol import questions as asked_rules
+    from wb_relay.protocol import ledger
     out += ['\n### Questions (revision 4: relays started from v4.2.2)\n\n',
-            'An ordinary question (PAIR-ASK) waits 15 minutes of the relay\'s running time for an answer; a pause does '
-            'not count. Then it times out and its asker hears it once. The asker can settle its own question with '
+            'An ordinary question (PAIR-ASK) waits 10 minutes of the relay\'s running time for an answer (15 under '
+            'relays started before v4.3.4); a pause does not count. Then it times out and its asker hears it once. The asker can settle its own question with '
             'PAIR-NOTE and its number alone on a line, and the reason below; the reason goes to the notes for the '
             'human. A reply and a wait on the same item are held, with what to send instead. From a third sample run, '
-            'a pair under revision 4 (its replies are samples too). Its task: "' + deck_v4.QUESTIONS_TASK + '"\n\n',
+            'a pair under the newest rules (its replies are samples too). Its task: "' + deck_v4.QUESTIONS_TASK + '"\n\n',
             folded('An answer to the coder\'s question', pastes(questions['log'], 'coder', 'answer to your question]')[0]),
             folded('The coder\'s other question timed out', pastes(questions['log'], 'coder', 'your question Q')[0]),
             folded('A reply and a wait on the same request, held', pastes(questions['log'], 'coder', 'your reply was held]')[0]),
             'When the human types to a member with open questions, the line its hook adds says how to settle one; '
             'while the relay is paused it says only that nothing is passed on:\n\n',
-            folded('One open question', asked_rules.human_hint([2], False)),
-            folded('Several open questions', asked_rules.human_hint([2, 5], False)),
-            folded('While the relay is paused', asked_rules.human_hint([2], True)),
+            folded('One open question', ledger.human_hint([2], False)),
+            folded('Several open questions', ledger.human_hint([2, 5], False)),
+            folded('While the relay is paused', ledger.human_hint([2], True)),
             folded('The notes for the human (notes.md of this run)', questions['files'].get('notes.md', '')),
             folded('The record of every question (questions.json of this run)', questions['files'].get('questions.json', ''))]
     correction = runs['correction']
@@ -167,6 +167,7 @@ def v4_section(runs, human):
             folded('A reply and a wait on the same request, held', pastes(correction['log'], 'coder', 'your reply was held]')[0]),
             folded('The notes for the human (notes.md of this run): the plain reply settled the draft, and the relay '
                    'ended done', correction['files'].get('notes.md', ''))]
+    out += revision_7()
     out += ['\n### At the end\n\n',
             'PAIR-DONE ends the relay, after a confirmation when work is still open: its summary and every PAIR-NOTE go '
             'to the notes for the human, and every agent is told the relay is off.\n\n',
@@ -174,6 +175,44 @@ def v4_section(runs, human):
             folded('To every other agent', pastes(pair, 'coder', 'relay off]')[0]),
             folded('The notes for the human (notes.md of the pair)', runs['pair']['files'].get('notes.md', ''))]
     return out
+
+
+def revision_7():
+    """Revision 7's own texts, from a pair run through the pure protocol with a clock of its own."""
+    from wb_relay.protocol import Relay, notes
+    relay, running = Relay('pair', folder='/home/you/ai-memory/relay-controls/v4/pair'), {}
+
+    def got(role, now=0.0, **more):
+        delivery = relay.next_delivery(role, now, **more)
+        relay.delivery_started(delivery.id, now)
+        running[role] = delivery.id
+        return delivery.text
+
+    def say(role, text, now=0.0):
+        delivery = running.pop(role, None)
+        relay.turn_ended(role, text, now, origin='relay' if delivery else 'auto', delivery=delivery)
+
+    relay.setup({role: f'brief for the {role}' for role in ('orchestrator', 'coder')}, 'Build the loader.', 0.0)
+    for role in ('orchestrator', 'coder'):
+        got(role)
+        say(role, 'READY')
+    got('orchestrator')
+    say('orchestrator', 'PAIR-REQUEST coder\nAdd the loader.\n---\nPAIR-ASK\nWhich month should it read?')
+    got('coder')
+    say('orchestrator', 'PAIR-FYI coder #2\nRead the March file.', 30.0)
+    relay.answer('March.', 750.0, question=1)
+    hinted = got('orchestrator', 750.0, behind={'coder': 0.0})
+    say('orchestrator', 'PAIR-NOTHING', 760.0)
+    say('coder', 'PAIR-FYI #2\nThe loader reads the file.', 900.0)
+    held = next(m.body for m in relay.state.messages.values() if m.kind == 'repair')
+    return ['\n### Mail that waits, and a header written wrong (revision 7: relays started from v4.3.4)\n\n',
+            'A sender whose ordinary messages have waited more than five minutes behind one running turn hears so on '
+            'the action line of a delivery it gets anyway. A line that reads like a header the relay cannot take, where '
+            'a part can start, holds the whole reply, and the note gives the form to send. A second plan that needs '
+            'confirming says that nothing else in that reply went out.\n\n',
+            folded('An answer, with how long the orchestrator\'s own message has waited', hinted),
+            folded('A header without its receiver, held', held),
+            folded('A second plan, to confirm', notes.confirm_handoff(3, 7))]
 
 
 def page(runs, human):

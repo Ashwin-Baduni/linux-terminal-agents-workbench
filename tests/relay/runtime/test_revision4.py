@@ -177,5 +177,49 @@ class StripLinkInTmux(unittest.TestCase):
         self.assertNotIn(strip, self.tmux('list-panes', '-a', '-F', '#{pane_id}').stdout.split())
 
 
+class StripByOrigin(unittest.TestCase):
+    """Red on the strip only where the human is needed or must check, by the origin of each event."""
+
+    @classmethod
+    def setUpClass(cls):
+        h.load()
+        from wb_relay import views
+        from wb_relay.runtime import strip
+        cls.views, cls.strip = views, strip
+
+    def line(self, what, detail='', **more):
+        return self.strip.line({'what': what, 'role': 'coder', 'detail': detail, 'item': None, 'tone': '', **more})
+
+    def test_each_event_takes_the_tone_of_what_it_asks_of_him(self):
+        for what in ('question', 'stuck', 'alert', 'failed', 'refused', 'uncertain', 'question open', 'brief-paused'):
+            self.assertEqual(self.line(what, 'Why.')[1], 'problem', what)
+        for what in ('error', 'lead told', 'loop', 'timed out', 'expired'):   # an agent or the relay goes on with it
+            self.assertEqual(self.line(what, 'Why.', tone='problem')[1], '', what)
+        self.assertEqual(self.line('sent', 'reply to the orchestrator (held: a loop)')[1], '')
+        self.assertEqual(self.line('not ready', 'no READY yet')[1], 'quiet')
+        self.assertEqual(self.line('not ready', 'no READY after 3 notes', tone='problem')[1], 'problem')
+
+    def test_a_question_whose_time_ran_out_says_unanswered_in_red_inside_a_normal_line(self):
+        red, white = self.views.TONES['problem'], self.views.TONES['']
+        for what, detail in (('timed out', 'Q1'), ('expired', 'question #1 was not answered')):
+            text, tone, more, message = self.line(what, detail)[:4]
+            row = self.views.strip_lines(text, tone, more, message, columns=200)[0]
+            self.assertIn(self.views.paint('Unanswered', red), row, what)
+            self.assertIn(self.views.paint(': the ', white), row, what)
+            self.assertNotIn('record', more, what)        # one thing: no explanation of lists and records
+
+    def test_a_reason_he_needs_is_readable_in_a_narrow_strip(self):
+        read = self.views.FOR_YOU
+        for what, detail, word in (('refused', 'answer to question 1: the relay has ended', 'ended'),
+                                   ('failed', 'its turn stopped on an error; fix it, then Resume', 'Resume'),
+                                   ('brief-paused', '', 'Resume')):
+            text, tone, more, message, for_you = self.line(what, detail)[:5]
+            self.assertTrue(for_you, what)
+            self.assertIn(word, message, what)
+            rows = self.views.strip_lines(text, tone, more, message, columns=80, for_you=for_you)
+            self.assertIn(self.views.paint(message[:10], read).removesuffix('\x1b[0m'), rows[-1], what)
+        self.assertNotIn('agent-pair control', self.line('question open', 'Q1')[3])
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

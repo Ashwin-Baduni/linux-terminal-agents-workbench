@@ -13,6 +13,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 TESTS = HERE.parents[1]
@@ -185,6 +186,16 @@ class WholeQuestion(Views):
         finally:
             pickers.run_listbox, pickers.dialog = saved
         self.assertIn('Which GPU?', next(a for a in shown[0] if a.startswith('--text=')))
+
+
+class AnswerBoxOrigin(Views):
+    def test_the_box_names_the_workspace_before_the_relay(self):
+        pickers = self.pair
+        config = {'number': 2, 'relay_pane': '%9', 'folder': '/tmp/project'}
+        shown = type('Done', (), {'stdout': 'Workspace 3\n'})()
+        with mock.patch.object(pickers.system, 'tmux', lambda *a, **k: shown):
+            _, under = pickers.box_about(Path('/tmp/relay'), config, {'by': 'coder', 'text': 'Which?'})
+        self.assertEqual(pickers.PALETTE.plain(under).split('\n')[0], 'Workspace 3 · Relay 2')
 
 
 class ResumeAndAnswer(Views):

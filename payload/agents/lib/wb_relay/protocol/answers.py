@@ -239,3 +239,33 @@ def leaf(st, topo, turn, reading):
             and not receipt.unreceived(st, mine[0]):   # revision 3: no item started it
         send.update(about=mine[0].number, how='progress')
     return [send]
+
+
+def header_fix(st, topo, author, word, named, number):
+    """The form to send for a header the relay could not read (revision 7; grammar.unreadable), with the real receiver
+    and number where there is only one possibility. PAIR-ASK with a name is never guessed: both ways are given."""
+    if word == 'ASK':
+        return ('To ask the human, put PAIR-ASK alone on its line and the question under it. To ask an agent, use '
+                f'PAIR-REQUEST {named or "and its role"}.')
+    form = f'PAIR-{word}'
+    if word in ('REQUEST', 'FYI', 'NOW'):
+        item, partners = st.items.get(number), topo.partners(author)
+        other = item and (item.issuer if item.holder == author else item.holder if item.issuer == author else None)
+        to = next((r for r in (named, other) if r in partners), partners[0] if len(partners) == 1 else None)
+        if to is None:
+            return f'Put the receiver\'s role after {form}, alone on its line, and the text under it.'
+        form += f' {to}'
+    if number is not None and word not in ('REQUEST', 'NOTE', 'NOTHING', 'STUCK', 'DONE', 'HANDOFF'):
+        form += f' #{number}'
+    return f'Send it as {form} alone on its line, with any text under it.'
+
+
+def wrong_name(topo, part, effect):
+    """Revision 7: why the member named on PAIR-HANDOFF, PAIR-RESULT or PAIR-REPLY is not who it goes to, as a Fault;
+    None when it is, and the name is read as if it were not there."""
+    to = (effect or {}).get('to') or (topo.plan_holder if part.word == 'HANDOFF' else None)
+    if part.named == to or to is None:
+        return None
+    form = f'PAIR-{part.word}' + (f' #{part.number}' if part.number is not None else '')
+    return Fault('wrong-name', part.line, f'PAIR-{part.word} names the {part.named}, and it goes to the {to}',
+                 fix=f'Send it as {form} alone on its line, without a name.')

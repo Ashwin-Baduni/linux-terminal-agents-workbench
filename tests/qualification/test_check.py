@@ -734,7 +734,7 @@ class QuestionsCheck(unittest.TestCase):
         sys.path.insert(0, str(support.REPO / 'payload/agents/lib'))
         from wb_relay.protocol import answers, questions
         from wb_relay.protocol.types import Question
-        notice = questions.timed_out(Question(2, 'coder', scripts.Q_ROUND, False, 0.0))
+        notice = questions.timed_out(Question(2, 'coder', scripts.Q_ROUND, False, 0.0, limit=questions.LIMIT))
         self.assertIn(scripts.NOTICE_MARK, notice)
         self.assertIn('{wait} ' + scripts.HOLD_MARK, Path(answers.__file__).read_text())
 

@@ -95,7 +95,7 @@ WORDS = {w.name: w for w in (
          (('any', 'PAIR-NOTE', 'empty-part'), ('any', 'PAIR-NOTE Q 2\nI chose the December data.', 'settle-header'))),
     Word('ASK', '', 'any', 'ask', 'required', False,
          'a real question for the human, with a question mark; you carry on meanwhile. It gets a number (Q2). '
-         'Without an answer it times out after 15 minutes of running time, and you hear it once.',
+         'Without an answer it times out after 10 minutes of running time, and you hear it once.',
          (('any', 'PAIR-ASK\nShould archived rows count as well?'),),
          (('any', 'PAIR-ASK', 'empty-part'),)),
     Word('STUCK', '', 'top', 'stuck', 'required', False,
@@ -191,6 +191,9 @@ FAULTS = {
     # Revision 6 (receipt.py, grammar.py; decision: rules-revision-6).
     'not-received': 'That work had not reached you.',
     'ask-line': 'Put PAIR-ASK alone on its line and the question under it.',
+    # Revision 7 (grammar.unreadable, answers.wrong_name; decision: rules-revision-7).
+    'header-rest': 'Put the header alone on its line, with the text under it.',
+    'wrong-name': 'Send that header without a name.',
 }
 
 

@@ -49,7 +49,30 @@ class Deliveries:
                 and not mail.in_flight(self.v4.state, role) and self.side.get(role) not in ('starting', 'gone')
                 and not screen_busy(self.relay.panes[role]))
 
+    def mark_steady(self):
+        """Since when this process has seen the relay running without a break (None while it is not). Kept in memory
+        only: after a pause, a hold or a restart, how long mail waited behind a running turn is certain from here on."""
+        if self.status['mode'] != 'running' or self.rec['held'] or self.v4.state.life != 'running':
+            self.steady = None
+        elif self.steady is None:
+            self.steady = time.time()
+
+    def behind(self):
+        """{member: since when} for each member whose running turn is certainly the relay's own: started by the one
+        delivery in flight to it, not taken over by the human (decision: rules-revision-7)."""
+        self.mark_steady()
+        found = {}
+        if self.steady is None:
+            return found
+        for role, turn in self.rec['turns'].items():
+            delivery = self.v4.state.deliveries.get(turn.get('delivery'))
+            if turn.get('origin') == 'relay' and delivery is not None and delivery.state == 'started' \
+                    and len(mail.in_flight(self.v4.state, role)) == 1:
+                found[role] = max(turn['at'], self.steady)
+        return found
+
     def deliver(self):
+        self.mark_steady()
         if self.rec['held'] or self.status['mode'] == 'stopped' or self.v4.state.life == 'stopped':
             self.busy_since.clear()   # a hold is no waiting: the busy notice counts real waiting only
             return
@@ -188,7 +211,7 @@ class Deliveries:
         now, made = time.time(), {}
 
         def intent():
-            delivery = self.v4.next_delivery(role, now, big=self.big(role))
+            delivery = self.v4.next_delivery(role, now, big=self.big(role), behind=self.behind())
             if delivery is None:
                 return []
             kinds = [self.v4.state.messages[m].kind for m in delivery.messages]

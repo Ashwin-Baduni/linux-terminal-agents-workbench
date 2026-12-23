@@ -4,6 +4,7 @@ the state at typing time: a reply or result for what it holds, a wait for its ow
 open below, and under an escalation a request to an agent it is linked to (decision: relay-texts-v4-0-4)."""
 from . import receipt, requests
 from .notes import label
+from .types import MINUTE, WORK_KINDS
 
 
 def footer(st, topo, role, batch, big, held):
@@ -94,3 +95,39 @@ def task_moves(topo, role):
     moves = [(f'Hand the {child} a plan under PAIR-HANDOFF.' if child == topo.plan_holder and role == topo.planner
               else f'Give the {child} work under PAIR-REQUEST {child}.') for child in topo.children(role)]
     return moves or ['Do the task and report it.']
+
+
+# The sender's hint (decision: rules-revision-7): its ordinary mail waited this long behind one running turn.
+WAITED = 5 * MINUTE
+COUNTS = ('', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten')
+
+
+def still_queued(st, role, batch, behind, now):
+    """Revision 7: one past-tense sentence for a member that is being typed ordinary mail anyway, when its own
+    ordinary messages have waited more than WAITED behind one running turn. behind: {member: since when its running
+    turn is certainly the relay's and unbroken}; the runtime leaves out what it cannot be certain of. Read only: the
+    mail is never selected, moved or marked here. Of several receivers, the one with the oldest wait; '' for none."""
+    if st.rules < 7 or not behind or not any(m.sender in st.members or m.sender == 'human' for m in batch):
+        return ''
+    found = []
+    for receiver, since in behind.items():
+        waits = []
+        for message in st.messages.values():
+            if message.sender != role or message.to != receiver or message.state != 'queued' or message.urgent \
+                    or message.kind not in WORK_KINDS:
+                continue
+            item = st.items.get(message.about) if message.about else None
+            if message.kind in ('request', 'plan') and item and item.state != 'open':
+                continue   # withdrawn or closed: it is never typed
+            if message.not_before is not None and message.not_before > now:
+                continue
+            waits.append(now - max(since, message.created, message.not_before or 0.0))
+        if waits and max(waits) > WAITED:
+            found.append((max(waits), receiver, len(waits)))
+    if not found:
+        return ''
+    waited, receiver, count = max(found)
+    said = COUNTS[count] if count < len(COUNTS) else str(count)
+    one = count == 1
+    return (f'{said} of your messages {"was" if one else "were"} still queued for the {receiver} when this was '
+            f'prepared. {"It" if one else "The oldest"} had waited {int(waited // MINUTE)} minutes.')

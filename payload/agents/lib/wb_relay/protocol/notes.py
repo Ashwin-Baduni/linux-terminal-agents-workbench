@@ -265,9 +265,10 @@ def left_open(st):
     return ('Left at the end: ' + '; '.join(found) + '.') if found else ''
 
 
-def confirm_handoff(number):
+def confirm_handoff(number, rules):
     return (f'Plan #{number} is still open, and a new PAIR-HANDOFF replaces it. To change the plan, send the PAIR-HANDOFF '
-            'again; for a question or a correction, use PAIR-REQUEST or PAIR-FYI.')
+            'again; for a question or a correction, use PAIR-REQUEST or PAIR-FYI.'
+            + (' No part of that reply was sent: repeat every part you still want.' if rules >= 7 else ''))
 
 
 def superseded(old, new):

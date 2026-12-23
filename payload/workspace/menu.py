@@ -1380,13 +1380,15 @@ def questions_markup(ws, relay):
         outcome = str(question.get('outcome') or '')
         asker = role or 'asker'
         after = []
+        # Settled after its time ran out: still unanswered, then what its asker did (decision: rules-revision-7).
+        unanswered = outcome == 'settled by its asker' and question.get('unanswered') is True
         if outcome == 'timed out':
             after.append(f'The {asker} was told to go on by itself.')
         if question.get('reason'):
-            after.append('Reason: ' + str(question['reason']))
+            after.append((f'The {asker} decided: ' if unanswered else 'Reason: ') + str(question['reason']))
         name = (roles.get(role) or {}).get('name') or ''
         head = headed(ws, when_words(question.get('asked')), role, role_name(role) + (' · ' + name if name else ''))
-        said, colour = became(outcome, asker)
+        said, colour = became('timed out' if unanswered else outcome, asker)
         state = coloured(ws.markup(f"Q{question.get('id')} · "), TEXT_COLOUR) + coloured(ws.markup(said), colour)
         if question.get('blocking'):
             state += coloured(ws.markup(' · it could not go on without you'),

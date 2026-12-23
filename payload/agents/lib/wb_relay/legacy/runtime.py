@@ -364,7 +364,7 @@ class Relay(TypedBox):
             role, text = nudge
             self.status['stuck_asked'] = now
             self.queue[role].insert(0, {'kind': 'nudge', 'text': text})
-            self.say(f'Nothing has happened in this pair for {minutes(round(quiet))}', 'problem',
+            self.say(f'Nothing has happened in this pair for {minutes(round(quiet))}',
                      detail=f'the {role} is asked whether it is stuck; with no answer the pair stops, so the PC can go off')
         elif now - asked >= STUCK_ANSWER * TIME_SCALE:
             self.park(f'nothing happened for {minutes(round(quiet))}, and it did not answer the relay')
@@ -411,7 +411,7 @@ class Relay(TypedBox):
                 notify(f'Agent relay — the {role} ended unexpectedly', 'Memory stayed low, so the relay did not restart it.')
                 return
             if role not in self.restart_due:
-                self.say(f'The {role} ended unexpectedly ({why}); memory is low, so the restart waits for it.', 'problem')
+                self.say(f'The {role} ended unexpectedly ({why}); memory is low, so the restart waits for it.')
             self.restart_due[role] = (now + 30, why, first)
             self.side[role] = 'gone'
             return
@@ -434,7 +434,7 @@ class Relay(TypedBox):
         tmux('respawn-pane', '-k', '-t', self.panes[role], '-c', self.config['folder'], command, check=False)
         self.side[role], self.origin[role] = 'starting', None
         self.restarting[role] = time.monotonic()
-        self.say(f'The {role} ended unexpectedly; restarting it on the same conversation', 'problem',
+        self.say(f'The {role} ended unexpectedly; restarting it on the same conversation',
                  detail=f'{why}; restart {len(recent)} of {RESTARTS_PER_HOUR} this hour')
         if len(recent) == 1:
             notify(f'Agent relay — restarted the {role}', 'It ended unexpectedly; the relay restarted it on the same conversation.')
@@ -628,7 +628,7 @@ class Relay(TypedBox):
             wait = max(wait, ENDED_SECONDS - (time.monotonic() - self.heard_human.get(role, -1e9)))
         failure['due'] = time.time() + wait
         self.say(f'The {role} stopped on an error ({error}); trying again in {minutes(round(wait))}'
-                 + ('.' if for_relay else ' unless you write to it first.'), 'problem')
+                 + ('.' if for_relay else ' unless you write to it first.'))
         if failure['kind'] == 'rate_limit' and failure['count'] == 1:
             notify(f'Agent relay — the {role} hit a usage limit',
                    'The relay keeps trying by itself and carries on when the limit resets.')
@@ -889,7 +889,7 @@ class Relay(TypedBox):
                     self.frozen[role] = (screen, now)
                 elif now - since >= STUCK_SECONDS and self.quiet_for(role) >= STUCK_SECONDS:
                     self.frozen.pop(role, None)
-                    self.say(f'The {role} has shown no change for {minutes(STUCK_SECONDS)}; stopping that step.', 'problem')
+                    self.say(f'The {role} has shown no change for {minutes(STUCK_SECONDS)}; stopping that step.')
                     tmux('send-keys', '-t', pane, 'Escape', check=False)
                     self.interrupting[role] = now
                 continue
@@ -1322,6 +1322,10 @@ class Relay(TypedBox):
         closing = getattr(self.policy, 'banner_close', None)
         if closing:   # the banner goes before the farewell and before any shutdown warning
             closing()
+        look = getattr(self.policy, 'last_look', None)
+        if look:   # what was never answered, told before anything is released (decision: rules-revision-7)
+            look()
+            self.save()
         # A relay with a record keeps a read-only link to its folder on its strip until the strip closes (a pane option
         # release never touches), so the menu can still read its Notes and Questions (decision: rules-revision-4).
         link = getattr(self.policy, 'record_link', None)

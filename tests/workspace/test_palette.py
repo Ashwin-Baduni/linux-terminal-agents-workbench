@@ -202,6 +202,8 @@ class CopiesMeanTheSame(unittest.TestCase):
             self.assertEqual(styles['menu-style'], {'bg': palette.BACKGROUND, 'fg': palette.READ}, name)
             self.assertEqual(styles['menu-selected-style']['fg'], palette.ROLES['you'], name)
             self.assertEqual(palette.TERMINAL[SLOTS[styles['menu-border-style']['fg']]], palette.SIDE, name)
+            notice = tmux_style(re.search(r"^set -g message-style '([^']*)'", conf, re.M)[1])
+            self.assertEqual(notice, {'bg': palette.BACKGROUND, 'fg': palette.TEXT}, name)
 
     def test_the_dialog_stylesheet_beyond_its_buttons(self):
         rules = css_rules((WS / 'dialog-theme/gtk-4.0/gtk.css').read_text())

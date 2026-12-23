@@ -77,6 +77,7 @@ class Route4(Inbox, Deliveries, Timers, Status, Record, Banners, RelayView):
         self.next_tick, self.watched = 0.0, 0.0
         self.busy_seen, self.esc, self.idle_since, self.frozen, self.up = {}, {}, {}, {}, set()
         self.busy_since, self.busy_said = {}, set()   # a brief waiting behind a busy pane (Deliveries.brief_waits)
+        self.steady = None   # since when it has run without a break, for the sender's hint (Deliveries.mark_steady)
         # How a question reaches him (banner.py, box.py); clicked: the boxes a banner's clicks opened.
         self.banner, self.clicked = banner.Sender(self.dir / 'relay.log'), []
         self.opener = box.Opener()
@@ -127,6 +128,7 @@ class Route4(Inbox, Deliveries, Timers, Status, Record, Banners, RelayView):
             raise
         strip.show(self.relay, outcome, banner=self.question_covered())
         self.sync()
+        self.mark_steady()
         self.publish_questions()
         return outcome, True
 

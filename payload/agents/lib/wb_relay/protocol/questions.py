@@ -1,7 +1,8 @@
 """An ordinary question's life under revision 4 of version 4's rules (decision: rules-revision-4). Relays under
 revisions 1 to 3 never reach anything here: every entry point returns at once for them.
 
-A PAIR-ASK waits LIMIT of the relay's running time for the human's answer. Running time is the time the relay runs:
+A PAIR-ASK waits its relay's allowance (allowance()) of running time for the human's answer. Running time is the time
+the relay runs:
 a pause, a Workspace that was closed, and the time a crashed relay process was down do not count. The question keeps
 what it has waited (`used`) and when its present span began (`since`), so nothing is written per tick; inside a span
 a checkpoint (`seen`) is saved every CHECKPOINT, and a closed Workspace or a crash counts the span only up to it, so
@@ -14,35 +15,38 @@ while its asker is on a blocking question's notice, never typed beside that noti
 blocking one, never an answer and never approval); and, when the relay ends with it open, left open at the end (shown
 so, the saved state keeps it open). A blocking question (PAIR-STUCK) keeps its own rules (unattended.py).
 
-The record: every question with its outcome, projected from the state, for questions.json beside the relay's files
-(runtime) and the Questions row; and the lines owed to the human's notes, by question and kind, so a runtime can add
-what is missing after a crash and never write one twice."""
+What is shown about them, the record and the lines owed to the human's notes are in ledger.py.
+"""
 import re
 
 from . import mail, notes, unattended
 from .types import MINUTE, Effect, Fault
 
 REVISION = 4
-RECORD_FILE = 'questions.json'   # the record beside the relay's files (runtime record.py)
-LIMIT = 15 * MINUTE
+TOLD = 7   # decision: rules-revision-7: unanswered stays shown, and the end names what was never answered
+LIMIT = 10 * MINUTE     # what an ordinary question of a relay started now waits
+EARLIER = 15 * MINUTE   # and under revisions 4 to 6
 CHECKPOINT = MINUTE
 # The settlement's header: PAIR-NOTE, one space, Q and a positive number, alone on its line (grammar.header).
 SETTLE = re.compile(r'PAIR-NOTE Q([1-9][0-9]{0,5})')
 # What reads as a question's number after PAIR-NOTE without being the settlement's form (refused, never a note).
 NEAR = re.compile(r'(?:[Qq]\s*#?\s*\d+|[Qq]|#\s*\d+|\d+)\b.*', re.S)
 ANSWERABLE = ('open', 'expired')   # a question an answer by its number may still reach (late when expired)
-OUTCOMES = {'open': 'open', 'answered': 'answered', 'expired': 'timed out', 'settled': 'settled by its asker'}
 
 
 def applies(st):
     return st.rules >= REVISION
 
 
+def allowance(rules):
+    return LIMIT if rules >= TOLD else EARLIER
+
+
 # --- the clock -----------------------------------------------------------------------------------------------------
 def opened(st, question, now):
     """A new ordinary question under revision 4 starts its allowance; a blocking one keeps its own rules."""
     if applies(st) and not question.blocking:
-        question.limit, question.since = LIMIT, (now if st.life == 'running' else None)
+        question.limit, question.since = allowance(st.rules), (now if st.life == 'running' else None)
 
 
 def counting(st):
@@ -118,7 +122,7 @@ def timed_out(question):
     """The notice: what happened, the permission it does not give, how to record the choice, and that a later answer
     still counts. It quotes the asker's own question, so the number is never a puzzle."""
     n = question.id
-    return (f'Q{n} ("{notes.cut(question.text, 160)}") had no answer after {int(LIMIT // MINUTE)} minutes. Continue '
+    return (f'Q{n} ("{notes.cut(question.text, 160)}") had no answer after {int(question.limit // MINUTE)} minutes. Continue '
             f'within the permission you have. Record your choice or what you left pending with PAIR-NOTE Q{n} and a '
             'short reason below. Follow any later answer.')
 
@@ -185,27 +189,6 @@ def answer(st, topo, text, now, number=None, expect=None):
     return [Effect('answer', found.role)]
 
 
-def settleable(st, role):
-    """The numbers of this member's ordinary questions it may settle now (open or timed out), oldest first."""
-    return [q.id for q in sorted(st.questions.values(), key=lambda q: q.id)
-            if applies(st) and q.role == role and not q.blocking and q.state in ANSWERABLE]
-
-
-def human_hint(ids, paused):
-    """Revision 4's words under what the human types to a member (runtime status.human_line): while the relay is
-    paused the truth and no instruction; else how to settle its own question, by its real number."""
-    if paused:
-        return 'The relay is paused, so nothing in your answer is passed on until the human resumes it.'
-    if not ids:
-        return ''
-    if len(ids) == 1:
-        return (f'If your question Q{ids[0]} is settled, put PAIR-NOTE Q{ids[0]} on its own line and a short reason '
-                'below. Leave private details out.')
-    listed = ', '.join(f'Q{n}' for n in ids[:-1]) + f' and Q{ids[-1]}'
-    return (f'Your open questions are {listed}. If one is settled, put PAIR-NOTE and its number, like PAIR-NOTE '
-            f'Q{ids[0]}, on its own line and a short reason below. Leave private details out.')
-
-
 # --- the settlement ----------------------------------------------------------------------------------------------------
 def header(bare, rest):
     """For PAIR-NOTE with more on its line than a colon body (grammar.header): (question number, None), (None, Fault
@@ -254,45 +237,3 @@ def note(st, topo, turn, part):
         return None, {'do': 'note', 'text': part.body}
     fault = settle_fault(st, turn.role, part)
     return fault, None if fault else {'do': 'settle', 'question': part.question, 'text': part.body}
-
-
-# --- the record ------------------------------------------------------------------------------------------------------
-def outcome(st, question):
-    """How the question ended, in words: open while the relay runs; left open at the end once it stopped."""
-    if question.state == 'open' and st.life == 'stopped':
-        return 'left open at the end'
-    return OUTCOMES.get(question.state, question.state)
-
-
-def record(st):
-    """Every question, oldest first, with its outcome: a projection of the state, the same until the state changes
-    (a reader works out the time left from limit, used and since)."""
-    rows = []
-    for q in sorted(st.questions.values(), key=lambda q: q.id):
-        row = {'id': q.id, 'by': q.role, 'asked': q.asked, 'blocking': q.blocking, 'text': q.text,
-               'outcome': outcome(st, q), 'state': q.state}
-        if q.state == 'answered':
-            row.update(answered=q.answered)
-        if q.state in ('expired', 'settled'):
-            row.update(closed=q.closed)
-        if q.reason is not None:
-            row.update(reason=q.reason)
-        if q.limit and q.state == 'open' and st.life != 'stopped':
-            row.update(limit=q.limit, used=q.used, since=q.since)
-        rows.append(row)
-    return rows
-
-
-def owed_notes(st):
-    """(key, role, text) for each line the human's notes owe about questions: a settlement's reason, and a blocking
-    question never answered when the relay stopped as stuck. Keys are stable ('Q3:settled'); a runtime writes the
-    missing ones and remembers them."""
-    out = []
-    for q in sorted(st.questions.values(), key=lambda q: q.id):
-        if q.state == 'settled':
-            out.append((f'Q{q.id}:settled', q.role, f'Q{q.id}, settled by the {q.role}: {q.reason}'))
-    for _, role, kind, text in st.notes:
-        if kind == 'question':
-            found = re.match(r'Question #(\d+),', text)
-            out.append((f'Q{found[1] if found else text}:never answered', role, text))
-    return out

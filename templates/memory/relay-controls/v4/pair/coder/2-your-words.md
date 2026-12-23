@@ -183,7 +183,7 @@ To settle your question, put PAIR-NOTE Q1 alone on its line, with its number, an
 
 ## PAIR-ASK
 
-a real question for the human, with a question mark; you carry on meanwhile. It gets a number (Q2). Without an answer it times out after 15 minutes of running time, and you hear it once.
+a real question for the human, with a question mark; you carry on meanwhile. It gets a number (Q2). Without an answer it times out after 10 minutes of running time, and you hear it once.
 
 ```
 PAIR-ASK
