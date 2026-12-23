@@ -20,7 +20,7 @@ from .session_files import claude_transcript, codex_session
 from .processes import AGENTS
 from .panes import free_label, label_number, new_pane, panes, sessions, workspace_label
 from .dialogs import (
-    active_label, ask, choose, Coloured, grey, info, last_used, markup, pick_folder, PIN_OR_UNPIN)
+    active_label, ask, BACK, choose, Coloured, grey, info, last_used, markup, pick_folder, PIN_OR_UNPIN)
 from .layout import layout_text, parse_layout
 from .storage import (
     _written, catalog, change_pin, kept_closed, legacy_relay, PAIR_ORDER, PLACEHOLDER, read_pins, read_record,
@@ -223,6 +223,7 @@ def tell_relay_not_back(lost):
     spawn([SELF, 'tell', said + '\n\nPair them again from Pairing agents.'])
 
 
+# No box shows HINT any more; the name stays for the Workspace's entry file, which imports it.
 HINT = ('Open brings a workspace back as you left it: the same panes, agents and conversations. '
         'Closing its window saves it. A starred workspace is pinned: it stays until you unpin it.')
 PINS_UNKNOWN = 'Pinning is off for now: {why}, so every saved workspace is shown and none is forgotten.'
@@ -264,10 +265,11 @@ def workspace_entries():
     return rows, selections
 
 
-def unpin_question(name, victims):
-    """The question before an unpin that would forget a workspace at once: the one unpinned and, for each workspace
-    that would go (that one itself, when it is the oldest), its whole folder and when it was last used."""
-    lines = [markup(f'Unpin {name}?')]
+def unpin_question(victims):
+    """What the box before an unpin says under its heading, when the unpin would forget a workspace at once: for each
+    workspace that would go (the one unpinned itself, when it is the oldest), its whole folder and when it was last
+    used."""
+    lines = []
     for record in victims:
         age = last_used(record['closed'])
         lines.append(markup(f'This will forget the saved layout of the workspace for {home_path(record["folder"])}, '
@@ -288,7 +290,8 @@ def change_from_list(verb, row, selections, pin):
         outcome, victims = change_pin(key, verb == 'pin', agreed)
         if outcome != 'ask':
             break
-        if not ask(unpin_question(Path(selection['folder']).name, victims)):
+        if not ask(unpin_question(victims), yes='Unpin', no='Keep pinned',
+                   heading=f"Unpin {Path(selection['folder']).name}?", destructive=True):
             return key                         # No, Esc or X: the pin stays
         agreed = [record['key'] for record in victims]
     if outcome == 'gone' and selection.get('session'):
@@ -327,15 +330,18 @@ def close_session(identifier):
     save_records()
 
 
-def new_folder():
-    """New: a recent folder, or any other."""
+def new_folder(from_list=False):
+    """New: a recent folder, or any other. from_list: reached through the Workspaces list: BACK for its Back (and for a
+    folder chooser closed there), None when the box was left."""
     projects = [p for p in catalog()['projects'] if Path(p['path']).is_dir()]
     if not projects:
-        return pick_folder()
+        return pick_folder() or (BACK if from_list else None)
     selected = choose('New workspace', [(p['path'], Path(p['path']).name, home_path(p['path'])) for p in projects],
                       ('Project', 'Folder'), ('--extra-button=Other folder',), ok_label='Create',
-                      text=grey('A fresh workspace with two empty panes, in the folder you choose.'))
-    return pick_folder() if selected == 'Other folder' else selected
+                      parents=('Workspaces',) if from_list else (), back=from_list)
+    if selected == 'Other folder':
+        return pick_folder() or (BACK if from_list else None)
+    return selected
 
 
 def picker():
@@ -345,15 +351,16 @@ def picker():
     while True:
         rows, selections, pin = workspace_list()
         chosen = next((row for row, s in selections.items() if again and s['key'] == again), None)
-        hint = HINT + (' ' + PINS_UNKNOWN.format(why=pin['problem']) if pin['problem'] else '')
         # 14 rows fit without scrolling (33 px each and the frame), the 15th scrolls.
         result = choose('Workspaces', rows, ('Project', 'Last used', 'Directory'), ('--extra-button=New',),
-                        text=grey(hint), width=980, list_max=468, pin={**pin, 'select': chosen})
+                        width=980, list_max=468, pin={**pin, 'select': chosen},
+                        warning=PINS_UNKNOWN.format(why=pin['problem']) if pin['problem'] else '',
+                        facts=() if rows else ('No workspaces yet.',))
         if result == 'New':
-            folder = new_folder()
-            if folder:
-                return {'folder': folder, 'new': True}
-            continue
+            folder = new_folder(from_list=True)
+            if folder is BACK:
+                continue
+            return {'folder': folder, 'new': True} if folder else None
         if result == PIN_OR_UNPIN:                 # zenity: the second list
             step = pin_step(rows, selections, pin)
             if step == 'cancel':

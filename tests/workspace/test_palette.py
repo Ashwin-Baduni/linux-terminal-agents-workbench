@@ -388,7 +388,7 @@ class Lists(unittest.TestCase):
         self.assertEqual(ws.dialog('info', 'Workspace', 'Saved at 17:35.'), '')
         spec = json.loads(seen.read_text())
         self.assertEqual((spec['ok'], spec['cancel'], 'rows' in spec, 'fields' in spec), ('OK', None, False, False))
-        self.assertIn(palette.TIME, spec['text'])
+        self.assertEqual(spec['facts'], ['Saved at 17:35.'])   # plain: the renderer paints it, the time in blue
         script, seen = self.fake(0, 'notes.md')
         ws = self.workspace(script)
         self.assertEqual(ws.dialog('entry', 'Rename', 'New name:', '--entry-text=old.md'), 'notes.md')

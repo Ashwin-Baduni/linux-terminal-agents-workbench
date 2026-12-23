@@ -330,7 +330,7 @@ class Deck(unittest.TestCase):
         data = self.explorer()
         contexts = {c['id']: c for c in data['contexts']}
         css = ''.join(re.findall(r'<style>(.*?)</style>', self.page, re.S))
-        for slide_id in ('buttons', 'hover', 'select', 'workspaces', 'needs-you', 'zenity'):
+        for slide_id in ('buttons', 'hover', 'select', 'workspaces', 'needs-you', 'new-pair'):
             part = slide_html(self.page, slide_id)
             figures = re.findall(r'<figure class="dlg[^"]*".*?</figure>', part, re.S)
             self.assertGreaterEqual(len(figures), 2, slide_id)
@@ -358,10 +358,13 @@ class Deck(unittest.TestCase):
                      '.js .dlg.live.photo>img{display:block}', '.js .dlg.live.photo .lv{display:none}'):
             self.assertIn(hook, css)
         self.assertIn("document.querySelectorAll('.dlg.live')", self.page)
-        self.assertEqual(sorted(data['forms']), ['new-pair-window', 'question'])
-        form = data['dialogs'][data['forms']['new-pair-window']]
-        self.assertEqual([f[0] for f in form['f'] if len(f) > 4], ['Orchestrator', 'Coder'], 'the drop-downs')
-        self.assertEqual(sorted(f[4][0] for f in form['f'] if len(f) > 4), ['Claude', 'Codex'])
+        self.assertEqual(sorted(data['forms']),
+                         ['new-pair-window', 'new-pair-window-coder', 'new-pair-window-task', 'question'])
+        steps = [data['dialogs'][data['forms'][name]]
+                 for name in ('new-pair-window', 'new-pair-window-coder', 'new-pair-window-task')]
+        self.assertEqual([[label for label, _ in step['b']] for step in steps],
+                         [['Cancel', 'Choose'], ['Back', 'Choose'], ['Back', 'Start pair']])
+        self.assertEqual([len(step.get('r', [])) for step in steps], [2, 2, 0])
         question = data['dialogs'][data['forms']['question']]
         self.assertEqual([label for label, _ in question['b']], ['Keep the relay', 'Unpair'])
 
@@ -538,9 +541,11 @@ class Deck(unittest.TestCase):
                         if action:
                             self.assertIn(action, context['targets'], f'{path}: {action} has no recorded outcome')
                     if not step.get('f'):
-                        self.assertTrue(step['b'], f'{path}: no buttons')
-                        if step['k'] is not None:
-                            self.assertIn('Back', [label for label, _ in step['b']])
+                        labels = [label for label, _ in step['b']]
+                        self.assertTrue(labels, f'{path}: no buttons')
+                        # one way out: Back on a box reached through another, else Cancel, never both
+                        self.assertEqual('Back' in labels, step['k'] is not None, path)
+                        self.assertFalse({'Cancel', 'Back'} <= set(labels), path)
                 for action, index in context['targets'].items():
                     target = targets[index]
                     self.assertLess(target['x'], len(words))
@@ -1101,11 +1106,10 @@ class Walk(unittest.TestCase):
     the build's witness wrote down each spec the dialog program was given and what came back, and the task step's
     summary names the team the running example shows (decision: plain-and-true-views). New in v4.1.3: before it, one
     Down from the first row chose Pair three agents and four of the five photographs showed the three-agent route."""
-    TITLES = ['Pairing agents', 'Four agents · Orchestrator', 'Four agents · Researcher', 'Four agents · Auditor',
-              'Four agents · Task']
+    TITLES = ['Pairing agents', 'Orchestrator', 'Researcher', 'Auditor', 'Task']   # each box's heading, its way apart
     CHOSEN = ['Pair four agents', 'Agent 1 · Claude', 'Agent 2 · Codex', 'Agent 3 · Claude']
-    TEAM = ['Orchestrator: Agent 1 · Claude', 'Researcher: Agent 2 · Codex', 'Auditor: Agent 3 · Claude',
-            'Coder: Agent 4 · Codex']
+    TEAM = ['Orchestrator · Agent 1 · Claude', 'Researcher · Agent 2 · Codex', 'Auditor · Agent 3 · Claude',
+            'Coder · Agent 4 · Codex']
     setUpClass = classmethod(Deck.setUpClass.__func__)
     explorer = Deck.explorer
 
@@ -1114,7 +1118,7 @@ class Walk(unittest.TestCase):
         self.assertIsNotNone(captured, 'the record holds no evidence of the walk')
         self.assertEqual([c['shot'] for c in captured], [f'walk-four-{n}' for n in range(1, 6)])
         self.assertEqual([c['title'] for c in captured], self.TITLES)
-        self.assertEqual([c['window'] for c in captured], self.TITLES)
+        self.assertEqual([c['window'] for c in captured], [*self.TITLES[:-1], 'Four agents · Task'])
         self.assertEqual([c.get('chosen') for c in captured[:4]], self.CHOSEN)
         self.assertEqual([c['keys'] for c in captured[:4]],
                          [['Down', 'Down', 'Return'], ['Return'], ['Return'], ['Return']])
@@ -1124,7 +1128,7 @@ class Walk(unittest.TestCase):
         self.assertEqual(captured[-1]['summary'], self.TEAM)
         expected = self.record['walks']['expected']
         self.assertEqual(expected['four'][-1]['summary'], self.TEAM)
-        self.assertEqual(expected['pair'][-1]['summary'], ['Orchestrator: Agent 1 · Claude', 'Coder: Agent 2 · Codex'])
+        self.assertEqual(expected['pair'][-1]['summary'], ['Orchestrator · Agent 1 · Claude', 'Coder · Agent 2 · Codex'])
 
     def test_a_photograph_is_shown_only_on_its_own_path_and_for_its_own_team(self):
         data = self.explorer()

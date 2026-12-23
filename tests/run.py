@@ -125,7 +125,7 @@ SUITES = {
                   'workspace/test_agent_names.py',
                   'workspace/test_open_path.py', 'workspace/test_foreign_agent.py', 'workspace/package_api/test_api.py',
                   'workspace/v4/test_v4_workspace.py'],
-    'menu': ['workspace/test_menu.py', 'workspace/optional_task/test_optional_task.py'],
+    'menu': ['workspace/test_menu.py', 'workspace/optional_task/test_optional_task.py', 'workspace/test_producers.py'],
     'palette': ['workspace/test_palette.py', 'workspace/test_role_paint.py', 'workspace/test_listbox.py'],
     'menu-live': ['workspace/test_menu_live.py'],
     'four': ['agents/test_four_policy.py', 'agents/test_four_fake.py',

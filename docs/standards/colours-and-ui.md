@@ -63,21 +63,41 @@ To add a role: give it a colour in `ROLE_COLOURS` (rule 4 below), add its entry 
 
 Decision: [buttons-by-kind](../decisions/README.md).
 
-## Menus and dialogs
+## Menus
 
 1. **Inventory first.** Before a menu or dialog is built or rearranged, its plan lists every action in every situation, then groups them.
 2. **A short first list.** It holds only the everyday one-click actions plus groups whose names say where they lead. Rows carry no arrows or marks. One exception, set by the owner: in the Workspaces list a pinned workspace has a gold star in front of its name, a picture (`pinned-star.svg`) that cannot be clicked, in a slot every row keeps so names line up (decision: [workspaces-kept-and-pinned](../decisions/workspaces-kept-and-pinned.md)).
 3. **One decision per step.** Each later step asks one thing about one aspect, and choices already made drop out. When only one choice is left, it is not asked.
-4. **You always know where you are.** Every step after the first list is one dialog in the middle of the screen. It shows the steps so far as a path, with Back and Cancel. Steps are not tmux submenus beside the list, which moved with the layout and vanished.
+4. **Steps are boxes,** one in the middle of the screen each, not tmux submenus beside the list, which moved with the layout and vanished.
 5. **Nothing is cut off,** with few or many agents and in a narrow pane. Tests run each path.
-6. **Plain labels:** no trailing "…" on buttons and no `›` on rows.
-7. **Mouse first:** add no keyboard shortcut unless asked. Lead docs with the mouse path.
-8. **The Workspace's own dialog** (`payload/workspace/listbox.py`) shows lists, forms, messages and questions, because zenity cannot colour a row. Zenity is the fallback (exit code 3). The dialog refuses to start without a named display, and a named display it cannot reach is Cancel (exit code 1), because zenity could not show there either.
-9. **Words to be read are never cut.** A box that only shows text (notes, questions) shows all of it, keeps its width, and scrolls past three quarters of the screen with its heading and button in view; its one button is **Close** (decision: [notes-and-questions-are-read-whole](../decisions/notes-and-questions-are-read-whole.md)).
-10. **The workspace comes first.** Where a relay is named with its workspace, the order is `Workspace 3 · Relay 2`.
-11. **Agents are only "Agent N".** A new agent is asked only as Claude or Codex: no model or effort step, since `/model` in the agent does that.
+6. **Mouse first:** add no keyboard shortcut unless asked. Lead docs with the mouse path.
+7. **Agents are only "Agent N".** A new agent is asked only as Claude or Codex: no model or effort step, since `/model` in the agent does that.
 
 Decision: [menus-narrow-down](../decisions/README.md).
+
+## The box contract
+
+Every box a person is shown follows it (decision: [every-box-follows-the-answer-box](../decisions/every-box-follows-the-answer-box.md)).
+
+1. **One renderer.** `payload/workspace/listbox.py` draws lists, forms, messages, readers and questions, from named parts (its docstring lists them). Zenity is the fallback (exit code 3): it has no colour in rows and cannot return a field together with an extra button, so its walks are simpler. The dialog refuses to start without a named display, and a named display it cannot reach is Cancel (exit code 1), because zenity could not show there either.
+2. **One heading, said once.** A step carries its way in the same line, `Agents / New conversation`, parents in the side colour. No second line repeats it. Where it is too long, distant parents go first. A long name moves to a fact under a short heading.
+3. **Under it, only what the person cannot see otherwise,** one fact a line: the target, the choices made, a limit, a consequence, the state now. No sentence that explains what the box or a role is for.
+4. **A single field has no label;** its words are the heading, and it keeps an accessible name. `Optional` may stand dim inside an empty field, never as part of its text. Several fields keep labels.
+5. **A decision is made with named buttons,** not a list with one forced row. The action's button names the action (`Close pane`, `Shut down the PC`). A destructive action is never the default and never what closing the box means.
+6. **One way out, never three buttons for one decision.** The first box of a walk, and a confirmation reached straight from a right-click menu, has `Cancel` and the action. Every later step, confirmations and results inside a walk included, has `Back` and the action. A box opened directly by a command is a first box; where a forced step was skipped, "first" means the first box really seen. The way out or back is on the left, the action on the right. A box whose further buttons do something of their own keeps them (Workspaces: `Cancel`, `Open`, `New`, `Pin`). A reader has `Close` alone.
+7. **`Escape` and closing the window leave the whole walk** at every step and never count as a yes. `Back` is the only thing that goes one step, and it returns to the step really come from, with the choice and a typed task still there.
+8. **Words to be read are never cut.** A box that only shows text (notes, questions, status) shows all of it, keeps its width, and scrolls past three quarters of the screen with heading and button in view (decision: [notes-and-questions-are-read-whole](../decisions/notes-and-questions-are-read-whole.md)). Every other long text uses that same reader, not a variant. Words of the person's own that are only shown (a draft that was not sent) stand in the frame of a field.
+9. **The whole box is bounded together:** heading, warning and buttons stay in view; the rest shares what is left and scrolls, its bar drawn only where something does not fit. Buttons stand side by side; a box is made wider before they stack.
+10. **The chosen row can be read in full** before acting. A list that was cut says so.
+11. **Choices can be told apart.** Equal names, or names whose visible beginning is equal, get their place (window and position).
+12. **The workspace comes first.** Where a relay is named with its workspace, the order is `Workspace 3 · Relay 2`.
+13. **States and warnings are in readable colour,** never in the side colour.
+14. **An error says once what happened,** in plain words, with a next step where there is one; no program prefix and no error number.
+15. **Plain labels:** no trailing "…" on buttons, no trailing colon or "…" in authored words, no `›` on rows.
+
+The answer box keeps what is its own: it opens by itself, watches its question, takes no default button, has no zenity form, and keeps `Cancel` beside `Send answer` (decision: [the-question-banner](../decisions/the-question-banner.md)).
+
+`tools/boxes/boxes.py` lists, photographs and opens a sample of every box, with made-up content and nothing real behind it; `tests/workspace/test_producers.py` walks every producer and judges its structure.
 
 Give the reader a clear next action. Keep the chosen item, the keyboard focus and the pointer distinguishable. Use decoration only where it helps someone read, compare or act. Compare the real view with its public picture at the size people use. Decision: [plain-and-true-views](../decisions/plain-and-true-views.md).
 

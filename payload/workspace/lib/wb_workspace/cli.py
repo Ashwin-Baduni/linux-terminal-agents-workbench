@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import subprocess
 import sys
 
 from .appserver import AppServer
+from .system import home_path
 from .dialogs import dialog, error
 from .storage import snapshot
 from .restore import open_workspace
@@ -14,6 +16,17 @@ from .files import forget_click, render_preview
 from .monitor import monitor, monitor_once
 from .hooks import hook, shell_done, shell_start
 from .actions import action, run_agent, show_history, sidebar
+
+
+def plain_error(exc):
+    """A failure in plain words for a box: no error number, no command line."""
+    if isinstance(exc, OSError) and exc.strerror:
+        return exc.strerror + (f': {home_path(str(exc.filename))}' if exc.filename else '')
+    if isinstance(exc, subprocess.CalledProcessError):
+        said = str(exc.stderr or '').strip().splitlines()
+        program = Path(str(exc.cmd if isinstance(exc.cmd, str) else exc.cmd[0])).name
+        return said[-1] if said else program + ' did not finish.'
+    return str(exc)
 
 
 def main(entry, load_menu):
@@ -99,6 +112,6 @@ def main(entry, load_menu):
         if args.command in ('hook', 'monitor', 'snapshot', 'shell-start', 'shell-done'):
             print(str(exc), file=sys.stderr)
         else:
-            error(str(exc))
+            error(plain_error(exc))
         return 1
     return 0

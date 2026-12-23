@@ -13,7 +13,7 @@ from urllib.parse import unquote_to_bytes
 
 from .system import option, run, SELF, spawn, STATE, tmux
 from .panes import new_pane, pane, panes
-from .dialogs import choose, dialog, info, pick_folder
+from .dialogs import BACK, choose, dialog, info, pick_folder
 from .storage import remember
 from .transcripts import output_text
 
@@ -290,35 +290,86 @@ def stored_target(value):
         return None
 
 
-def find_file(target, content=False):
+# The most a search shows; one more is asked for, so that a cut list is only called cut when there is more.
+MATCHES_SHOWN, MATCHES_A_FILE, FILES_SHOWN = 300, 30, 500
+
+
+def search_failed(result):
+    said = (result.stderr or '').strip().splitlines()
+    return ValueError('The search did not finish' + (': ' + said[0] if said else '.'))
+
+
+def find_file(target, content=False, back=False):
+    """Search the project and open what is chosen. back: the field is a later step; True when its Back was pressed."""
     root = Path(pane(target)['root'])
-    query = dialog('entry', 'Search project' if content else 'Find file',
-                   'Text to find:' if content else 'Part of the file name:')
-    if not query:
-        return
+    title = 'Search project files' if content else 'Find file by name'
+    typed = ''
+    while True:
+        query = dialog('entry', title, title, '--ok-label=Search', *(['--entry-text=' + typed] if typed else []),
+                       *(['--back'] if back else []))
+        if query is BACK:
+            return True
+        if not query:
+            return
+        if search_once(root, query, content) is not BACK:
+            return
+        typed = query   # back to the field, with what was typed
+
+
+def search_once(root, query, content):
+    """One search and its results; BACK when the results' Back was pressed."""
+    notes = []
     if content:
-        result = run(['rg', '--json', '--fixed-strings', '--max-count=30', '--', query, '.'],
+        result = run(['rg', '--json', '--fixed-strings', f'--max-count={MATCHES_A_FILE + 1}', '--', query, '.'],
                      cwd=root, check=False)
-        matches = []
+        matches, in_file, file_cut = [], {}, False
         for raw in result.stdout.splitlines():
             item = json.loads(raw)
             if item['type'] == 'match':
                 data = item['data']
                 name = data['path'].get('text')
                 if name:
+                    in_file[name] = in_file.get(name, 0) + 1
+                    if in_file[name] > MATCHES_A_FILE:
+                        file_cut = True
+                        continue
                     line = data['line_number']
                     matches.append((str(len(matches)), name, str(line), data['lines'].get('text', '').strip()))
-                    if len(matches) >= 300:
+                    if len(matches) > MATCHES_SHOWN:
                         break
-        selected = choose('Search results', matches, ('File', 'Line', 'Text')) if matches else None
+        # rg: 1 is no matches; 2 and more is an error, which may still come with matches.
+        if result.returncode not in (0, 1):
+            if not matches:
+                raise search_failed(result)
+            notes.append('Some files could not be searched.')
+        if len(matches) > MATCHES_SHOWN:
+            notes.append(f'Only the first {MATCHES_SHOWN} matches are shown.')
+            del matches[MATCHES_SHOWN:]
+        if file_cut:
+            notes.append(f'Only the first {MATCHES_A_FILE} matches in a file are shown.')
+        full = {entry[0]: [f'{entry[1]} · line {entry[2]}', entry[3]] for entry in matches}
+        selected = choose('Search results', matches, ('File', 'Line', 'Text'), facts=notes, full=full,
+                          back=True) if matches else None
+        if selected is BACK:
+            return selected
         if selected is not None:
             entry = matches[int(selected)]
             open_file(root / entry[1], int(entry[2]))
     else:
         result = run(['fdfind', '--type', 'f', '--hidden', '--exclude', '.git', '--fixed-strings',
                       '--', query, '.'], cwd=root, check=False)
-        files = result.stdout.splitlines()[:500]
-        selected = choose('Files', [(str(i), file) for i, file in enumerate(files)]) if files else None
+        files = result.stdout.splitlines()
+        if result.returncode:
+            if not files:
+                raise search_failed(result)
+            notes.append('Some folders could not be searched.')
+        if len(files) > FILES_SHOWN:
+            notes.append(f'Only the first {FILES_SHOWN} files are shown.')
+            del files[FILES_SHOWN:]
+        selected = choose('Files', [(str(i), file) for i, file in enumerate(files)], facts=notes,
+                          back=True) if files else None
+        if selected is BACK:
+            return selected
         if selected is not None:
             open_file(root / files[int(selected)])
     if not (matches if content else files):
@@ -337,9 +388,12 @@ def review(target):
     spawn(['meld', git_root(target)])
 
 
-def worktree(target):
+def worktree(target, back=False):
     root = git_root(target)
-    branch = dialog('entry', 'Separate working folder', 'Name for the new branch:')
+    branch = dialog('entry', 'Separate working folder', 'Name for the new branch', '--ok-label=Create',
+                    *(['--back'] if back else []))
+    if branch is BACK:
+        return True
     if not branch:
         return
     result = run(['git', 'check-ref-format', '--branch', branch], check=False)
@@ -383,7 +437,7 @@ def render_preview(path):
         subprocess.run(['less', '-R', '--mouse', '--wheel-lines=1', file.name])
 
 
-def pane_output(target, action):
+def pane_output(target, action, back=False):
     text = output_text(target)
     if action == 'export':
         result = run(['zenity', '--file-selection', '--save', '--confirm-overwrite',
@@ -396,15 +450,24 @@ def pane_output(target, action):
         file.write(text)
         path = Path(file.name)
     if action == 'search':
-        query = dialog('entry', 'Search agent output', 'Text to find:')
-        if query is None:
-            path.unlink()
-            return
-        matches = [(str(i), str(i + 1), line) for i, line in enumerate(text.splitlines()) if query.casefold() in line.casefold()]
-        selected = choose('Matching output', matches[:300], ('Line', 'Text')) if matches else None
+        typed = ''
+        while True:
+            query = dialog('entry', 'Search this pane’s output', 'Search this pane’s output', '--ok-label=Search',
+                           *(['--entry-text=' + typed] if typed else []), *(['--back'] if back else []))
+            if query is None or query is BACK:
+                path.unlink()
+                return True if query is BACK else None
+            matches = [(str(i), str(i + 1), line) for i, line in enumerate(text.splitlines())
+                       if query.casefold() in line.casefold()]
+            selected = choose('Matching output', matches[:MATCHES_SHOWN], ('Line', 'Text'), back=True,
+                              facts=[f'Only the first {MATCHES_SHOWN} matches are shown.']
+                              if len(matches) > MATCHES_SHOWN else ()) if matches else None
+            if selected is not BACK:
+                break
+            typed = query
         if selected is None:
             if not matches:
-                info('No matches in this agent’s output.')
+                info('No matches in this pane’s output.')
             path.unlink()
             return
         open_file(path, int(selected) + 1)

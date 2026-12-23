@@ -1,5 +1,16 @@
 # Verification record
 
+## Every box follows the answer box — 2026-12-23, "Official release v4.3.3"
+
+No small Haiku trials: no relay rule and no text an agent reads changed. All on one machine, with no display.
+- **What every click does,** recorded on the released tree and on this one with every program and relay control a stand-in: 1,203 action variants before and after, none gained or lost, and no click that exists in both does anything else. What differs is which choices are offered: only the direction that changes something for the shutdown, no forced one-choice box, Claude or Codex in place of a row into the agents list, and only the Directory actions that can act. Older action lists gained **Back**, and project search asks for one more hit to say when its list is cut.
+- **Every producer** runs with scripted answers and every request it makes of the dialog is judged for its structure (`tests/workspace/test_producers.py`). It does not judge words, colours or how a box is drawn; a planted bad request is caught.
+- **The real box on a virtual display** is judged by the box suite, and pictures of the boxes made with made-up content were looked at.
+- **The views deck,** built again from the new boxes: 932,346 bytes, 48 slides.
+- **Not shown live:** no box of this release has been used on the real desktop, and zenity's fallback has not been used on one.
+
+**The gate.** `tests/run.py --changed=<v4.3.2> --wide`, no display, 12 threads, through `agent-budget run`: **passed**. 99 of 99 scripts; 2,580 tests passed, none failed, 13 failed as expected, 4 were skipped (two need the network, two are optional), in 7 min 5 s.
+
 ## Notes and questions read to the end — 2026-12-23, "Official release v4.3.2"
 
 No small Haiku trials: no text an agent reads changed. All on one machine, with no display.

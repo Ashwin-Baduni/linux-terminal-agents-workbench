@@ -324,6 +324,12 @@ def question_line(text):
     return asking[-1] if asking else (paragraphs or [''])[0]
 
 
+def question_preview(text, most=200):
+    """The question in a status line: cut at `most`, and then saying so and where the whole of it is."""
+    line = question_line(text)
+    return line if len(line) <= most else line[:most] + '… (shortened; Questions has the whole)'
+
+
 # A question the note answers at once ("Is it verified? Only half.") is the agent's own, not one for the human.
 SELF_ANSWER = re.compile(r"(?:yes|no|nope|not (?:yet|really|quite|clearly)|only (?:half|partly|in part)|partly|half|mostly|"
                          r"largely|both|neither|probably|likely|unclear|short answer|in short)\b[\s,.;:!—–-]", re.I)

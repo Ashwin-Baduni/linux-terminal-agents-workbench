@@ -63,13 +63,18 @@ class Cancel(unittest.TestCase):
         tools = self.tmp / 'bin'
         tools.mkdir()
         self.dialogs = self.tmp / 'dialogs.log'
-        # The person presses Cancel in the form (zenity answers 1; the form's combo boxes are zenity's).
+        # The person presses Cancel: in the own dialog's first step (its stand-in keeps the request and answers 1), or,
+        # where the own dialog cannot run (LISTBOX_EXIT=3), in zenity's form.
         (tools / 'zenity').write_text(f'#!/bin/sh\necho "$*" >> {shlex.quote(str(self.dialogs))}\nexit 1\n')
         (tools / 'zenity').chmod(0o755)
+        (tools / 'listbox.py').write_text('import os, sys\n'
+                                          f'open({str(self.dialogs)!r}, "a").write(sys.stdin.read() + "\\n")\n'
+                                          'sys.exit(int(os.environ.get("LISTBOX_EXIT", "1")))\n')
         self.socket = str(self.tmp / 'tmux.sock')
         self.env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE', 'AGENT_PAIR_PROTOCOL')}
         self.env.update(AGENT_PAIR_STATE=str(self.tmp / 'state'), AGENT_PAIR_BIN=str(PAIR), WORKSPACE_TMUX_SOCKET=self.socket,
-                        AGENT_PAIR_CONTROLS_ROOT=str(self.tmp / 'controls'), PATH=str(tools) + ':' + os.environ['PATH'])
+                        AGENT_PAIR_CONTROLS_ROOT=str(self.tmp / 'controls'), PATH=str(tools) + ':' + os.environ['PATH'],
+                        WORKSPACE_LISTBOX=str(tools / 'listbox.py'))
 
     def sessions(self):
         listed = subprocess.run(['tmux', '-S', self.socket, 'list-sessions'], capture_output=True, text=True)
@@ -78,8 +83,9 @@ class Cancel(unittest.TestCase):
     def test_cancel_in_the_start_form_makes_no_session(self):
         setting = self.tmp / 'state/protocol.json'
         for how, extra in (('the environment', {'AGENT_PAIR_PROTOCOL': '4'}), ('the setting', {}),
-                           ('the command line', {})):
+                           ('the command line', {}), ('the form', {'LISTBOX_EXIT': '3'})):
             with self.subTest(how):
+                self.dialogs.unlink(missing_ok=True)
                 if how == 'the setting':
                     setting.parent.mkdir(parents=True, exist_ok=True)
                     setting.write_text(json.dumps({'new': '4'}))
@@ -87,7 +93,9 @@ class Cancel(unittest.TestCase):
                 result = subprocess.run([sys.executable, str(PAIR), *args], env=dict(self.env, **extra), capture_output=True,
                                         text=True, stdin=subprocess.DEVNULL, timeout=60)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn('--forms', self.dialogs.read_text())                # the form was shown, and cancelled
+                asked = self.dialogs.read_text()                                  # what was shown, and cancelled
+                self.assertIn('"New pair window"', asked)
+                self.assertEqual('--forms' in asked, how == 'the form')
                 self.assertEqual(list((self.tmp / 'state').glob('pairs/*')), [])   # no relay folder
                 self.assertFalse((self.tmp / 'controls').exists())                 # no reference files written
                 self.assertEqual(self.sessions(), [])                              # no window

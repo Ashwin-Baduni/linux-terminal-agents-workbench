@@ -15,7 +15,7 @@ import uuid
 from .. import system
 from ..system import HOME, Late, conversation
 from .four_common import FOUR_FAREWELL, FOUR_PARTNER, FOUR_ROLES, FOUR_UP
-from .grammar import clock, header, minutes, question_line
+from .grammar import clock, header, minutes, question_line, question_preview
 from .pair_text import STATUS_COMMAND
 from .settings import ENDED_SECONDS, LEAD, LONG, STUCK_SECONDS, relay_members
 from .view import RelayView
@@ -169,7 +169,7 @@ class FourRoute3(RelayView):
         lines = []
         for question in status.get('questions') or []:
             lines.append(('Waiting for you: the ' if question.get('blocking') else 'Open question from the ') + question['by'] + ': '
-                         + question_line(question['text'])[:200])
+                         + question_preview(question['text']))
         if status.get('paused'):
             pause = status['paused']
             missing = [role for role in pause.get('asked', []) if role not in pause.get('in', [])]
@@ -184,7 +184,7 @@ class FourRoute3(RelayView):
     @staticmethod
     def control_rows(status):
         question = status.get('question') or {}
-        return [('answer', f"Answer the {question.get('by', 'orchestrator')}'s question…")] if question.get('text') else []
+        return [('answer', f"Answer the {question.get('by', 'orchestrator')}'s question")] if question.get('text') else []
 
     @staticmethod
     def human_line(role, text, status):

@@ -108,8 +108,8 @@ FOUR_UNSURE_NOTE 'A message to the {title} ({label}) has not started a turn afte
 FOUR_UP {'coder': 'auditor', 'auditor': 'orchestrator', 'researcher': 'orchestrator'}
 FOUR_WORDS ('DONE', 'ASK', 'STUCK', 'WAIT', 'HANDOFF', 'BLOCKED', 'CONSULT', 'PAUSE')
 FourPolicy class FourPolicy(object) dea3a75abfaebaff
-FourRoute class FourRoute(RelayView) 2173fa17b1a0d04d
-FourRoute3 class FourRoute3(RelayView) c86db008dce4ff72
+FourRoute class FourRoute(RelayView) 038de4d1c4e5dd3c
+FourRoute3 class FourRoute3(RelayView) dd749a9ccdbdc5aa
 GREY (150, 152, 168)
 HANDSHAKE '[relay → coder · setup] Reply READY. Instructions come next.'
 HELD 'While the coder was working, you also wrote this. It was not sent to the coder:\n\n'
@@ -153,7 +153,7 @@ PROGRESS_ABOVE_WAIT 800
 PROGRESS_LEAD '(Progress on round {round}, written while the coder waits on its own work; its report comes later. Reply only if it needs something from you now; otherwise end with PAIR-WAIT.)\n\n'
 PUSH_NOTE '(Relay note: before you stop, make sure nothing is left that you can do without the human. Where a decision is missing, make it yourself, note it in a PAIR-NOTE: line and carry on. Leave actions requiring permission until the human approves them. If you still cannot go on, end with PAIR-STUCK again: {then}.)'
 PUSH_THEN {True: 'the relay then stops and the PC shuts down, and the human reads what is pending in the morning', False: 'the relay then pauses and tells the human'}
-PairPolicy class PairPolicy(RelayView) d738624be7731319
+PairPolicy class PairPolicy(RelayView) 158e4f31dcdc4204
 Path class pathlib.Path
 QUESTION_NOTE 900
 QUESTION_REMINDERS (3600, 7200, 14400)
@@ -249,14 +249,14 @@ boot_time def a88c8d8965ca184d
 budget_jobs def e2cbcd6a7bd5d08a
 busy def 38cd6c63ccab1588
 choices def 7b3f7e9feaf3594d
-choose_pairing def fe5c4ae773826019
+choose_pairing def 63c100015f6b7017
 clean def 1b13522be9c60815
 clock def 8a7c251336d92921
 codex_models def 7046dc38ddcd4cff
 codex_server def a13735cb7704f375
 colour def 2ff7e5136a907211
 control_line def 3dfa798a74097689
-controls def cad1b658e1f16b37
+controls def 36baae0bf0aacd7b
 conversation def 1c71a3a088458572
 create def a3d609f8ab4e2f7d
 describe def ffa9c6e8f401381a
@@ -311,7 +311,7 @@ notify def 2ed9ec58dc054816
 on_screen_question def 5490b4cf285820ab
 opencode_command def 23702f5602e3925b
 option def b3aaf7db4c0ce223
-own_dialog def 4a6a229be417e90c
+own_dialog def decf60b89f3df655
 paint def 749dcec31fe45243
 pair_of def c92cecdaf4dac4e3
 pane_info def 1547dc364d57b077
@@ -360,7 +360,7 @@ split_for_coder def 8af4092eb10ffb22
 split_lines def 69269bebfbbbe853
 split_notes def b4aeb40d59a05af6
 split_sends def 4f62ea46b473acc5
-start_dialog def 43793dcb6ca708da
+start_dialog def b1b5a2f3b2a2fa2d
 start_from_pane def 2fb8bd25a6b8ae1d
 status_text def 182e3217a236850d
 strip_lines def 29b16d6ebbcd8a69

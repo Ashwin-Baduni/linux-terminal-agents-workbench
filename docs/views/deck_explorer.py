@@ -5,9 +5,10 @@ a clickable replica in the page.
 Recording (inside the stage, never on a screen):
   - each context is a pane of the captured Workspace (an agent among four, an agent beside one other, a member of a
     relay of four, a member of a pair, a relay strip, the Directory) and its facts (menu.gather());
-  - the first list is menu.build('.') as tmux shows it; every later step is menu.dialogs() run for its path with the
-    Workspace's own dialog function replaced by a recorder, so each step is the very spec its list dialog
-    (listbox.py) would be given: title, words, rows, buttons. The recorder answers Cancel, so nothing goes on;
+  - the first list is menu.build('.') as tmux shows it; every later step is menu.dialogs() walked to it, box by box
+    as a person clicks there, with the Workspace's own dialog function replaced by a recorder, so each step is the very
+    spec listbox.py would be given: heading, facts, rows, buttons (Back only after the first box). At the step itself
+    the recorder answers Cancel, so nothing goes on;
   - each final row runs menu.do() on a stand-in of the Workspace module that records every call that would change
     something (tmux commands that are not reads, starting programs, the Workspace's actions) and lets reads through;
     the menu's own commands (agent-pair ...) are recorded, never run, except `agent-pair status`, which only reads.
@@ -32,17 +33,25 @@ THROUGH = {'records', 'markup', 'grey', 'markup_lines', 'clicked_reference', 'sh
            'SOCKET', 'PALETTE', 'pane', 'panes', 'git_root'}
 
 
+def field_names(spec):
+    """What a form asks for: each field's label, or the name a screen reader is given where it shows none."""
+    return ' '.join(re.sub(r'<[^>]+>', '', str(f.get('label') or f.get('name') or '')) for f in spec.get('fields', []))
+
+
 class Recorder:
     """The dialog layer, replaced: each spec the Workspace's own dialog would get is kept, and answered."""
 
     def __init__(self):
-        self.specs = []
+        self.specs, self.script = [], []   # script: the answers of the boxes on the way to a step
 
     def __call__(self, spec):
         self.specs.append(json.loads(json.dumps(spec)))
-        labels = ' '.join(re.sub(r'<[^>]+>', '', str(f.get('label', ''))) for f in spec.get('fields', []))
+        if self.script:
+            return 0, json.dumps(self.script.pop(0))
+        labels = field_names(spec)
         if 'Task' in labels:
-            return 0, SAMPLE_TASK
+            started = json.dumps({'action': 'ok', 'key': None, 'fields': [SAMPLE_TASK]})
+            return 0, started if spec.get('result') == 'structured' else SAMPLE_TASK
         if 'Your answer' in labels:
             return 0, SAMPLE_ANSWER
         if 'rows' not in spec and 'fields' not in spec:
@@ -122,17 +131,28 @@ def record(ws, menu, contexts, plain, status_tool):
         facts = menu.gather(ws, pane, models=False)
         facts['models'] = {'claude': [], 'codex': []}
         paths, done = {}, {}
-        for path in sorted(menu.paths(facts)):
-            built = menu.build(path, facts)
+        every = {path: menu.build(path, facts) for path in sorted(menu.paths(facts))}
+        above, queue = {'.': None}, ['.']   # the step each step is first reached from, by clicking from the first list
+        while queue:
+            path = queue.pop(0)
+            for row in every[path].rows:
+                if row is not menu.SEP and row.go in every and row.go not in above:
+                    above[row.go] = path
+                    queue.append(row.go)
+        for path, built in every.items():
             rows = [None if row is None else {'label': row.label, 'dim': row.dim, 'go': row.go, 'do': row.do}
                     for row in built.all_rows()]
             spec = None
             if path != '.':
+                chain = [path]
+                while above.get(chain[0]) not in (None, '.'):
+                    chain.insert(0, above[chain[0]])
                 recorder.specs.clear()
-                menu.dialogs(StandIn(ws, recorder), pane, ctx, path)
-                spec = recorder.specs[0] if recorder.specs else None
-                if spec is None:
-                    raise RuntimeError(f'menu step {path} showed no dialog')
+                recorder.script = [choosing(menu, every[here], there) for here, there in zip(chain, chain[1:])]
+                menu.dialogs(StandIn(ws, recorder), pane, ctx, chain[0])
+                if recorder.script or len(recorder.specs) < len(chain):
+                    raise RuntimeError(f'menu step {path} was not reached by clicking {chain}')
+                spec = recorder.specs[len(chain) - 1]
             paths[path] = keep({'title': built.title, 'back': built.back, 'rows': rows, 'spec': spec})
             for row in rows:
                 if row and row['do'] and not row['dim'] and row['do'] not in done:
@@ -142,6 +162,13 @@ def record(ws, menu, contexts, plain, status_tool):
     for step in steps.values():
         step.pop('_key')
     return json.loads(plain(json.dumps(out, ensure_ascii=False)))
+
+
+def choosing(menu, step, there):
+    """What a person's click on step's row that leads to there gives back."""
+    rows = [row for row in step.rows if row is not menu.SEP and not row.dim]
+    at = next(i for i, row in enumerate(rows) if row.go == there)
+    return {'action': rows[at].label if step.ask else 'ok', 'key': None if step.ask else str(at), 'fields': []}
 
 
 def outcome(ws, menu, recorder, commands, pane, ctx, action, plain):
@@ -174,50 +201,30 @@ def outcome(ws, menu, recorder, commands, pane, ctx, action, plain):
     return {'specs': specs, 'commands': [list(c) for c in commands], 'calls': calls, 'error': error}
 
 
-def record_relay_forms(pickers, pane, unpair):
+def record_relay_forms(pickers, pane):
     """The relay's own dialogs that the menu reaches only through agent-pair, for the deck's live replicas: the
-    four-agent Unpair question (the spec pickers.own_dialog() gives listbox.py, with the arguments unpair: the tuple
-    its relay controls pass) and the New pair window form for pane (the zenity arguments pickers.start_dialog()
-    passes, since the own dialog has no drop-down). pickers.run is replaced by a recorder that answers Cancel, so
-    nothing is shown, started or paired. {'question': spec, 'new-pair-window': spec}."""
+    four-agent Unpair question (the spec pickers.own_dialog() gives listbox.py, with the arguments its relay controls
+    pass) and the three boxes of New pair window for pane (the specs pickers.start_steps() gives).
+    pickers.run is replaced by a recorder that takes the chosen row on the first two and cancels the task, so nothing is
+    shown, started or paired."""
     seen = []
 
     def run(args, check=True, **kwargs):
-        seen.append({'args': [str(a) for a in args], 'input': kwargs.get('input')})
+        spec = json.loads(kwargs['input']) if kwargs.get('input') else None
+        seen.append(spec)
+        if spec and spec.get('result') == 'structured' and spec.get('rows'):
+            return subprocess.CompletedProcess(args, 0, json.dumps({'action': 'ok', 'key': spec['select']}), '')
         return subprocess.CompletedProcess(args, 1, '', '')
     pickers.run = run
-    pickers.dialog('--question', '--width=440', *unpair)
-    question = next((json.loads(s['input']) for s in seen if s['input']), None)
+    pickers.dialog('--question', '--width=440', '--default-cancel', *pickers.unpair_confirm('four'))
+    question = next((spec for spec in seen if spec), None)
     del seen[:]
     pickers.start_from_pane(pane)
-    form = next((s['args'][1:] for s in seen if s['args'][:1] == ['zenity']), None)
-    if question is None or form is None:
-        raise RuntimeError('the Unpair question or the New pair window form showed no dialog')
-    return {'question': question, 'new-pair-window': zenity_form(form)}
-
-
-def zenity_form(args):
-    """A zenity --forms call as a dialog spec of the own dialog's shape: its window title, text, fields (a drop-down
-    with its values, a typing box) and buttons. Marked 'zenity': the real one is drawn by zenity."""
-    spec, fields = {'zenity': True, 'title': '', 'window_title': '', 'text': '', 'ok': 'OK', 'cancel': 'Cancel'}, []
-    for arg in args:
-        name, _, value = arg[2:].partition('=')
-        if name == 'title':
-            spec['window_title'] = value
-        elif name == 'text':
-            spec['text'] = value
-        elif name == 'ok-label':
-            spec['ok'] = value
-        elif name == 'cancel-label':
-            spec['cancel'] = value
-        elif name == 'add-combo':
-            fields.append({'label': value, 'combo': []})
-        elif name == 'combo-values':
-            fields[-1]['combo'] = value.split('|')
-        elif name in ('add-entry', 'add-multiline-entry'):
-            fields.append({'label': value, 'multiline': name == 'add-multiline-entry'})
-    spec['fields'] = fields
-    return spec
+    steps = [spec for spec in seen if spec]
+    if question is None or len(steps) != 3:
+        raise RuntimeError(f'the Unpair question showed no dialog, or New pair window {len(steps)} boxes, not 3')
+    return {'question': question, **dict(zip(('new-pair-window', 'new-pair-window-coder', 'new-pair-window-task'),
+                                             steps))}
 
 
 # --- in the page ------------------------------------------------------------------------------------------------------
@@ -272,7 +279,7 @@ DOES = {
     'interrupt': "Presses Esc in the agent's pane: its turn stops, the conversation stays.",
     'quit-agent': 'Ends the agent; the pane becomes a shell.',
     'rename': 'Asks for the new name of the pane.',
-    'new-pair-window': "Opens agent-pair's own form for a new window with a pair in it.",
+    'new-pair-window': "Opens agent-pair's three boxes for a new window with a pair in it.",
     'power': 'Sets what the PC does once every relay has finished.',
     'pair-start': 'Asks for the task (it may stay empty), then joins the two agents into a relay.',
     'four-start': 'Asks for the task (it may stay empty), then joins the four agents into a relay.',
@@ -312,7 +319,7 @@ DOES = {
 }
 # The real dialog photographed for each kind of dialog the explorer shows (its id among the deck's pictures).
 SHOTS = {'step': 'step-agents', 'task': 'walk-four-5', 'answer': 'answer', 'entry': 'rename', 'notes': 'notes',
-         'status': 'status', 'workspaces': 'workspaces', 'new-workspace': 'new-workspace', 'zenity': 'new-pair-window'}
+         'status': 'status', 'workspaces': 'workspaces', 'new-workspace': 'new-workspace'}
 
 
 def does(action):
@@ -324,20 +331,20 @@ def does(action):
 
 
 def button_list(spec, kind_of):
-    """The answer buttons as listbox.py adds them: Cancel (unless the spec drops it), the main one, then the extras;
-    each with the kind palette.button_kind() gives it."""
-    cancel = spec.get('cancel', 'Cancel')
-    labels = ([cancel] if cancel is not None else []) + [spec.get('ok', 'OK')] + list(spec.get('extra', []))
-    return [[label, kind_of(label)] for label in labels]
+    """The answer buttons as listbox.py adds them: Back where a later step has it, else Cancel (unless the spec drops
+    it); the main one (unless the spec drops it); then the extras. Each with the kind the spec names for it, else the one
+    palette.button_kind() gives it."""
+    left = spec.get('back') or spec.get('cancel', 'Cancel')
+    main = spec.get('ok', 'OK')
+    labels = ([left] if left is not None else []) + ([main] if main is not None else []) + list(spec.get('extra', []))
+    return [[label, spec.get('kinds', {}).get(label) or kind_of(label)] for label in labels]
 
 
 def dialog_kind(spec):
     if 'chooser' in spec:
         return 'chooser'
-    if spec.get('zenity'):
-        return 'zenity'
     title = re.sub(r'<[^>]+>', '', spec.get('window_title') or spec.get('title') or '')
-    labels = ' '.join(re.sub(r'<[^>]+>', '', str(f.get('label', ''))) for f in spec.get('fields', []))
+    labels = field_names(spec)
     if 'Task' in labels:
         return 'task'
     if 'Your answer' in labels:
@@ -350,18 +357,35 @@ def dialog_kind(spec):
         return 'new-workspace'
     if 'Notes for you' in title:
         return 'notes'
+    if title.endswith('Status'):
+        return 'status'
     if 'rows' in spec:
-        return 'step' if 'Back' in spec.get('extra', []) else 'list'
-    return 'status' if title.endswith('Status') else 'message'
+        return 'step' if spec.get('back') or 'Back' in spec.get('extra', []) else 'list'
+    return 'message'
 
 
-def dialog_page(spec, kind_of):
+def heading_html(spec, paint):
+    """One heading, said once: the way in the quieter shade, then the step (decision: every-box-follows-the-answer-box)."""
+    if not spec.get('heading'):
+        return pango_html(spec.get('title') or '')
+    parents = ''.join(f'{parent} / ' for parent in spec.get('parents') or [])
+    return (f'<span class="xpar">{esc(parents)}</span>' if parents else '') + paint(spec['heading'])
+
+
+def facts_html(spec, paint):
+    """What stands under the heading: the words of an older request, else its facts, one a line, and a warning."""
+    said = spec.get('text') or spec.get('read')
+    lines = [pango_html(said)] if said else [paint(fact) for fact in spec.get('facts') or []]
+    return '<br>'.join(lines + ([paint(spec['warning'])] if spec.get('warning') else []))
+
+
+def dialog_page(spec, kind_of, paint):
     """One recorded dialog spec as the page draws it."""
     kind = dialog_kind(spec)
     if kind == 'chooser':
         return {'k': kind, 't': esc(spec['chooser'])}
-    shown = {'k': kind, 't': pango_html(spec.get('title') or ''), 'w': esc(spec.get('window_title') or ''),
-             'x': pango_html(spec.get('text') or spec.get('read') or ''), 'b': button_list(spec, kind_of)}
+    shown = {'k': kind, 't': heading_html(spec, paint), 'w': esc(spec.get('window_title') or ''),
+             'x': facts_html(spec, paint), 'b': button_list(spec, kind_of)}
     if 'read' in spec:
         shown['q'] = 1   # words to be read, not a message's sentence: they stand left, like the box draws them
     if 'rows' in spec:
@@ -372,12 +396,11 @@ def dialog_page(spec, kind_of):
         pin = spec['pin_action']
         shown['p'] = [2 if row[0] in pin['pinned'] else 1 if row[0] in pin['eligible'] else 0 for row in spec['rows']]
     if 'fields' in spec:
-        # Each field: its label, whether it is a box of several lines, its text as the dialog opens, the sample text
-        # the explorer shows typed in (a task, an answer), and a drop-down's values (zenity only).
+        # Each field: its label (none over a single field), whether it is a box of several lines, its text as the dialog
+        # opens, the sample text the explorer shows typed in (a task, an answer) and the dim words of an empty one.
         sample = {'task': SAMPLE_TASK, 'answer': SAMPLE_ANSWER}.get(kind, '')
-        label = esc if kind == 'zenity' else (lambda text: pango_html(str(text)))
-        shown['f'] = [[label(f.get('label', '')), bool(f.get('multiline')), esc(f.get('text') or ''), esc(sample)]
-                      + ([[esc(value) for value in f['combo']]] if f.get('combo') else []) for f in spec['fields']]
+        shown['f'] = [[pango_html(str(f.get('label') or '')), bool(f.get('multiline')), esc(f.get('text') or ''),
+                       esc(sample), esc(f.get('placeholder') or '')] for f in spec['fields']]
     return shown
 
 
@@ -408,24 +431,29 @@ def page_data(data, kind_of, paint, guides, forms=None):
             else:
                 built = step['rows'][:len(step['rows']) - 2] if step['back'] is not None else step['rows']
                 usable = [row for row in built if row is not None and not row['dim']]
-                cells = [pango_html(str(r[1])) for r in spec['rows']]
-                if len(cells) != len(usable):
-                    raise RuntimeError(f'menu step {path}: {len(cells)} rows shown, {len(usable)} rows built')
-                # The whole explanation stays explanation; the path so far is built in the page from the step titles,
-                # as the menu builds it from its trail (decision: plain-and-true-views).
-                shown = {'t': pango_html(spec.get('title') or ''), 'n': pango_html(spec.get('text') or ''),
+                if 'rows' in spec:
+                    cells = [pango_html(str(r[1])) for r in spec['rows']]
+                    if len(cells) != len(usable):
+                        raise RuntimeError(f'menu step {path}: {len(cells)} rows shown, {len(usable)} rows built')
+                else:   # a decision: its choices are the buttons themselves
+                    cells = [paint(row['label']) for row in usable]
+                    named = [label for label in [spec.get('ok'), *spec.get('extra', [])] if label is not None]
+                    if named != [row['label'] for row in usable]:
+                        raise RuntimeError(f'menu step {path}: buttons {named}, rows {[r["label"] for r in usable]}')
+                shown = {'t': paint(spec['heading']), 'h': heading_html(spec, paint), 'n': facts_html(spec, paint),
                          'r': [[cell, row['go'], row['do']] for cell, row in zip(cells, usable)],
-                         'b': button_list(spec, kind_of), 'k': step['back']}
+                         'b': button_list(spec, kind_of), 'k': step['back'] if spec.get('back') else None,
+                         **({} if 'rows' in spec else {'a': 1})}
             paths[path] = keep('steps', shown)
         for action, outcome in context['targets'].items():
             shown = {'x': keep('words', esc(does(action))),
-                     'd': [keep('dialogs', dialog_page(spec, kind_of)) for spec in outcome['specs']],
+                     'd': [keep('dialogs', dialog_page(spec, kind_of, paint)) for spec in outcome['specs']],
                      'c': [esc(shell_line(c)) for c in outcome['commands']],
                      'w': [esc(' '.join(call)) for call in outcome['calls']], 'e': esc(outcome['error'])}
             targets[action] = keep('targets', {key: value for key, value in shown.items() if value or key == 'x'})
         contexts.append({'id': cid, 'label': esc(context['label']), 'name': esc(context['name']), 'paths': paths,
                          'targets': targets})
-    named = {name: keep('dialogs', dialog_page(spec, kind_of)) for name, spec in (forms or {}).items()}
+    named = {name: keep('dialogs', dialog_page(spec, kind_of, paint)) for name, spec in (forms or {}).items()}
     return {'contexts': contexts, 'steps': tables['steps'], 'dialogs': tables['dialogs'], 'targets': tables['targets'],
             'words': tables['words'], 'shots': SHOTS, 'guides': guides, 'forms': named}
 
@@ -596,8 +624,8 @@ def css(look):
         f'font-weight:700;padding:18px 20px 16px;max-width:34em;margin:0 auto 10px;'
         f'font-family:Ubuntu,"Ubuntu Sans",system-ui,sans-serif}}'
         f'.xd .xw{{font-size:.72em;color:{d["side"]};text-align:center;margin:-8px 0 8px;font-weight:400}}'
-        f'.xd .xh{{font-size:1.1em;font-weight:800;text-align:center;margin-bottom:10px}}'
-        f'.xd .xx{{color:{d["side"]};font-size:.9em;margin-bottom:10px;overflow-wrap:anywhere}}.xd .xx.msg{{color:{d["text"]}}}'
+        f'.xd .xh{{font-size:1.1em;font-weight:800;text-align:center;margin-bottom:10px}}.xd .xpar,.xd .ph{{opacity:.6}}'
+        f'.xd .xx{{color:{d["text"]};font-size:.9em;margin-bottom:10px;overflow-wrap:anywhere}}'
         f'.xd .xl{{border:1px solid {d["edge"]};border-radius:10px;overflow:hidden;max-height:20em;overflow-y:auto;position:relative}}'
         f'.xd .xl .row{{padding:7px 12px;cursor:pointer;display:flex;gap:1.2em}}.xd .xl .row span+span:last-child{{margin-left:auto}}'
         f'.xd .xl .row span{{min-width:0;overflow-wrap:anywhere}}'
@@ -611,10 +639,6 @@ def css(look):
         f'.xd .xf{{margin:6px 0}}.xd .xf .xfl{{margin-bottom:4px}}.xd .xf .xfv{{background:{d["entry_bg"]};border:1px solid {d["edge"]};'
         f'border-radius:10px;padding:8px 10px;color:{d["text"]};font-weight:400;min-height:1.2em;white-space:pre-wrap}}'
         f'.xd .xf .xfv.multi{{min-height:4.5em}}'
-        # a drop-down (zenity's form only): its value and a chevron drawn by borders; a click shows the next value
-        f'.xd .xf .xfv.combo{{cursor:pointer;display:flex;align-items:center;justify-content:space-between}}'
-        f'.xd .xf .xfv.combo::after{{content:"";width:.42em;height:.42em;border-right:2px solid;border-bottom:2px solid;'
-        f'transform:rotate(45deg);margin:-.25em .3em 0 1em}}'
         f'.xd .xb{{display:flex;justify-content:center;gap:10px;margin-top:14px;flex-wrap:wrap}}'
         f'.xd .xb button{{font:inherit;font-weight:700;background:{d["button_bg"]};color:{d["text"]};border:1px solid {d["edge"]};'
         f'border-radius:10px;padding:7px 16px;cursor:pointer;flex:1 1 0;min-width:5.5em}}{kinds}'
@@ -667,13 +691,11 @@ JS = r"""
   function prefixes(ctx,path){var out=['.'];if(path==='.')return out;var parts=path.split('/');
     for(var i=1;i<parts.length;i++){var p=parts.slice(0,i).join('/');if(ctx.paths[p]!==undefined)out.push(p);}
     out.push(path);return out;}
-  // the path so far, from the step titles: none at the first step, whose title says it already
-  function whereOf(ctx,stack){var t=stack.slice(1).map(function(p){return D.steps[ctx.paths[p]].t;});return t.length>1?t.join(' / '):'';}
   // --- the renderer: one tmux first list, one later step, one dialog; the explorer and the live views share it
   function buttons(list,handlers){
     var box=document.createElement('div');box.className='xb';
     list.forEach(function(b){var e=document.createElement('button');e.type='button';e.className='k-'+b[1];e.textContent=b[0];
-      e.addEventListener('click',function(){(handlers[b[0]]||handlers['*']||function(){})();});box.appendChild(e);});
+      e.addEventListener('click',function(){(handlers[b[0]]||handlers['*']||function(){})(b[0]);});box.appendChild(e);});
     return box;
   }
   function firstList(s,onRow){
@@ -686,26 +708,22 @@ JS = r"""
       m.appendChild(e);});
     return m;
   }
-  function stepBox(s,where,sel,onRow,handlers){
+  function stepBox(s,sel,onRow,handlers){
     var d=document.createElement('div');d.className='xd';
-    var said=[where,s.n].filter(Boolean).join('<br>');
-    d.innerHTML='<div class="xh">'+s.t+'</div>'+(said?'<div class="xx">'+said+'</div>':'');
-    var l=document.createElement('div');l.className='xl';
-    s.r.forEach(function(r,i){var e=document.createElement('div');e.className='row'+(i===sel?' sel':'');e.setAttribute('data-i',i);
-      e.innerHTML='<span>'+r[0]+'</span>';e.addEventListener('click',function(){onRow(i);});l.appendChild(e);});
-    d.appendChild(l);d.appendChild(buttons(s.b,handlers));
+    d.innerHTML='<div class="xh">'+s.h+'</div>'+(s.n?'<div class="xx">'+s.n+'</div>':'');
+    if(!s.a){var l=document.createElement('div');l.className='xl';
+      s.r.forEach(function(r,i){var e=document.createElement('div');e.className='row'+(i===sel?' sel':'');e.setAttribute('data-i',i);
+        e.innerHTML='<span>'+r[0]+'</span>';e.addEventListener('click',function(){onRow(i);});l.appendChild(e);});
+      d.appendChild(l);}
+    d.appendChild(buttons(s.b,handlers));
     return d;
   }
   function field(f,live){
     var e=document.createElement('div');e.className='xf';
-    if(f[4]){e.innerHTML='<div class="xfl">'+f[0]+'</div><div class="xfv combo" role="button" tabindex="0">'+f[4][0]+'</div>';
-      var box=e.querySelector('.combo'),k=0;
-      var next=function(){k=(k+1)%f[4].length;box.innerHTML=f[4][k];};
-      box.addEventListener('click',next);
-      box.addEventListener('keydown',function(ev){if(ev.key==='Enter'||ev.key===' '){next();ev.preventDefault();ev.stopPropagation();}});
-      return e;}
     // the explorer shows a form answered with its sample; a live view shows it as it opens
-    e.innerHTML='<div class="xfl">'+f[0]+'</div><div class="xfv'+(f[1]?' multi':'')+'">'+(live?f[2]:(f[2]||f[3]))+'</div>';
+    var said=live?f[2]:(f[2]||f[3]);
+    e.innerHTML=(f[0]?'<div class="xfl">'+f[0]+'</div>':'')+'<div class="xfv'+(f[1]?' multi':'')+'">'+
+      (said||(f[4]?'<span class="ph">'+f[4]+'</span>':''))+'</div>';
     return e;
   }
   function dialogBox(x,live){
@@ -787,14 +805,17 @@ JS = r"""
       if(tabs)[].forEach.call(tabs.children,function(b,i){b.classList.toggle('on',D.contexts[i]===ctx);});
       if(running){var f=figure(G.running);stage.appendChild(f||document.createTextNode(''));note.innerHTML=G.done;compare('',null);side.innerHTML='';return;}
       if(closed){stage.innerHTML='<div class="xd"><div class="xx msg">Cancel closes the dialog: nothing changes.</div></div>';
-        note.textContent='Cancel (or Esc) at any step closes it and changes nothing.';return;}
+        note.textContent='Escape at any step, or Cancel on the first box, closes it and changes nothing.';return;}
       if(target){var t=D.targets[ctx.targets[target]];stage.appendChild(outcome(t));
         var k=(t.d||[]).length?D.dialogs[t.d[0]].k:'';compare(k,null);
         note.textContent=(t.d||[]).length?'The dialog this row opens, from the spec the code gave it.':'This row acts at once.';}
       else if(s.f){stage.appendChild(firstList(s,function(i){open(s.r[i]);}));compare('',ctx.first||'the first list');
         note.textContent='The first list opens at the pointer. Under the pointer a row turns rose; a faint row does nothing here.';}
-      else{stage.appendChild(stepBox(s,whereOf(ctx,stack),sel,function(i){sel=i;open(s.r[i]);},
-          {'Cancel':function(){closed=true;draw();},'Choose':function(){if(s.r[sel])open(s.r[sel]);},'Back':function(){back();}}));
+      else{var leave=function(){closed=true;draw();};
+        stage.appendChild(stepBox(s,sel,function(i){sel=i;open(s.r[i]);},
+          {'Cancel':leave,'Close':leave,'Back':function(){back();},'*':function(label){
+            if(!s.a){if(s.r[sel])open(s.r[sel]);return;}
+            s.r.forEach(function(r){if(plain(r[0])===label)open(r);});}}));
         compare('step',null);
         note.textContent='Every later step opens in the middle of the screen. Up and Down move the rose row, Enter or Choose opens it, Back goes one step back.';}
       if(G&&next){next.textContent=gi<=G.walk.length?'Next':'Again';}
@@ -818,7 +839,7 @@ JS = r"""
       var s=stepOf(cur());if(target||closed||s.f)return;
       if(e.key==='ArrowDown'){sel=Math.min(s.r.length-1,sel+1);draw();stage.focus();e.preventDefault();e.stopPropagation();}
       else if(e.key==='ArrowUp'){sel=Math.max(0,sel-1);draw();stage.focus();e.preventDefault();e.stopPropagation();}
-      else if(e.key==='Enter'){if(s.r[sel])open(s.r[sel]);e.preventDefault();}
+      else if(e.key==='Enter'){if(!s.a&&s.r[sel])open(s.r[sel]);e.preventDefault();}
     });
     reset();
   }
@@ -840,7 +861,8 @@ JS = r"""
       var l=r[i].parentNode, top=r[i].offsetTop, bottom=top+r[i].offsetHeight;
       if(top<l.scrollTop)l.scrollTop=top;else if(bottom>l.scrollTop+l.clientHeight)l.scrollTop=bottom-l.clientHeight;}
     if(ref.s){var ctx=byId[ref.s], s=D.steps[ctx.paths[ref.p]];
-      el=stepBox(s,whereOf(ctx,prefixes(ctx,ref.p)),ref.i||0,pick,{'Choose':function(){goExplorer(ref.s,ref.p,current());}});}
+      var stay=function(){};
+      el=stepBox(s,ref.i||0,pick,{'Cancel':stay,'Back':stay,'*':function(){goExplorer(ref.s,ref.p,current());}});}
     else el=dialogBox(D.dialogs[ref.d],true);
     box.appendChild(el);
     box.addEventListener('keydown',function(e){

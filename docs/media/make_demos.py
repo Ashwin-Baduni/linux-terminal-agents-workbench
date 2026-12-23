@@ -165,32 +165,18 @@ def first_list(hover):
 SANS_CHAR = 7.0   # Ubuntu at 13 px: a generous width of one character, so a wrapped line never runs past the box
 
 
-def trail_lines(trail, width):
-    """The steps so far, wrapped at their own ' / ' so each line fits width pixels."""
-    lines = []
-    for part in trail.split(' / ') if trail else []:
-        joined = f'{lines[-1]} / {part}' if lines else part
-        if lines and len(joined) * SANS_CHAR <= width:
-            lines[-1] = joined
-        else:
-            if lines:
-                lines[-1] += ' /'
-            lines.append(part)
-    return lines
-
-
-def dialog(title, trail, rows, chosen):
-    """One step in the middle of the screen, as menu.dialogs() shows it: the steps so far on top (none at the first
-    step, whose title says it), wrapped inside the box; the choices; Cancel, Choose and Back."""
+def dialog(parents, step, facts, rows, chosen):
+    """One step in the middle of the screen, as menu.dialogs() shows it: one heading with the way to it, what is already
+    chosen, the choices, and two buttons: Cancel on the first step, Back on every later one (no parents, first step)."""
     x, y, w = 250, 78, 500
-    lines = trail_lines(trail, w - 48)
-    top = y + 50 + (22 * len(lines) + 6 if lines else 0)   # the list, below the title and the lines of the path
+    top = y + 50 + (22 * len(facts) + 6 if facts else 0)   # the list, below the heading and what is chosen
     list_h = 36 * len(rows)
     h = top - y + list_h + 72
+    heading = [(''.join(f'{parent} / ' for parent in parents), GREY), *paint(step, WHITE)]
     out = ['<rect x="0" y="37" width="1000" height="432" fill="#000000" fill-opacity="0.55"/>',
            f'<rect x="{x}.5" y="{y}.5" width="{w}" height="{h}" rx="16" fill="#000000" stroke="{EDGE}"/>',
-           sans_spans(x + w / 2, y + 34, paint(title, WHITE), size=15, anchor='middle')]
-    out += [sans_spans(x + 24, y + 62 + 22 * n, paint(line, GREY)) for n, line in enumerate(lines)]
+           sans_spans(x + w / 2, y + 34, [span for span in heading if span[0]], size=15, anchor='middle')]
+    out += [sans_spans(x + 24, y + 62 + 22 * n, paint(fact, WHITE)) for n, fact in enumerate(facts)]
     out.append(f'<rect x="{x + 24}.5" y="{top}.5" width="{w - 48}" height="{list_h}" rx="10" fill="none" '
                f'stroke="{EDGE}"/>')
     for number, text in enumerate(rows):
@@ -199,7 +185,7 @@ def dialog(title, trail, rows, chosen):
             # The chosen row: the stylesheet's clearer fill, no bar (decision: chosen-row-fill).
             out.append(f'<rect x="{x + 26}" y="{row}" width="{w - 52}" height="32" fill="#2a2a2a"/>')
         out.append(sans(x + 40, row + 21, text, colour=ROSE if text == chosen else WHITE, size=14))
-    out.append(buttons(x + 24, top + 18 + list_h, w - 48, ('Cancel', 'Choose', 'Back')))
+    out.append(buttons(x + 24, top + 18 + list_h, w - 48, ('Back' if parents else 'Cancel', 'Choose')))
     return '\n'.join(out)
 
 
@@ -231,17 +217,17 @@ def workspace_svg():
     base = workspace_base(labels)
     agents = ['Agent 1 · Claude', 'Agent 2 · Codex', 'Agent 3 · Claude', 'Agent 4 · Codex']
     # The rows and paths of the real menu (menu.pairing_menu(), role_menu(), dialogs()) in the same situation.
-    steps = ['Pairing agents', 'Four agents · Orchestrator', 'Four agents · Researcher', 'Four agents · Auditor']
+    chosen = ['Orchestrator · Agent 1 · Claude', 'Researcher · Agent 2 · Codex']
     frames = [
         (2.4, ''),
         (1.3, first_list('Open src/app.js')),
         (1.0, first_list('Agents')),
         (1.6, first_list('Pairing agents')),
-        (2.4, dialog(steps[0], '', ['Pair two agents', 'Pair three agents', 'Pair four agents', 'New pair window',
-                                    'When all relays finish'], 'Pair four agents')),
-        (2.4, dialog(steps[1], ' / '.join(steps[:2]), agents, 'Agent 1 · Claude')),
-        (2.4, dialog(steps[2], ' / '.join(steps[:3]), agents[1:], 'Agent 2 · Codex')),
-        (3.2, dialog(steps[3], ' / '.join(steps[:4]), agents[2:], 'Agent 3 · Claude')),
+        (2.4, dialog([], 'Pairing agents', [], ['Pair two agents', 'Pair three agents', 'Pair four agents',
+                                                'New pair window', 'When all relays finish'], 'Pair four agents')),
+        (2.4, dialog(['Four agents'], 'Orchestrator', [], agents, 'Agent 1 · Claude')),
+        (2.4, dialog(['Four agents'], 'Researcher', chosen[:1], agents[1:], 'Agent 2 · Codex')),
+        (3.2, dialog(['Four agents'], 'Auditor', chosen, agents[2:], 'Agent 3 · Claude')),
     ]
     title = 'The workspace: right-click for the first list, then one choice per step in a dialog'
     svg = animate(frames, 1000, 470, title, poster=3)

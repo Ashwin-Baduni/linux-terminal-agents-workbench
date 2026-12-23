@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The task is optional for four agents, as it is for two: Pairing agents → Pair four agents asks for the task in a
-box labelled "Task (optional)". Cancel starts nothing; a blank or whitespace-only task joins the four with an empty
+box whose one field says "Optional" while empty and "Task (optional)" to a screen reader. Cancel starts nothing; a blank or whitespace-only task joins the four with an empty
 task (the relay then sends its single activation once all four are READY); a task typed in is passed on as before.
 
 Runs the menu's own form and join code (menu.py from the staged home) with a stand-in dialog and a stand-in
@@ -8,6 +8,7 @@ agent-pair that records what it was asked; nothing real starts.
 Run: tests/run.py menu (instant; or run this file directly).
 """
 import importlib.util
+import json
 import os
 from pathlib import Path
 import sys
@@ -37,7 +38,8 @@ class Dialog:
 
     def own_dialog(self, spec):
         self.shown.append(spec)
-        return (1, '') if self.typed is None else (0, self.typed)
+        action = 'cancel' if self.typed is None else 'ok'
+        return (0 if action == 'ok' else 1), json.dumps({'action': action, 'key': None, 'fields': [self.typed or '']})
 
     @staticmethod
     def markup(text):
@@ -78,16 +80,17 @@ class OptionalTask(unittest.TestCase):
     def test_the_box_says_the_task_is_optional_and_names_every_role(self):
         self.start('')
         (box,) = self.ws.shown
-        label = box['fields'][0]['label']
-        self.assertIn('Task (optional)', label)
-        self.assertEqual(box['ok'], 'Start')
+        self.assertEqual((box['heading'], box['parents'], box['ok']), ('Task', ['Four agents'], 'Start'))
+        field = box['fields'][0]
+        self.assertEqual((field['name'], field['placeholder'], field['text']), ('Task (optional)', 'Optional', ''))
+        self.assertNotIn('label', field)
         self.assertIn('Four agents · Task', box['window_title'])
-        for role in ('Orchestrator', 'Researcher', 'Auditor', 'Coder'):
-            self.assertIn(role + ':', box['text'])
+        self.assertEqual([line.split(' · ')[0] for line in box['facts']],
+                         ['Orchestrator', 'Researcher', 'Auditor', 'Coder'])
 
     def test_the_pair_is_unchanged(self):
         self.assertEqual(self.start('', 'pair')[0][2:4], ['--task', ''])
-        self.assertIn('Task (optional)', self.ws.shown[0]['fields'][0]['label'])
+        self.assertEqual(self.ws.shown[0]['fields'][0]['name'], 'Task (optional)')
 
 
 if __name__ == '__main__':

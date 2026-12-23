@@ -8,7 +8,7 @@ import re
 from .. import system
 from ..shutdown import job_ids
 from ..system import HOME, Late, conversation
-from .grammar import COPIED_HEADER, NOTHING_NEW, PROGRESS_ABOVE_WAIT, PROGRESS_LEAD, TO_CODER, TO_ORCHESTRATOR, WAITS_FOR_HUMAN, WAITS_FOR_OTHER, body_of, clock, find_control, header, marker, minutes, note_asks, question_line, similar, span_words, split_for_coder, split_notes, split_sends, task_label, trivial
+from .grammar import COPIED_HEADER, NOTHING_NEW, PROGRESS_ABOVE_WAIT, PROGRESS_LEAD, TO_CODER, TO_ORCHESTRATOR, WAITS_FOR_HUMAN, WAITS_FOR_OTHER, body_of, clock, find_control, header, marker, minutes, note_asks, question_line, question_preview, similar, span_words, split_for_coder, split_notes, split_sends, task_label, trivial
 from .pair_text import AFTER_YOU_NOTE, ANSWER, ASK_NOTE, AWAY_WAIT, BRIEFED_NOTE, CARRY, CHECKIN_ABOVE, CHECKIN_HUMAN, CHECKIN_NOTE, CHECKIN_OWED, CLEARED_NOTE, CODER_IDLE_NOTE, ENDED_NOTE, FAREWELL, FAREWELL_WHY, HELD, HUMAN_IDLE_NOTE, IDLE_NOTE, JOBS_DONE_NOTE, LOOP_NOTE, MIXED_NOTE, OWED, OWED_REMINDER, PUSH_NOTE, PUSH_THEN, QUIET_NOTE, QUIET_PAIR_NOTE, REMIND, REMINDER, RESTARTED_NOTE, RESTORED, RESTORED_THEN, RESUMED_NOTE, RETRY_NOTE, SKIP_NOTE, STUCK_NOTE, TRIVIAL_NOTE, TWICE_NOTE, UNSENT_URGENT, URGENT_TAIL, WAIT_REMINDER
 from .settings import ENDED_SECONDS, LONG, LOOP_REPEATS, QUESTION_NOTE, QUESTION_REMINDERS, QUIET_ROUNDS, REMINDER_EVERY, STUCK_ANSWER, STUCK_SECONDS, TIME_SCALE, WAIT_BACKGROUND, WAIT_CACHE, WAIT_CACHE_UP_TO, WAIT_DEFAULT, WAIT_MAX, WAIT_MIN
 from .view import RelayView
@@ -97,7 +97,7 @@ class PairPolicy(RelayView):
         lines = []
         question = status.get('question')
         if question:
-            lines.append(f"Open question for the human (asked {clock(question['asked'])}): {question_line(question['text'])[:200]}")
+            lines.append(f"Open question for the human (asked {clock(question['asked'])}): {question_preview(question['text'])}")
         held = len(status.get('held_notes') or [])
         if held:
             lines.append(f"{held} message{'s' if held != 1 else ''} from the orchestrator held for the coder's next report.")
@@ -115,7 +115,7 @@ class PairPolicy(RelayView):
         only while a report is outstanding)."""
         rows = []
         if status.get('question'):
-            rows += [('answer', "Answer the orchestrator's question…")]
+            rows += [('answer', "Answer the orchestrator's question")]
         if status.get('ball') == 'coder' and status.get('open_round'):
             rows += [('skip', f"Stop waiting for the coder's report on round {status['open_round']}")]
         return rows

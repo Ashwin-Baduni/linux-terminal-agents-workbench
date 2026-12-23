@@ -157,7 +157,7 @@ class Pairing(unittest.TestCase):
 
     def test_pair_with_a_new_agent_asks_only_claude_or_codex(self):
         """Never ask model or effort; /model in the agent does that."""
-        f = facts(1)
+        f = facts(2)
         first = menu.build('pairing/pair', f)
         coder_step = menu.build(row(first, 'Agent 1 · Claude').go, f)
         kinds = menu.build(row(coder_step, 'New agent').go, f)
@@ -165,6 +165,12 @@ class Pairing(unittest.TestCase):
         self.assertEqual(labels(kinds), ['Claude', 'Codex', 'Back'])
         self.assertEqual(row(kinds, 'Codex').do, 'pair-start/%1/n~codex~default~default')
         self.assertEqual(menu.build(kinds.back, f).title, 'Pair · Coder')  # Back is one step.
+        # With no other agent there is no coder to choose: straight to Claude or Codex, and Back passes that step.
+        alone = facts(1)
+        only = menu.build(row(menu.build('pairing/pair', alone), 'Agent 1 · Claude').go, alone)
+        self.assertEqual((only.title, labels(only)), ('Pair · New coder', ['Claude', 'Codex', 'Back']))
+        self.assertEqual(row(only, 'Codex').do, 'pair-start/%1/n~codex~default~default')
+        self.assertEqual(menu.build(only.back, alone).title, 'Pair · Orchestrator')
         new = menu.build('agents/new', f)
         self.assertEqual([(r.label, r.do) for r in new.rows],
                          [('Claude', 'start/claude/default/default'), ('Codex', 'start/codex/default/default')])
@@ -190,7 +196,8 @@ class Pairing(unittest.TestCase):
         self.assertNotIn('Agent 2 · Codex', labels(researcher))
         self.assertEqual(menu.build(researcher.back, f).title, 'Three agents · Orchestrator')
         self.assertEqual(row(researcher, 'Agent 3 · Claude').do, 'three-start/%2/%3/%1')
-        self.assertEqual(labels(menu.build('pairing/three', facts(2)))[0], '2 free agents; three are needed')
+        few = menu.build('pairing/three', facts(2))
+        self.assertEqual((list(few.facts), labels(few)[:2]), (['2 free in this window, 3 needed'], ['Claude', 'Codex']))
         self.assertIn('Pair three agents', labels(menu.build('pairing', facts(4))))
 
     def test_the_workspace_offers_exactly_the_shapes_the_relay_can_start(self):
@@ -211,8 +218,10 @@ class Pairing(unittest.TestCase):
 
     def test_four_agents_with_too_few_says_so_and_offers_to_start_one(self):
         m = menu.build('pairing/four', facts(2))
-        self.assertEqual(labels(m)[:2], ['2 free agents; four are needed', 'Start an agent'])
-        self.assertTrue(row(m, '2 free agents; four are needed').dim)
+        self.assertEqual((m.step, list(m.facts), m.verb),
+                         ('Four agents', ['2 free in this window, 4 needed'], 'Start agent'))
+        self.assertEqual([(r.label, r.do) for r in m.rows if r.label != 'Back' and hasattr(r, 'do')],
+                         [('Claude', 'start/claude/default/default'), ('Codex', 'start/codex/default/default')])
 
     def test_pair_four_agents_is_switched_by_one_line(self):
         """On since 2026-12-10 (every gate and live run passed); the switch still dims it in one line."""
@@ -234,10 +243,16 @@ class Pairing(unittest.TestCase):
 class PcPower(unittest.TestCase):
     def test_the_current_setting_is_ticked_and_each_row_does_what_it_says(self):
         off = menu.build('power', facts())
-        self.assertEqual(labels(off)[:2], ['✓ Keep PC on', '  Shut down the PC'])
-        self.assertEqual((row(off, 'Keep PC on').do, row(off, 'Shut down the PC').do), ('power/off', 'power/on'))
+        self.assertEqual((labels(off), list(off.facts)), (['Shut down the PC', 'Back'], ['Now: the PC stays on.']))
+        self.assertTrue(off.ask and off.destructive)
+        self.assertEqual(row(off, 'Shut down the PC').do, 'power/on')
         on = menu.build('power', facts(power={'on': True, 'due': None}))
-        self.assertEqual(labels(on)[:2], ['  Keep PC on', '✓ Shut down the PC'])
+        self.assertEqual((labels(on), list(on.facts)),
+                         (['Keep PC on', 'Back'], ['Now: the PC shuts down when they finish.']))
+        self.assertEqual(row(on, 'Keep PC on').do, 'power/off')
+        due = menu.build('power', facts(power={'on': True, 'due': 1}))
+        self.assertEqual((labels(due), due.leave, row(due, 'Cancel the shutdown').do),
+                         (['Cancel the shutdown', 'Back'], 'Close', 'power/off'))
         self.assertEqual(menu.build('power/r', facts()).back, 'resources')
         self.assertEqual(menu.build('power', facts()).back, 'pairing')
 
@@ -247,16 +262,21 @@ class Relays(unittest.TestCase):
         pair = EveryPath.SCENARIOS['pair member']
         self.assertEqual(labels(menu.build('relay', pair)), ['Status', 'Pause relay', 'Read', 'Strip', 'End', 'Back'])
         self.assertEqual(menu.build('relay', pair).title, 'Relay 1')
-        self.assertEqual(labels(menu.build('relay/end', pair))[0], 'Unpair (both chats stay)')
+        end = menu.build('relay/end', pair)
+        self.assertEqual((labels(end)[0], end.step, list(end.facts)), ('Unpair', 'Unpair Relay 1?', ['Both chats stay.']))
+        self.assertTrue(end.ask and end.destructive)
         four = EveryPath.SCENARIOS['four member']
         self.assertEqual(menu.build('relay', four).title, 'Relay 2')
-        self.assertEqual(labels(menu.build('relay', four)), ['Status', 'Pause relay', "Answer the orchestrator's question", 'Read', 'Strip',
+        self.assertEqual(labels(menu.build('relay', four)), ["Answer the orchestrator's question", 'Status', 'Pause relay', 'Read', 'Strip',
                                                              'End', 'Back'])
-        self.assertEqual(labels(menu.build('relay/strip', four))[:4], ['  Top', '  Bottom', '✓ Left', '  Right'])
-        self.assertEqual(labels(menu.build('relay/end', four))[0], 'Unpair (all four chats stay)')
+        strip = menu.build('relay/strip', four)
+        self.assertEqual((labels(strip)[:4], list(strip.facts)), (['Top', 'Bottom', 'Left', 'Right'], ['Now: left']))
+        end = menu.build('relay/end', four)
+        self.assertEqual((labels(end)[0], list(end.facts)), ('Unpair', ['All four chats stay.']))
         legacy = EveryPath.SCENARIOS['legacy four member']
-        self.assertEqual(labels(menu.build('relay', legacy))[:3], ['Status', 'Pause relay', "Answer the orchestrator's question"])
-        self.assertEqual(labels(menu.build('relay/end', legacy))[0], 'Unpair (all four chats stay)')
+        self.assertEqual(labels(menu.build('relay', legacy))[:3],
+                         ["Answer the orchestrator's question", 'Status', 'Pause relay'])
+        self.assertEqual(list(menu.build('relay/end', legacy).facts), ['All four chats stay.'])
 
     def test_skip_is_only_for_a_pair_report(self):
         status = {'mode': 'running', 'ball': 'coder', 'open_round': 3}
@@ -313,8 +333,9 @@ class Relays(unittest.TestCase):
 
     def test_closing_a_relay_member_offers_its_controls_first(self):
         m = menu.build('close', EveryPath.SCENARIOS['pair member'])
-        self.assertEqual(labels(m)[:2], ['Relay 1 controls', 'Close it anyway'])
-        self.assertEqual(labels(menu.build('close', facts()))[0], 'Close it')
+        self.assertEqual(labels(m)[:2], ['Relay 1 controls', 'Close anyway'])
+        self.assertTrue(m.ask and m.destructive)
+        self.assertEqual(labels(menu.build('close', facts()))[0], 'Close pane')
 
 
 class RelayFolders(unittest.TestCase):
@@ -618,41 +639,56 @@ class RelayFolders(unittest.TestCase):
         made = []
         f = facts(4)
         with mock.patch.object(menu, 'run_tool', lambda args, **kw: made.append([str(a) for a in args])), \
-                mock.patch.object(menu, 'task_box', lambda ws, title, text, required: made.append([title, required])
-                                  or 'Do the thing'):
+                mock.patch.object(menu, 'task_box', lambda ws, name, lines, draft='', back=False: made.append([name])
+                                  or ('start', 'Do the thing')):
             menu.start_relay(None, f, 'four', ['%4', '%2', '%1', '%3'])
             menu.start_relay(None, f, 'pair', ['%1', 'n~codex~gpt-5.6-luna~low'])
             menu.start_relay(None, f, 'three', ['%2', '%3', '%1'])
-        self.assertEqual(made[0], ['Four agents · Task', False])   # optional, as for a pair (tests/workspace/optional_task)
+        self.assertEqual(made[0], ['Four agents'])
         self.assertEqual(made[1], [str(menu.PAIR_BIN), 'join', '--task', 'Do the thing', '--orchestrator-pane', '%4',
                                    '--researcher-pane', '%2', '--auditor-pane', '%1', '--coder-pane', '%3'])
-        self.assertEqual(made[2], ['Pair · Task', False])
+        self.assertEqual(made[2], ['Pair'])
         self.assertEqual(made[3], [str(menu.PAIR_BIN), 'join', '--task', 'Do the thing', '--orchestrator-pane', '%1',
                                    '--coder', 'codex:gpt-5.6-luna:low'])
-        self.assertEqual(made[4], ['Three agents · Task', False])
+        self.assertEqual(made[4], ['Three agents'])
         self.assertEqual(made[5], [str(menu.PAIR_BIN), 'join', '--task', 'Do the thing', '--shape', 'three',
                                    '--orchestrator-pane', '%2', '--researcher-pane', '%3', '--coder-pane', '%1'])
 
 
-    def test_the_task_step_says_in_grey_that_it_may_be_left_empty_for_every_shape(self):
-        """A relay meant to stay open starts best with no task (the Task step of pairing, every shape)."""
+    def test_the_task_box_is_its_heading_its_roles_and_one_field_for_every_shape(self):
+        """decision: every-box-follows-the-answer-box: no sentence, no label over the one field; "Optional" sits in the
+        empty box, a screen reader is told so, and the zenity fallback names its field the same."""
         shown = []
 
         class Ws:
             markup_lines = markup = staticmethod(lambda text: text)
-            grey = staticmethod(lambda text: '<grey>' + text + '</grey>')
+
+            @staticmethod
+            def own_dialog(spec):
+                shown.append(spec)
+                return 1, json.dumps({'action': 'cancel', 'fields': ['']})
 
         def form(ws, title, text, fields, ok, **kwargs):
-            shown.append((title, text, fields))
-            return ''
-        with mock.patch.object(menu, 'run_tool', lambda args, **kw: ''), mock.patch.object(menu, 'form', form):
-            menu.start_relay(Ws, facts(4), 'four', ['%4', '%2', '%1', '%3'])
-            menu.start_relay(Ws, facts(4), 'pair', ['%1', 'n~codex~gpt-5.6-luna~low'])
-            menu.start_relay(Ws, facts(4), 'three', ['%2', '%3', '%1'])
-        self.assertEqual([title for title, _, _ in shown], ['Four agents · Task', 'Pair · Task', 'Three agents · Task'])
-        for title, text, fields in shown:
-            self.assertEqual(text.split('\n')[0], '<grey>Leave it empty to give instructions as you go.</grey>', title)
-            self.assertEqual(fields, ['Task (optional)'])
+            shown.append((title, fields))
+            return None
+        started = mock.patch.object(menu, 'run_tool', lambda args, **kw: self.fail('Cancel starts nothing'))
+        tokens = {'four': ['%4', '%2', '%1', '%3'], 'pair': ['%1', 'n~codex~gpt-5.6-luna~low'],
+                  'three': ['%2', '%3', '%1']}
+        with started, mock.patch.object(menu, 'form', form):
+            for shape, chosen in tokens.items():
+                menu.start_relay(Ws, facts(4), shape, chosen)
+                if menu.PALETTE:
+                    spec = shown.pop()
+                    self.assertEqual((spec['heading'], len(spec['facts']), spec['ok'], spec['extra']),
+                                     ('Task', len(chosen), 'Start', []), shape)
+                    self.assertEqual(spec['fields'], [{'multiline': True, 'height': 92, 'name': 'Task (optional)',
+                                                       'placeholder': 'Optional', 'text': ''}])
+                    self.assertNotIn('label', json.dumps(spec['fields']))
+            with mock.patch.object(menu, 'PALETTE', None):
+                for shape, chosen in tokens.items():
+                    menu.start_relay(Ws, facts(4), shape, chosen)
+        self.assertEqual(shown, [(name + ' · Task', ['Task (optional)']) for name in ('Four agents', 'Pair', 'Three agents')])
+
 
 class StepWords(unittest.TestCase):
     """The lines above a step's rows (decision: plain-and-true-views). New in v4.1.3: the first step said its own title a
@@ -686,19 +722,25 @@ class StepWords(unittest.TestCase):
         self.assertEqual(shown[0][2][2], 'Pair four agents')
         title, text, _ = shown[1]
         self.assertEqual(title, 'Four agents · Orchestrator')
-        self.assertEqual(text.split('\n')[0], 'Pairing agents / Four agents · Orchestrator')
+        self.assertEqual(text.split('\n')[0], 'Four agents / Orchestrator')   # the team and the step, once
 
-    def test_a_relays_release_is_information_not_an_absent_choice(self):
+    def test_a_relays_release_is_status_information_not_a_line_of_its_controls(self):
         relay = {'shape': 'four', 'legacy': False, 'number': 2, 'dir': '/x', 'config': {}, 'joined': True,
                  'position': 'bottom', 'notes': False, 'status': {'mode': 'running', 'release': 'v4.1.1'}}
         given = facts(4, relay=relay)
         built = menu.build('relay', given)
         self.assertNotIn('On release v4.1.1', labels(built))
-        self.assertEqual(built.info, 'On release v4.1.1')
-        title, text, rows = self.walk('relay', given, [])[0]
-        self.assertIn('On release v4.1.1', text.split('\n'))
-        self.assertFalse(any('release' in line for line in text.split('\n') if line.startswith('Not here')))
-        self.assertNotIn('On release v4.1.1', rows)
+        self.assertIsNone(built.info)
+        self.assertNotIn('release', self.walk('relay', given, [])[0][1])
+        shown = []
+
+        class Ws:
+            markup = staticmethod(str)
+            own_dialog = staticmethod(lambda spec: (shown.append(spec), (0, ''))[1])
+        with mock.patch.object(menu, 'run_tool', lambda args: 'Relay: running.\ncoder: holds nothing'):
+            menu.relay_action(Ws, {'relay': relay}, 'status')
+        last = re.sub(r'<[^>]*>', '', shown[0]['read']).split('\n')[-1]
+        self.assertEqual(last, 'On release v4.1.1')
 
     def waiting_relay(self, waiting):
         return {'shape': 'three', 'legacy': False, 'number': 2, 'dir': '/x', 'config': {}, 'joined': True,
@@ -715,7 +757,6 @@ class StepWords(unittest.TestCase):
         given = facts(4, relay=self.waiting_relay(waiting))
         built = menu.build('relay', given)
         self.assertEqual(built.info.split('\n'), [
-            'On release v4.1.7',
             '1 reply waiting for the orchestrator · your turn in progress',
             '3 messages waiting for the coder · paused until Resume',
             '1 message typed to the researcher, its turn not started yet'])
@@ -733,7 +774,6 @@ class StepWords(unittest.TestCase):
             'orchestrator': {'state': 'waiting', 'reason': 'checking', 'since': 1.0, 'bound': ''}}
         built = menu.build('relay', facts(4, relay=relay))
         self.assertEqual(built.info.split('\n'), [
-            'On release v4.1.7',
             "Check the coder's input: the relay did not press Enter · the label changed",
             "Clear or send the researcher's input: the relay waits to type · the input box is not empty",
             "Clear or send the orchestrator's input: the relay waits to type · checking"])
@@ -746,11 +786,11 @@ class StepWords(unittest.TestCase):
         self.assertFalse(any('paste' in row.label for row in menu.build('relay', facts(4, relay=relay)).all_rows()
                              if row is not menu.SEP))
 
-    def test_a_relay_that_writes_no_waiting_mail_or_a_broken_one_shows_only_its_release(self):
+    def test_a_relay_that_writes_no_waiting_mail_or_a_broken_one_shows_no_line_about_it(self):
         for waiting in (None, {}, {'coder': 'three'}, {'coder': {'queued': 0, 'attempted': 0}}):
             with self.subTest(waiting=waiting):
                 built = menu.build('relay', facts(4, relay=self.waiting_relay(waiting)))
-                self.assertEqual(built.info, 'On release v4.1.7')
+                self.assertIsNone(built.info)
 
     def test_a_relay_with_no_release_says_nothing_of_one(self):
         relay = {'shape': 'four', 'legacy': False, 'number': 2, 'dir': '/x', 'config': {}, 'joined': True,
@@ -758,6 +798,26 @@ class StepWords(unittest.TestCase):
         built = menu.build('relay', facts(4, relay=relay))
         self.assertIsNone(built.info)
         self.assertNotIn('release', self.walk('relay', facts(4, relay=relay), [])[0][1])
+
+
+class AgentsToldApart(unittest.TestCase):
+    """decision: every-box-follows-the-answer-box: two agents with one name, or with long names that begin alike, are
+    offered with where each sits; a name that stands alone gets no place."""
+
+    @staticmethod
+    def agent(pane, name, window=1, left=0, top=0):
+        return {'pane': pane, 'name': name, 'window': f'@{window}', 'at': (window, left, top)}
+
+    def test_equal_names_are_told_apart_by_where_they_sit(self):
+        one, two, other = (self.agent('%1', 'Reviewer'), self.agent('%2', 'Reviewer', top=20),
+                           self.agent('%3', 'Agent 3', left=80))
+        self.assertEqual(menu.places([one, two, other]), {'%1': 'Top left', '%2': 'Bottom left'})
+
+    def test_long_names_that_begin_alike_count_as_equal_and_say_the_window(self):
+        start = 'a' * menu.LONG_NAME
+        found = menu.places([self.agent('%1', start + ' first'), self.agent('%2', start + ' second', window=2)])
+        self.assertEqual(sorted(found), ['%1', '%2'])
+        self.assertIn('Window 2', found['%2'])
 
 
 class DrawnMenu(unittest.TestCase):
@@ -773,11 +833,13 @@ class DrawnMenu(unittest.TestCase):
         order = [drawn.index(label) for label in real]
         self.assertEqual(order, sorted(order), real)
 
-    def test_each_step_after_the_first_shows_its_whole_path_once(self):
+    def test_each_drawn_step_says_its_heading_once_and_has_one_way_out(self):
         text = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', self.SVG.read_text()))
+        for role in ('Orchestrator', 'Researcher', 'Auditor'):
+            self.assertEqual(text.count(f'Four agents / {role}'), 1, role)
         self.assertNotIn('Pairing agents Pairing agents', text)
-        self.assertIn('Pairing agents / Four agents · Orchestrator / Four agents · Researcher / Four agents · Auditor',
-                      text)
+        self.assertNotIn('Cancel Choose Back', text)
+        self.assertEqual((text.count('Cancel Choose'), text.count('Back Choose')), (1, 3))
 
 
 class RelayStripFirstList(unittest.TestCase):
@@ -890,7 +952,7 @@ class QuestionsByNumber(unittest.TestCase):
             dialog = staticmethod(lambda *args: shown.append(args))
         with mock.patch.object(menu, 'run_tool', lambda *a, **k: self.fail('nothing may be sent')):
             menu.relay_action(Ws, {'relay': self.relay(self.ASKED[:1])}, 'answer/5')
-        self.assertIn('Question Q5 is no longer open', shown[0][2])
+        self.assertEqual(shown[0][2], 'Relay 2 · Q5 closed\nNothing was sent.')
 
     def test_the_record_gives_questions_n_also_after_the_relay_stopped(self):
         record = {'questions': [{'id': 1, 'by': 'coder', 'text': 'Which branch?', 'outcome': 'settled by its asker',
@@ -1189,7 +1251,7 @@ class WatchedAnswer(unittest.TestCase):
         plain = lambda markup: re.sub(r'<[^>]+>', '', markup)
         self.assertEqual(plain(spec['title']), f"{menu.when_words(1000.0)}   Coder · Agent 1 asks you")
         self.assertIn(menu.PROBLEM_COLOUR, spec['title'])
-        self.assertEqual(spec['window_title'], 'Relay 2 · The coder asks')
+        self.assertEqual(spec['window_title'], 'Workspace 3 · Relay 2 · The coder asks')   # the workspace first
         self.assertEqual(plain(spec['text']), 'Workspace 3 · Relay 2\n~/projects/site')
         self.assertIn(menu.SIDE_COLOUR, spec['text'])
         self.assertEqual(asked[0], ('display-message', '-p', '-t', '%9', '#{@workspace_label}'))
@@ -1218,16 +1280,20 @@ class WatchedAnswer(unittest.TestCase):
                 specs, calls, _ = self.run_box(directory, during=lambda: self.change(directory, **how))
                 if 'relay_id' not in how:
                     self.assertEqual(calls, [])
-                    self.assertEqual((specs[1]['fields'][0]['text'], 'copy' in specs[1], specs[1]['cancel']),
-                                     ('Main', False, None))
-                    self.assertIn('not submitted', specs[1]['text'])
+                    # The draft is there to read and copy, with no field and no button that could send it.
+                    self.assertEqual((specs[1]['read'].count('Main'), 'fields' in specs[1], specs[1]['ok'],
+                                      specs[1]['cancel']), (1, False, 'Close', None))
+                    self.assertEqual(specs[1]['warning'], 'Closing discards this draft.')
+                    self.assertEqual(specs[1]['facts'][0], 'Your answer was not sent.')
+                    self.assertIn('closed', specs[1]['window_title'])
 
     def test_a_send_the_relay_does_not_take_keeps_the_words_and_is_not_retried(self):
         directory = self.made()
         specs, calls, _ = self.run_box(directory, fail=True)
         self.assertEqual(len(calls), 1)
-        self.assertEqual(specs[1]['fields'][0]['text'], 'Main')
-        self.assertIn('that relay is gone', specs[1]['text'])
+        self.assertEqual((specs[1]['read'].count('Main'), 'fields' in specs[1]), (1, False))
+        self.assertEqual(specs[1]['window_title'], 'Relay 2 · Answer to Q1 not submitted')
+        self.assertEqual(json.dumps(specs[1]).count('that relay is gone'), 1)
 
     def test_a_click_opens_the_box_for_its_own_question(self):
         directory = self.made(questions=[self.Q1, self.Q2])
@@ -1277,8 +1343,8 @@ class WatchedAnswer(unittest.TestCase):
             held = menu.answer_lock('relay-a', 1)
         self.addCleanup(held.close)
         specs, calls, boxes = self.run_box(directory)
-        self.assertEqual((specs, calls), ([], []))
-        self.assertIn('already open', boxes[0][2])
+        self.assertEqual(([s['heading'] for s in specs], calls, boxes), (['Relay 2 · Q1 is already open'], [], []))
+        self.assertNotIn('fields', specs[0])   # nothing to type into: the other box holds the question
         specs, calls, boxes = self.run_box(directory, click=self.identity(directory))
         self.assertEqual((specs, calls, boxes), ([], [], []))
         relay = menu.relay_facts(directory)
@@ -1417,6 +1483,7 @@ class WatchedAnswer(unittest.TestCase):
         shown = []
 
         class Ws:
+            markup = staticmethod(str)
             run = staticmethod(lambda args, **kwargs: shown.append(args))
             themed = staticmethod(dict)
             own_dialog = staticmethod(lambda spec: None)

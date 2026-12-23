@@ -512,6 +512,11 @@ class WholeQuestion(unittest.TestCase):
         except subprocess.TimeoutExpired:
             proc.kill()
             self.fail('the dialog did not close')
+        if 'read' in spec:   # words only to be read are a part of the box: its report
+            line = next((l for l in err.splitlines() if l.startswith('layout: ')), None)
+            self.assertIsNotNone(line, err)
+            part = json.loads(line[len('layout: '):])['parts']['read']
+            return dict(part, last_line_in_view=part['value'] + part['page'] >= part['upper'] - 2), geometry
         line = next((l for l in err.splitlines() if l.startswith('question: ')), None)
         self.assertIsNotNone(line, err)
         return json.loads(line[len('question: '):]), geometry
@@ -704,6 +709,215 @@ class TallQuestion(WholeQuestion):
 # Only its own test on the tall screen: the rest ran already on the small one.
 for _name in [name for name in dir(WholeQuestion) if name.startswith('test_')]:
     setattr(TallQuestion, _name, None)
+
+
+LONG_ROW = 'projects/reports/2026/quarterly/exports/final/reviewed/second-pass/accounts-summary-with-notes.md'
+
+
+@unittest.skipUnless(shutil.which('Xvfb') and shutil.which('xdotool'), 'needs Xvfb and xdotool')
+class BoxParts(unittest.TestCase):
+    """The parts every box can name (decision: every-box-follows-the-answer-box): one heading with its way, facts,
+    words to read, a placeholder, named buttons, a result that keeps what was typed, and a box that stays within three
+    quarters of the screen."""
+
+    @classmethod
+    def setUpClass(cls):
+        global DISPLAY
+        DISPLAY = cls.enterClassContext(support.virtual_display(f'{SCREEN[0]}x{SCREEN[1]}x24')).name
+        cls.env = themed_env()
+        cls.xenv = dict(os.environ, DISPLAY=DISPLAY)
+
+    def open(self, spec):
+        # Not a word of the program's own name, which names a window of its own that a search would find too.
+        spec = {'window_title': 'Parted sample', 'result': 'structured', 'width': 520, **spec}
+        proc = subprocess.Popen([sys.executable, str(LISTBOX)], env=dict(self.env, LISTBOX_REPORT='1'),
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        proc.stdin.write(json.dumps(spec))
+        proc.stdin.close()
+        proc.stdin = None
+        time.sleep(2.0)
+        found = subprocess.run(['xdotool', 'search', '--sync', '--name', spec['window_title'], 'getwindowgeometry',
+                                '--shell'], env=self.xenv, capture_output=True, text=True, timeout=10).stdout
+        self.geometry = {key: int(value) for key, value in (line.split('=') for line in found.split() if '=' in line)}
+        return proc
+
+    def do(self, *args):
+        subprocess.run(['xdotool', *args], env=self.xenv, check=False)
+        time.sleep(0.4)
+
+    def press(self, number, count):
+        """Click the number-th of count buttons along the bottom, from the left."""
+        g = self.geometry
+        self.do('mousemove', str(g['X'] + g['WIDTH'] * (2 * number + 1) // (2 * count)), str(g['Y'] + g['HEIGHT'] - 38),
+                'click', '1')
+
+    def closed(self, proc):
+        out, err = proc.communicate(timeout=10)
+        line = next((l for l in err.splitlines() if l.startswith('layout: ')), None)
+        self.assertIsNotNone(line, err)
+        return (json.loads(out) if out.strip() else None), proc.returncode, json.loads(line[len('layout: '):])
+
+    TASK = {'heading': 'Task', 'parents': ['Three agents'], 'facts': ['Orchestrator · Agent 1 · Claude'], 'ok': 'Start',
+            'extra': ['Back'], 'fields': [{'multiline': True, 'height': 92, 'name': 'Task (optional)',
+                                           'placeholder': 'Optional'}]}
+
+    def test_back_returns_the_typed_task_with_every_line_of_it(self):
+        typed = 'Back'
+        proc = self.open(self.TASK)
+        self.do('type', '--delay', '20', typed)
+        self.do('key', 'Return', 'Return')
+        self.do('type', '--delay', '20', 'a|b|c')
+        self.do('key', 'Return')
+        self.press(2, 3)
+        result, code, layout = self.closed(proc)
+        self.assertEqual(result, {'action': 'Back', 'key': None, 'fields': ['Back\n\na|b|c\n']})
+        self.assertEqual(code, 1)
+        self.assertEqual(layout['placeholders'], [False])
+
+    def test_an_empty_start_a_cancel_and_the_placeholder(self):
+        proc = self.open(self.TASK)
+        self.press(1, 3)
+        result, code, layout = self.closed(proc)
+        self.assertEqual(result, {'action': 'ok', 'key': None, 'fields': ['']})   # never the placeholder's word
+        self.assertEqual(code, 0)
+        self.assertEqual(layout['placeholders'], [True])
+        self.assertTrue(layout['named'])
+        self.assertEqual(layout['heading'], 'Three agents / Task')
+        proc = self.open({**self.TASK, 'fields': [{**self.TASK['fields'][0], 'text': 'kept from before'}]})
+        self.do('key', 'Escape')
+        result, code, layout = self.closed(proc)
+        self.assertEqual(result, {'action': 'cancel', 'key': None, 'fields': ['kept from before']})
+        self.assertEqual(code, 1)
+        self.assertEqual(layout['placeholders'], [False])
+
+    def test_the_field_grows_with_the_task_and_the_box_stays_on_the_screen(self):
+        proc = self.open(self.TASK)
+        for n in range(16):
+            self.do('type', '--delay', '5', f'line {n} of a dictated task')
+            self.do('key', 'Return')
+        grown = subprocess.run(['xdotool', 'search', '--name', 'Parted sample', 'getwindowgeometry', '--shell'],
+                               env=self.xenv, capture_output=True, text=True, timeout=10).stdout
+        height = int(dict(l.split('=') for l in grown.split() if '=' in l)['HEIGHT'])
+        self.assertGreater(height, self.geometry['HEIGHT'] + 40)
+        self.assertLessEqual(height, SCREEN[1] * 3 // 4 + 4)
+        self.do('key', 'Escape')
+        _, _, layout = self.closed(proc)
+        self.assertGreater(layout['parts']['field']['height'], 150)
+        self.assertTrue(layout['parts']['field']['scrolls'])
+        self.assertTrue(layout['parts']['field']['bar'])
+
+    def test_long_facts_and_a_long_list_share_the_screen_and_both_scroll(self):
+        rows = [[str(n), f'Row {n}'] for n in range(40)]
+        facts = [f'Fact {n}: the relay holds a message for the coder.' for n in range(30)]
+        proc = self.open({'heading': 'Relay 1', 'facts': facts, 'rows': rows, 'ok': 'Choose', 'extra': ['Back']})
+        self.assertLessEqual(self.geometry['HEIGHT'], SCREEN[1] * 3 // 4 + 4)
+        for _ in range(45):
+            self.do('key', 'Down')
+        self.press(1, 3)
+        result, _, layout = self.closed(proc)
+        self.assertEqual(result, {'action': 'ok', 'key': '39', 'fields': []})   # the last row, reached by keys
+        for name in ('facts', 'list'):
+            self.assertTrue(layout['parts'][name]['scrolls'], name)
+            self.assertTrue(layout['parts'][name]['bar'], name)
+            self.assertGreaterEqual(layout['parts'][name]['height'], 70, name)
+
+    def test_what_fits_has_no_bar(self):
+        proc = self.open({'heading': 'Relay 1', 'facts': ['One fact.'], 'rows': [['a', 'Status'], ['b', 'End']],
+                          'detail': True})
+        self.do('key', 'Escape')
+        _, _, layout = self.closed(proc)
+        self.assertEqual(sorted(layout['parts']), ['facts', 'list'])   # no row is cut: no second showing of it
+        for name, part in layout['parts'].items():
+            self.assertFalse(part['scrolls'], name)
+            self.assertFalse(part['bar'], name)
+
+    def test_words_to_read_keep_their_lines_and_their_end_is_reached(self):
+        text = 'First\n    indented <b>not bold</b> & kept\n\n' + '\n'.join(f'line {n}' for n in range(120)) + '\nLAST'
+        markup = palette.pango(text.split('\n')[0]) + text[len('First'):].replace('&', '&amp;').replace('<', '&lt;')
+        proc = self.open({'heading': 'Notes for you', 'read': markup, 'ok': 'Open notes file', 'cancel': 'Close',
+                          'width': 700})
+        self.assertLessEqual(self.geometry['HEIGHT'], SCREEN[1] * 3 // 4 + 4)
+        self.do('key', 'ctrl+End')
+        self.press(0, 2)
+        result, _, layout = self.closed(proc)
+        self.assertEqual(result['action'], 'cancel')
+        read = layout['parts']['read']
+        self.assertEqual(read['text'], text)
+        self.assertTrue(read['scrolls'])
+        self.assertTrue(read['bar'])
+        self.assertGreaterEqual(read['value'] + read['page'], read['upper'] - 2, 'the last line was not reached')
+
+    def test_long_button_words_widen_the_box_and_never_stack(self):
+        spec = {'heading': 'When all relays finish', 'facts': ['Now: the PC stays on.'], 'ok': 'Shut down the PC now',
+                'extra': ['Keep the PC on please', 'Back'], 'destructive': True, 'width': 420}
+        proc = self.open(spec)
+        width, height = self.geometry['WIDTH'], self.geometry['HEIGHT']
+        self.do('key', 'Escape')
+        self.closed(proc)
+        self.assertGreater(width, 700)    # four buttons, each as wide as the longest words
+        self.assertLess(height, 240)      # one row of them
+
+    def test_a_framed_draft_stands_above_what_closing_does(self):
+        proc = self.open({'heading': 'Q1 closed', 'facts': ['Your answer was not sent.'], 'read': 'My draft.',
+                          'framed': True, 'warning': 'Closing discards this draft.', 'ok': 'Close', 'cancel': None})
+        self.do('key', 'Escape')
+        _, _, layout = self.closed(proc)
+        self.assertEqual((layout['parts']['read']['text'], layout['parts']['read']['scrolls']), ('My draft.', False))
+
+    def test_a_row_may_say_itself_in_full_in_its_own_way(self):
+        long = 'reports/templates/' + 'quarterly-' * 20 + 'summary.html'
+        proc = self.open({'heading': 'Search results', 'rows': [['0', long, '203', 'the text']], 'width': 520,
+                          'detail': {'0': long + ' · line 203\nthe text'}})
+        self.do('key', 'Escape')
+        _, _, layout = self.closed(proc)
+        self.assertEqual(layout['parts']['detail']['text'], long + ' · line 203\nthe text')
+
+    def test_back_stands_where_cancel_did_and_escape_still_leaves(self):
+        spec = {'heading': 'End Relay 2?', 'back': 'Back', 'ok': 'End', 'destructive': True, 'kinds': {'End': 'go'}}
+        for keys, expected in (('Escape', 'cancel'), ('Return', 'Back')):   # Back has the keyboard: Enter is no yes
+            with self.subTest(keys):
+                proc = self.open(spec)
+                self.do('key', keys)
+                result, code, layout = self.closed(proc)
+                self.assertEqual((result['action'], code), (expected, 1))
+                self.assertEqual(layout['buttons'], ['Back', 'End'])
+                self.assertIsNone(layout['default'])
+
+    def test_a_destructive_box_has_no_default_and_enter_leaves_it_alone(self):
+        spec = {'heading': 'Close Agent 1?', 'ok': 'Close pane', 'extra': ['Back'], 'destructive': True,
+                'kinds': {'Close pane': 'go'}}
+        proc = self.open(spec)
+        self.do('key', 'Return')
+        result, code, layout = self.closed(proc)
+        self.assertEqual((result['action'], code), ('cancel', 1))
+        self.assertIsNone(layout['default'])
+        self.assertEqual(layout['focused'], 'Cancel')
+
+    def test_the_nearest_step_stays_when_the_way_is_too_long_for_one_line(self):
+        proc = self.open({'heading': 'Researcher', 'parents': ['Pairing agents and everything about them here',
+                                                              'Pair three agents and so on', 'Three agents'],
+                          'rows': [['a', 'Agent 1']]})
+        self.do('key', 'Escape')
+        _, _, layout = self.closed(proc)
+        self.assertEqual(layout['heading'], 'Pair three agents and so on / Three agents / Researcher')
+
+    def test_the_chosen_row_is_shown_in_full_where_a_row_is_cut(self):
+        proc = self.open({'heading': 'Find file by name', 'rows': [['0', 'short.md'], ['1', LONG_ROW]], 'detail': True,
+                          'ok': 'Open'})
+        self.do('key', 'Down')
+        self.press(0, 2)
+        result, _, layout = self.closed(proc)
+        self.assertEqual(result['action'], 'cancel')
+        self.assertEqual(layout['parts']['detail']['text'], LONG_ROW)
+
+    def test_nothing_to_choose_leaves_the_action_off(self):
+        proc = self.open({'heading': 'Workspaces', 'facts': ['No saved workspaces.'], 'rows': [], 'ok': 'Open',
+                          'extra': ['New']})
+        self.press(1, 3)   # the greyed Open does nothing
+        self.press(2, 3)
+        result, _, _ = self.closed(proc)
+        self.assertEqual(result['action'], 'New')
 
 
 def status_of(folder, **changes):

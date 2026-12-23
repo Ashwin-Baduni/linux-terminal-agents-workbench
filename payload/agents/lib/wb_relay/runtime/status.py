@@ -11,7 +11,7 @@ from pathlib import Path
 import time
 
 from .. import release
-from ..legacy.grammar import clock, question_line
+from ..legacy.grammar import clock, question_preview
 from ..legacy.settings import LEAD
 from ..protocol import grammar, mail, notes as protocol_notes, questions as asked_rules, topology
 from .banner import CAPABILITY
@@ -138,7 +138,7 @@ class Status:
         for question in status.get('questions') or []:
             lines.append(('Waiting for you: the ' if question.get('blocking') else 'Open question from the ')
                          + str(question.get('by')) + f" (#{question.get('id')}): "
-                         + question_line(question.get('text') or '')[:200])
+                         + question_preview(question.get('text') or ''))
         pause = status.get('paused')
         if pause:
             missing = [role for role in pause.get('asked', []) if role not in pause.get('in', [])]

@@ -185,16 +185,13 @@ print(match)
         self.see('Close pane')
         title_row = next(i for i, line in enumerate(self.client.lines()) if '╭' in line and 'Agent 1' in line)
         self.assertEqual(title_row, y, 'the first list opens at the click')
-        # Split Back brings the first list back at the click; Split Right adds a pane.
-        self.script('Back')
+        # Split's box is the first one: nothing leads from it back to the list. Split Right adds a pane.
+        self.script('Right')
         self.client.click_label('Split')
-        self.see('Pairing agents')
         dialog = self.wait_lists(1)[0]
         self.assertIn('--title=Split', dialog)
-        self.assertIn('--extra-button=Back', dialog)
+        self.assertNotIn('--extra-button=Back', dialog)
         self.assertEqual([a for a in dialog if not a.startswith('--')][1::2], ['Left', 'Right', 'Up', 'Down'])
-        self.script('Right')
-        self.client.click_label('Split', hover=True)
         deadline = time.monotonic() + 6
         while time.monotonic() < deadline and len(self.tmux('list-panes', '-t', 'w', '-F', '#{pane_id}').split()) < 3:
             time.sleep(0.1)
@@ -213,9 +210,9 @@ print(match)
                                 '--auditor-pane', p[0], '--coder-pane', p[2]])
         dialogs = self.lists()
         # The breadcrumb's role word is in its colour since 2026-12-12; the words are the same.
-        self.assertIn('--text=Pairing agents / Four agents · Orchestrator', [re.sub(r'<[^>]+>', '', a) for a in dialogs[1]])
+        self.assertIn('--text=Four agents / Orchestrator', [re.sub(r'<[^>]+>', '', a) for a in dialogs[1]])
         self.assertIn('#cba6f7', next(a for a in dialogs[1] if a.startswith('--text=')))
-        self.assertIn('--text=Pairing agents / Four agents · Orchestrator / Four agents · Researcher',
+        self.assertIn('--text=Four agents / Researcher\nOrchestrator · Agent 4 · Codex',   # the step, then what is chosen
                       [re.sub(r'<[^>]+>', '', a) for a in dialogs[2]])
         self.assertIn('#6cf3dc', next(a for a in dialogs[2] if a.startswith('--text=')))
         researchers = [a for a in dialogs[2] if not a.startswith('--')][1::2]
@@ -257,10 +254,12 @@ print(match)
         self.client.click_label('Close pane')
         self.assertIn(['pause', str(relay)], self.wait_call('agent-pair'))
         dialogs = self.lists()
-        self.assertEqual([a for a in dialogs[0] if not a.startswith('--')][1::2], ['Relay 2 controls', 'Close it anyway'])
-        self.assertIn('--text=Agent 1 is in Relay 2 / Relay 2', dialogs[1])
+        self.assertEqual([a for a in dialogs[0] if not a.startswith('--')][1::2], ['Relay 2 controls', 'Close anyway'])
+        self.assertIn('--title=Relay 2', dialogs[1])
+        said = next(a for a in dialogs[1] if a.startswith('--text='))   # the heading says it once; no question before it
+        self.assertEqual(re.sub(r'<[^>]+>', '', said), '--text=\u200c')
         self.assertEqual([a for a in dialogs[1] if not a.startswith('--')][1::2],
-                         ['Status', 'Pause relay', "Answer the orchestrator's question", 'Read', 'Strip', 'End'])
+                         ["Answer the orchestrator's question", 'Status', 'Pause relay', 'Read', 'Strip', 'End'])
         for dialog in dialogs:
             self.assertNotIn('chain', ' '.join(dialog).lower())
             for mark in ('›', '→'):
@@ -275,7 +274,7 @@ print(match)
         self.client.click_label('Close pane')
         self.assertEqual(self.wait_call('agent-chain'), [['resume', str(relay)]])
         dialogs = self.lists()
-        self.assertEqual([a for a in dialogs[0] if not a.startswith('--')][1::2], ['Relay controls', 'Close it anyway'])
+        self.assertEqual([a for a in dialogs[0] if not a.startswith('--')][1::2], ['Relay controls', 'Close anyway'])
         self.assertNotIn('chain', ' '.join(dialogs[1]).lower())
 
     def test_back_steps_back_one_dialog(self):
@@ -289,7 +288,7 @@ print(match)
 
     def test_pair_with_a_new_agent_asks_only_claude_or_codex(self):
         """A new agent is Claude or Codex; no model or effort step."""
-        self.start(agents=1)
+        self.start(agents=2)
         self.script('Pair two agents', 'Agent 1 · Claude', 'New agent', 'Codex')
         self.right_click()
         self.client.click_label('Pairing agents')
@@ -391,12 +390,13 @@ print(match)
                 pass
             time.sleep(0.1)
         self.assertTrue(plan.get('on'), 'the shutdown was not switched on')
-        self.assertIn('✓ Keep PC on', self.lists()[1])
+        said = lambda listed: re.sub(r'<[^>]+>', '', next(a for a in listed if a.startswith('--text=')))
+        self.assertIn('Now: the PC stays on.', said(self.lists()[1]))
         self.script('When all relays finish')
         time.sleep(0.5)
         self.right_click()
         self.client.click_label('Pairing agents')
-        self.assertIn('✓ Shut down the PC', self.wait_lists(4)[3])
+        self.assertIn('Now: the PC shuts down when they finish.', said(self.wait_lists(4)[3]))
 
     def test_closing_a_relay_member_offers_its_controls(self):
         self.start(agents=2)
@@ -409,7 +409,7 @@ print(match)
         self.right_click()
         self.client.click_label('Close pane')
         dialogs = self.wait_lists(2)
-        self.assertEqual([a for a in dialogs[0] if not a.startswith('--')][1::2], ['Relay 1 controls', 'Close it anyway'])
+        self.assertEqual([a for a in dialogs[0] if not a.startswith('--')][1::2], ['Relay 1 controls', 'Close anyway'])
         self.assertIn('Pause relay', dialogs[1])
         self.assertEqual(len(self.tmux('list-panes', '-t', 'w', '-F', '#{pane_id}').split()), 2, 'nothing was closed')
 

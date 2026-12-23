@@ -4,9 +4,9 @@
  "html": "docs/views/index.html",
  "seconds": {
   "texts": 0.6,
-  "tmux": 15.9,
-  "dialogs": 43.2,
-  "total": 61.4
+  "tmux": 17.0,
+  "dialogs": 49.1,
+  "total": 68.3
  },
  "slides": [
   {
@@ -167,14 +167,16 @@
   },
   {
    "number": 15,
-   "id": "zenity",
+   "id": "new-pair",
    "kicker": "Chapter 4 · Dialogs and their colours",
-   "headline": "Only a form with drop-downs still falls back to zenity",
+   "headline": "New pair window asks one thing in each box",
    "views": [
-    "new-pair-window",
-    "step-relay",
-    "live-new-pair-window",
-    "live-step-relay"
+    "new-pair-window-1",
+    "new-pair-window-2",
+    "new-pair-window-3",
+    "live-new-pair-window-1",
+    "live-new-pair-window-2",
+    "live-new-pair-window-3"
    ]
   },
   {
@@ -701,7 +703,7 @@
   },
   "live-question": {
    "kind": "rendered",
-   "producer": "wb_relay.pickers: the question dialog's spec or zenity arguments, recorded (deck_explorer.py); drawn by the explorer's renderer",
+   "producer": "wb_relay.pickers: the question dialog's spec, recorded (deck_explorer.py); drawn by the explorer's renderer",
    "inputs": [
     "builder",
     "palette",
@@ -868,9 +870,9 @@
     "relay"
    ]
   },
-  "live-new-pair-window": {
+  "live-new-pair-window-1": {
    "kind": "rendered",
-   "producer": "wb_relay.pickers: the new-pair-window dialog's spec or zenity arguments, recorded (deck_explorer.py); drawn by the explorer's renderer",
+   "producer": "wb_relay.pickers: the new-pair-window dialog's spec, recorded (deck_explorer.py); drawn by the explorer's renderer",
    "inputs": [
     "builder",
     "palette",
@@ -879,9 +881,9 @@
     "relay"
    ]
   },
-  "new-pair-window": {
+  "new-pair-window-1": {
    "kind": "capture",
-   "producer": "agent-pair new-pair-window: zenity, since the own dialog has no combo box",
+   "producer": "agent-pair new-pair-window: its three boxes, Return taking the row chosen at the start",
    "inputs": [
     "builder",
     "palette",
@@ -890,9 +892,9 @@
     "relay"
    ]
   },
-  "live-step-relay": {
+  "live-new-pair-window-2": {
    "kind": "rendered",
-   "producer": "menu.py dialogs() for the step relay: the spec it gives listbox.py, recorded (deck_explorer.py); drawn by the explorer's renderer",
+   "producer": "wb_relay.pickers: the new-pair-window-coder dialog's spec, recorded (deck_explorer.py); drawn by the explorer's renderer",
    "inputs": [
     "builder",
     "palette",
@@ -901,9 +903,31 @@
     "relay"
    ]
   },
-  "step-relay": {
+  "new-pair-window-2": {
    "kind": "capture",
-   "producer": "menu.py relay_menu() for a relay member",
+   "producer": "agent-pair new-pair-window: its three boxes, Return taking the row chosen at the start",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs",
+    "relay"
+   ]
+  },
+  "live-new-pair-window-3": {
+   "kind": "rendered",
+   "producer": "wb_relay.pickers: the new-pair-window-task dialog's spec, recorded (deck_explorer.py); drawn by the explorer's renderer",
+   "inputs": [
+    "builder",
+    "palette",
+    "workspace",
+    "dialogs",
+    "relay"
+   ]
+  },
+  "new-pair-window-3": {
+   "kind": "capture",
+   "producer": "agent-pair new-pair-window: its three boxes, Return taking the row chosen at the start",
    "inputs": [
     "builder",
     "palette",
@@ -1298,9 +1322,9 @@
  },
  "inputs": {
   "builder": {
-   "docs/views/build.py": "94fd72484b26e203",
+   "docs/views/build.py": "d1234270ec70103c",
    "docs/views/deck_arch.py": "a5d90c4dd1d8848c",
-   "docs/views/deck_explorer.py": "6860591d0e07004b",
+   "docs/views/deck_explorer.py": "7974393459bd2339",
    "docs/views/deck_v4.py": "8e3d431b88e62ac9"
   },
   "palette": {
@@ -1312,21 +1336,21 @@
    "payload/workspace/tmux/agent-terminal.conf": "d9768cb27db68326",
    "payload/workspace/tmux/workspace-tabs.sh": "33c953006679641e",
    "payload/workspace/tmux/workspace.conf": "d5a51c291ed31aef",
-   "payload/workspace/menu.py": "ae1166abb6fc24bb",
+   "payload/workspace/menu.py": "befe99b183c56402",
    "payload/workspace/workspace.py": "a8a21579a76965c7",
    "payload/workspace/lib/wb_workspace/__init__.py": "7bb9d8b06089161d",
-   "payload/workspace/lib/wb_workspace/actions.py": "2d9432faeb1831ec",
+   "payload/workspace/lib/wb_workspace/actions.py": "ccb3ff79e36efaef",
    "payload/workspace/lib/wb_workspace/api.py": "90339afbb9b1f5e4",
    "payload/workspace/lib/wb_workspace/appserver.py": "aef98d1b0c1335ae",
-   "payload/workspace/lib/wb_workspace/cli.py": "3cdda1de2e30bb1e",
-   "payload/workspace/lib/wb_workspace/dialogs.py": "e06d1264d9a24360",
-   "payload/workspace/lib/wb_workspace/files.py": "7b0842e96a7f80b8",
+   "payload/workspace/lib/wb_workspace/cli.py": "d3d3eaf7ed77f6e0",
+   "payload/workspace/lib/wb_workspace/dialogs.py": "42ad6f44ac1c6e67",
+   "payload/workspace/lib/wb_workspace/files.py": "b0a5c7adcfbacf25",
    "payload/workspace/lib/wb_workspace/hooks.py": "548a322a4300c3d6",
    "payload/workspace/lib/wb_workspace/layout.py": "d8c3b1073c224ccd",
    "payload/workspace/lib/wb_workspace/monitor.py": "bb359da726ad386f",
    "payload/workspace/lib/wb_workspace/panes.py": "7e85356f207062b0",
    "payload/workspace/lib/wb_workspace/processes.py": "67b72942daa9a22c",
-   "payload/workspace/lib/wb_workspace/restore.py": "c05361acccad9e73",
+   "payload/workspace/lib/wb_workspace/restore.py": "c020407ea2220b60",
    "payload/workspace/lib/wb_workspace/session_files.py": "29034b911d3eaf03",
    "payload/workspace/lib/wb_workspace/storage.py": "e460e57ea4b684ee",
    "payload/workspace/lib/wb_workspace/system.py": "f43a26d983c9c297",
@@ -1338,8 +1362,8 @@
    "payload/workspace/bin/workspace-control": "bb3c14f3878a79bd"
   },
   "dialogs": {
-   "payload/workspace/listbox.py": "9d5549cb152eb969",
-   "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "0c9ea1eb556a72bf",
+   "payload/workspace/listbox.py": "e2ae57bd359d6be1",
+   "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "c8a2e8b5bb819cec",
    "tests/support.py": "5aacd82c44cad074"
   },
   "relay": {
@@ -1353,8 +1377,8 @@
    "payload/agents/lib/wb_relay/lifecycle.py": "363d7605073af0b7",
    "payload/agents/lib/wb_relay/models.py": "f6e0f9760d3c7e85",
    "payload/agents/lib/wb_relay/panes.py": "4481c05853d443c8",
-   "payload/agents/lib/wb_relay/pickers.py": "2056d493ad533763",
-   "payload/agents/lib/wb_relay/release.py": "6db9d6e8258b22bc",
+   "payload/agents/lib/wb_relay/pickers.py": "7e75d9e59a5e9167",
+   "payload/agents/lib/wb_relay/release.py": "fd3708456686f6ff",
    "payload/agents/lib/wb_relay/selection.py": "72f07810c9188612",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
    "payload/agents/lib/wb_relay/shutdown.py": "7b58161c1b3952d4",
@@ -1362,12 +1386,12 @@
    "payload/agents/lib/wb_relay/views.py": "edf7e0824345b9b1",
    "payload/agents/lib/wb_relay/legacy/__init__.py": "6ea15ce28954221d",
    "payload/agents/lib/wb_relay/legacy/four2_policy.py": "48246d2431bb9af3",
-   "payload/agents/lib/wb_relay/legacy/four2_route.py": "de387e05fb001a36",
-   "payload/agents/lib/wb_relay/legacy/four3_route.py": "d1fd83decb9f920b",
+   "payload/agents/lib/wb_relay/legacy/four2_route.py": "d5be8e185d35da90",
+   "payload/agents/lib/wb_relay/legacy/four3_route.py": "aac1f0927be09bfa",
    "payload/agents/lib/wb_relay/legacy/four_common.py": "492477dba3b75a2e",
-   "payload/agents/lib/wb_relay/legacy/grammar.py": "25e3bc0d7d48f21c",
+   "payload/agents/lib/wb_relay/legacy/grammar.py": "2764cbe1e94ee821",
    "payload/agents/lib/wb_relay/legacy/hooks.py": "8f2eea15ce130d85",
-   "payload/agents/lib/wb_relay/legacy/pair_policy.py": "2eb11a05af682dcb",
+   "payload/agents/lib/wb_relay/legacy/pair_policy.py": "cdd17528f0dda8c4",
    "payload/agents/lib/wb_relay/legacy/pair_text.py": "bbcc6c61de68837a",
    "payload/agents/lib/wb_relay/legacy/runtime.py": "2ca632c397f782e1",
    "payload/agents/lib/wb_relay/legacy/settings.py": "ca3a04ebe00e7116",
@@ -1405,7 +1429,7 @@
    "payload/agents/lib/wb_relay/runtime/journal.py": "c9a693bb86a15da6",
    "payload/agents/lib/wb_relay/runtime/protocol_api.py": "d55aed233903ab89",
    "payload/agents/lib/wb_relay/runtime/record.py": "6a23e1e295a7320f",
-   "payload/agents/lib/wb_relay/runtime/status.py": "f384cdd3cd23558d",
+   "payload/agents/lib/wb_relay/runtime/status.py": "3f77af9b8b6dbc9e",
    "payload/agents/lib/wb_relay/runtime/strip.py": "a3650a90489c90cf",
    "payload/agents/lib/wb_relay/runtime/timers.py": "c0346781a39a3dd2",
    "payload/agents/lib/wb_relay/runtime/turns.py": "cf1eef09682e8b3a",
@@ -1712,7 +1736,7 @@
     "explorer",
     "four-path",
     "select",
-    "zenity"
+    "new-pair"
    ]
   },
   {
@@ -1815,7 +1839,7 @@
    "id": "relay-dialogs",
    "surface": "agent-pair's own dialogs (New pair window, Unpair question)",
    "slides": [
-    "zenity",
+    "new-pair",
     "buttons"
    ]
   },
@@ -3201,7 +3225,7 @@
   {
    "context": "member4",
    "path": "pairing/pair",
-   "title": "Pair · Orchestrator",
+   "title": "Pair · New orchestrator",
    "clicks": [
     "right-click",
     "Pairing agents",
@@ -3210,63 +3234,24 @@
   },
   {
    "context": "member4",
-   "path": "pairing/pair/n",
-   "title": "Pair · New orchestrator",
-   "clicks": [
-    "right-click",
-    "Pairing agents",
-    "Pair two agents",
-    "New agent"
-   ]
-  },
-  {
-   "context": "member4",
    "path": "pairing/pair/n~claude~default~default",
-   "title": "Pair · Coder",
+   "title": "Pair · New coder",
    "clicks": [
     "right-click",
     "Pairing agents",
     "Pair two agents",
-    "New agent",
     "Claude"
    ]
   },
   {
    "context": "member4",
-   "path": "pairing/pair/n~claude~default~default/n",
-   "title": "Pair · New coder",
-   "clicks": [
-    "right-click",
-    "Pairing agents",
-    "Pair two agents",
-    "New agent",
-    "Claude",
-    "New agent"
-   ]
-  },
-  {
-   "context": "member4",
    "path": "pairing/pair/n~codex~default~default",
-   "title": "Pair · Coder",
-   "clicks": [
-    "right-click",
-    "Pairing agents",
-    "Pair two agents",
-    "New agent",
-    "Codex"
-   ]
-  },
-  {
-   "context": "member4",
-   "path": "pairing/pair/n~codex~default~default/n",
    "title": "Pair · New coder",
    "clicks": [
     "right-click",
     "Pairing agents",
     "Pair two agents",
-    "New agent",
-    "Codex",
-    "New agent"
+    "Codex"
    ]
   },
   {
@@ -3302,7 +3287,7 @@
   {
    "context": "member4",
    "path": "relay",
-   "title": "Relay 1",
+   "title": "Workspace 6 · Relay 1",
    "clicks": [
     "right-click",
     "Pairing agents",
@@ -3312,7 +3297,7 @@
   {
    "context": "member4",
    "path": "relay/end",
-   "title": "Relay 1 · End",
+   "title": "Workspace 6 · Relay 1 · End",
    "clicks": [
     "right-click",
     "Pairing agents",
@@ -3323,7 +3308,7 @@
   {
    "context": "member4",
    "path": "relay/read",
-   "title": "Relay 1 · Read",
+   "title": "Workspace 6 · Relay 1 · Read",
    "clicks": [
     "right-click",
     "Pairing agents",
@@ -3334,7 +3319,7 @@
   {
    "context": "member4",
    "path": "relay/strip",
-   "title": "Relay 1 · Position",
+   "title": "Workspace 6 · Relay 1 · Position",
    "clicks": [
     "right-click",
     "Pairing agents",
@@ -3555,7 +3540,7 @@
   {
    "context": "member2",
    "path": "pairing/pair",
-   "title": "Pair · Orchestrator",
+   "title": "Pair · New orchestrator",
    "clicks": [
     "right-click",
     "Pairing agents",
@@ -3564,63 +3549,24 @@
   },
   {
    "context": "member2",
-   "path": "pairing/pair/n",
-   "title": "Pair · New orchestrator",
-   "clicks": [
-    "right-click",
-    "Pairing agents",
-    "Pair two agents",
-    "New agent"
-   ]
-  },
-  {
-   "context": "member2",
    "path": "pairing/pair/n~claude~default~default",
-   "title": "Pair · Coder",
+   "title": "Pair · New coder",
    "clicks": [
     "right-click",
     "Pairing agents",
     "Pair two agents",
-    "New agent",
     "Claude"
    ]
   },
   {
    "context": "member2",
-   "path": "pairing/pair/n~claude~default~default/n",
-   "title": "Pair · New coder",
-   "clicks": [
-    "right-click",
-    "Pairing agents",
-    "Pair two agents",
-    "New agent",
-    "Claude",
-    "New agent"
-   ]
-  },
-  {
-   "context": "member2",
    "path": "pairing/pair/n~codex~default~default",
-   "title": "Pair · Coder",
-   "clicks": [
-    "right-click",
-    "Pairing agents",
-    "Pair two agents",
-    "New agent",
-    "Codex"
-   ]
-  },
-  {
-   "context": "member2",
-   "path": "pairing/pair/n~codex~default~default/n",
    "title": "Pair · New coder",
    "clicks": [
     "right-click",
     "Pairing agents",
     "Pair two agents",
-    "New agent",
-    "Codex",
-    "New agent"
+    "Codex"
    ]
   },
   {
@@ -3656,7 +3602,7 @@
   {
    "context": "member2",
    "path": "relay",
-   "title": "Relay 1",
+   "title": "Workspace 5 · Relay 1",
    "clicks": [
     "right-click",
     "Pairing agents",
@@ -3666,7 +3612,7 @@
   {
    "context": "member2",
    "path": "relay/end",
-   "title": "Relay 1 · End",
+   "title": "Workspace 5 · Relay 1 · End",
    "clicks": [
     "right-click",
     "Pairing agents",
@@ -3677,7 +3623,7 @@
   {
    "context": "member2",
    "path": "relay/read",
-   "title": "Relay 1 · Read",
+   "title": "Workspace 5 · Relay 1 · Read",
    "clicks": [
     "right-click",
     "Pairing agents",
@@ -3688,7 +3634,7 @@
   {
    "context": "member2",
    "path": "relay/skip",
-   "title": "Relay 1 · Skip",
+   "title": "Workspace 5 · Relay 1 · Skip",
    "clicks": [
     "right-click",
     "Pairing agents",
@@ -3699,7 +3645,7 @@
   {
    "context": "member2",
    "path": "relay/strip",
-   "title": "Relay 1 · Position",
+   "title": "Workspace 5 · Relay 1 · Position",
    "clicks": [
     "right-click",
     "Pairing agents",
@@ -3784,7 +3730,7 @@
   {
    "context": "strip4",
    "path": "relay/strip",
-   "title": "Relay 1 · Position",
+   "title": "Workspace 6 · Relay 1 · Position",
    "clicks": [
     "right-click",
     "Position"
@@ -4936,13 +4882,13 @@
    "pair": "d2a1638d1afa428a",
    "chain_end": "stopped"
   },
-  "menu": "5962639d14bbd2f4",
+  "menu": "bdacebde196309bf",
   "palette": "b56a4e8de3b4c4cf",
   "explorer": {
-   "steps": "25a24235d249c6b4",
-   "dialogs": "d546930e564cd319",
-   "targets": "78b2ef4dd5fc786d",
-   "contexts": "57ed1c50e7f2c7ed",
+   "steps": "100894a6257e7d7a",
+   "dialogs": "c62f01da5357c983",
+   "targets": "b15c9b2657ac103e",
+   "contexts": "184b9659a4454571",
    "guides": "383c8f60ede142cc",
    "look": {
     "bg": "#000000",
@@ -5000,24 +4946,32 @@
      "d": 0
     },
     "answer": {
-     "d": 84
+     "d": 83
     },
     "notes": {
      "d": 85
     },
     "status": {
-     "d": 83
+     "d": 84
     },
     "question": {
      "d": 87
     },
-    "new-pair-window": {
+    "new-pair-window-1": {
      "d": 88
+    },
+    "new-pair-window-2": {
+     "d": 89
+    },
+    "new-pair-window-3": {
+     "d": 90
     }
    },
    "forms": {
     "question": 87,
-    "new-pair-window": 88
+    "new-pair-window": 88,
+    "new-pair-window-coder": 89,
+    "new-pair-window-task": 90
    }
   },
   "solo_menu": [
@@ -5249,20 +5203,20 @@
      "down": 0
     },
     {
-     "title": "Pair · Orchestrator",
+     "title": "Orchestrator",
      "label": "Agent 1 · Claude",
      "down": 0
     },
     {
-     "title": "Pair · Coder",
+     "title": "Coder",
      "label": "Agent 2 · Codex",
      "down": 0
     },
     {
-     "title": "Pair · Task",
+     "title": "Task",
      "summary": [
-      "Orchestrator: Agent 1 · Claude",
-      "Coder: Agent 2 · Codex"
+      "Orchestrator · Agent 1 · Claude",
+      "Coder · Agent 2 · Codex"
      ]
     }
    ],
@@ -5273,27 +5227,27 @@
      "down": 2
     },
     {
-     "title": "Four agents · Orchestrator",
+     "title": "Orchestrator",
      "label": "Agent 1 · Claude",
      "down": 0
     },
     {
-     "title": "Four agents · Researcher",
+     "title": "Researcher",
      "label": "Agent 2 · Codex",
      "down": 0
     },
     {
-     "title": "Four agents · Auditor",
+     "title": "Auditor",
      "label": "Agent 3 · Claude",
      "down": 0
     },
     {
-     "title": "Four agents · Task",
+     "title": "Task",
      "summary": [
-      "Orchestrator: Agent 1 · Claude",
-      "Researcher: Agent 2 · Codex",
-      "Auditor: Agent 3 · Claude",
-      "Coder: Agent 4 · Codex"
+      "Orchestrator · Agent 1 · Claude",
+      "Researcher · Agent 2 · Codex",
+      "Auditor · Agent 3 · Claude",
+      "Coder · Agent 4 · Codex"
      ]
     }
    ]
@@ -5313,8 +5267,8 @@
     },
     {
      "shot": "walk-four-2",
-     "window": "Four agents · Orchestrator",
-     "title": "Four agents · Orchestrator",
+     "window": "Orchestrator",
+     "title": "Orchestrator",
      "chosen": "Agent 1 · Claude",
      "keys": [
       "Return"
@@ -5322,8 +5276,8 @@
     },
     {
      "shot": "walk-four-3",
-     "window": "Four agents · Researcher",
-     "title": "Four agents · Researcher",
+     "window": "Researcher",
+     "title": "Researcher",
      "chosen": "Agent 2 · Codex",
      "keys": [
       "Return"
@@ -5331,8 +5285,8 @@
     },
     {
      "shot": "walk-four-4",
-     "window": "Four agents · Auditor",
-     "title": "Four agents · Auditor",
+     "window": "Auditor",
+     "title": "Auditor",
      "chosen": "Agent 3 · Claude",
      "keys": [
       "Return"
@@ -5341,17 +5295,17 @@
     {
      "shot": "walk-four-5",
      "window": "Four agents · Task",
-     "title": "Four agents · Task",
+     "title": "Task",
      "summary": [
-      "Orchestrator: Agent 1 · Claude",
-      "Researcher: Agent 2 · Codex",
-      "Auditor: Agent 3 · Claude",
-      "Coder: Agent 4 · Codex"
+      "Orchestrator · Agent 1 · Claude",
+      "Researcher · Agent 2 · Codex",
+      "Auditor · Agent 3 · Claude",
+      "Coder · Agent 4 · Codex"
      ]
     }
    ]
   }
  },
- "bytes": 961354,
- "html_sha256": "5312b7d74abb4cde62ea55eacb64d586e18fa946efc3729c4ab0e652396c7b16"
+ "bytes": 932346,
+ "html_sha256": "e8e3a9e778ef094cceb86beb410877a6ebd030effbbaaeac9e875183692439ba"
 }

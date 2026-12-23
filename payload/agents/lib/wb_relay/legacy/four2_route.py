@@ -11,7 +11,7 @@ from ..system import HOME, Late, conversation
 from .four2_policy import FOUR_DUPLICATE, FourPolicy, four_body_of, four_find_control, four_split_notes
 from .four3_route import four3_brief
 from .four_common import FOUR_FAREWELL, FOUR_PARTNER, FOUR_ROLES, FOUR_UP
-from .grammar import clock, header, minutes, question_line
+from .grammar import clock, header, minutes, question_line, question_preview
 from .pair_text import JOINED, STATUS_COMMAND
 from .settings import LEAD, LONG, STUCK_ANSWER, STUCK_SECONDS, TIME_SCALE, relay_members
 from .view import RelayView
@@ -186,7 +186,7 @@ class FourRoute(RelayView):
         lines = []
         question = status.get('question') or {}
         if question.get('text'):
-            lines.append('Open question for the human: ' + question_line(question['text'])[:200])
+            lines.append('Open question for the human: ' + question_preview(question['text']))
         paused = status.get('paused')
         if paused:
             lines.append(f"Paused by the human ({paused.get('reason')})" + (
@@ -199,7 +199,7 @@ class FourRoute(RelayView):
 
     @staticmethod
     def control_rows(status):
-        return [('answer', "Answer the orchestrator's question…")] if (status.get('question') or {}).get('text') else []
+        return [('answer', "Answer the orchestrator's question")] if (status.get('question') or {}).get('text') else []
 
     @staticmethod
     def human_line(role, text, status):

@@ -60,7 +60,6 @@ uncertain. Needs tmux, Xvfb, xdotool, ffmpeg (x11grab), Pillow and GTK 4 for Pyt
 jobs tabs; gjs for the clipboard view. Takes about two minutes.
 """
 import argparse
-import ast
 import base64
 import contextlib
 import hashlib
@@ -1206,7 +1205,7 @@ def inside(task):
         if 'forms' in spec:
             # The relay's own dialogs (the Unpair question, the New pair window form), recorded and answered Cancel.
             from wb_relay import pickers
-            forms = deck_explorer.record_relay_forms(pickers, spec['forms']['pane'], unpair_question(Path(pickers.__file__)))
+            forms = deck_explorer.record_relay_forms(pickers, spec['forms']['pane'])
             recorded['forms'] = json.loads(at_home(json.dumps(forms, ensure_ascii=False)))
         print(json.dumps(recorded, ensure_ascii=False))
     elif task == 'menu':
@@ -1226,8 +1225,7 @@ def inside(task):
     elif task == 'question':
         # agent-pair's own question box, with the arguments its relay controls pass when four agents are unpaired.
         from wb_relay import pickers
-        confirm = unpair_question(Path(pickers.__file__))
-        pickers.dialog('--question', '--width=440', *confirm)
+        pickers.dialog('--question', '--width=440', '--default-cancel', *pickers.unpair_confirm('four'))
         print('{}')
     else:
         raise SystemExit(f'unknown inside task {task}')
@@ -1240,16 +1238,6 @@ def load_staged(name, path):
     sys.modules[name] = module
     found.loader.exec_module(module)
     return module
-
-
-def unpair_question(source):
-    """The confirm tuple pickers.controls() passes for four agents (its literal, read from the source)."""
-    for node in ast.walk(ast.parse(source.read_text())):
-        if isinstance(node, ast.Tuple) and all(isinstance(e, ast.Constant) for e in node.elts):
-            values = [e.value for e in node.elts]
-            if '--ok-label=Unpair' in values and any('All four agents' in str(v) for v in values):
-                return values
-    raise SystemExit('the four-agent Unpair question is no longer in wb_relay/pickers.py')
 
 
 class Clock:
@@ -2019,7 +2007,7 @@ class Dialogs:
                 if len(shown) != n:
                     stop(n, f'{len(shown)} dialogs were opened, not {n}')
                 spec = shown[-1]
-                title = unmarked(spec.get('title') or spec.get('window_title'))
+                title = unmarked(spec.get('title') or spec.get('heading') or spec.get('window_title'))
                 named = self.xdo('getwindowname', window).stdout.strip()
                 if title != want['title'] or named != spec.get('window_title', named):
                     stop(n, f'the window is {named!r} titled {title!r}, not {want["title"]!r}')
@@ -2029,7 +2017,7 @@ class Dialogs:
                 shots.append((f'{did}-{n}', self.grab(box)))
                 note = {'shot': f'{did}-{n}', 'window': named, 'title': title}
                 if 'summary' in want:
-                    said = unmarked(spec.get('text', '')).split('\n')
+                    said = [unmarked(line) for line in spec.get('facts', [])]
                     missing = [line for line in want['summary'] if line not in said]
                     if missing or not spec.get('fields'):
                         stop(n, f'the task step does not say {missing}')
@@ -2044,8 +2032,13 @@ class Dialogs:
                     time.sleep(0.15)
                 if not self.gone(window):
                     stop(n, 'the window did not close after Return')
+                # the window goes before the dialog program has ended and the witness has written what it answered
+                deadline = time.monotonic() + 8
                 came = [r for r in records() if 'code' in r]
-                if len(came) != n or came[-1]['code'] != 0 or came[-1]['printed'].strip() != rows[want['down']][0]:
+                while len(came) < n and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                    came = [r for r in records() if 'code' in r]
+                if len(came) != n or came[-1]['code'] != 0 or json.loads(came[-1]['printed'])['key'] != rows[want['down']][0]:
                     stop(n, f'the dialog answered {came[-1:]} , not the row {rows[want["down"]][0]!r}')
                 seen.append(dict(note, chosen=want['label'], keys=['Down'] * want['down'] + ['Return']))
             proc.wait(timeout=8)
@@ -2071,7 +2064,7 @@ class Dialogs:
                   "menu.py dialogs() from the first list's row; the guide's rows picked with Down and Return, each window "
                   'checked against what the dialog program was given', walks['four'])
         self.take('step-agents', [control, 'menu', ws4, ctx, 'agents'], 'menu.py agents_menu() in listbox.py',
-                  hovers=(('hover-main', (0.5, bottom)), ('hover-row', (0.5, 0.52))))
+                  hovers=(('hover-main', (0.75, bottom)), ('hover-row', (0.5, 0.52))))
         self.take('step-pairing-down', [control, 'menu', ws4, ctx, 'pairing'], 'menu.py pairing_menu(); Down pressed',
                   before=['Down'])
         four = sc.panes['four'][0]
@@ -2091,7 +2084,8 @@ class Dialogs:
                   hovers=(('hover-new', (0.62, bottom)),))   # New, the third of four buttons
         self.take('new-workspace', [control, 'menu-do', ws4, ctx, 'new-workspace'], 'workspace new_folder()')
         self.take('new-pair-window', [s.home / '.local/bin/agent-pair', 'new-pair-window', sc.panes['ws2'][0]],
-                  'agent-pair new-pair-window: zenity, since the own dialog has no combo box')
+                  'agent-pair new-pair-window: its three boxes, Return taking the row chosen at the start',
+                  picks=[['Return'], ['Return']])
 
 
 # --- the deck ----------------------------------------------------------------------------------------------------------
@@ -2326,7 +2320,7 @@ class Deck:
         kind, *where = LIVE[base]
         producer = (f'menu.py dialogs() for the step {where[1]}: the spec it gives listbox.py' if kind == 'step' else
                     f'menu.py do() for {where[1]}: the dialog spec it gives listbox.py' if kind == 'dialog' else
-                    f"wb_relay.pickers: the {where[0]} dialog's spec or zenity arguments")
+                    f"wb_relay.pickers: the {where[0]} dialog's spec")
         self.views.setdefault(f'live-{base}', {'kind': 'rendered', 'producer': producer + ', recorded (deck_explorer.py); '
                                                "drawn by the explorer's renderer",
             'inputs': ['builder', 'palette', 'workspace', 'dialogs'] + (['relay'] if base in RELAY_VIEWS else [])})
@@ -2450,7 +2444,7 @@ class Deck:
                    'and Keep (held back; red is kept for "needs you"), purple for Pin and Unpin, plain for Back and '
                    'Other. The first word of the label decides.',
                    f'<div class="legend wide">{legend}</div><div class="cols2 tight">'
-                   f'{self.live_shot("step-agents", "Cancel, Choose and Back")}{self.live_shot("workspaces", "Cancel, Open, New and Pin")}'
+                   f'{self.live_shot("step-agents", "Cancel and Choose")}{self.live_shot("workspaces", "Cancel, Open, New and Pin")}'
                    f'{self.live_shot("rename", "Cancel and OK")}{self.live_shot("question", "Keep the relay and Unpair")}</div>',
                    'Photo: listbox.py on a private Xvfb at GDK_SCALE=2; button classes from palette.button_kind(), edges '
                    'from dialog-theme/gtk-4.0/gtk.css. Legend from palette.BUTTON_COLOURS and its word lists.' + self.LIVE_FOOT,
@@ -2490,22 +2484,23 @@ class Deck:
         self.slide('needs-you', 'Chapter 4 · Dialogs and their colours',
                    'Boxes that need you start with the time, who, and what they want',
                    'The question box heads its words the way a note does: the time in blue, who in its role colour, '
-                   '"asks you" in red. Notes list newest first. A status box has a lone green OK.',
+                   '"asks you" in red. Notes list newest first. A status box is read and closed: Close is its one button.',
                    f'<div class="cols3">{self.live_shot("answer", "the question box")}{self.live_shot("notes", "notes for you")}'
                    f'{self.live_shot("status", "relay status")}</div>',
                    'Photo: menu-do relay/answer, relay/read/notes and relay/status on the strip of the captured four-agent '
                    'relay; Escape sends nothing.' + self.LIVE_FOOT, ['answer', 'notes', 'status',
                     'live-answer', 'live-notes', 'live-status'])
-        self.slide('zenity', 'Chapter 4 · Dialogs and their colours',
-                   'Only a form with drop-downs still falls back to zenity',
-                   'The Workspace\'s own dialog has no drop-down, so New pair window opens in zenity, styled by the same '
-                   'stylesheet: role words in colour in its text, buttons placed and tinted the same way.',
-                   f'<div class="cols2 wide-left">{self.live_shot("new-pair-window", "New pair window in zenity")}'
-                   f'{self.live_shot("step-relay", "a relay member steps: Relay 1")}</div>',
-                   'Photo: agent-pair new-pair-window (zenity on the private Xvfb only) and menu.py relay_menu() for a '
-                   'member of the captured relay. The live form is drawn from the arguments pickers.start_dialog() passes '
-                   'zenity; a click on a drop-down shows its next value.' + self.LIVE_FOOT, ['new-pair-window', 'step-relay',
-                    'live-new-pair-window', 'live-step-relay'])
+        self.slide('new-pair', 'Chapter 4 · Dialogs and their colours',
+                   'New pair window asks one thing in each box',
+                   'The orchestrator\'s agent, then the coder\'s, then the task. The first box has Cancel, every later one '
+                   'Back; the choices made stay in view, and Back keeps them and the typed task.',
+                   f'<div class="cols3">{self.live_shot("new-pair-window-1", "New pair window, the orchestrator")}'
+                   f'{self.live_shot("new-pair-window-2", "New pair window, the coder")}'
+                   f'{self.live_shot("new-pair-window-3", "New pair window, the task")}</div>',
+                   'Photo: agent-pair new-pair-window on the private Xvfb, the row chosen at the start taken with Return; '
+                   'Escape on the task starts nothing. The live boxes are drawn from the specs pickers.start_steps() '
+                   'gives.' + self.LIVE_FOOT, ['new-pair-window-1', 'new-pair-window-2', 'new-pair-window-3',
+                    'live-new-pair-window-1', 'live-new-pair-window-2', 'live-new-pair-window-3'])
 
     def path_slides(self):
         """The two pairing walks from the right-click to a running relay, clicked step by step for the reader."""
@@ -3487,7 +3482,7 @@ INVENTORY = [
      'slides': ['colours', 'needs-you']},
     {'id': 'terminal-look', 'surface': 'Ghostty theme, prompt and agent themes', 'slides': ['colours'],
      'note': 'the theme slots; the prompt itself is not shown'},
-    {'id': 'menu-steps', 'surface': 'Every step after the first list', 'slides': ['explorer', 'four-path', 'select', 'zenity']},
+    {'id': 'menu-steps', 'surface': 'Every step after the first list', 'slides': ['explorer', 'four-path', 'select', 'new-pair']},
     {'id': 'explorer', 'surface': 'Every menu step and what each final row does, clickable', 'slides': ['explorer']},
     {'id': 'pairing-paths', 'surface': 'Pair two and pair four, from the right-click to a running relay',
      'slides': ['pair-path', 'four-path']},
@@ -3506,7 +3501,7 @@ INVENTORY = [
      'excluded': 'the same list dialog as every step, filled by rg or fdfind'},
     {'id': 'directory-actions', 'surface': 'Directory actions', 'excluded': 'opened from Yazi, which is a stand-in here'},
     {'id': 'relay-dialogs', 'surface': "agent-pair's own dialogs (New pair window, Unpair question)",
-     'slides': ['zenity', 'buttons']},
+     'slides': ['new-pair', 'buttons']},
     {'id': 'older-lists', 'surface': "Older action lists in workspace action() ('*-menu')",
      'excluded': 'superseded by the right-click menu; kept in the code for older callers'},
     {'id': 'clipboard', 'surface': 'Clipboard list (Super+V)', 'slides': ['clipboard'],
@@ -3688,7 +3683,8 @@ INPUT_GROUPS = {
     'memory': ['templates/memory/**/*', 'manifests/files.toml', 'manifests/components.toml', 'installer/*.py'],
 }
 RELAY_VIEWS = {'pair', 'four', 'tab-log', 'tab-conversation', 'tab-usage', 'tab-jobs', 'menu-relay', 'answer',
-               'answer-hover-main', 'notes', 'status', 'question', 'new-pair-window', 'step-relay'}
+               'answer-hover-main', 'notes', 'status', 'question', 'new-pair-window-1', 'new-pair-window-2',
+               'new-pair-window-3', 'step-relay'}
 
 
 def input_digests(repo=None):
@@ -3859,7 +3855,9 @@ LIVE = {
     'notes': ('dialog', 'strip4', 'relay/read/notes', 0),
     'status': ('dialog', 'member4', 'relay/status', 0),
     'question': ('form', 'question'),
-    'new-pair-window': ('form', 'new-pair-window'),
+    'new-pair-window-1': ('form', 'new-pair-window'),
+    'new-pair-window-2': ('form', 'new-pair-window-coder'),
+    'new-pair-window-3': ('form', 'new-pair-window-task'),
 }
 HOVERS = {'step-agents-hover-main': 'step-agents', 'step-agents-hover-row': 'step-agents',
           'workspaces-hover-new': 'workspaces', 'answer-hover-main': 'answer'}   # a photograph with the pointer on it
@@ -3933,7 +3931,7 @@ def explorer_model(raw, look, scenes=None):
                 built = step['rows'][:len(step['rows']) - 2] if step['back'] is not None else step['rows']
                 usable = [row for row in built if row is not None and not row['dim']]
                 entry['pick'] = next(i for i, row in enumerate(usable) if row['label'] == label)
-                steps.append({'title': step['title'], 'label': label, 'down': entry['pick']})
+                steps.append({'title': step['spec']['heading'], 'label': label, 'down': entry['pick']})
         target = context['targets'][final]
         if scenes is not None:
             team = {role: scenes.agents.get(pane) for role, pane in joined_team(target).items()}
@@ -3941,12 +3939,12 @@ def explorer_model(raw, look, scenes=None):
                 raise RuntimeError(f'guide {name}: its last row joins {team}; the running example shows '
                                    f'{scenes.teams[name]}')
             task = next((spec for spec in target['specs'] if spec.get('fields')), None)
-            said = unmarked(task.get('text', '')) if task else ''
-            summary = [f'{role.capitalize()}: {agent} · {kind.capitalize()}' for role, (agent, kind) in team.items()]
-            missing = [line for line in summary if line not in said.split('\n')]
+            said = [unmarked(line) for line in task.get('facts', [])] if task else []
+            summary = [f'{role.capitalize()} · {agent} · {kind.capitalize()}' for role, (agent, kind) in team.items()]
+            missing = [line for line in summary if line not in said]
             if missing:
                 raise RuntimeError(f'guide {name}: the task step does not say {missing}; it says {said!r}')
-            steps.append({'title': unmarked(task['title']), 'summary': summary})
+            steps.append({'title': unmarked(task['heading']), 'summary': summary})
         walks[name] = steps
         guides[name] = {'context': 'agent4', 'walk': walk, 'final': final, 'running': running, 'done': done,
                         'shots': shots}

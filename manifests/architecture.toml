@@ -112,7 +112,7 @@ install = "workspace"
 layer = 2
 paths = ["payload/workspace/menu.py"]
 tests = ["tests/workspace/test_menu.py", "tests/workspace/test_menu_live.py", "tests/workspace/menu_harness.py",
-         "tests/workspace/optional_task/**"]
+         "tests/workspace/optional_task/**", "tests/workspace/test_producers.py"]
 public = ["workspace-control menu / menu-do"]
 modules = ["payload/workspace/menu.py"]
 uses = { palette = "import", workspace = "cli", relay = "cli+files", budget = "cli" }
@@ -364,7 +364,7 @@ copy = ["payload/workspace/**", "payload/agents/lib/wb_relay/lifecycle.py", "pay
         "payload/agents/lib/wb_relay/session_files.py", "tests/agents/fake_agent.py", "tests/workspace/workspace_loader.py"]
 menu = ["payload/workspace/menu.py", "payload/workspace/palette.py", "payload/workspace/listbox.py",
         "payload/workspace/tmux/**", "payload/workspace/lib/wb_workspace/**", "payload/shared/roles.toml",
-        "tests/workspace/optional_task/**"]
+        "tests/workspace/optional_task/**", "tools/boxes/**", "payload/agents/lib/wb_relay/pickers.py"]
 menu-live = ["payload/workspace/menu.py", "payload/workspace/palette.py", "payload/workspace/listbox.py",
              "payload/workspace/tmux/**", "payload/workspace/lib/wb_workspace/**", "payload/shared/roles.toml",
              "tests/workspace/menu_harness.py", "tests/workspace/workspace_loader.py"]

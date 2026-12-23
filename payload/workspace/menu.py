@@ -96,10 +96,18 @@ SEP = None
 
 
 class Menu:
-    """A step: its title, rows and Back; info is a line about the step that is not a choice (a relay's release)."""
+    """A step: its title, rows and Back. What the dialog shows of it (decision: every-box-follows-the-answer-box):
+    step, the last part of its heading (the title by default); parents, the parts before it (None: the steps it was
+    reached through); facts, what the person cannot see otherwise, one a line; info, lines about a relay that are not
+    choices (its release and what waits); verb, the button that takes the chosen row; ask, the rows are buttons, not a
+    list: a decision; destructive, no button is the default; kinds, a button's colour kind where its first word would
+    mislead; leave, the button that leaves."""
 
-    def __init__(self, title, rows, back=None, info=None):
+    def __init__(self, title, rows, back=None, info=None, *, step=None, parents=None, facts=(), verb='Choose',
+                 ask=False, destructive=False, kinds=None, leave='Cancel'):
         self.title, self.rows, self.back, self.info = title, list(rows), back, info
+        self.step, self.parents, self.facts, self.verb = step or title, parents, list(facts), verb
+        self.ask, self.destructive, self.kinds, self.leave = ask, destructive, dict(kinds or {}), leave
 
     def all_rows(self):
         """The rows as drawn: Back (below a line) on every menu but the first."""
@@ -118,8 +126,50 @@ def agent_title(agent):
     return {'claude': 'Claude', 'codex': 'Codex'}.get(agent, agent.title())
 
 
-def agent_label(a):
-    return f'{a["name"]} · {agent_title(a["agent"])}'
+def agent_label(a, places=None):
+    place = (places or {}).get(a.get('pane'), '')
+    return f'{place} · {a["name"]} · {agent_title(a["agent"])}' if place else f'{a["name"]} · {agent_title(a["agent"])}'
+
+
+LONG_NAME = 24   # a name longer than this leaves a heading for a line of its own
+
+
+def where_words(index, values, words):
+    """'left', 'middle', 'right' (or 'column 4') for where a value stands among the distinct ones; '' when alone."""
+    ordered = sorted(set(values))
+    if len(ordered) == 1:
+        return ''
+    number = ordered.index(values[index])
+    if len(ordered) == 2:
+        return words[0] if number == 0 else words[2]
+    return words[number] if len(ordered) == 3 else f'{words[3]} {number + 1}'
+
+
+def places(agents):
+    """Where on the screen each agent sits, for those whose name does not tell them apart ({pane: 'top left'}): two
+    with one name, or with long names that begin alike and would be cut alike. Worked out over every candidate, before
+    any is taken away, so a choice is called the same at every step (decision: every-box-follows-the-answer-box)."""
+    def begins(agent):
+        return agent['name'][:LONG_NAME].casefold()
+    shown = [begins(a) for a in agents]
+    alike = [a for a in agents if shown.count(begins(a)) > 1]
+    found = {}
+    several = len({a['window'] for a in alike}) > 1
+    for agent in alike:
+        same = [a for a in agents if a['window'] == agent['window'] and a.get('at')]
+        if not agent.get('at'):
+            continue
+        number = next(n for n, a in enumerate(same) if a['pane'] == agent['pane'])
+        lefts = [a['at'][1] for a in same]
+        column = [a for a in same if a['at'][1] == agent['at'][1]]
+        across = where_words(number, lefts, ('left', 'middle', 'right', 'column'))
+        down = where_words(next(n for n, a in enumerate(column) if a['pane'] == agent['pane']),
+                           [a['at'][2] for a in column], ('top', 'middle', 'bottom', 'row'))
+        words = ' '.join(part for part in (down, across) if part)
+        if several:
+            words = ', '.join(part for part in (f'window {agent["at"][0]}', words) if part)
+        found[agent['pane']] = words[:1].upper() + words[1:]
+    return found
 
 
 # --- the menus (pure: facts in, Menu out; unit-tested in tests/test_menu.py) -----------------------------------------
@@ -240,26 +290,36 @@ def agents_menu(path, rest, facts):
     if what == 'new':
         # Claude or Codex only: no model or effort step ("/model" does that in the agent).
         return Menu('New conversation', [Row('Claude', do='start/claude/default/default'),
-                                         Row('Codex', do='start/codex/default/default')], back='agents')
+                                         Row('Codex', do='start/codex/default/default')], back='agents', verb='Start')
     if what in ('latest', 'choose'):
         mode = 'continue' if what == 'latest' else 'resume'
         return Menu('Resume latest' if what == 'latest' else 'Choose conversation',
-                    [Row('Claude', do=f'{mode}/claude'), Row('Codex', do=f'{mode}/codex')], back='agents')
+                    [Row('Claude', do=f'{mode}/claude'), Row('Codex', do=f'{mode}/codex')], back='agents',
+                    verb='Resume' if what == 'latest' else 'Choose')
     if what == 'goto':
-        rows = [Row(agent_label(a) + (f' · {a["window_name"]}' if a['window'] != facts['window'] else '')
+        where = places(facts['all_agents'])
+        rows = [Row(agent_label(a, where) + (f' · {a["window_name"]}' if a['window'] != facts['window'] else '')
                     + (' · working' if a.get('busy') else ''), do='goto/' + a['pane'])
                 for a in facts['all_agents']]
         return Menu('Go to agent', rows, back='agents')
     if what == 'this':
         name = facts['name']
+        where = places(facts['all_agents']).get(facts['pane'], '')
+        long = len(name) > LONG_NAME
+        who = 'this agent' if long else name
+        about = [f'{where} · {name}' if where else name] if long or where else []
         if len(parts) == 1:
             return Menu(name, [Row(more('Interrupt turn'), go='agents/this/interrupt' if facts.get('busy') else None),
                                Row(more('Quit to shell'), go='agents/this/quit'),
-                               Row('Rename', do='rename')], back='agents')
+                               Row('Rename', do='rename')], back='agents',
+                        step='This agent' if long else name, facts=about)
         if parts[1] == 'interrupt':
-            return Menu(f'Interrupt {name}?', [Row('Interrupt', do='interrupt')], back='agents/this')
+            return Menu(f'Interrupt {name}?', [Row('Interrupt', do='interrupt')], back='agents/this', ask=True,
+                        destructive=True, parents=['Agents'], step=f'Interrupt {who}?', facts=about)
         if parts[1] == 'quit':
-            return Menu(f'Quit {name} to a shell?', [Row('Quit to shell', do='quit-agent')], back='agents/this')
+            return Menu(f'Quit {name} to a shell?', [Row('Quit to shell', do='quit-agent')], back='agents/this',
+                        ask=True, destructive=True, parents=['Agents'], step=f'Quit {who} to a shell?', facts=about,
+                        kinds={'Quit to shell': 'go'})
     raise ValueError('Unknown menu: ' + path)
 
 
@@ -295,14 +355,15 @@ def complete(token):
 def token_label(token, facts):
     if token.startswith('%'):
         found = next((a for a in facts['free'] if a['pane'] == token), None)
-        return agent_label(found) if found else token
+        return agent_label(found, places(facts['free'])) if found else 'an agent that has gone'
     parts = token.split('~')
     return 'new ' + agent_title(parts[1]) if len(parts) > 1 else 'new agent'
 
 
-def role_menu(kind, tokens, facts):
+def role_menu(kind, tokens, facts, came=None):
     """One role at a time: Orchestrator, then Coder (a pair); Orchestrator, Researcher, Auditor, Coder (four agents).
-    Agents already chosen drop out; with four, the last role is not asked when one agent is left."""
+    Agents already chosen drop out; with four, the last role is not asked when one agent is left. came: where Back
+    goes when a pair's role had no agent to choose and went straight to Claude or Codex, past the step never shown."""
     roles, name = SHAPES[kind]
     base = f'pairing/{kind}'
     here = '/'.join([base, *tokens])
@@ -310,24 +371,33 @@ def role_menu(kind, tokens, facts):
     chosen = [t for t in tokens if complete(t)]
     partial = tokens[-1] if tokens and not complete(tokens[-1]) else None
     role_key, role_title = roles[len(chosen)]
+    # What was chosen for the roles before this one.
+    so_far = [f'{title} · {token_label(token, facts)}' for (_, title), token in zip(roles, chosen)]
     if partial:  # A new agent for this role: Claude or Codex, nothing else (/model does the rest).
         prefix = '/'.join([base, *tokens[:-1]])
         rows = []
         for agent in ('claude', 'codex'):
             token = f'n~{agent}~default~default'
             rows.append(next_step(kind, roles, chosen + [token], prefix + '/' + token, facts, agent_title(agent)))
-        return Menu(f'{name} · New {role_title.lower()}', rows, back=prefix)
+        return Menu(f'{name} · New {role_title.lower()}', rows, back=came or prefix, parents=[name],
+                    step=f'New {role_title.lower()}', facts=so_far)
     taken = {t for t in chosen if t.startswith('%')}
     candidates = [a for a in facts['free'] if a['pane'] not in taken]
-    rows = [next_step(kind, roles, chosen + [a['pane']], here + '/' + a['pane'], facts, agent_label(a))
+    where = places(facts['free'])
+    rows = [next_step(kind, roles, chosen + [a['pane']], here + '/' + a['pane'], facts, agent_label(a, where))
             for a in candidates]
     left = len(roles) - len(chosen)
+    if kind == 'pair' and not candidates:   # nothing to choose between: straight to Claude or Codex for this role
+        return role_menu(kind, [*tokens, 'n'], facts, came=back)
     if kind == 'pair':
         rows.append(Row(more('New agent'), go=here + '/n'))
     elif len(candidates) < left:
-        needed = {'three': 'three', 'four': 'four'}[kind]
-        rows = [Row(f'{len(facts["free"])} free agents; {needed} are needed'), Row(more('Start an agent'), go='agents/new')]
-    return Menu(f'{name} · {role_title}', rows, back=back)
+        needed = len(roles)
+        return Menu(f'{name} · {role_title}', [Row('Claude', do='start/claude/default/default'),
+                                               Row('Codex', do='start/codex/default/default')], back=back,
+                    parents=[], step=name, verb='Start agent',
+                    facts=[f'{len(facts["free"])} free in this window, {needed} needed'])
+    return Menu(f'{name} · {role_title}', rows, back=back, parents=[name], step=role_title, facts=so_far)
 
 
 def next_step(kind, roles, chosen, path, facts, label):
@@ -342,13 +412,18 @@ def next_step(kind, roles, chosen, path, facts, label):
 
 
 def power_menu(path, rest, facts):
-    on = bool(facts['power'].get('on'))
-    rows = [Row(('✓ ' if not on else '  ') + 'Keep PC on', do='power/off'),
-            Row(('✓ ' if on else '  ') + 'Shut down the PC', do='power/on')]
+    shown = {'back': 'resources' if rest == 'r' else 'pairing', 'ask': True, 'destructive': True,
+             'parents': ['Resources' if rest == 'r' else 'Pairing agents']}
     if facts['power'].get('due'):
-        rows = [Row('Cancel the shutdown at ' + time.strftime('%H:%M', time.localtime(facts['power']['due'])),
-                    do='power/off')]
-    return Menu('When all relays finish', rows, back='resources' if rest == 'r' else 'pairing')
+        at = time.strftime('%H:%M', time.localtime(facts['power']['due']))
+        return Menu('When all relays finish', [Row('Cancel the shutdown', do='power/off')], leave='Close',
+                    kinds={'Cancel the shutdown': 'go'}, facts=[f'The PC shuts down at {at}.'], **shown)
+    # One decision: what stands now, and the one button that changes it.
+    if facts['power'].get('on'):
+        return Menu('When all relays finish', [Row('Keep PC on', do='power/off')], kinds={'Keep PC on': 'go'},
+                    facts=['Now: the PC shuts down when they finish.'], **shown)
+    return Menu('When all relays finish', [Row('Shut down the PC', do='power/on')], facts=['Now: the PC stays on.'],
+                **shown)
 
 
 MAIL_WORDS = {'reply': ('reply', 'replies'), 'answer': ('answer', 'answers'), 'request': ('request', 'requests'),
@@ -407,17 +482,20 @@ def waiting_lines(status):
 def relay_menu(path, rest, facts):
     relay = facts.get('relay')
     if not relay:
-        return Menu('Not in a relay', [Row('This pane is not in a relay')], back='pairing')
-    title = relay_label(relay)
+        return Menu('Not in a relay', [], back='pairing', facts=['This pane is no longer in a relay.'])
+    workspace = relay.get('workspace')   # which workspace, said first (gather reads it)
+    title = ' · '.join(part for part in (workspace, relay_label(relay)) if part)
+    above = [workspace] if workspace else []   # what stands before a question that itself names the relay
     status, four = relay.get('status') or {}, relay.get('shape') in ('three', 'four')
     every = COUNT_WORDS.get(relay.get('shape') or 'pair', 'all four')
     mode = status.get('mode', 'running')
     parts = rest.split('/') if rest else []
     if not parts:
-        rows = [Row('Status', do='relay/status')]
-        # The release it keeps running on (decision: relays-keep-their-release) is said about the step, never offered
-        # as a row that cannot be chosen (decision: plain-and-true-views).
-        info = '\n'.join(([f"On release {status['release']}"] if status.get('release') else []) + waiting_lines(status)) or None
+        # What waits for the human comes first: its row only opens the box. Rows that act stay below Status, so the
+        # row chosen as the step opens never does anything by itself.
+        asked = question_rows(status, 'controls') if mode != 'stopped' else []
+        rows = [*asked, Row('Status', do='relay/status')]
+        info = '\n'.join(waiting_lines(status)) or None
         if resumable(status):
             rows.append(Row('Resume relay', do='relay/resume'))
         elif mode in ('running', 'waiting'):
@@ -425,8 +503,6 @@ def relay_menu(path, rest, facts):
         rows += retry_rows(status)
         if mode != 'stopped':
             rows += typing_rows(status)
-        if mode != 'stopped':
-            rows += question_rows(status, 'controls')
         # Skip only for a pair's outstanding coder report (Codex's review: four agents have no rounds to skip).
         if not four and status.get('ball') == 'coder' and status.get('open_round'):
             rows.append(Row(more('Skip coder report'), go='relay/skip'))
@@ -441,25 +517,30 @@ def relay_menu(path, rest, facts):
         return Menu(title + ' · Read', [Row('Conversation', do='relay/read/conversation'),
                                         Row('Notes for you', do='relay/read/notes' if relay.get('notes') else None),
                                         *record_rows(relay),
-                                        Row('Relay log', do='relay/read/log')], back='relay')
+                                        Row('Relay log', do='relay/read/log')], back='relay', parents=[title],
+                    step='Read')
     if what == 'choose':
         # The open questions, blocking first, each by its own number: the box opens on the one chosen.
         return Menu(title + ' · Questions for you', [
             Row(f"Q{q['id']} · from the {q['by']}" + (' · it cannot go on' if q['blocking'] else ''),
-                do=f"relay/answer/{q['id']}") for q in open_questions(status)], back='.')
+                do=f"relay/answer/{q['id']}") for q in open_questions(status)], back='.', parents=[title],
+                    step='Questions for you', verb='Answer')
     if what == 'strip':
         where = relay.get('position', 'bottom')
-        return Menu(title + ' · Position', [Row(('✓ ' if where == side else '  ') + side.title(), do='relay/strip/' + side)
-                                            for side in ('top', 'bottom', 'left', 'right')], back='.')
+        return Menu(title + ' · Position', [Row(side.title(), do='relay/strip/' + side)
+                                            for side in ('top', 'bottom', 'left', 'right')], back='.', parents=[title],
+                    step='Position', facts=[f'Now: {where}'])
     if what == 'skip':
-        return Menu(title + ' · Skip', [Row(f'Skip the report of round {status.get("open_round")}', do='relay/skip')],
-                    back='relay')
+        return Menu(title + ' · Skip', [Row('Skip report', do='relay/skip')], back='relay', ask=True, destructive=True,
+                    parents=[title], step="Skip the coder's report?",
+                    facts=[f'Round {status.get("open_round")}'])
     if what == 'end':
         if relay.get('joined'):
-            label = f'Unpair ({every} chats stay)'
+            label, step, about = 'Unpair', f'Unpair {relay_label(relay)}?', [f'{every.capitalize()} chats stay.']
         else:
-            label = f'Stop {every} agents'
-        return Menu(title + ' · End', [Row(label, do='relay/end')], back='relay')
+            label, step, about = f'Stop {every} agents', f'End {relay_label(relay)}?', []
+        return Menu(title + ' · End', [Row(label, do='relay/end')], back='relay', ask=True, destructive=True,
+                    parents=above, step=step, facts=about)
     raise ValueError('Unknown menu: ' + path)
 
 
@@ -636,8 +717,9 @@ def view_menu(path, rest, facts):
         return Menu('Move pane', [Row(d.title(), do='move/' + d if facts['neighbours'].get(d) else None)
                                   for d in DIRECTIONS], back='view')
     if parts[0] == 'windows':
-        return Menu('Switch window', [Row(('✓ ' if w['id'] == facts['window'] else '  ') + w['label'],
-                                          do='window/' + w['id']) for w in facts['windows']], back='view')
+        now = next((w['label'] for w in facts['windows'] if w['id'] == facts['window']), '')
+        return Menu('Switch window', [Row(w['label'], do='window/' + w['id']) for w in facts['windows']], back='view',
+                    facts=[f'Now: {now}'] if now else [])
     raise ValueError('Unknown menu: ' + path)
 
 
@@ -662,18 +744,25 @@ def resources_menu(path, rest, facts):
 
 def workspace_menu(path, rest, facts):
     if rest == 'quit':
-        return Menu('Quit this workspace?', [Row('Quit (it is saved)', do='quit')], back='workspace')
+        return Menu('Quit this workspace?', [Row('Quit', do='quit')], back='workspace', ask=True, destructive=True,
+                    parents=['Workspace'], facts=['It is saved.'], kinds={'Quit': 'go'})
     return Menu('Workspace', [Row('Open workspace', do='projects'), Row('New workspace', do='new-workspace'),
                               Row(more('Quit'), go='workspace/quit')], back='.')
 
 
 def close_menu(path, rest, facts):
     relay, name = facts.get('relay'), facts['name']
+    where = places(facts['all_agents']).get(facts['pane'], '')
+    long = len(name) > LONG_NAME
+    about = [f'{where} · {name}' if where else name] if long or where else []
+    ask = {'back': '.', 'ask': True, 'destructive': True, 'parents': [],
+           'step': 'Close this pane?' if long else f'Close {name}?'}
     if relay and relay.get('status', {}).get('mode') != 'stopped':
         label = relay_label(relay)
         return Menu(f'{name} is in {label}', [Row(more(label + ' controls'), go='relay'),
-                                             Row('Close it anyway', do='close')], back='.')
-    return Menu(f'Close {name}?', [Row('Close it', do='close')], back='.')
+                                             Row('Close anyway', do='close')],
+                    facts=[*about, f'It is in {label}.'], kinds={'Close anyway': 'go'}, **ask)
+    return Menu(f'Close {name}?', [Row('Close pane', do='close')], facts=about, kinds={'Close pane': 'go'}, **ask)
 
 
 def paths(facts, start='.', seen=None):
@@ -768,8 +857,16 @@ def record_link(me):
     return relay
 
 
+def place_of(record):
+    """(window number, left, top) of a pane, or None when tmux did not say."""
+    try:
+        return int(record['window_index']), int(record['pane_left']), int(record['pane_top'])
+    except (KeyError, ValueError):
+        return None
+
+
 def gather(ws, pane_id, models=True):
-    rows = ws.records('list-panes', FIELDS, '-s', '-t', pane_id)
+    rows =ws.records('list-panes', FIELDS, '-s', '-t', pane_id)
     me = next((r for r in rows if r['pane_id'] == pane_id), None)
     if me is None:
         raise ValueError('This pane has closed.')
@@ -790,7 +887,7 @@ def gather(ws, pane_id, models=True):
     busy_words = ('Working', 'Starting', 'Active')
     all_agents = [{'pane': r['pane_id'], 'name': r['@name'] or r['pane_id'], 'agent': r['agent'],
                    'window': r['window_id'], 'window_name': r['window_name'], 'in_relay': bool(r['@pair_dir']),
-                   'busy': r['@workspace_status'].startswith(busy_words)} for r in rows if r['agent']]
+                   'at': place_of(r), 'busy': r['@workspace_status'].startswith(busy_words)} for r in rows if r['agent']]
     # Free for pairing: agents in this window that are in no relay.
     free = [a for a in all_agents if a['window'] == me['window_id'] and not a['in_relay']]
     special = lambda r: r['@name'] in ('Directory', 'Relay') or r['@relay_title']  # noqa: E731
@@ -807,6 +904,8 @@ def gather(ws, pane_id, models=True):
     relay = relay_facts(me['@pair_dir']) if me['@pair_dir'] else record_link(me)
     if relay and not relay['number']:
         relay['number'] = me['@relay_no'] or ''
+    if relay:
+        relay['workspace'] = workspace_label(ws, relay)
     facts = {'pane': pane_id, 'name': name, 'kind': kind, 'agent': me['agent'], 'command': me['pane_current_command'],
              'busy': me['@workspace_status'].startswith(busy_words), 'cwd': me['pane_current_path'],
              'root': me['session_path'], 'window': me['window_id'], 'session': me['session_id'],
@@ -970,54 +1069,133 @@ def show(ws, pane_id, ctx, path):
                      stderr=subprocess.DEVNULL, start_new_session=True)
 
 
+class Walk:
+    """The way a walk of dialogs has come: each step shown, for Back, and a task typed so far, which lives only here:
+    never in a menu path, a command line or a file."""
+
+    def __init__(self):
+        self.frames, self.draft = [], ''   # (path, the step's name)
+        self.chosen = {}   # path: where the row chosen there led, to choose it again on the way back
+
+    def cut(self, path):
+        """Forget the steps from this one on."""
+        while self.frames and (self.frames[-1][0] == path or self.frames[-1][0].startswith(path + '/')):
+            self.frames.pop()
+
+
+def still_holds(path, facts):
+    """A pairing path, as far as its choices still hold: an agent that has gone, or joined a relay, takes the walk back
+    to the first step whose choice it was."""
+    parts = path.split('/')
+    if len(parts) < 3 or parts[0] != 'pairing' or parts[1] not in SHAPES:
+        return path
+    free = {a['pane'] for a in facts['free']}
+    for index, token in enumerate(parts[2:], 2):
+        if token.startswith('%') and token not in free:
+            return '/'.join(parts[:index])
+    return path
+
+
+def read_answer(found):
+    """What the own dialog's structured result says; anything unreadable is a Cancel."""
+    try:
+        answer = json.loads(found[1]) if found[1] else {}
+    except ValueError:
+        answer = {}
+    return answer if isinstance(answer, dict) and 'action' in answer else {'action': 'cancel'}
+
+
+def draw(ws, menu, way, problem='', chosen=None, first=True):
+    """One step, drawn: ('cancel', None), ('back', None) or ('row', the Row chosen). way: the names of the steps before
+    it. first: the first box the person sees, which has Cancel; a later one has Back in its place, and Escape still
+    leaves the whole walk. In the Workspace's own dialog with its parts; a plain list where that cannot run."""
+    rows = [r for r in menu.rows if r is not SEP and not r.dim]
+    parents = way if menu.parents is None else menu.parents
+    lines = [line for line in (menu.info or '').split('\n') if line]
+    said = [*menu.facts, *lines, *([problem] if problem else [])]
+    own = getattr(ws, 'own_dialog', None)
+    if own and PALETTE:
+        spec = {'heading': menu.step, 'parents': parents, 'window_title': menu.step, 'facts': said, 'width': 520,
+                'result': 'structured', **({'cancel': menu.leave} if first else {'cancel': None, 'back': 'Back'}),
+                'extra': []}
+        if menu.ask:
+            spec.update(ok=rows[0].label, extra=[r.label for r in rows[1:]], destructive=menu.destructive,
+                        kinds=menu.kinds)
+        elif rows:
+            spec.update(rows=[[str(i), ws.markup(r.label)] for i, r in enumerate(rows)], ok=menu.verb, detail=True)
+            before = next((str(i) for i, r in enumerate(rows) if chosen is not None and (r.go or r.do) == chosen), None)
+            if before is not None:
+                spec['select'] = before
+        else:   # nothing to choose: its facts say why, and the one button leaves or goes back
+            spec.update(ok=None, **({'cancel': 'Close'} if first else {}))
+        found = own(spec)
+        if found is not None:
+            answer = read_answer(found)
+            action = answer['action']
+            if action == 'Back':
+                return 'back', None
+            if action == 'ok':
+                return 'row', rows[0] if menu.ask else rows[int(answer['key'])]
+            picked = next((r for r in rows if menu.ask and r.label == action), None)
+            return ('row', picked) if picked else ('cancel', None)
+    text = ws.markup(' / '.join([*parents, menu.step])) if parents else ''
+    for line in [*([menu.step] if not parents and menu.step != menu.title else []), *said]:
+        text += ('\n' if text else '') + ws.markup(line)
+    chosen = ws.choose(menu.title, [(str(i), r.label) for i, r in enumerate(rows)],
+                       extra=() if first else ('--extra-button=Back',), ok_label=menu.verb, text=text, width=520)
+    if chosen is None:
+        return 'cancel', None
+    if chosen == 'Back':
+        return 'back', None
+    row = dict((str(i), r) for i, r in enumerate(rows)).get(chosen)
+    return ('row', row) if row else ('cancel', None)
+
+
 def dialogs(ws, pane_id, ctx, path):
-    """Every step in a dialog in the middle of the screen, one after another in this one process: the steps so far
-    on top (where you came from), the choices, Choose and Back. Back on the first step brings back the first list."""
-    trail = []
+    """Every step in a dialog in the middle of the screen, one after another in this one process. Back goes to the step
+    really shown before; the first box shown, whatever step it is, has none."""
+    walk = Walk()
     while True:
         facts = gather(ws, pane_id, models=needs_models(path))
         facts.setdefault('models', {'claude': [], 'codex': []})
+        held = still_holds(path, facts)
+        if held != path:
+            walk.cut(held)
+            path = held
         menu = build(path, facts)
-        rows = [r for r in menu.rows if r is not SEP]
-        usable = {str(i): r for i, r in enumerate(rows) if not r.dim}
-        unavailable = [r.label for r in rows if r.dim]
-        # The steps so far, like a folder path, from the menu's own trail: none at the first step, whose title says it
-        # already (decision: plain-and-true-views).
-        text = ws.markup(' / '.join(trail + [menu.title])) if trail else ''
-        if menu.info:
-            text += ('\n' if text else '') + (ws.markup_lines if hasattr(ws, 'markup_lines') else ws.markup)(menu.info)
-        if unavailable:
-            text += ('\n' if text else '') + ws.grey('Not here: ' + ', '.join(unavailable))
-        if facts['models'].get('error'):
-            text += ('\n' if text else '') + ws.markup(facts['models']['error'])
-        extra = () if path == '.' else ('--extra-button=Back',)
-        chosen = ws.choose(menu.title, [(key, row.label) for key, row in usable.items()], extra=extra,
-                           ok_label='Choose', text=text, width=520)
-        if chosen is None:
+        what, row = draw(ws, menu, [name for _, name in walk.frames if name], facts['models'].get('error') or '',
+                         walk.chosen.get(path), first=not walk.frames)
+        if what == 'cancel':
             return
-        if chosen == 'Back':
-            if menu.back in (None, '.'):
+        if what == 'back':
+            if walk.frames:
+                path = walk.frames.pop()[0]
+            elif menu.back in (None, '.'):
                 return show(ws, pane_id, ctx, '.')
-            path = menu.back
-            if trail:
-                trail.pop()
+            else:
+                path = menu.back
             continue
-        row = usable.get(chosen)
-        if row is None:
-            return
+        walk.chosen[path] = row.go or row.do
         if row.go:
-            trail.append(menu.title)
+            walk.frames.append((path, None if menu.ask else menu.step))   # a question is no part of the way
             path = row.go
             continue
-        return do(ws, pane_id, ctx, row.do)
+        went = do(ws, pane_id, ctx, row.do, walk=walk)
+        if went is None:
+            return
+        if went is not True:   # True: Back, this step again. A path: a choice no longer holds.
+            walk.cut(went)
+            path = went
 
 
 # --- actions ---------------------------------------------------------------------------------------------------------
 def run_tool(args, **kwargs):
     result = subprocess.run([str(a) for a in args], capture_output=True, text=True, stdin=subprocess.DEVNULL, **kwargs)
     if result.returncode:
-        raise ValueError((result.stderr or result.stdout).strip().splitlines()[-1] if (result.stderr or result.stdout).strip()
-                         else f'{Path(str(args[0])).name} failed')
+        said = (result.stderr or result.stdout).strip()
+        # The program's name and the system's error number say nothing to a person.
+        line = said.splitlines()[-1].removeprefix('agent-pair: ') if said else f'{Path(str(args[0])).name} failed'
+        raise ValueError(re.sub(r'^\[Errno \d+\] ', '', line))
     return result.stdout
 
 
@@ -1034,24 +1212,27 @@ def place_agent(ws, facts, command):
     ws.tmux('select-pane', '-t', target)
 
 
-TASK_HINT = 'Leave it empty to give instructions as you go.'
+TASK_NAME = 'Task (optional)'   # what a screen reader calls the box; the eye sees "Optional" inside it
 
 
-def task_box(ws, title, text, required):
-    """The task, typed in a box; None = cancelled, '' = no task (only where it is optional)."""
-    while True:
-        shown = ws.markup_lines(text) if hasattr(ws, 'markup_lines') else ws.markup(text)  # The roles, one a line.
-        if not required and hasattr(ws, 'grey'):
-            # A relay meant to stay open starts best with no task: no item at the top to check in on or to end. First,
-            # under the title: the views deck shares a common start across its many task boxes, never a common end.
-            shown = ws.grey(TASK_HINT) + '\n' + shown
-        task = form(ws, title, shown, ['Task' + ('' if required else ' (optional)')], 'Start', height=380)
-        if task is None:
-            return None
-        task = task.strip()
-        if task or not required:
-            return task
-        ws.info('Four agents need their task: write what they should do.')
+def task_box(ws, name, lines, draft='', back=False):
+    """The task, typed in a box: ('start', text), ('back', text) or ('cancel', ''). An empty start is not a cancel: the
+    relay starts without a task."""
+    own = getattr(ws, 'own_dialog', None)
+    if own and PALETTE:
+        found = own({'heading': 'Task', 'parents': [name], 'window_title': name + ' · Task', 'facts': lines,
+                     'fields': [{'multiline': True, 'height': 92, 'name': TASK_NAME, 'placeholder': 'Optional',
+                                 'text': draft}],
+                     'ok': 'Start', **({'cancel': None, 'back': 'Back'} if back else {}), 'extra': [], 'width': 640,
+                     'result': 'structured'})
+        if found is not None:
+            answer = read_answer(found)
+            text = (answer.get('fields') or [''])[0]
+            return {'ok': 'start', 'Back': 'back'}.get(answer['action'], 'cancel'), text
+    shown = '\n'.join(lines)
+    shown = ws.markup_lines(shown) if hasattr(ws, 'markup_lines') else ws.markup(shown)   # the roles, one a line
+    text = form(ws, name + ' · Task', shown, [TASK_NAME], 'Start', height=380)
+    return ('cancel', '') if text is None else ('start', text)
 
 
 def split(ws, facts, direction):
@@ -1405,7 +1586,7 @@ def answer_question(ws, relay, parts, expected=None):
                 if expected is not None:
                     note_stale(expected, f'the answer box for Q{number} is already open')
                 else:
-                    ws.dialog('info', relay_label(relay), f'The answer box for Q{number} is already open.')
+                    told(ws, relay, f'Q{number} is already open', origin(ws, relay))
                 return
         if watched(relay):   # read again under the lock: another box may just have answered it
             relay = {**relay, **relay_facts(directory), 'number': relay.get('number')}
@@ -1421,9 +1602,8 @@ def answer_question(ws, relay, parts, expected=None):
                 held.close()
 
 
-def place_label(ws, relay):
-    """Which relay of which workspace, the workspace first: 'Workspace 3 · Relay 2'; the relay alone when its workspace
-    cannot be read."""
+def workspace_label(ws, relay):
+    """The workspace a relay is in ('Workspace 3'), from its pane; '' when that cannot be read."""
     config = relay.get('config') or {}
     pane = config.get('relay_pane') or next(iter((config.get('panes') or {}).values()), None)
     label = ''
@@ -1431,6 +1611,13 @@ def place_label(ws, relay):
     if tmux and pane:
         with contextlib.suppress(ValueError, OSError, subprocess.SubprocessError):
             label = str(tmux('display-message', '-p', '-t', pane, '#{@workspace_label}', check=False).stdout).strip()
+    return label
+
+
+def place_label(ws, relay):
+    """Which relay of which workspace, the workspace first: 'Workspace 3 · Relay 2'; the relay alone when its workspace
+    cannot be read."""
+    label = workspace_label(ws, relay)
     return (label + ' · ' if label else '') + relay_label(relay)
 
 
@@ -1461,8 +1648,7 @@ def answer_shown(ws, relay, parts, expected, legacy):
         if chosen is None:
             if opened:
                 return       # nobody asked for this box: no message about a question that has gone
-            ws.dialog('info', relay_label(relay), f'Question Q{parts[1]} is no longer open: it was answered, settled '
-                      'or timed out, or the relay ended. Nothing was sent.')
+            say_gone(ws, relay, parts[1])
             return
         question, asked, stuck = chosen['text'], chosen['id'], chosen['blocking']
         role, name, when = question_from(relay, chosen)
@@ -1470,7 +1656,7 @@ def answer_shown(ws, relay, parts, expected, legacy):
     # The top line is the same heading as a note: time, who, then what it did. A relay that waits for him says so.
     # Under it, which relay of which workspace, and its folder: several boxes are told apart by these.
     heading = headed(ws, when, role, who, 'cannot go on without you' if stuck else 'asks you')
-    title = relay_label(relay) + (f' · The {role} needs you' if stuck else f' · The {role} asks')
+    title = place_label(ws, relay) + (f' · The {role} needs you' if stuck else f' · The {role} asks')
     head = '\n'.join(coloured(ws.markup(line), SIDE_COLOUR, bold=False) for line in where_lines(ws, relay))
     watch = None
     if watched(relay) and chosen is not None:
@@ -1501,7 +1687,7 @@ def answer_shown(ws, relay, parts, expected, legacy):
         why = stale(expected, fresh) if expected is not None else ''
         if why or still_open(fresh, chosen['id'], chosen['by'], chosen['asked']) is None:
             ended('its question had gone, and nothing was submitted')
-            keep_words(ws, relay, asked, answer, f'Q{asked} is no longer open.', opened)
+            keep_words(ws, relay, asked, answer, why or f'Q{asked} is no longer open', opened)
             return
     with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as file:
         file.write(answer)
@@ -1516,26 +1702,59 @@ def answer_shown(ws, relay, parts, expected, legacy):
         if not watch:
             raise
         ended('the relay did not take the answer')
-        keep_words(ws, relay, asked, answer, f'The relay did not take it: {exc}.', opened)
+        keep_words(ws, relay, asked, answer, str(exc), opened)
     finally:
         os.unlink(file.name)
 
 
-def keep_words(ws, relay, number, answer, why, opened=False):
-    """An answer that was not submitted is shown again, to be kept: nothing is sent again by itself."""
-    title = relay_label(relay) + f' · Q{number}: not submitted'
-    said = f'{why} Your answer was not submitted. Select it and copy it if you want to keep it.'
+def origin(ws, relay):
+    """The folder a relay works in, for a box whose heading already names its workspace and number."""
+    return where_lines(ws, relay)[1:]
+
+
+def told(ws, relay, happened, facts):
+    """A message with only Close: what happened, once."""
+    title = place_label(ws, relay) + ' · ' + happened
     own = getattr(ws, 'own_dialog', None)
     if own and PALETTE:
-        found = own({'title': PALETTE.pango(title), 'window_title': title, 'text': PALETTE.pango(said), 'ok': 'Close',
-                     'cancel': None, 'fields': [{'label': PALETTE.pango('Your answer'), 'multiline': True,
-                                                 'text': answer}], 'width': 640, 'height': 320})
+        if own({'heading': title, 'window_title': title, 'facts': facts, 'ok': 'Close', 'cancel': None,
+                'kinds': {'Close': 'hold'}, 'width': 520}) is not None:
+            return
+    ws.dialog('info', place_label(ws, relay), '\n'.join([title, *facts]))
+
+
+def say_gone(ws, relay, number):
+    """A question chosen that the relay no longer lists. "Closed" only where its status can say so."""
+    if not relay.get('status'):
+        told(ws, relay, f'Q{number} could not be checked', ['Nothing was sent.', *origin(ws, relay)])
+        return
+    outcome = next((str(q.get('outcome')) for q in relay.get('record') or []
+                    if str(q.get('id')) == str(number) and q.get('outcome') not in (None, '', 'open')), '')
+    told(ws, relay, f'Q{number} closed',
+         [*([f'Outcome: {outcome}.'] if outcome else []), 'Nothing was sent.', *origin(ws, relay)])
+
+
+def keep_words(ws, relay, number, answer, why, opened=False):
+    """An answer that was not submitted is shown to be kept: read-only, with no way to send it from here."""
+    reason = str(why).strip().removeprefix('agent-pair: ').rstrip('.')
+    closed = reason.startswith((f'Q{number} is no longer open', f'Q{number} is not open'))
+    label = place_label(ws, relay)
+    heading = f'{label} · Q{number} closed' if closed else f'{label} · Answer to Q{number} not submitted'
+    folder, said = origin(ws, relay), 'Your answer was not sent.' if closed else reason + '.'
+    warning = 'Closing discards this draft.'
+    own = getattr(ws, 'own_dialog', None)
+    if own and PALETTE:
+        # The reader of the notes, the draft in a field's frame: the person's own words, apart from the box's.
+        found = own({'title': PALETTE.pango(heading), 'window_title': heading,
+                     'text': '\n'.join(coloured(ws.markup(line), SIDE_COLOUR, bold=False) for line in folder),
+                     'facts': [said], 'read': words(ws, answer), 'framed': True, 'warning': warning, 'ok': 'Close',
+                     'cancel': None, 'kinds': {'Close': 'hold'}, 'width': 700})
         if found is not None:
             return
     if opened:
         return
-    ws.run(['zenity', '--text-info', '--title=' + title, '--width=640', '--height=420', '--ok-label=Close'],
-           check=False, env=ws.themed(), input=f'{said}\n\n{answer}')
+    ws.run(['zenity', '--text-info', '--title=' + heading, '--width=700', '--height=600', '--ok-label=Close'],
+           check=False, env=ws.themed(), input='\n'.join([*folder, said]) + '\n\n' + answer + '\n\n' + warning)
 
 
 def relay_action(ws, facts, what):
@@ -1550,8 +1769,12 @@ def relay_action(ws, facts, what):
     tool = CHAIN_BIN if legacy else PAIR_BIN
     parts = what.split('/')
     if parts[0] == 'status':
-        text = run_tool([tool, 'status', directory])
-        ws.dialog('info', relay_label(relay) + ' · Status', text.strip(), '--width=560')
+        text = run_tool([tool, 'status', directory]).strip()
+        shown = words(ws, text)
+        release = (relay.get('status') or {}).get('release')
+        if release:   # the release it keeps running on (decision: relays-keep-their-release): last, and quiet
+            shown += '\n\n' + coloured(ws.markup(f'On release {release}'), SIDE_COLOUR, bold=False)
+        reader(ws, place_label(ws, relay) + ' · Status', shown)
     elif parts[0] in ('pause', 'resume'):
         run_tool([tool, parts[0], directory])
     elif parts[0] in ('paste-once', 'discarded') and len(parts) == 3 and not legacy:
@@ -1580,19 +1803,32 @@ def relay_action(ws, facts, what):
             ws.tmux('kill-pane', '-t', strip, check=False)
 
 
-def start_relay(ws, facts, kind, tokens):
+def start_relay(ws, facts, kind, tokens, walk=None):
     """agent-pair join for every shape, one --ROLE-pane (or --ROLE agent:model:effort) per role:
         agent-pair join --task T --orchestrator-pane P --coder-pane P
         agent-pair join --task T --shape three --orchestrator-pane P --researcher-pane P --coder-pane P
         agent-pair join --task T --orchestrator-pane P --researcher-pane P --auditor-pane P --coder-pane P
     Three and four agents are always running panes (the steps offer no new agent). The task is optional for both shapes:
     Cancel starts nothing, a blank task joins with --task '' (the relay activates the lead once every member is
-    READY), and a typed task is passed on."""
+    READY), and a typed task is passed on. walk: the steps that led here; then the box has Back (returns True), and a
+    chosen agent that is no longer free returns the path to choose again from. None once there is nothing more to show."""
     roles, name = SHAPES[kind]
-    lines = [f'{title}: {token_label(t, facts)}' for (_, title), t in zip(roles, tokens)]
-    task = task_box(ws, name + ' · Task', '\n'.join(lines), required=False)
-    if task is None:
-        return
+    path = f'pairing/{kind}/' + '/'.join(tokens)
+    if walk and still_holds(path, facts) != path:
+        return still_holds(path, facts)
+    lines = [f'{title} · {token_label(t, facts)}' for (_, title), t in zip(roles, tokens)]
+    answer, text = task_box(ws, name, lines, draft=walk.draft if walk else '', back=walk is not None)
+    if walk and answer != 'cancel':
+        walk.draft = text
+    if answer == 'back':
+        return True
+    if answer != 'start':
+        return None
+    if walk:   # the box may have stood open for a long while
+        held = still_holds(path, gather(ws, facts['pane'], models=False))
+        if held != path:
+            return held
+    task = text.strip()
     args = [PAIR_BIN, 'join', '--task', task] + (['--shape', 'three'] if kind == 'three' else [])
     for (role, _), token in zip(roles, tokens):
         if token.startswith('%'):
@@ -1606,7 +1842,7 @@ def start_relay(ws, facts, kind, tokens):
     run_tool(args)
 
 
-def do(ws, pane_id, ctx, path):
+def do(ws, pane_id, ctx, path, walk=None):
     expected = click_identity()
     if expected is not None and path.startswith('relay/answer/'):
         code = answer_click(ws, pane_id, expected, path.rsplit('/', 1)[1])
@@ -1620,7 +1856,8 @@ def do(ws, pane_id, ctx, path):
     plain = {'paste', 'copy-all', 'output', 'search-output', 'export-output', 'history', 'find', 'search', 'review',
              'worktree', 'directory', 'projects'}
     if head in plain:
-        ws.action(pane, head)
+        if ws.action(pane, head, **({'back': True} if walk else {})) is True:
+            return True   # the action's own box went back
     elif head == 'open':
         ws.spawn([HOME / '.local/bin/open-path', pane])
     elif head == 'start':
@@ -1641,7 +1878,11 @@ def do(ws, pane_id, ctx, path):
         ws.option(pane, '@workspace_agent', '')
         ws.option(pane, '@workspace_status', '')
     elif head == 'rename':
-        name = ws.dialog('entry', 'Rename', 'New name for this pane:', '--entry-text=' + facts['name'])
+        which = 'this pane' if len(facts['name']) > LONG_NAME else facts['name']
+        name = ws.dialog('entry', 'Rename', f'New name for {which}', '--entry-text=' + facts['name'],
+                         '--ok-label=Rename', *(['--back'] if walk else []))
+        if name is not None and not isinstance(name, str):
+            return True   # its Back
         if name and name.strip():
             ws.option(pane, '@name', name.strip()[:40])
     elif head == 'new-pair-window':
@@ -1649,7 +1890,7 @@ def do(ws, pane_id, ctx, path):
     elif head == 'power':
         run_tool([PAIR_BIN, 'shutdown', rest])
     elif head in ('pair-start', 'three-start', 'four-start'):
-        start_relay(ws, facts, head.split('-')[0], rest.split('/'))
+        return start_relay(ws, facts, head.split('-')[0], rest.split('/'), walk)
     elif head == 'relay':
         relay_action(ws, facts, rest)
     elif head == 'split':

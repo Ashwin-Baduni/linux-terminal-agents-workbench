@@ -29,7 +29,7 @@ sys.path.insert(0, str(REPO / 'payload/workspace'))
 import palette  # noqa: E402  the one palette: rose is ROLES['you']
 
 LOOK = json.loads((REPO / 'docs/views/views.json').read_text())['facts']['explorer']['look']
-CHAPTER_FOUR = ('buttons', 'hover', 'select', 'workspaces', 'needs-you', 'zenity')
+CHAPTER_FOUR = ('buttons', 'hover', 'select', 'workspaces', 'needs-you', 'new-pair')
 LIVE_MENUS = ('plain-terminal', 'right-click', 'right-click-elsewhere')
 ANIMATED = ('pair-animated', 'four-animated', 'v4-pair-animated', 'v4-four-animated', 'v4-three-animated')
 CHANGED = CHAPTER_FOUR + LIVE_MENUS + ('relay-tabs', 'explorer', 'pair-path', 'four-path') + ANIMATED

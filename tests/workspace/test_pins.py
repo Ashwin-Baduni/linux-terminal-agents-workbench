@@ -249,9 +249,9 @@ class Pins(unittest.TestCase):
         pins, others = self.stage_five_pins(newer_others=True)
         outcome, victims = self.storage.change_pin(pins[-1], False)
         self.assertEqual((outcome, [r['key'] for r in victims]), ('ask', [pins[-1]]))
-        question = self.restore.unpin_question('p4', victims)
+        question = self.restore.unpin_question(victims)
         self.assertEqual(self.w.PALETTE.plain(question) if self.w.PALETTE else question,
-                         'Unpin p4?\nThis will forget the saved layout of the workspace for '
+                         'This will forget the saved layout of the workspace for '
                          f'{self.w.home_path(str(self.folders / "p4"))}, last used 2 minutes ago.')
         self.assertNotIn('files', question)
         print('PASS: the oldest pin goes itself and is named alone, by its whole folder and its last use', flush=True)
@@ -276,7 +276,7 @@ class Pins(unittest.TestCase):
         shutil.rmtree(self.folders / others[-1])
         outcome, victims = self.storage.change_pin(pins[0], False)
         self.assertEqual((outcome, [r['key'] for r in victims]), ('ask', [others[-1]]))
-        self.assertIn(self.w.home_path(str(self.folders / others[-1])), self.restore.unpin_question('p0', victims))
+        self.assertIn(self.w.home_path(str(self.folders / others[-1])), self.restore.unpin_question(victims))
         print('PASS: an offline workspace can be the one that goes, and is named', flush=True)
 
     def test_yes_unpins_and_forgets_at_once_and_no_keeps_the_pin(self):
@@ -285,6 +285,8 @@ class Pins(unittest.TestCase):
         with mock.patch.object(self.restore, 'ask', return_value=False) as asked:
             self.assertEqual(self.restore.change_from_list('unpin', 'saved:' + pins[0], selections, pin), pins[0])
         self.assertEqual(asked.call_count, 1)
+        self.assertEqual(asked.call_args.kwargs, {'yes': 'Unpin', 'no': 'Keep pinned', 'destructive': True,
+                                                  'heading': f'Unpin {pins[0]}?'})
         self.assertIn(pins[0], self.storage.read_pins()[0])
         self.assertIn(others[-1], self.saved_keys())
         with mock.patch.object(self.restore, 'ask', return_value=True):
@@ -298,7 +300,7 @@ class Pins(unittest.TestCase):
         selections, pin = self.listed_selections()
         questions = []
 
-        def answer(text):
+        def answer(text, **_named):
             questions.append(text)
             if len(questions) == 1:                                    # meanwhile a newer workspace closes
                 self.record('n0', 5)
