@@ -6,11 +6,7 @@ sender itself is tested in test_banner_helper.py.
 Run: tests/run.py relay-runtime, or this file (a staged home is made for it)."""
 import json
 import os
-import re
-from pathlib import Path
-import shutil
 import sys
-import tempfile
 import unittest
 from unittest import mock
 
@@ -318,67 +314,6 @@ class Bannered(unittest.TestCase):
             self.ask(team)
         self.assertEqual(self.senders, [])
         self.assertEqual(len([t for t, _ in team.notified if 'question' in t]), 1, team.notified)
-
-
-class Picker(unittest.TestCase):
-    """`agent-pair action` answers through the same lock and check as the menu (decision: the-question-banner)."""
-    STATUS = {'relay_id': 'relay-a', 'mode': 'running', 'capabilities': ['watched-questions'],
-              'question': {'id': 3, 'by': 'coder', 'asked': 7.0, 'text': QUESTION},
-              'questions': [{'id': 3, 'by': 'coder', 'asked': 7.0, 'text': QUESTION}]}
-
-    def setUp(self):
-        h.load()
-        self.pickers = sys.modules['wb_relay.pickers']
-        self.folder = Path(tempfile.mkdtemp(prefix='picker-'))
-        self.addCleanup(shutil.rmtree, self.folder, True)
-        (self.folder / 'control').mkdir()
-        self.write(self.STATUS)
-        patch = mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(self.folder)})
-        patch.start()
-        self.addCleanup(patch.stop)
-
-    def write(self, status):
-        (self.folder / 'status.json').write_text(json.dumps(status))
-
-    def answer(self, typed='main', during=None):
-        kept, asked, boxes = [], [], []
-        self.about = []
-
-        def box(title, question, watch=None, about=None):
-            asked.append(watch)
-            self.about.append(about)
-            if during:
-                self.write(during)
-            return typed
-        with mock.patch.object(self.pickers, 'answer_box', box), \
-                mock.patch.object(self.pickers, 'keep_words', lambda why, words: kept.append((why, words))), \
-                mock.patch.object(self.pickers, 'dialog', lambda *args: boxes.append(args)):
-            self.pickers.checked_answer(self.folder, self.STATUS)
-        sent = [json.loads(f.read_text()) for f in sorted((self.folder / 'control').glob('*.json'))]
-        return sent, asked, kept, boxes
-
-    def test_the_answer_is_queued_for_an_open_question_only_and_watched(self):
-        sent, asked, kept, _ = self.answer()
-        self.assertEqual(sent, [{'command': 'answer', 'text': 'main', 'question': 3, 'expect': 'open'}])
-        self.assertEqual((asked[0]['question'], asked[0]['relay'], kept), (3, 'relay-a', []))
-        heading, lines = self.about[0]
-        plain = lambda markup: re.sub(r'<[^>]+>', '', markup)
-        self.assertIn('asks you', plain(heading))
-        self.assertIn('Coder', plain(heading))
-        self.assertNotIn('Coder', plain(lines))
-
-    def test_gone_while_open_nothing_is_queued_and_the_words_are_shown(self):
-        sent, _, kept, _ = self.answer(during={**self.STATUS, 'question': None, 'questions': []})
-        self.assertEqual((sent, kept), ([], [('Q3 is no longer open.', 'main')]))
-
-    def test_the_menu_and_the_picker_take_the_same_lock(self):
-        menu = h.support.load_menu(HOME / '.local/share/workspace/menu.py', 'menu_for_lock')
-        held = menu.answer_lock('relay-a', 3)
-        sent, asked, _, boxes = self.answer()
-        self.assertEqual((sent, asked), ([], []))
-        self.assertIn('already open', boxes[0][2])
-        held.close()
-        self.assertEqual(len(self.answer()[0]), 1)
 
 
 if __name__ == '__main__':

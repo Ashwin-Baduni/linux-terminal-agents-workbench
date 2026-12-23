@@ -102,7 +102,7 @@ class FailureModes(base.Reopen):
         print('  after unpairing:', names, flush=True)
         self.assertEqual(names, ['Agent 1', 'Agent 2', 'Agent 3', 'Agent 4', 'Agent 5'])
 
-    def test_4_start_claude_uses_an_idle_numbered_pane_never_a_busy_one(self):
+    def test_4_the_menus_start_uses_the_clicked_idle_shell_never_a_busy_pane(self):
         w = self.w
         session = w.ensure_session(self.project)
         w.tmux('resize-window', '-t', session, '-x', '300', '-y', '80')
@@ -113,26 +113,34 @@ class FailureModes(base.Reopen):
         w.action(first, 'split-right')
         three = self.pane_named(session, 'Agent 3')
         def idle_shell():
-            # The new shell has finished its start-up files (no child left, its prompt shown), as start_agent requires;
-            # checked only for 'bash', a login shell's profile subshells made start_agent pass the pane over.
+            # The new shell has finished its start-up files (no child left, its prompt shown), as the start requires;
+            # checked only for 'bash', a login shell's profile subshells made the start pass the pane over.
             found = next(p for p in w.panes(session) if p['pane_id'] == three)
             return (found['pane_current_command'] == 'bash' and w.shell_idle(int(found['pane_pid']))
                     and w.tmux('capture-pane', '-p', '-t', three).stdout.strip())
 
         wait_for(idle_shell, what='Agent 3 to be an idle shell')
+        from wb_menu import starting  # what the menu's New conversation runs
+
+        def start(pane, agent):
+            clicked = next(p for p in w.panes(session) if p['pane_id'] == pane)
+            kind = 'shell' if clicked['pane_current_command'] == 'bash' else 'other'   # as the menu tells them apart
+            starting.place_agent(w, {'pane': pane, 'kind': kind, 'cwd': str(self.project),
+                                     'me': {'pane_pid': clicked['pane_pid']}}, [w.SELF, 'run-agent', agent, 'new'])
+
         before = {p['pane_id'] for p in w.panes(session)}
-        w.start_agent(first, 'claude', 'new')
+        start(three, 'claude')
         wait_for(lambda: self.agent_argv(three), what='Claude in Agent 3')
         self.assertEqual({p['pane_id'] for p in w.panes(session)}, before)  # No new pane: the idle one was used.
         self.assertEqual(self.by_name(session)['Agent 3']['pane_id'], three)  # And it keeps its number.
-        # No idle pane left: Start Codex makes a new one, numbered, and its agent does not renumber it.
-        w.start_agent(first, 'codex', 'new')
+        # A job runs in the clicked pane: Codex gets a new one, numbered, and its agent does not renumber it.
+        start(first, 'codex')
         new = wait_for(lambda: next((p['pane_id'] for p in w.panes(session) if p['pane_id'] not in before), None),
                        what='a new pane')
         wait_for(lambda: self.agent_argv(new), what='Codex in the new pane')
         time.sleep(0.5)
         names = self.agent_names(session)
-        print('  after Start Claude, Start Codex:', names, flush=True)
+        print('  after starting Claude, then Codex:', names, flush=True)
         self.assertEqual(names, ['Agent 1', 'Agent 2', 'Agent 3', 'Agent 4'])
         self.assertEqual(self.by_name(session)['Agent 4']['pane_id'], new)
         self.assertIsNone(self.agent_argv(first))  # The busy panes were never taken over.
@@ -147,18 +155,7 @@ class FailureModes(base.Reopen):
         wait_for(lambda: self.agent_argv(old), what='Claude in the old Terminal pane')
         self.assertEqual(w.tmux('display-message', '-p', '-t', old, '#{@name}').stdout.strip(), 'Agent 3')
 
-    def test_6_two_agents_layout_with_agent_2_closed(self):
-        w = self.w
-        session = w.ensure_session(self.project)
-        w.tmux('kill-pane', '-t', self.pane_named(session, 'Agent 2'))
-        w.layout(self.pane_named(session, 'Agent 1'), 'two')
-        self.assertEqual(self.agent_names(session), ['Agent 1', 'Agent 2'])
-        w.action(self.pane_named(session, 'Agent 1'), 'split-right')
-        w.tmux('kill-pane', '-t', self.pane_named(session, 'Agent 2'))
-        w.layout(self.pane_named(session, 'Agent 1'), 'two')  # Two panes already (1 and 3): nothing is added.
-        self.assertEqual(self.agent_names(session), ['Agent 1', 'Agent 3'])
-
-    def test_7_a_hand_given_number_and_many_panes(self):
+    def test_6_a_hand_given_number_and_many_panes(self):
         w = self.w
         session = w.ensure_session(self.project)
         w.option(self.pane_named(session, 'Agent 2'), '@name', 'Agent 12')  # Renamed by hand, or from a pair.

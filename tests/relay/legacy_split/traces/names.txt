@@ -234,11 +234,9 @@ WAIT_DEFAULT 900
 WAIT_MAX 14400
 WAIT_MIN 60
 WAIT_REMINDER '\n\n(You were waiting on your own work: you ended a turn with PAIR-WAIT at {since}, and the relay checks in at {due} unless you carry on first.)'
-WHEN_DONE ('Keep the PC on', 'Shut down the PC once every pair is done (15-minute warning you can cancel)')
 WHITE (228, 228, 228)
 WORKSPACE None
 _palette def dc3f35c2916f0cc1
-action def 97ec9bf3d3b0bb64
 agent_command def b99d78a3d9a4d89a
 annotations _Feature((3, 7, 0, 'beta', 1), None, 16777216)
 atomic_json def 2e5c3bd930fbd244
@@ -249,18 +247,16 @@ boot_time def a88c8d8965ca184d
 budget_jobs def e2cbcd6a7bd5d08a
 busy def 38cd6c63ccab1588
 choices def 7b3f7e9feaf3594d
-choose_pairing def 63c100015f6b7017
 clean def 1b13522be9c60815
 clock def 8a7c251336d92921
 codex_models def 7046dc38ddcd4cff
 codex_server def a13735cb7704f375
 colour def 18e6128b7cee0420
 control_line def 3dfa798a74097689
-controls def 36baae0bf0aacd7b
 conversation def 1c71a3a088458572
 create def a3d609f8ab4e2f7d
 describe def ffa9c6e8f401381a
-dialog def 2e60dd20f5f0dd2c
+dialog def 7a86c79fd2a2ddc1
 duration def 88575e4312da00c8
 end def e459b18492016f10
 error_name def 106783a283718ecb
@@ -298,9 +294,9 @@ join_locked def d7cfb3261c6126c8
 label_pair def def0ed631ea2f721
 last_line def 8fa49b27ce97f99a
 log_row def a811892895b4f76c
-main def af1d88ba23ba34b4
+main def 5e69d24b554629ba
 marker def eeb8e778eedd3f68
-markup def 6206209aeaa3930b
+markup def 3360f7dfebcc5e5e
 memory_available def 0f7954aa90206749
 minutes def c248581a8be7317e
 move_relay def d657d7c260927e24
@@ -311,12 +307,10 @@ notify def 2ed9ec58dc054816
 on_screen_question def 5490b4cf285820ab
 opencode_command def 23702f5602e3925b
 option def b3aaf7db4c0ce223
-own_dialog def decf60b89f3df655
 paint def 749dcec31fe45243
 pair_of def c92cecdaf4dac4e3
 pane_info def 1547dc364d57b077
 parse_spec def 73342cb5f62ec979
-partner_dialog def 7c2c42c316d55981
 place_relay def 0d156eb93f491ce0
 plain_title def f8a05d454f913f1b
 policy_for def d9d5714947e5d89b

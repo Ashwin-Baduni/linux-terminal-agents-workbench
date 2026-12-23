@@ -123,8 +123,7 @@ def answer_box_locks(opened):
 
 def answer_lock(relay_id, number):
     """One answer box per question, whichever way it was opened: an exclusive lock held from the lookup until the answer
-    is queued. None: another box holds it. True: the lock cannot be used here, so a box the person opens goes without.
-    The same path as `agent-pair action` takes (wb_relay/pickers.py)."""
+    is queued. None: another box holds it. True: the lock cannot be used here, so a box the person opens goes without."""
     try:
         lock_folder().mkdir(mode=0o700, parents=True, exist_ok=True)
         handle = open(question_file(relay_id, number, 'lock'), 'a')

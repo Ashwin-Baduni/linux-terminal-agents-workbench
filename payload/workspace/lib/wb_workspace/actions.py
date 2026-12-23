@@ -1,5 +1,5 @@
-"""What the menu and the Directory run in a pane: agents, splits, layouts, tool tabs and the older action
-lists."""
+"""What the menu and the Directory run in a pane: agents, splits, tool tabs, the Directory's list and the named
+actions."""
 from __future__ import annotations
 
 import json
@@ -11,14 +11,13 @@ import shutil
 import subprocess
 import uuid
 
-from .system import home_path, HOME, option, records, run, SELF, SEP, spawn, tmux, YA
+from .system import home_path, HOME, option, run, SELF, SEP, spawn, tmux, YA
 from .session_files import claude_transcript
-from .processes import shell_idle
-from .panes import agent_name_lock, new_agent_pane, new_pane, next_agent_name, pane, panes, set_status, tool_window
+from .panes import agent_name_lock, new_agent_pane, new_pane, next_agent_name, pane, panes, set_status
 from .dialogs import BACK, choose, dialog
-from .restore import close_session, picker, workspace_args
+from .restore import picker, workspace_args
 from .transcripts import copy_everything
-from .files import find_file, git_root, pane_output, preview, review, worktree
+from .files import find_file, pane_output, preview, review, worktree
 
 
 def run_agent(agent, mode, conversation='', model='', effort='', keep_name=False, quiet=False):
@@ -60,22 +59,6 @@ def run_agent(agent, mode, conversation='', model='', effort='', keep_name=False
         if target:
             set_status(target, 'Ready')
         os.execvp('/bin/bash', ['/bin/bash', '-l'])
-
-
-def start_agent(target, agent, mode):
-    source = pane(target)
-    available = next((p for p in panes(source['window'])
-                      if p['pane_current_command'] == 'bash' and p['@name'].startswith('Agent') and
-                      shell_idle(int(p['pane_pid']))), None)
-    command = [SELF, 'run-agent', agent, mode]
-    if available:
-        identifier = available['pane_id']
-        # Only replace an idle shell with no foreground job or child processes.
-        tmux('respawn-pane', '-k', '-t', identifier, '-c', available['pane_current_path'], shlex.join(map(str, command)))
-    else:
-        identifier = new_agent_pane(target, command)
-    option(identifier, 'allow-passthrough', 'on')
-    tmux('select-pane', '-t', identifier)
 
 
 def resources(target, what='usage'):
@@ -126,37 +109,17 @@ def relay_view(target, directory, what, number=None):
 
 
 def layout(target, kind):
-    source = pane(target)
-    all_panes = panes(source['window'])
-    if kind == 'one':
-        if tmux('display-message', '-p', '-t', target, '#{window_zoomed_flag}').stdout.strip() != '1':
-            tmux('resize-pane', '-Z', '-t', target)
-    elif kind == 'two':
-        agents = [p for p in all_panes if p['@name'] != 'Directory']
-        if len(agents) < 2:
-            new_agent_pane(target)
-        tmux('resize-pane', '-Z', '-t', target) if tmux('display-message', '-p', '-t', target, '#{window_zoomed_flag}').stdout.strip() == '1' else None
-        reset_layout(target)
-    elif kind == 'logs':
-        result = run(['zenity', '--file-selection', '--title=Choose a log file'], check=False)
-        if result.returncode == 0:
-            new_pane(target, 'Logs', ['tail', '-n', '100', '-F', '--', result.stdout.strip()], vertical=True, percent=30)
-    elif kind == 'review':
-        root = git_root(target)
-        new_pane(target, 'Changes', ['git', '-C', root, '-c', 'core.pager=less -R --mouse --wheel-lines=1',
-                                   'diff', 'HEAD'], vertical=True, percent=40)
-        review(target)
-    elif kind == 'reset':
-        reset_layout(target)
+    """The one layout left, 'logs': a pane under this one that follows a log file, chosen in GNOME's file chooser."""
+    if kind != 'logs':
+        raise ValueError(f'There is no layout called {kind}.')
+    result = run(['zenity', '--file-selection', '--title=Choose a log file'], check=False)
+    if result.returncode == 0:
+        new_pane(target, 'Logs', ['tail', '-n', '100', '-F', '--', result.stdout.strip()], vertical=True, percent=30)
 
 
-def reset_layout(target):
-    source = pane(target)
-    tmux('select-layout', '-t', source['window'], 'even-horizontal')
-    directory = next((p for p in panes(source['window']) if p['@name'] == 'Directory'), None)
-    if directory:
-        width = int(tmux('display-message', '-p', '-t', target, '#{window_width}').stdout.strip())
-        tmux('resize-pane', '-t', directory['pane_id'], '-x', str(max(20, width * 24 // 100)))
+# workspace.py imports these two names and nothing calls them. A release installed beside running relays leaves that
+# file as it is (docs/install.md), so the names stay until a change to workspace.py can ship.
+reset_layout = start_agent = None
 
 
 def sidebar(folder, selected, target, instance):
@@ -164,11 +127,11 @@ def sidebar(folder, selected, target, instance):
     source = pane(target)
     # What needs a chosen file is offered only when one is chosen.
     choices = [(key, words) for key, words, needs in (
-        ('copy', 'Copy full path', True), ('rename', 'Rename selected file or folder', True),
+        ('copy', 'Copy full path', True), ('rename', 'Rename', True),
         ('mkdir', 'New folder', False), ('hidden', 'Show / hide hidden files', False),
-        ('send', 'Paste selected path into a pane', True), ('preview', 'Preview selected file', True),
-        ('find', 'Find a file', False), ('search', 'Search inside project files', False),
-        ('review', 'Review Git changes', False)) if selected_path or not needs]
+        ('send', 'Paste path into a pane', True), ('preview', 'Preview', True),
+        ('find', 'Find a file', False), ('search', 'Search inside files', False),
+        ('review', 'Git changes', False)) if selected_path or not needs]
     while True:
         action = choose('Directory actions', choices, ok_label='Choose',
                         facts=[home_path(str(selected_path))] if selected_path else ())
@@ -182,7 +145,7 @@ def sidebar_step(target, source, folder, selected_path, instance, action):
         run(['wl-copy'], input=str(selected_path))
     elif action == 'rename' and selected_path:
         name = dialog('entry', 'Rename', f'New name for {selected_path.name}', '--entry-text=' + selected_path.name,
-                      '--ok-label=Rename', '--back')
+                      '--ok-label=Rename', '--under=Directory actions', '--back')
         if name is BACK:
             return True
         if name:
@@ -194,7 +157,7 @@ def sidebar_step(target, source, folder, selected_path, instance, action):
             selected_path.rename(destination)
     elif action == 'mkdir':
         name = dialog('entry', 'New folder', 'New folder name', '--ok-label=Create',
-                      '--fact=In ' + home_path(str(folder)), '--back')
+                      '--fact=In ' + home_path(str(folder)), '--under=Directory actions', '--back')
         if name is BACK:
             return True
         if name:
@@ -207,7 +170,8 @@ def sidebar_step(target, source, folder, selected_path, instance, action):
         candidates = [p for p in panes(source['window']) if p['@name'] != 'Directory']
         recipient = choose('Paste path into a pane', [(p['pane_id'], p['@name'] or p['pane_current_command'])
                                                       for p in candidates],
-                           ok_label='Paste path', facts=[home_path(str(selected_path))], back=True)
+                           ok_label='Paste path', facts=[home_path(str(selected_path))], back=True,
+                           parents=['Directory actions'])
         if recipient is BACK:
             return True
         if recipient:
@@ -223,20 +187,10 @@ def sidebar_step(target, source, folder, selected_path, instance, action):
         review(target)
 
 
-def refused_relay_controls(result):
-    """Why the relay controls did not open, raised so that it is shown once. Status 1 with no traceback is a relay pinned
-    to an older release, which has shown a box of its own."""
-    said = (result.stderr or result.stdout or '').strip()
-    crashed = 'Traceback' in said
-    if result.returncode == 0 or result.returncode == 1 and not crashed:
-        return
-    if crashed:
-        said = said.splitlines()[-1]
-    raise ValueError(said.removeprefix('agent-pair: ') or 'The relay controls did not open.')
-
-
 def action(target, name, back=False):
-    """One named action. back: its box is a later step (Back where Cancel was); True when that Back was pressed."""
+    """One named action: what the menu's plain rows, the right-click list of a client outside the Workspace and the
+    Directory's Close run. back: its box is a later step (Back where Cancel was); True when that Back was pressed. A name
+    that is none of these is refused in words."""
     source = pane(target)
     if name == 'paste':
         # A named buffer avoids races with another pane's copy/paste operation.
@@ -249,36 +203,11 @@ def action(target, name, back=False):
         copy_everything(target)
     elif name in ('split-right', 'split-down'):
         new_agent_pane(target, vertical=name == 'split-down')
-    elif name.endswith('-menu'):
-        menus = {
-            'agents-menu': [('pair', 'Pair two agents: orchestrator + coder'),
-                            ('claude-new', 'Start Claude'), ('codex-new', 'Start Codex'),
-                            ('claude-resume', 'Choose a Claude conversation'), ('codex-resume', 'Choose a Codex conversation'),
-                            ('claude-continue', 'Continue latest Claude conversation'), ('codex-continue', 'Continue latest Codex conversation')],
-            'project-menu': [('find', 'Find a file'), ('search', 'Search inside project files'),
-                             ('review', 'Review Git changes'), ('worktree', 'Create a separate working folder')],
-            'view-menu': [('layouts', 'Choose layout / reset pane sizes'), ('directory', 'Show Directory'),
-                          ('preview-close', 'Close preview panel'), ('output', 'Read agent output in Text Editor'),
-                          ('search-output', 'Search agent output'), ('export-output', 'Save agent output'),
-                          ('history', 'Search command history'), ('resources', 'CPU, RAM and GPU usage'),
-                          ('agents-window', 'Return to agents')],
-        }
-        while True:
-            selected = choose(name.replace('-menu', '').title(), menus[name], ok_label='Choose')
-            if not selected or action(target, selected, back=True) is not True:
-                break
-    elif name == 'pair':
-        refused_relay_controls(run([HOME / '.local/bin/agent-pair', 'action', target], check=False))
-    elif name.startswith(('claude-', 'codex-')):
-        agent, mode = name.split('-', 1)
-        start_agent(target, agent, mode)
     elif name == 'projects':
         selected = picker()
         if selected:
             env = {key: value for key, value in os.environ.items() if key not in ('TMUX', 'TMUX_PANE')}
             spawn(workspace_args(selected), env=env)
-    elif name == 'close':
-        close_session(source['session'])
     elif name == 'close-pane':
         tmux('kill-pane', '-t', target)  # The Directory's Close: at once, where yazi's own quit takes seconds.
     elif name == 'review':
@@ -287,25 +216,6 @@ def action(target, name, back=False):
         return find_file(target, name == 'search', back)
     elif name in ('output', 'search-output', 'export-output'):
         return pane_output(target, {'output': 'view', 'search-output': 'search', 'export-output': 'export'}[name], back)
-    elif name == 'resources':
-        resources(target)
-    elif name == 'agents-window':
-        windows = records('list-windows', ['window_id', 'window_name'], '-t', source['session'])
-        candidates = [w for w in windows if not tool_window(w['window_name'])]
-        if candidates:
-            tmux('select-window', '-t', candidates[0]['window_id'])
-    elif name == 'layouts':
-        selected = choose('Workspace layout', [('one', 'One agent — enlarge this pane'),
-                                               ('two', 'Two agents'), ('logs', 'Agents + a log file'),
-                                               ('review', 'Review mode'), ('reset', 'Reset pane sizes')], back=back)
-        if selected is BACK:
-            return True
-        if selected:
-            layout(target, selected)
-    elif name == 'preview-close':
-        existing = next((p for p in panes(source['window']) if p['@name'] == 'Preview'), None)
-        if existing:
-            tmux('kill-pane', '-t', existing['pane_id'])
     elif name == 'worktree':
         return worktree(target, back)
     elif name == 'history':
@@ -318,6 +228,8 @@ def action(target, name, back=False):
             identifier = tmux('split-window', '-hbf', '-l', '24%', '-t', target, '-P', '-F', '#{pane_id}',
                               '-c', source['root'], str(HOME / '.local/bin/work-files')).stdout.strip()
             option(identifier, '@name', 'Directory')
+    else:
+        raise ValueError(f'There is no action called {name}.')
 
 
 def show_history(target):

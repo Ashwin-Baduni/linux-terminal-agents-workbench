@@ -27,7 +27,7 @@ from .legacy.settings import MEMBER_ROLES, ROLES, SHAPE_ORDER, relay_members, re
 from .lifecycle import create, end, join, join_four, revive, run_agent
 from .models import CLAUDE_MODELS, VISIBILITY_NOTE, choices, codex_models, parse_spec, public_data_folders, public_root
 from .panes import RELAY_POSITIONS, move_relay, send_control
-from .pickers import action, start_dialog, start_from_pane
+from .pickers import start_dialog, start_from_pane
 from .selection import CHOICES, choice_line, is_v4, set_setting, tell_once
 from .system import HOME, Late, read_json
 from .views import WHITE, colour, strip_lines, view
@@ -179,8 +179,6 @@ def main():
     reviving.add_argument('--member-session', action='append', default=[], metavar='ROLE=ID',
                           help="A member's conversation to carry on")
     reviving.add_argument('--relay', required=True, metavar='PANE')
-    menu = sub.add_parser('action')
-    menu.add_argument('pane')
     window = sub.add_parser('new-pair-window', help='The form for a new pair in a new window of this workspace')
     window.add_argument('pane')
     sub.add_parser('hook')
@@ -222,8 +220,6 @@ def main():
             Relay(args.pair).loop()
         elif args.command == 'run-agent':
             run_agent(args.pair, args.role, args.resume)
-        elif args.command == 'action':
-            action(args.pane)
         elif args.command == 'new-pair-window':
             start_from_pane(args.pane)
         elif args.command == 'colours':
@@ -369,6 +365,5 @@ def main():
             return 0
         # Printed, never shown in a window: agents run these commands too. Whoever ran one for a person shows it.
         print('agent-pair: ' + str(exc), file=sys.stderr)
-        # The menu's relay controls end with 4, nothing shown: a release from before ends with 1, after its own box.
-        return 4 if args.command == 'action' else 1
+        return 1
     return 0

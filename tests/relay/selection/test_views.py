@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""What a person reads about a version 4 relay: `agent-pair status` and the relay's own controls dialog show a version
-4 pair without rounds (the phase words its rules give, as for four agents), and its answer box names the asker and
-sends the question's number. A legacy pair keeps its rounds and its unnumbered answer.
+"""What a person reads about a version 4 relay: `agent-pair status` and the relay's border show a version 4 pair
+without rounds (the phase words its rules give, as for four agents), a legacy pair keeps its rounds, and skip is
+refused for a relay whose rules have no reports to skip. The menu's boxes are tested in workspace/test_menu.py.
 
 In process, through the relay's own code from the staged home. Dispatch's version 4 rules are a stand-in here, with
-recognisable words, so the test sees which text each view uses whatever runtime adapter the program has. The dialog
-is a stand-in too: no window. Run: the selection suite (milliseconds)."""
+recognisable words, so the test sees which text each view uses whatever runtime adapter the program has. No window.
+Run: the selection suite (milliseconds)."""
 import json
 import os
 from pathlib import Path
@@ -13,7 +13,6 @@ import shutil
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 TESTS = HERE.parents[1]
@@ -43,12 +42,6 @@ class StandInRules:
     @staticmethod
     def status_notes(status):
         return ['NOTE-LINE']
-
-    @staticmethod
-    def control_rows(status):
-        question = status.get('question') or {}
-        return [('answer', f"Answer the {question.get('by')}'s question")] if question.get('text') else []
-
 
 class Views(unittest.TestCase):
     def setUp(self):
@@ -107,123 +100,8 @@ class Border(Views):
         self.assertEqual(self.pair.relay_label({'mode': 'running', 'round': 0, **self.ready})[0], 'Ready')
 
 
-class ControlsDialog(Views):
-    def controls(self, directory, choose='answer', answer='Yes, count them.'):
-        shown, answers = [], [choose, answer]
-        self.pair.dialog = lambda *args: (shown.append(args), answers.pop(0))[1]
-        self.pair.run_listbox = lambda *args: False     # the zenity path: these tests read its arguments
-        self.pair.controls('%1', directory)
-        sent = [json.loads(p.read_text()) for p in sorted((directory / 'control').glob('*.json'))]
-        return shown, sent
-
-    @staticmethod
-    def option(args, name):
-        return next(a for a in args if a.startswith(f'--{name}='))
-
-    def test_a_version_4_relay_shows_its_phase_and_names_the_question(self):
-        for shape in ('pair', 'four'):
-            with self.subTest(shape=shape):
-                shown, sent = self.controls(self.folder(shape, 4))
-                label = self.pair.PALETTE.plain(self.option(shown[0], 'text'))
-                self.assertIn('· PHASE-WORDS', label)
-                self.assertNotIn('round', label)
-                self.assertIn("Answer the coder's question", shown[0])                 # the rules' own row
-                self.assertEqual(self.option(shown[1], 'title'), '--title=The coder asks')
-                self.assertEqual(sent, [{'command': 'answer', 'text': 'Yes, count them.', 'question': 2}])
-
-    def test_a_legacy_pair_keeps_its_round_and_its_unnumbered_answer(self):
-        shown, sent = self.controls(self.folder('pair', None, question={'text': 'Which GPU?'}))
-        self.assertIn('· round 3', self.pair.PALETTE.plain(self.option(shown[0], 'text')))
-        self.assertEqual(self.option(shown[1], 'title'), '--title=The orchestrator asks')
-        self.assertEqual(sent, [{'command': 'answer', 'text': 'Yes, count them.'}])
-
-
-class WholeQuestion(Views):
-    """agent-pair's own answer box shows the whole question, never cut; without the own dialog a long question is read
-    whole first, or no answer is collected (decision: plain-and-true-views)."""
-    QUESTION = 'Context. ' * 300 + '\nLAST LINE: keep the archived rows?'
-
-    def answer(self, listbox=False, read_code=0):
-        calls = {'listbox': [], 'run': [], 'dialog': []}
-        pickers = self.pair
-        saved = (pickers.run_listbox, pickers.run, pickers.dialog)
-        pickers.run_listbox = lambda path, spec: (calls['listbox'].append(spec), 'Keep them' if listbox else False)[1]
-        pickers.run = lambda args, **kw: (calls['run'].append((args, kw.get('input'))),
-                                          type('Done', (), {'returncode': read_code, 'stdout': ''})())[1]
-        pickers.dialog = lambda *args: (calls['dialog'].append(args), 'Keep them')[1]
-        try:
-            return pickers.answer_box('The auditor asks', self.QUESTION), calls
-        finally:
-            pickers.run_listbox, pickers.run, pickers.dialog = saved
-
-    def test_the_own_dialog_gets_the_whole_question(self):
-        os.environ.setdefault('WORKSPACE_LISTBOX', str(Path(__file__)))   # any file: the stand-in never runs it
-        answer, calls = self.answer(listbox=True)
-        self.assertEqual(answer, 'Keep them')
-        self.assertEqual(calls['listbox'][0]['question'], self.QUESTION)
-        self.assertEqual(calls['dialog'], [])
-
-    def test_without_it_a_long_question_is_read_whole_first(self):
-        answer, calls = self.answer()
-        self.assertIn('--text-info', calls['run'][0][0])
-        self.assertEqual(calls['run'][0][1], self.QUESTION)
-        self.assertNotIn('LAST LINE', ' '.join(calls['dialog'][0]))
-        self.assertEqual(answer, 'Keep them')
-
-    def test_no_answer_is_collected_when_it_was_not_shown(self):
-        answer, calls = self.answer(read_code=1)
-        self.assertIsNone(answer)
-        self.assertEqual(calls['dialog'], [])
-
-    def test_a_short_question_stays_in_the_label(self):
-        pickers = self.pair
-        saved = (pickers.run_listbox, pickers.dialog)
-        shown = []
-        pickers.run_listbox = lambda path, spec: False
-        pickers.dialog = lambda *args: (shown.append(args), 'Yes')[1]
-        try:
-            self.assertEqual(pickers.answer_box('The coder asks', 'Which GPU?'), 'Yes')
-        finally:
-            pickers.run_listbox, pickers.dialog = saved
-        self.assertIn('Which GPU?', next(a for a in shown[0] if a.startswith('--text=')))
-
-
-class AnswerBoxOrigin(Views):
-    def test_the_box_names_the_workspace_before_the_relay(self):
-        pickers = self.pair
-        config = {'number': 2, 'relay_pane': '%9', 'folder': '/tmp/project'}
-        shown = type('Done', (), {'stdout': 'Workspace 3\n'})()
-        with mock.patch.object(pickers.system, 'tmux', lambda *a, **k: shown):
-            _, under = pickers.box_about(Path('/tmp/relay'), config, {'by': 'coder', 'text': 'Which?'})
-        self.assertEqual(pickers.PALETTE.plain(under).split('\n')[0], 'Workspace 3 · Relay 2')
-
-
-class ResumeAndAnswer(Views):
-    """Resume is offered only where there is something to resume (the status's resumable), Answer only while a question
-    is open and never after the relay ended; skip is refused for a relay whose rules have no reports to skip."""
-
-    def rows(self, shape, status):
-        directory = self.tmp / f'relay-{shape}-4'
-        if not directory.exists():
-            directory = self.folder(shape, 4)
-        (directory / 'status.json').write_text(json.dumps(status))
-        shown = []
-        self.pair.dialog = lambda *args: (shown.append(args), None)[1]     # Cancel: nothing is sent
-        self.pair.controls('%1', directory)
-        return ' '.join(str(arg) for arg in shown[0])
-
-    def test_the_controls_offer_resume_and_answer_by_the_relays_state(self):
-        for shape in ('pair', 'four'):
-            with self.subTest(shape=shape):
-                waiting = self.rows(shape, {'mode': 'waiting', 'reason': 'needs you', 'resumable': False,
-                                            'question': QUESTION})
-                self.assertNotIn('Resume the relay', waiting)
-                self.assertIn("Answer the coder's question", waiting)
-                paused = self.rows(shape, {'mode': 'paused', 'resumable': True, 'question': None})
-                self.assertIn('Resume the relay', paused)
-                ended = self.rows(shape, {'mode': 'stopped', 'resumable': False, 'question': QUESTION})
-                self.assertNotIn('Resume the relay', ended)
-                self.assertNotIn('Answer the', ended)
+class Skip(Views):
+    """Skip is refused for a relay whose rules have no reports to skip."""
 
     def skip(self, directory, *words):
         saved = sys.argv
@@ -249,31 +127,6 @@ class ResumeAndAnswer(Views):
         directory = self.folder('pair', None)
         code, said, queued = self.skip(directory, 'skip', str(directory))
         self.assertEqual((code, len(queued)), (0, 1), said)
-
-
-class PartnerDialog(Views):
-    """Where the dialog that starts a partner for one running agent says it opens: a version 4 pair always splits a
-    pane of its own beside the running agent; a legacy pair may use an idle shell, as its words have always said."""
-
-    def where(self, word):
-        saved = os.environ.get('AGENT_PAIR_PROTOCOL')
-        os.environ['AGENT_PAIR_PROTOCOL'] = word
-        self.addCleanup(lambda: os.environ.pop('AGENT_PAIR_PROTOCOL') if saved is None
-                        else os.environ.update(AGENT_PAIR_PROTOCOL=saved))
-        shown = []
-        self.pair.dialog = lambda *args: shown.append(args)        # Cancel: nothing is started
-        self.assertIsNone(self.pair.partner_dialog('coder', 'codex'))
-        return self.pair.PALETTE.plain(next(a for a in shown[0] if a.startswith('--text=')))
-
-    def test_a_version_4_pair_opens_beside_the_running_agent(self):
-        text = self.where('4')
-        self.assertTrue(text.endswith('The new coder opens beside the running agent.'), text)
-        self.assertNotIn('idle shell', text)
-
-    def test_a_legacy_pair_keeps_its_words(self):
-        text = self.where('legacy')
-        self.assertTrue(text.endswith('The new coder opens in an idle shell pane in this window, or beside the running '
-                                      'agent.'), text)
 
 
 if __name__ == '__main__':

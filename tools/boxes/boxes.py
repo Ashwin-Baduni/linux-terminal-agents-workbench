@@ -70,7 +70,8 @@ class Boxes:
         action, key, fields = self.answers.pop(0) if self.answers else ('cancel', None, [])
         if spec.get('result') == 'structured':
             return (0 if action == 'ok' else 1), json.dumps({'action': action, 'key': key, 'fields': fields})
-        return (0, key or '') if action == 'ok' else (1, action if action in [*spec.get('extra', []), spec.get('back')] else '')
+        said = [*spec.get('extra', []), spec.get('back')]
+        return (0, key or '') if action == 'ok' else (1, action if action in said or action.startswith('unpin:') else '')
 
     def tool(self, args, **_kwargs):
         args = [str(a) for a in args]
@@ -135,11 +136,11 @@ class Boxes:
         self.menu.facts.gather = lambda *_a, **_k: facts
         self.menu.dialogs(self.ws, facts['pane'], 'client,1,1', path)
 
-    def relay(self, notes=(), questions=(), status=None, shape='three'):
+    def relay(self, notes=(), questions=(), status=None, shape='three', joined=True):
         folder = self.home / '.local/state/agent-pair/pairs/sample'
         folder.mkdir(parents=True, exist_ok=True)
         now = time.time()
-        config = {'number': 1, 'shape': shape, 'joined': True, 'folder': str(self.project), 'relay_pane': '%9',
+        config = {'number': 1, 'shape': shape, 'joined': joined, 'folder': str(self.project), 'relay_pane': '%9',
                   'roles': {'orchestrator': {'name': 'Agent 2'}, 'researcher': {'name': 'Agent 3'},
                             'coder': {'name': 'Agent 1'}}}
         asked = [{'id': n + 1, 'by': by, 'text': text, 'blocking': blocking, 'asked': now - 3600 + 60 * n,
@@ -233,8 +234,53 @@ class Boxes:
     def power(self):
         self.walk(self.facts(), 'power')
 
+    def pick(self, path):
+        """One final row of the menu, on made-up facts."""
+        facts = self.facts()
+        self.menu.facts.gather = lambda *_a, **_k: facts
+        self.menu.do(self.ws, facts['pane'], 'client,1,1', path)
+
+    def rename_pane(self):
+        self.pick('rename')
+
+    def answer(self):
+        words = 'May the test data stay in the repository?'
+        relay = self.relay(questions=[('orchestrator', words, True, {})], status={'question': {'text': words}})
+        facts = self.facts(relay=relay)
+        self.menu.facts.gather = lambda *_a, **_k: facts
+        self.menu.do(self.ws, facts['pane'], 'client,1,1', 'relay/answer')
+
+    def end_relay(self):
+        self.walk(self.facts(relay=self.relay(joined=False)), 'relay/end')
+
+    def unpair(self):
+        self.walk(self.facts(relay=self.relay()), 'relay/end')
+
+    def error(self):
+        self.dialogs.error('That name already exists.')
+
+    def find_file(self):
+        names = ['reports/export.py', 'reports/templates/quarterly/summary-with-totals-by-region-and-product.html']
+        self.files.pane = lambda _target: {'root': str(self.project)}
+        self.files.run = lambda *_a, **_k: done('\n'.join(names))
+        self.files.open_file = stand_in_for('open')
+        self.files.find_file('%1')
+
+    def search_output(self):
+        self.files.output_text = lambda _target: ('Running the export tests.\n12 passed, 1 failed: test_export_keeps_the_column_order\n'
+                                                 'The export writes the columns in the database order.\n')
+        self.files.STATE = self.home / '.local/state/workspace'
+        self.files.open_file = stand_in_for('open')
+        self.files.pane_output('%1', 'search')
+
+    def new_branch(self):
+        self.files.git_root = lambda _target: self.project
+        self.files.worktree('%1')
+
     def directory(self):
         chosen = self.project / 'reports' / 'export.py'
+        chosen.parent.mkdir(parents=True, exist_ok=True)
+        chosen.touch()
         self.actions.pane = lambda _target: {'window': '@1'}
         self.actions.panes = lambda _window: [{'pane_id': '%1', '@name': 'Agent 1', 'pane_current_command': 'claude'},
                                               {'pane_id': '%2', '@name': '', 'pane_current_command': 'bash'}]
@@ -256,7 +302,7 @@ BOXES = {
     'questions': ('questions', 'Every question and how it ended, newest first, scrolling; Close.', []),
     'workspaces': ('workspaces', 'No sentences above the list; a cut row is shown in full under it. Unpin the starred '
                    'row to see "Keep pinned · Unpin".', []),
-    'search': ('search', 'First "Search project files" with one field, then the results with the chosen row in full; '
+    'search': ('search', 'First "Search inside files" with one field, then the results with the chosen row in full; '
                'Back returns to the field with the words.', [('ok', 'export', []), ('Back', None, [])]),
     'relay-controls': ('relay_controls', 'What waits for you first; the release last, quiet.', []),
     'status': ('status', 'The same reader as the notes, with the relay\'s status in it; Close.', []),
@@ -265,6 +311,21 @@ BOXES = {
                         [('ok', 'Codex', []), ('ok', 'Claude', []), ('Back', None, [TASK]), ('ok', 'Claude', [])]),
     'power': ('power', 'The present state, then Cancel · Shut down the PC (Back in place of Cancel when reached by a walk).', []),
     'directory': ('directory', 'The actions for a chosen file, its path above them.', []),
+    'rename-file': ('directory', 'The new name, the old one in the field.', [('ok', 'rename', [])]),
+    'new-folder': ('directory', 'The new folder\'s name, the folder it goes into said under the heading.',
+                   [('ok', 'mkdir', [])]),
+    'paste-path': ('directory', 'The panes a path can be pasted into, the path above them.', [('ok', 'send', [])]),
+    'rename-pane': ('rename_pane', 'The new name, the old one in the field.', []),
+    'new-branch': ('new_branch', 'The name of a new branch in a folder of its own.', []),
+    'find-file': ('find_file', '"Find file by name", then the files found, under what was typed.',
+                  [('ok', 'export', [])]),
+    'search-output': ('search_output', '"Search this pane’s output", then the matching lines, under what was typed.',
+                      [('ok', 'export', [])]),
+    'unpin': ('workspaces', 'Keep pinned · Unpin, after Unpin on the pinned row.', [('unpin:saved:c', None, [])]),
+    'answer': ('answer', 'The answer box: the standard the others are held against.', []),
+    'end-relay': ('end_relay', 'A relay that stops its agents asks first.', []),
+    'unpair': ('unpair', 'A joined relay: the chats stay.', []),
+    'error': ('error', 'One plain sentence and OK.', []),
 }
 
 
@@ -370,8 +431,10 @@ def capture(out, wanted):
     with scratch_home() as folder, virtual_screen(folder) as display:
         for box in wanted or list(BOXES):
             requests = folder / f'{box}.json'
-            env = environment(folder, WAYLAND_DISPLAY='no-screen')
+            (folder / 'inside').mkdir(mode=0o700, exist_ok=True)
+            env = environment(folder, WAYLAND_DISPLAY='no-screen', XDG_RUNTIME_DIR=str(folder / 'inside'))
             env.pop('DISPLAY', None)
+            env.pop('DBUS_SESSION_BUS_ADDRESS', None)
             run = subprocess.run([sys.executable, str(Path(__file__).resolve()), '--inside', box, '--capture',
                                   str(requests)], env=env, capture_output=True, text=True, check=False, timeout=60)
             if run.returncode or not requests.is_file():

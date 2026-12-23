@@ -2913,7 +2913,6 @@ class AgentControls(RelayUnit):
         plan['since'] = pair.boot_time() - 60
         (pair.STATE / 'shutdown.json').write_text(json.dumps(plan))
         self.assertFalse(pair.shutdown_plan()['on'])
-        self.assertIn('once every pair is done', pair.WHEN_DONE[1])
 
     def test_a_quiet_pair_is_asked_once_then_stops(self):
         # With the shutdown on, a pair where nothing happened for 45 minutes (no PAIR-WAIT) is

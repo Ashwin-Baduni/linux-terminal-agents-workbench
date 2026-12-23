@@ -2,8 +2,8 @@
 once the person has given no keyboard or pointer input for a moment, one self-opened box per desktop at a time.
 
 The relay only decides when. The box is the Workspace's own, started the way a click on a banner starts it, and it
-says with its exit code whether it was shown. The locks that keep one self-opened box per desktop are here, shared with
-`agent-pair action`, with the mark a box that was shown leaves; the Workspace's menu takes the same files."""
+says with its exit code whether it was shown. The names of the lock files that keep one self-opened box per desktop are
+here; the Workspace's menu takes the locks and leaves the mark that a box was shown."""
 from __future__ import annotations
 
 import contextlib
@@ -100,25 +100,6 @@ def lock_taken(name):
 def was_shown(relay_id, number):
     """Whether this question's box has been in front of the person, however it was opened."""
     return (box_folder() / question_file(relay_id, number, 'shown')).exists()
-
-
-def mark_shown(relay_id, number):
-    with contextlib.suppress(OSError):
-        box_folder().mkdir(mode=0o700, parents=True, exist_ok=True)
-        (box_folder() / question_file(relay_id, number, 'shown')).touch()
-
-
-def shared_box_lock():
-    """Held by an answer box the person opened, so that no box opens over it by itself. Returns the handle to close, or
-    None where no lock file can be made."""
-    try:
-        box_folder().mkdir(mode=0o700, parents=True, exist_ok=True)
-        handle = open(box_folder() / BOXES_LOCK, 'a')
-    except OSError:
-        return None
-    with contextlib.suppress(OSError):
-        fcntl.flock(handle, fcntl.LOCK_SH)
-    return handle
 
 
 def first_output(stream):

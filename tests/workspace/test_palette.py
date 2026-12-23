@@ -403,19 +403,6 @@ class Lists(unittest.TestCase):
         ws.dialog('error', 'Workspace', 'It failed.')
         self.assertEqual(calls[0][:2], ['zenity', '--error'])
 
-    def test_the_relays_question_uses_the_own_dialog(self):
-        script, seen = self.fake(0)
-        os.environ['WORKSPACE_LISTBOX'] = str(script)
-        try:
-            relay = relay_loader.load(HOME / '.local/bin/agent-pair', 'agent_pair_question')
-            self.assertEqual(relay.dialog('--question', '--width=440', '--title=Unpair', '--text=End this relay?',
-                                          '--ok-label=Unpair', '--cancel-label=Keep the relay'), '')
-        finally:
-            del os.environ['WORKSPACE_LISTBOX']
-        spec = json.loads(seen.read_text())
-        self.assertEqual((spec['ok'], spec['cancel'], spec['window_title'], spec['text']),
-                         ('Unpair', 'Keep the relay', 'Unpair', 'End this relay?'))
-
 
 class ButtonsAndAges(unittest.TestCase):
     """Buttons by what they do (a faint edge, rose on hover); ages in the Workspaces list."""

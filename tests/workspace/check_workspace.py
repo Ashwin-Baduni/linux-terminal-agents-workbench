@@ -124,12 +124,7 @@ with tempfile.TemporaryDirectory(prefix='workspace-check-') as temporary:
         wait_for(lambda: w.pane(split)['cwd'] == str(project))
         w.tmux('kill-pane', '-t', split)
         w.tmux('kill-pane', '-t', other)
-        w.layout(target, 'one')
-        w.layout(target, 'one')
-        assert w.tmux('display-message', '-p', '-t', target, '#{window_zoomed_flag}').stdout.strip() == '1'
-        w.layout(target, 'two')
-        assert w.tmux('display-message', '-p', '-t', target, '#{window_zoomed_flag}').stdout.strip() == '0'
-        print('PASS: quoted-folder splits, target window, repeatable layouts', flush=True)
+        print('PASS: quoted-folder splits, target window', flush=True)
 
         # Window title: label, folder, then every agent/terminal state left to right.
         names = {p['@name']: p['pane_id'] for p in w.panes(second)}

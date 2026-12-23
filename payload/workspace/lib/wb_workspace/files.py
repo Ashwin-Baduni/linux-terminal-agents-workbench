@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 from urllib.parse import unquote_to_bytes
 
-from .system import option, run, SELF, spawn, STATE, tmux
+from .system import home_path, option, run, SELF, spawn, STATE, tmux
 from .panes import new_pane, pane, panes
 from .dialogs import BACK, choose, dialog, info, pick_folder
 from .storage import remember
@@ -302,7 +302,7 @@ def search_failed(result):
 def find_file(target, content=False, back=False):
     """Search the project and open what is chosen. back: the field is a later step; True when its Back was pressed."""
     root = Path(pane(target)['root'])
-    title = 'Search project files' if content else 'Find file by name'
+    title = 'Search inside files' if content else 'Find file by name'
     typed = ''
     while True:
         query = dialog('entry', title, title, '--ok-label=Search', *(['--entry-text=' + typed] if typed else []),
@@ -348,8 +348,8 @@ def search_once(root, query, content):
         if file_cut:
             notes.append(f'Only the first {MATCHES_A_FILE} matches in a file are shown.')
         full = {entry[0]: [f'{entry[1]} · line {entry[2]}', entry[3]] for entry in matches}
-        selected = choose('Search results', matches, ('File', 'Line', 'Text'), facts=notes, full=full,
-                          back=True) if matches else None
+        selected = choose(f'“{query}”', matches, ('File', 'Line', 'Text'), facts=notes, full=full,
+                          back=True, parents=['Search inside files']) if matches else None
         if selected is BACK:
             return selected
         if selected is not None:
@@ -366,8 +366,8 @@ def search_once(root, query, content):
         if len(files) > FILES_SHOWN:
             notes.append(f'Only the first {FILES_SHOWN} files are shown.')
             del files[FILES_SHOWN:]
-        selected = choose('Files', [(str(i), file) for i, file in enumerate(files)], facts=notes,
-                          back=True) if files else None
+        selected = choose(f'“{query}”', [(str(i), file) for i, file in enumerate(files)], facts=notes,
+                          back=True, parents=['Find file by name']) if files else None
         if selected is BACK:
             return selected
         if selected is not None:
@@ -391,7 +391,7 @@ def review(target):
 def worktree(target, back=False):
     root = git_root(target)
     branch = dialog('entry', 'Separate working folder', 'Name for the new branch', '--ok-label=Create',
-                    *(['--back'] if back else []))
+                    '--fact=In ' + home_path(str(root)), *(['--back'] if back else []))
     if branch is BACK:
         return True
     if not branch:
@@ -459,7 +459,8 @@ def pane_output(target, action, back=False):
                 return True if query is BACK else None
             matches = [(str(i), str(i + 1), line) for i, line in enumerate(text.splitlines())
                        if query.casefold() in line.casefold()]
-            selected = choose('Matching output', matches[:MATCHES_SHOWN], ('Line', 'Text'), back=True,
+            selected = choose(f'“{query}”', matches[:MATCHES_SHOWN], ('Line', 'Text'), back=True,
+                              parents=['Search this pane’s output'],
                               facts=[f'Only the first {MATCHES_SHOWN} matches are shown.']
                               if len(matches) > MATCHES_SHOWN else ()) if matches else None
             if selected is not BACK:

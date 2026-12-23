@@ -84,7 +84,7 @@ def legacy_modules():
                       AGENT_PAIR_V3=str(home / '.local/share/agent-pair/v3'))
     # Read and replaced where each name is defined, in agent-pair or its package (relay_loader).
     ap = relay_loader.load(home / '.local/bin/agent-pair', 'agent_pair_conformance')
-    for name in ('tmux', 'run', 'spawn', 'dialog', 'own_dialog', 'option', 'set_shutdown', 'set_shutdown_due', 'pane_info',
+    for name in ('tmux', 'run', 'spawn', 'dialog', 'option', 'set_shutdown', 'set_shutdown_due', 'pane_info',
                  'window_panes', 'screen_print', 'process_table', 'attach'):
         setattr(ap, name, _refuse(name))
     ap.notify = lambda *args, **kwargs: None

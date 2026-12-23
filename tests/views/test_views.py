@@ -359,14 +359,12 @@ class Deck(unittest.TestCase):
             self.assertIn(hook, css)
         self.assertIn("document.querySelectorAll('.dlg.live')", self.page)
         self.assertEqual(sorted(data['forms']),
-                         ['new-pair-window', 'new-pair-window-coder', 'new-pair-window-task', 'question'])
+                         ['new-pair-window', 'new-pair-window-coder', 'new-pair-window-task'])
         steps = [data['dialogs'][data['forms'][name]]
                  for name in ('new-pair-window', 'new-pair-window-coder', 'new-pair-window-task')]
         self.assertEqual([[label for label, _ in step['b']] for step in steps],
                          [['Cancel', 'Choose'], ['Back', 'Choose'], ['Back', 'Start pair']])
         self.assertEqual([len(step.get('r', [])) for step in steps], [2, 2, 0])
-        question = data['dialogs'][data['forms']['question']]
-        self.assertEqual([label for label, _ in question['b']], ['Keep the relay', 'Unpair'])
 
     def test_the_menu_slides_carry_live_rows_built_from_the_code(self):
         """The zoomed menus of chapters 1 and 3 are live: each row tmux drew is a row the code built, in order. A
@@ -668,7 +666,6 @@ class Deck(unittest.TestCase):
         self.assertIn('refusing', said)
         build, scratch, home, stage = fake_stage(base)
         socket = stage['WORKSPACE_TMUX_SOCKET']
-        processes = []
         try:
             # A relay folder already there, its config a link to a file outside: a helper never writes into it.
             relays = home / '.local/state/agent-pair/pairs'
@@ -677,27 +674,10 @@ class Deck(unittest.TestCase):
             outside = scratch / 'outside.txt'
             outside.write_text('untouched\n')
             (taken / 'config.json').symlink_to(outside)
-            # The question helper's display: two environment values that agree are not enough. The server must be the
-            # one this build recorded (pid, start time, command line with the display and the build's own cookie file)
-            # and hold the display's lock.
-            auth = str(scratch / 'x/auth')
-            on_screen = dict(stage, DISPLAY=':54321', WORKBENCH_VIRTUAL_DISPLAY=':54321', XAUTHORITY=auth)
-            reused = started(['bash', '-c', 'exec -a Xvfb sleep 600'], 'Xvfb')
-            mimic = started(['Xvfb', '-c', 'import time; time.sleep(600)', ':54321', '-auth', auth], 'Xvfb',
-                            executable=sys.executable)
-            processes += [reused, mimic]
-            planned = {'display': ':54321', 'lock': '/tmp/.X54321-lock', 'auth': auth}
-            was = process_identity(reused.pid)
-            stale = {**planned, **was, 'start': was['start'] + 1, 'cmdline': ['Xvfb', ':54321', '-auth', auth]}
-            lockless = {**planned, **process_identity(mimic.pid)}
             cases = [('titles', dict(stage, WORKSPACE_TMUX_SOCKET='workspace'), {}, None, 'socket'),
                      ('titles', dict(stage, HOME=str(support.REAL_HOME)), {}, None, 'home'),
                      ('titles', dict(stage, DISPLAY=':54321'), {}, None, 'display'),
                      ('titles', dict(stage, VIEWS_BUILD_ID='f' * 16), {}, None, 'stage'),
-                     ('question', dict(stage, DISPLAY=':54321'), {}, None, 'display'),
-                     ('question', on_screen, {}, None, 'display'),
-                     ('question', on_screen, {}, stale, 'display'),
-                     ('question', on_screen, {}, lockless, 'display'),
                      ('fixture', stage, {'dir': str(scratch / 'elsewhere')}, None, 'fixture'),
                      ('fixture', stage, {'dir': str(taken)}, None, 'fixture')]
             for task, env, spec, server, word in cases:
@@ -713,10 +693,7 @@ class Deck(unittest.TestCase):
             self.assertFalse((scratch / 'elsewhere').exists())
             self.assertEqual(outside.read_text(), 'untouched\n')
             self.assertEqual(sorted(p.name for p in taken.iterdir()), ['config.json'])
-            for process in processes:
-                self.assertIsNone(process.poll(), 'a helper signalled a process it did not start')
         finally:
-            stop_all(processes)
             shutil.rmtree(scratch, ignore_errors=True)
 
     def test_a_fixture_is_never_made_through_a_link_in_the_relay_folder_path(self):
@@ -828,11 +805,6 @@ class Deck(unittest.TestCase):
             self.assertEqual(server['pid'], stage.xvfb.pid)
             self.assertEqual(process_identity(server['pid']), {k: server[k] for k in ('pid', 'start', 'cmdline')})
             self.assertIn('-auth', server['cmdline'])
-            environ = {key: value for key, value in stage.env.items() if key != 'WAYLAND_DISPLAY'}
-            environ.update(DISPLAY=stage.display, WORKBENCH_VIRTUAL_DISPLAY=stage.display, XAUTHORITY=server['auth'])
-            self.assertIsNone(build.display_problem(stage.scratch, server, environ))
-            self.assertIsNotNone(build.display_problem(stage.scratch, dict(server, start=server['start'] + 1), environ))
-            self.assertIsNotNone(build.display_problem(stage.scratch, server, dict(environ, XAUTHORITY='/nowhere')))
             # The display's clients (the readiness probe, xdotool, ffmpeg) carry the build's markers: a client stalled
             # when the build is killed is listed by the build's own marker scan, which --cleanup reports.
             clients = stage.client_env()

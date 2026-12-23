@@ -2,7 +2,7 @@ $ agent-pair --help
 exit 0
 --- stdout
 usage: agent-pair [-h]
-                  {start,join,pause,resume,skip,stop,end,cancel-shutdown,shutdown,protocol,control,status,move-relay,relay,run-agent,revive,action,new-pair-window,hook,human-context,models,colours,view,is-public,public-data} ...
+                  {start,join,pause,resume,skip,stop,end,cancel-shutdown,shutdown,protocol,control,status,move-relay,relay,run-agent,revive,new-pair-window,hook,human-context,models,colours,view,is-public,public-data} ...
 
 Pair two agents in one tmux window: an orchestrator directs and checks, a coder edits.
 
@@ -12,7 +12,7 @@ into the pair folder; the Relay pane pastes it into the other agent's terminal.
 Nothing is screen-scraped and the human can type into either agent at any time.
 
 positional arguments:
-  {start,join,pause,resume,skip,stop,end,cancel-shutdown,shutdown,protocol,control,status,move-relay,relay,run-agent,revive,action,new-pair-window,hook,human-context,models,colours,view,is-public,public-data}
+  {start,join,pause,resume,skip,stop,end,cancel-shutdown,shutdown,protocol,control,status,move-relay,relay,run-agent,revive,new-pair-window,hook,human-context,models,colours,view,is-public,public-data}
     start               Start a pair (no options: open the clickable form)
     join                Pair agents already running in tmux panes (prints the
                         relay folder); four agents: all four --ROLE-pane
@@ -321,17 +321,6 @@ options:
   --member-session ROLE=ID
                         A member's conversation to carry on
   --relay PANE
-
-$ agent-pair action --help
-exit 0
---- stdout
-usage: agent-pair action [-h] pane
-
-positional arguments:
-  pane
-
-options:
-  -h, --help  show this help message and exit
 
 $ agent-pair new-pair-window --help
 exit 0

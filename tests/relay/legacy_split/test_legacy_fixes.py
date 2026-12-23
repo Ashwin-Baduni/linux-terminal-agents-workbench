@@ -10,7 +10,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import types
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -71,7 +70,7 @@ class Relay(unittest.TestCase):
 
         def refuse(*args, **kwargs):
             raise AssertionError(f'reached the machine: {args!r:.120}')
-        for name in ('tmux', 'run', 'spawn', 'notify', 'dialog', 'own_dialog', 'set_shutdown', 'set_shutdown_due'):
+        for name in ('tmux', 'run', 'spawn', 'notify', 'dialog', 'set_shutdown', 'set_shutdown_due'):
             setattr(self.pair, name, refuse)
 
 
@@ -400,22 +399,6 @@ class AnswerTheQuestionShown(Journal):
                                  capture_output=True, text=True, timeout=60, env=env)
         self.assertNotEqual(refused.returncode, 0)
         self.assertEqual(len(self.control_files(directory)), 3)
-
-    def test_the_relay_controls_send_the_number_of_the_question_they_show(self):
-        status = {'mode': 'running', 'rules': 2, 'question': {'text': 'MARK-Q1 Which folder?', 'by': 'coder', 'id': 7}}
-        directory = folder_with(self, config('four', 3), status=status)
-        replies = iter(['answer', 'The archive.'])
-        self.pair.dialog = lambda *args: next(replies)
-        self.pair.run_listbox = lambda *args: False     # the zenity path, whose replies are scripted above
-        asked = []
-
-        def label(*args, **kwargs):     # the one thing the box asks tmux: which workspace the relay is in
-            asked.append(args)
-            return types.SimpleNamespace(stdout='Workspace 3\n')
-        self.pair.tmux = label
-        self.pair.controls('%1', directory)
-        self.assertEqual([args[-1] for args in asked], ['#{@workspace_label}'])
-        self.assertEqual(self.control_files(directory), [{'command': 'answer', 'text': 'The archive.', 'question': 7}])
 
     # Review round 2, finding 6: through the command line into a running relay (the conformance suite's runtime).
     def running(self, shape, protocol=None):

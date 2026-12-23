@@ -712,22 +712,15 @@ else:
             self.assertEqual(cli.main(None, None), 0)
         box.assert_called_once_with('info', 'Workspace', 'a\nb')
 
-    def test_a_refused_relay_action_is_shown_once(self):
-        """agent-pair prints and shows nothing: the Workspace shows the reason. 1 is what a relay pinned to an older
-        release ends with, after a box of its own."""
+    def test_an_action_that_is_gone_is_refused_in_words(self):
         w, actions = self.w, sys.modules['wb_workspace.actions']
-        source = {'session': '$1', 'path': str(self.project)}
-        for code, stderr, found in ((0, '', None), (1, 'agent-pair: no.\n', None),
-                                    (4, 'agent-pair: That pane is busy.\n', 'That pane is busy.'),
-                                    (3, 'agent-pair: that release is not installed.\n', 'not installed'),
-                                    (1, 'Traceback (most recent call last):\nKeyError: 7\n', 'KeyError: 7')):
-            with self.subTest(code=code, stderr=stderr), mock.patch.object(actions, 'pane', return_value=source), \
-                    mock.patch.object(actions, 'run', return_value=mock.Mock(returncode=code, stderr=stderr, stdout='')):
-                if found is None:
-                    w.action('%1', 'pair')
-                else:
-                    with self.assertRaisesRegex(ValueError, found):
-                        w.action('%1', 'pair')
+        source = {'session': '$1', 'window': '@1', 'path': str(self.project)}
+        for name in ('pair', 'agents-menu', 'view-menu', 'layouts', 'claude-new', 'preview-close'):
+            with self.subTest(name), mock.patch.object(actions, 'pane', return_value=source), \
+                    mock.patch.object(actions, 'run') as ran:
+                with self.assertRaisesRegex(ValueError, f'There is no action called {name}.'):
+                    w.action('%1', name)
+                ran.assert_not_called()
 
     def test_a_relay_of_four_missing_a_member_is_never_half_paired(self):
         w = self.w

@@ -437,40 +437,24 @@ LONG_QUESTION = ('Before I change the import, here is what I found.\n\n'
 
 
 def staged_modules():
-    """The menu and the relay's pickers as the staged home has them."""
+    """The menu as the staged home has it."""
     for folder in (HOME / '.local/share/workspace', HOME / '.local/share/workbench/lib/current'):
         if str(folder) not in sys.path:
             sys.path.insert(0, str(folder))
     import menu
-    from wb_relay import pickers
-    return menu, pickers
+    return menu
 
 
 @unittest.skipUnless(shutil.which('Xvfb') and shutil.which('xdotool'), 'needs Xvfb and xdotool')
 class WholeQuestion(unittest.TestCase):
-    """The question an agent asks is shown whole in the answer box, on both of its paths (the Workspace menu's answer
-    box and agent-pair's relay controls): a part that scrolls, the last line reachable, the answer keeping the focus,
-    and the window on the screen (decision: plain-and-true-views)."""
+    """The question an agent asks is shown whole in the answer box: a part that scrolls, the last line reachable, the
+    answer keeping the focus, and the window on the screen (decision: plain-and-true-views)."""
 
     @classmethod
     def setUpClass(cls):
         global DISPLAY
         DISPLAY = cls.enterClassContext(support.virtual_display(f'{SCREEN[0]}x{SCREEN[1]}x24')).name
         cls.env = themed_env()
-
-    def spec_from_menu(self, question):
-        return menu_spec(question)
-
-    def spec_from_pickers(self, question):
-        _, pickers = staged_modules()
-        found, real = [], pickers.run_listbox
-        pickers.run_listbox = lambda listbox, spec: (found.append(spec), None)[1]
-        try:
-            os.environ.setdefault('WORKSPACE_LISTBOX', str(LISTBOX))
-            pickers.answer_box('The auditor asks', question)
-        finally:
-            pickers.run_listbox = real
-        return found[0]
 
     def shown(self, spec, scroll=True, drag=False, photograph=False):
         """Show the spec in the real dialog, turn the mouse wheel over the question (or drag its scroll bar to the end),
@@ -521,18 +505,16 @@ class WholeQuestion(unittest.TestCase):
         self.assertIsNotNone(line, err)
         return json.loads(line[len('question: '):]), geometry
 
-    def test_a_long_question_is_shown_whole_and_its_last_line_can_be_read_on_both_paths(self):
-        for path in ('menu', 'pickers'):
-            spec = getattr(self, 'spec_from_' + path)(LONG_QUESTION)
-            with self.subTest(path=path):
-                self.assertEqual(spec['question'], LONG_QUESTION)            # never cut, never escaped twice
-                self.assertNotIn('…', json.dumps(spec))
-                report, geometry = self.shown(spec)
-                self.assertEqual(report['text'], LONG_QUESTION)              # markup shown as written
-                self.assertTrue(report['scrolls'])
-                self.assertTrue(report['last_line_in_view'], 'the last line was not reached by scrolling')
-                self.assertTrue(report['focus_on_answer'])
-                self.assertLessEqual(int(geometry['HEIGHT']), SCREEN[1])     # heading and buttons on the screen
+    def test_a_long_question_is_shown_whole_and_its_last_line_can_be_read(self):
+        spec = menu_spec(LONG_QUESTION)
+        self.assertEqual(spec['question'], LONG_QUESTION)            # never cut, never escaped twice
+        self.assertNotIn('…', json.dumps(spec))
+        report, geometry = self.shown(spec)
+        self.assertEqual(report['text'], LONG_QUESTION)              # markup shown as written
+        self.assertTrue(report['scrolls'])
+        self.assertTrue(report['last_line_in_view'], 'the last line was not reached by scrolling')
+        self.assertTrue(report['focus_on_answer'])
+        self.assertLessEqual(int(geometry['HEIGHT']), SCREEN[1])     # heading and buttons on the screen
 
     def test_the_menus_box_of_every_shape_shows_the_whole_question(self):
         for shape, asker in ASKERS:
@@ -590,7 +572,7 @@ class WholeQuestion(unittest.TestCase):
         self.assertEqual((proc.returncode, out), (0, ''))
 
     def test_a_short_question_takes_its_natural_height_and_needs_no_scrolling(self):
-        spec = self.spec_from_menu('Should archived rows count as well?')
+        spec = menu_spec('Should archived rows count as well?')
         report, _ = self.shown(spec, scroll=False)
         self.assertEqual(report['text'], 'Should archived rows count as well?')
         self.assertFalse(report['scrolls'])
@@ -598,7 +580,7 @@ class WholeQuestion(unittest.TestCase):
         self.assertTrue(report['focus_on_answer'])
 
     def test_the_answer_typed_is_still_what_is_printed(self):
-        spec = self.spec_from_menu(LONG_QUESTION)
+        spec = menu_spec(LONG_QUESTION)
         proc = subprocess.Popen([sys.executable, str(LISTBOX)], env=self.env, stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         proc.stdin.write(json.dumps(spec))
@@ -623,7 +605,7 @@ ASKERS = (('pair', 'coder'), ('three', 'researcher'), ('four', 'auditor'))
 
 def menu_spec(question, shape='four'):
     """The spec the menu builds for an open question of a relay, through its own path from the relay's folder."""
-    menu, _ = staged_modules()
+    menu = staged_modules()
     found = []
     ws = type('Ws', (), {'own_dialog': staticmethod(lambda spec: (found.append(spec), (1, ''))[1]),
                          'markup': staticmethod(lambda text: text),
@@ -685,7 +667,7 @@ class TallQuestion(WholeQuestion):
         for count in (1, 10, 60, 600):
             question = '\n'.join(f'Line {n}: should the archived rows be counted with the others?'
                                  for n in range(1, count + 1))
-            _, geometry = self.shown(self.spec_from_menu(question), scroll=False, photograph=True)
+            _, geometry = self.shown(menu_spec(question), scroll=False, photograph=True)
             height[count], tracks[count] = int(geometry['HEIGHT']), self.track(geometry)
         for count in (1, 10):   # it all fits: neither a track nor a slider
             self.assertLess(tracks[count]['trough'] + tracks[count]['slider'], 8, (count, tracks))
@@ -702,14 +684,14 @@ class TallQuestion(WholeQuestion):
         for count in (1, 10, 60):
             question = '\n'.join(f'Line {n}: should the archived rows be counted with the others?'
                                  for n in range(1, count + 1))
-            report, geometry = self.shown(self.spec_from_menu(question), scroll=False)
+            report, geometry = self.shown(menu_spec(question), scroll=False)
             heights[count] = int(geometry['HEIGHT'])
             self.assertEqual(report['scrolls'], count == 60, (count, report['height'], heights))
             # A bar stands there before anything is scrolled, and only where there is more to read.
             self.assertEqual(report['bar'], count == 60, (count, report))
             self.assertEqual(report['last_line_in_view'], count != 60, count)
             if count == 60:
-                reached, _ = self.shown(self.spec_from_menu(question), drag=True)
+                reached, _ = self.shown(menu_spec(question), drag=True)
                 self.assertTrue(reached['last_line_in_view'], 'the last line was not reached with the bar')
                 self.assertTrue(reached['focus_on_answer'])
             self.assertTrue(report['focus_on_answer'], count)
@@ -789,6 +771,17 @@ class BoxParts(unittest.TestCase):
         self.assertEqual(result, {'action': 'Back', 'key': None, 'fields': ['Back\n\na|b|c\n']})
         self.assertEqual(code, 1)
         self.assertEqual(layout['placeholders'], [False])
+
+    def test_a_sentence_that_wraps_only_in_the_boxs_own_font_is_shown_whole(self):
+        # The unpin question: in the font it is first measured in it fits one line, in the box's own it does not.
+        proc = self.open({'heading': 'Unpin site?', 'ok': 'Unpin', 'cancel': 'Keep pinned', 'width': 640,
+                          'destructive': True, 'text': 'This will forget the saved layout of the workspace for '
+                          '~/projects/site, last used ' + palette.pango('2 days ago') + '.'})
+        self.do('key', 'Escape')
+        _, _, layout = self.closed(proc)
+        part = layout['parts']['text']
+        self.assertGreaterEqual(part['page'], part['upper'], part)    # every line of it on the screen
+        self.assertFalse(part['bar'], part)
 
     def test_an_empty_start_a_cancel_and_the_placeholder(self):
         proc = self.open(self.TASK)

@@ -296,7 +296,7 @@ class Program(unittest.TestCase):
         screen = {'DISPLAY': ':99', 'WORKSPACE_LISTBOX': str(self.tmp / 'listbox'),
                   'PATH': str(self.tmp) + os.pathsep + self.env['PATH']}
         # 4 from the menu's relay controls: nothing was shown, so the Workspace shows it (an older release's 1 had).
-        for args, code in ((('status', str(self.tmp / 'no-such-relay')), 1), (('action', '%999'), 4)):
+        for args, code in ((('status', str(self.tmp / 'no-such-relay')), 1),):
             with self.subTest(args[0]):
                 refused = subprocess.run([sys.executable, str(PAIR), *args], capture_output=True, text=True, timeout=60,
                                          env=dict(self.env, **screen), stdin=subprocess.DEVNULL)

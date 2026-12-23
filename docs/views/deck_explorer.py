@@ -202,11 +202,9 @@ def outcome(ws, menu, recorder, commands, pane, ctx, action, plain):
 
 
 def record_relay_forms(pickers, pane):
-    """The relay's own dialogs that the menu reaches only through agent-pair, for the deck's live replicas: the
-    four-agent Unpair question (the spec pickers.own_dialog() gives listbox.py, with the arguments its relay controls
-    pass) and the three boxes of New pair window for pane (the specs pickers.start_steps() gives).
-    pickers.run is replaced by a recorder that takes the chosen row on the first two and cancels the task, so nothing is
-    shown, started or paired."""
+    """The three boxes of New pair window, the one dialog the menu reaches only through agent-pair, for the deck's live
+    replicas (the specs pickers.start_steps() gives). pickers.run is replaced by a recorder that takes the chosen row on
+    the first two and cancels the task, so nothing is shown, started or paired."""
     seen = []
 
     def run(args, check=True, **kwargs):
@@ -216,15 +214,11 @@ def record_relay_forms(pickers, pane):
             return subprocess.CompletedProcess(args, 0, json.dumps({'action': 'ok', 'key': spec['select']}), '')
         return subprocess.CompletedProcess(args, 1, '', '')
     pickers.run = run
-    pickers.dialog('--question', '--width=440', '--default-cancel', *pickers.unpair_confirm('four'))
-    question = next((spec for spec in seen if spec), None)
-    del seen[:]
     pickers.start_from_pane(pane)
     steps = [spec for spec in seen if spec]
-    if question is None or len(steps) != 3:
-        raise RuntimeError(f'the Unpair question showed no dialog, or New pair window {len(steps)} boxes, not 3')
-    return {'question': question, **dict(zip(('new-pair-window', 'new-pair-window-coder', 'new-pair-window-task'),
-                                             steps))}
+    if len(steps) != 3:
+        raise RuntimeError(f'New pair window showed {len(steps)} boxes, not 3')
+    return dict(zip(('new-pair-window', 'new-pair-window-coder', 'new-pair-window-task'), steps))
 
 
 # --- in the page ------------------------------------------------------------------------------------------------------

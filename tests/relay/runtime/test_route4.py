@@ -49,7 +49,6 @@ class Route4(unittest.TestCase):
                 route = type(team.route)
                 self.assertTrue(route.NUMBERED_QUESTIONS)
                 self.assertIn('Which sample', '\n'.join(route.status_notes(status)))
-                self.assertEqual(route.control_rows(status)[0][0], 'answer')
                 self.assertEqual(route.member_state('orchestrator', status), 'holds the task #1')
                 team.relay.event_id = 'control:1.json'
                 team.relay.apply_control('answer', {'text': 'The December one.', 'question': question['id']})

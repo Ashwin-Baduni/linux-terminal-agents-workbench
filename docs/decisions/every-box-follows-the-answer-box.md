@@ -28,6 +28,12 @@ The answer box had been cut down to what the person needs, and no other box had.
 - Relay controls no longer name the relay's release; its Status box does, as its last quiet line.
 - A relay started by an older release keeps its own pickers, and the dialog draws their requests as before.
 
+## Update (2026-12-24, with v4.3.7): one set of boxes
+
+The relay still carried its own controls dialog, pairing list, partner form and answer box, and the Workspace its older action lists; no row, key, launcher or script reached any of them, and each was a second look to keep in step. They are removed. `agent-pair action` is gone, and a workspace action by a name that is gone is refused in words. What `pickers.py` still draws is New pair window.
+
+Every box is now in `tools/boxes`, the answer box among them as the one to hold the others against. Held against it: the Directory's rows no longer say "selected", for the chosen path stands above them; a box reached through another says so before its heading, and a list of search results says what was searched; the box for a new branch says which folder it starts from; the search inside files is named as its menu row is.
+
 ## How to check
 
 The tests above. A reviewer runs `python3 tools/boxes/boxes.py list`, then `capture` on a virtual display, and reads each picture for one heading, two buttons for one decision and no cut words.

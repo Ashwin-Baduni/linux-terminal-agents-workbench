@@ -158,11 +158,6 @@ class Status:
         return lines
 
     @staticmethod
-    def control_rows(status):
-        question = status.get('question') or {}
-        return [('answer', f"Answer the {question.get('by', 'orchestrator')}'s question")] if question.get('text') else []
-
-    @staticmethod
     def human_line(role, text, status):
         """The line added to what the human types to a member: private talk, or the pause it asks for."""
         if grammar.pause_reason(text) is not None and not status.get('paused'):

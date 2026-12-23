@@ -387,6 +387,21 @@ def fit_read_when_shown(part, markup, most):
     part.child.add_tick_callback(measure)
 
 
+def fit_label_when_shown(part, spare):
+    """A sentence's height once more, in the box's own font and at the width it really got, at the first frame that has
+    one: before it is on the screen it is measured in another font, and a sentence that wraps only in the box's was
+    given one line and lost its last words."""
+    def measure(*_args):
+        width = part.child.get_width()
+        if width <= 0:
+            return True   # not laid out yet: ask again at the next frame
+        tall = part.child.measure(Gtk.Orientation.VERTICAL, width)[1]
+        if tall > part.tall:
+            part.set(min(tall, part.room + spare), tall)
+        return False
+    part.child.add_tick_callback(measure)
+
+
 BUTTON_GAP, BUTTON_SIDES = 12, 90   # the theme's space between buttons, and left and right of them together
 
 
@@ -890,6 +905,9 @@ def run(spec):
             spare = share_room(dialog, parts, width)
             if reading is not None:
                 fit_read_when_shown(reading, str(spec['read']), reading.room + spare)
+            for part in parts:
+                if part is not detail and isinstance(part.child, Gtk.Label):
+                    fit_label_when_shown(part, spare)
             if detail is not None:
                 chosen_in_full()
             for part, view_, start in grows:

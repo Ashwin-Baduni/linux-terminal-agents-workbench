@@ -114,8 +114,11 @@ def dialog(kind, title, text='', *extra):
     colours like every other box; zenity when that cannot run. A typing box's words are its heading, with no label over
     the one field; a long message scrolls and keeps its button on the screen. --fact= (ours, not zenity's): one line
     under a typing box's heading that the person cannot see otherwise. --back (ours): a later step, so Back stands where
-    Cancel stood and returns BACK."""
+    Cancel stood and returns BACK. --under= (ours, once per step): the box this one was reached through, said before its
+    heading."""
     back, extra = '--back' in extra, [option for option in extra if option != '--back']
+    parents = [option.split('=', 1)[1] for option in extra if option.startswith('--under=')]
+    extra = [option for option in extra if not option.startswith('--under=')]
     options = dict(option[2:].split('=', 1) for option in extra if option.startswith('--') and '=' in option)
     if PALETTE and kind in ('info', 'error', 'entry') and set(options) <= {'entry-text', 'width', 'ok-label', 'fact'}:
         spec = {'window_title': title, 'ok': options.get('ok-label', 'OK'),
@@ -123,6 +126,8 @@ def dialog(kind, title, text='', *extra):
         if kind == 'entry':
             words = clean(text).rstrip(':')
             spec.update(heading=words, fields=[{'text': options.get('entry-text', ''), 'name': words}])
+            if parents:
+                spec['parents'] = parents
             if options.get('fact'):
                 spec['facts'] = [clean(options['fact'])]
         else:

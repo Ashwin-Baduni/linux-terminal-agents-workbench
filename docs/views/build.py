@@ -50,8 +50,7 @@ process it started (tmux servers by socket, Xvfb by its recorded identity, then 
 or the scratch home's marker). A safety problem found at that cleanup fails the build, and nothing is written. Each
 build has an id: its scratch folder, its tmux sockets, its record (views-build.json in the scratch folder, replaced
 whole on every change) and the environment of every process it starts carry it. Its helpers (--inside) refuse to run
-outside its own stage, and the one that opens a dialog only on the Xvfb the record names (its pid, start time, command
-line, cookie file and display lock). --cleanup STATE (the file the first line of output names) is a report for a build
+outside its own stage or with a screen to reach. --cleanup STATE (the file the first line of output names) is a report for a build
 killed before its own cleanup. An invalid record gets its diagnostics and no advice (exit 2). Otherwise each thing the
 record names is verified (still running as recorded, carrying the build id, or there), gone, or could not be
 inspected; a person is advised to stop verified running processes only, and to remove the scratch folder only when
@@ -607,36 +606,6 @@ def lock_pid(number):
         return None
 
 
-def display_problem(scratch, server, environ):
-    """Why environ's DISPLAY is not this build's own Xvfb, or None when it is. It must be the display the record names
-    (:100 and up), with WAYLAND_DISPLAY unset and the build's own cookie file as XAUTHORITY; the recorded server must
-    still be that very process (pid, start time, command line); its command line must start Xvfb for that display with
-    that cookie file; and the display's lock file must hold its pid."""
-    display = environ.get('DISPLAY', '')
-    if not isinstance(server, dict) or not server.get('display'):
-        return f'{display or "none"}: this build has started no display'
-    number = re.fullmatch(r':(\d+)', str(server['display']))
-    if not number or int(number[1]) < 100:
-        return f'the recorded display {server["display"]!r} is not :100 or above'
-    if display != server['display'] or environ.get('WORKBENCH_VIRTUAL_DISPLAY') != display:
-        return f'{display or "none"} is not the display this build recorded ({server["display"]})'
-    if environ.get('WAYLAND_DISPLAY'):
-        return f'WAYLAND_DISPLAY is set ({environ["WAYLAND_DISPLAY"]})'
-    auth = str(Path(scratch) / 'x/auth')
-    if server.get('auth') != auth or environ.get('XAUTHORITY') != auth:
-        return f'the cookie file is not this build\'s own ({auth})'
-    if not same_process(server):
-        return (f'the server on {display} is not the process this build started (pid {server.get("pid")}, start '
-                f'{server.get("start")})')
-    command = server['cmdline']
-    pairs = [command[i:i + 2] for i in range(len(command) - 1)]
-    if Path(command[0]).name != 'Xvfb' or display not in command[1:] or ['-auth', auth] not in pairs:
-        return f'pid {server["pid"]} is not an Xvfb for {display} with this build\'s cookie file'
-    if server.get('lock') != X_LOCK.format(number[1]) or lock_pid(number[1]) != server['pid']:
-        return f'the lock of {display} ({X_LOCK.format(number[1])}) is not held by pid {server["pid"]}'
-    return None
-
-
 class Stage:
     """A scratch home staged from this checkout, its safe environment, the private sockets and the processes to stop.
     Its record (announced on the first line of output) names what is left if the build is killed before its own
@@ -1093,15 +1062,14 @@ def sandbox_stand_ins(stage):
 def guard(task, spec):
     """Refuse (exit 2) unless this helper runs inside the stage a build of this file made: its scratch folder (a
     canonical path named after the build id, holding the build's record), its scratch home staged from this checkout,
-    the build's own tmux socket in its own tmux folder, no screen at all (or, for the one helper that opens a dialog,
-    only the Xvfb the record names: display_problem()), and a fixture destination that is a new folder directly in the
+    the build's own tmux socket in its own tmux folder, no screen at all, and a fixture destination that is a new folder directly in the
     stage's relay folder. Checked before any helper code is loaded, so none can reach a real home, the live Workspace
     socket, a screen or a file the build did not make."""
     def refuse(why):
         print(f'build.py --inside {task}: refusing: {why}', file=sys.stderr, flush=True)
         sys.exit(2)
 
-    if task not in ('texts', 'fixture', 'titles', 'menu', 'question', 'v4'):
+    if task not in ('texts', 'fixture', 'titles', 'menu', 'v4'):
         refuse(f'unknown helper {task!r}')
     named, build = os.environ.get('VIEWS_BUILD_SCRATCH', ''), os.environ.get('VIEWS_BUILD_ID', '')
     if not named:
@@ -1139,11 +1107,7 @@ def guard(task, spec):
     if not Path(os.environ.get('XDG_RUNTIME_DIR') or '/').resolve().is_relative_to(scratch):
         refuse("display: XDG_RUNTIME_DIR is outside the stage (GTK could find the desktop's socket there)")
     display, wayland = os.environ.get('DISPLAY', ''), os.environ.get('WAYLAND_DISPLAY', '')
-    if task == 'question':
-        problem = display_problem(scratch, record.get('xvfb'), os.environ)
-        if problem:
-            refuse(f'display: {problem}')
-    elif display:
+    if display:
         refuse(f'display: this helper opens no window, but DISPLAY is {display}')
     elif wayland and (Path(wayland) if wayland.startswith('/') else
                       Path(os.environ.get('XDG_RUNTIME_DIR', '/')) / wayland).exists():
@@ -1203,7 +1167,7 @@ def inside(task):
             return text.replace(staged, '~').replace(os.environ['VIEWS_BUILD_SCRATCH'], '<the build\'s scratch folder>')
         recorded = deck_explorer.record(workspace, menu, spec['contexts'], at_home, status_tool)
         if 'forms' in spec:
-            # The relay's own dialogs (the Unpair question, the New pair window form), recorded and answered Cancel.
+            # The relay's own dialog (the New pair window form), recorded and answered Cancel.
             from wb_relay import pickers
             forms = deck_explorer.record_relay_forms(pickers, spec['forms']['pane'])
             recorded['forms'] = json.loads(at_home(json.dumps(forms, ensure_ascii=False)))
@@ -1222,11 +1186,6 @@ def inside(task):
                                                              'do': row.do} for row in built.all_rows()]}
             shapes.add(shape)
         print(json.dumps(tree))
-    elif task == 'question':
-        # agent-pair's own question box, with the arguments its relay controls pass when four agents are unpaired.
-        from wb_relay import pickers
-        pickers.dialog('--question', '--width=440', '--default-cancel', *pickers.unpair_confirm('four'))
-        print('{}')
     else:
         raise SystemExit(f'unknown inside task {task}')
 
@@ -2077,8 +2036,7 @@ class Dialogs:
         self.take('notes', [control, 'menu-do', strip, sctx, 'relay/read/notes'], 'menu.py notes_box(), notes_markup()')
         self.take('status', [control, 'menu-do', strip, sctx, 'relay/status'],
                   'menu.py relay_action("status"): agent-pair status in a message box')
-        self.take('question', [sys.executable, __file__, '--inside', 'question'],
-                  'wb_relay.pickers.dialog("--question") with the arguments its relay controls pass')
+        self.take('question', [control, 'menu', four, fctx, 'relay/end'], 'menu.py relay_menu(), the End step: a question')
         self.take('rename', [control, 'menu-do', ws4, ctx, 'rename'], 'workspace dialog("entry") for Rename')
         self.take('workspaces', [control, 'action', ws4, 'projects'], 'workspace picker(): the Workspaces list',
                   hovers=(('hover-new', (0.62, bottom)),))   # New, the third of four buttons
@@ -2445,7 +2403,7 @@ class Deck:
                    'Other. The first word of the label decides.',
                    f'<div class="legend wide">{legend}</div><div class="cols2 tight">'
                    f'{self.live_shot("step-agents", "Cancel and Choose")}{self.live_shot("workspaces", "Cancel, Open, New and Pin")}'
-                   f'{self.live_shot("rename", "Cancel and OK")}{self.live_shot("question", "Keep the relay and Unpair")}</div>',
+                   f'{self.live_shot("rename", "Cancel and OK")}{self.live_shot("question", "Cancel and Unpair")}</div>',
                    'Photo: listbox.py on a private Xvfb at GDK_SCALE=2; button classes from palette.button_kind(), edges '
                    'from dialog-theme/gtk-4.0/gtk.css. Legend from palette.BUTTON_COLOURS and its word lists.' + self.LIVE_FOOT,
                    ['step-agents', 'workspaces', 'rename', 'question',
@@ -3500,10 +3458,7 @@ INVENTORY = [
     {'id': 'result-lists', 'surface': 'Search results, Files, Matching output',
      'excluded': 'the same list dialog as every step, filled by rg or fdfind'},
     {'id': 'directory-actions', 'surface': 'Directory actions', 'excluded': 'opened from Yazi, which is a stand-in here'},
-    {'id': 'relay-dialogs', 'surface': "agent-pair's own dialogs (New pair window, Unpair question)",
-     'slides': ['new-pair', 'buttons']},
-    {'id': 'older-lists', 'surface': "Older action lists in workspace action() ('*-menu')",
-     'excluded': 'superseded by the right-click menu; kept in the code for older callers'},
+    {'id': 'relay-dialogs', 'surface': "agent-pair's own dialog (New pair window)", 'slides': ['new-pair']},
     {'id': 'clipboard', 'surface': 'Clipboard list (Super+V)', 'slides': ['clipboard'],
      'note': 'rendered from the extension\'s own CSS and functions, not captured'},
     {'id': 'notifications', 'surface': 'Desktop notifications and the dock icon',
@@ -3843,7 +3798,7 @@ GUIDES = [  # (name, the rows clicked from the first list, the captured relay it
 
 # Each photographed dialog of chapter 4 and the recorded spec its live replica is drawn from: a later step of the menu
 # (an explorer place, its path, the selected row), a dialog a final row opens (the place, the action, which of its
-# dialogs) or one of the relay's own dialogs (deck_explorer.record_relay_forms()). The real dialog is the photograph.
+# dialogs) or a box of New pair window (deck_explorer.record_relay_forms()). The real dialog is the photograph.
 LIVE = {
     'step-agents': ('step', 'agent4', 'agents', 0),
     'step-pairing-down': ('step', 'agent4', 'pairing', 1),   # Down pressed: the second row selected
@@ -3854,7 +3809,7 @@ LIVE = {
     'answer': ('dialog', 'strip4', 'relay/answer', 0),
     'notes': ('dialog', 'strip4', 'relay/read/notes', 0),
     'status': ('dialog', 'member4', 'relay/status', 0),
-    'question': ('form', 'question'),
+    'question': ('step', 'member4', 'relay/end', 0),
     'new-pair-window-1': ('form', 'new-pair-window'),
     'new-pair-window-2': ('form', 'new-pair-window-coder'),
     'new-pair-window-3': ('form', 'new-pair-window-task'),

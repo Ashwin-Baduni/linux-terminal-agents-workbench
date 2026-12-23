@@ -1,5 +1,19 @@
 # Verification record
 
+## One set of boxes — 2026-12-24, "Official release v4.3.7"
+
+All on one machine, with no display.
+- **What was removed was searched for first** over the shipped programs and the documents: no row, key binding, launcher or script reached it.
+- **Every box drawn** on a virtual display with made-up content, 45 pictures, and held against the answer box. One fault was found and fixed: the question before an unpin lost its last word. The new box test fails without the fix, showing 19 of the sentence's 37 pixels of height.
+- **Changed selection, offline:** 73 scripts, of which 70 passed; an old test named the removed box code, the recorded names and help still listed it, and the new test held a colour outside the palette. All three were put right, and their scripts and the box suite passed when run again (96 tests).
+- **Not shown live:** no box of this release has been used on the real desktop.
+
+**The gate, for v4.3.6 and v4.3.7 together.** `tests/run.py --changed=<v4.3.5> --wide`, no display, 12 threads, through `agent-budget run`: **passed**. 100 scripts; 2,492 tests passed, none failed, 13 failed as expected, 4 were skipped, in 3 min 52 s. The three memory scripts were not chosen: nothing of theirs changed.
+- **One sealed small Haiku trial per shape**, Claude Haiku at low effort with no tools: the pair and the three passed. **The four failed its first run and passed its second** on the same ticket. In the first, every message arrived, and the auditor did the sum itself instead of asking the coder; the plan it was given already stated the answer. The same choice failed a trial of v4.1.8.
+- **What the trials showed for v4.3.6:** every message the relay typed reached Claude as a paste, short ones too, and the agents acted on it.
+- **Restore drill from v4.3.5,** with stand-in agents: three relays under the old rules and one version 4 pair were saved, upgraded, reopened, rolled back and reopened: **passed**. The drill as tracked does not ask for the old rules by name, so on v4.3.5 its first run started version 4 relays with old stand-ins and failed; it was run through a small wrapper that names the rules and adds the version 4 pair.
+- **Changed after the gate, to install beside running relays:** the installer refuses a change to `workspace.py` while relays run, so that file is as in v4.3.5. `wb_workspace/actions.py` keeps the three names it imports (`layout`, with following a log as its only kind, and two names that nothing calls), and the menu calls `layout` as before. The changed selection against the gated tree then ran 57 scripts: 1,073 tests passed, one views test failed because the views page had not been rebuilt, and 2 were skipped. Rebuilt, its script passed (60 tests). The trials and the drill were not run again.
+
 ## A short message in a small pane — 2026-12-24, "Official release v4.3.6"
 
 - **Measured** on the real Claude Code and Codex CLI 0.177.4, on their own tmux sockets, at 38x26, 51x26, 27x26, 80x24 and 38x50, by pasting and reading only; no return reached either client. Claude ran sealed with only its sign-in. Codex needs to be told a background colour, as a terminal tells it, or it draws borders, which the guard does not take.
