@@ -150,7 +150,7 @@ paths = ["payload/agents/bin/agent-pair", "payload/agents/lib/wb_relay/**", "pay
          "templates/memory/relay-controls/**"]   # rendered from the relay's code; shown with the memory it lands in
 tests = ["tests/agents/test_offline.py", "tests/agents/test_four_fake.py", "tests/agents/test_four_policy.py",
          "tests/agents/test_safety_gaps.py", "tests/agents/fake_agent.py", "tests/agents/README.md",
-         "tests/agents/v3/**", "tests/agents/test_controls_projection.py", "tests/relay/**"]
+         "tests/agents/v3/**", "tests/agents/test_controls_projection.py", "tests/agents/test_joined.py", "tests/relay/**"]
 public = ["the agent-pair command and its subcommands",
           "the relay folder format (config.json, status.json, events/, urgent/<role>/, control/, notes.md, conversation.md, relay.log, journal.db)",
           "tmux pane options @pair_*, @role_label"]
@@ -345,8 +345,8 @@ relay-runtime = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/prot
                  "payload/agents/lib/wb_relay/system.py", "payload/agents/lib/wb_relay/panes.py",
                  "payload/agents/lib/wb_relay/dispatch.py", "payload/agents/lib/wb_relay/selection.py",
                  "payload/agents/lib/wb_relay/shutdown.py", "payload/agents/bin/agent-pair", "payload/opencode/plugin/**",
-                 "payload/workspace/lib/wb_workspace/hooks.py", "tests/agents/test_offline.py", "tests/agents/fake_agent.py",
-                 "tests/relay/runtime/**", "tests/relay/__init__.py"]
+                 "payload/workspace/lib/wb_workspace/hooks.py", "payload/workspace/tmux/**", "tests/agents/test_offline.py",
+                 "tests/agents/fake_agent.py", "tests/relay/runtime/**", "tests/relay/__init__.py"]
 conformance = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/**", "payload/agents/v3/**", "docs/relay-texts.md",
                "scripts/build-relay-texts-doc.py", "tests/relay/conformance/**", "tests/relay/legacy_golden/**",
                "tests/relay/__init__.py"]
@@ -359,6 +359,7 @@ legacy-split = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/**", 
 safety = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/**", "payload/agents/bin/agent-pair", "payload/agents/v3/**",
           "payload/workspace/menu.py", "payload/workspace/lib/wb_menu/**", "tests/relay/legacy_split/traces/**"]
 relay = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/*.py", "payload/agents/lib/wb_relay/legacy/**", "payload/agents/bin/agent-pair",
+         "payload/agents/lib/wb_relay/protocol/**", "payload/agents/lib/wb_relay/runtime/**",
          "payload/agents/*.json", "payload/agents/policy/**", "payload/workspace/lib/wb_workspace/hooks.py",
          "payload/workspace/lib/wb_workspace/api.py", "payload/workspace/tmux/**", "tests/agents/fake_agent.py"]
 four = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/*.py", "payload/agents/lib/wb_relay/legacy/**", "payload/agents/bin/agent-pair",

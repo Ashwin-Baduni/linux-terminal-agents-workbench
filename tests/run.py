@@ -154,7 +154,8 @@ SUITES = {
                       'relay/runtime/test_three.py', 'relay/runtime/test_paused.py',
                       'relay/runtime/test_waiting_mail.py', 'relay/runtime/test_guard.py', 'relay/runtime/test_frames.py',
                       'relay/runtime/test_typing.py', 'relay/runtime/test_revision4.py', 'relay/runtime/test_unanswered.py',
-                      'relay/runtime/test_banner_helper.py', 'relay/runtime/test_banner.py', 'relay/runtime/test_box.py'],
+                      'relay/runtime/test_banner_helper.py', 'relay/runtime/test_banner.py', 'relay/runtime/test_box.py',
+                      'relay/runtime/test_shared.py', 'relay/runtime/test_parts.py'],
     # The pure version 4 protocol (wb_relay.protocol): its rules, words, grammar, controls, topologies and saved state.
     'protocol': ['relay/protocol/test_rules.py', 'relay/protocol/test_registry.py', 'relay/protocol/test_grammar.py',
                  'relay/protocol/test_controls.py', 'relay/protocol/test_topology.py',
@@ -175,7 +176,7 @@ SUITES = {
     # drill, all with stand-in agents on private sockets; no real model is called.
     'qualification': ['qualification/test_check.py', 'qualification/test_harness.py', 'qualification/test_preflight.py',
                       'qualification/test_restore_drill.py'],
-    'relay': ['agents/test_offline.py'],
+    'relay': ['agents/test_offline.py', 'agents/test_joined.py'],
 }
 SLOW = {'relay'}
 # Scripts that need pyte (a terminal emulator) to read a real tmux client's screen.
@@ -306,13 +307,13 @@ LISTING = '; '.join(BOOT[:8] + [f'sys.path.insert(0, {str(HERE.parent / "tools/c
 SPLITS = {'qualification/test_harness.py': 8, 'agents/test_offline.py': 16, 'agents/test_four_fake.py': 9,
           'agents/v3/test_four3_fake.py': 7, 'repo/test_changed.py': 4, 'relay/selection/test_v4_sessions.py': 8,
           'workspace/test_listbox.py': 4, 'agents/test_agent_budget_walls.py': 4, 'agents/test_agent_budget_pool.py': 3,
-          'agents/test_budget_contract.py': 2}
+          'agents/test_budget_contract.py': 2, 'agents/test_joined.py': 8}
 # The plain scripts, counted from the PASS, FAIL and SKIP lines they print by design. Every other script is a unittest
 # script and must leave a valid record (a lost one fails it).
 COUNTED_FROM_OUTPUT = ('workspace/check_workspace.py', 'agents/test_agent_budget.py')
 # The pool (decision: a-pool-of-test-runners). The units that take longest start first, so that none is left to run on
 # its own at the end; the order is advice and nothing depends on it.
-LONG_FIRST = ('qualification/test_harness.py', 'agents/test_offline.py', 'repo/test_changed.py',
+LONG_FIRST = ('qualification/test_harness.py', 'agents/test_offline.py', 'agents/test_joined.py', 'repo/test_changed.py',
               'qualification/test_restore_drill.py', 'relay/selection/test_v4_sessions.py',
               'workspace/test_listbox.py', 'agents/test_agent_budget_walls.py', 'qualification/test_preflight.py',
               'agents/test_budget_contract.py', 'agents/test_agent_budget_pool.py')

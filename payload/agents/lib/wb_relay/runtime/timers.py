@@ -174,9 +174,10 @@ class Timers:
             return
         self.watched = now
         for role in [role for role in self.order if role in self.rec['turns']]:
-            pane = self.relay.panes[role]
-            if role in self.esc:
-                if not screen_busy(pane) or now - self.esc[role] > 15:
+            pane, turn = self.relay.panes[role], self.rec['turns'][role]['seq']
+            pressed, when = self.esc.get(role, (None, 0))
+            if pressed == turn:   # a mark left by a turn that ended another way says nothing about this one
+                if not screen_busy(pane) or now - when > 15:
                     del self.esc[role]
                     self.ended_unseen(role, 'stopped by the relay after its screen froze')
                 continue
@@ -190,7 +191,7 @@ class Timers:
                     self.frozen.pop(role, None)
                     self.say(f'The {role} has shown no change for {minutes(STUCK_SECONDS)}; stopping that step.')
                     tmux('send-keys', '-t', pane, 'Escape', check=False)
-                    self.esc[role] = now
+                    self.esc[role] = (turn, now)
                 continue
             self.frozen.pop(role, None)
             since = self.idle_since.setdefault(role, now)

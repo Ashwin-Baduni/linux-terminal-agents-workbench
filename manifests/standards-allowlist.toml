@@ -369,6 +369,18 @@ reason = "Agent CLI screens and messages as the vendors print them; the wait len
 context = ["8:40 PM", "6:16 PM", "3:05 AM", "1h 30m"]
 
 [[clock]]
+path = "tests/relay/runtime/test_parts.py"
+kind = "fixture"
+reason = "Idle agent CLI screens as the vendors print them."
+context = ["8:40 PM", "6:16 PM"]
+
+[[clock]]
+path = "tests/relay/runtime/test_shared.py"
+kind = "fixture"
+reason = "A usage-limit message as the vendor prints it."
+context = ["3:05 AM"]
+
+[[clock]]
 path = "tests/agents/v3/test_words.py"
 kind = "fixture"
 reason = "The reader must understand wait lengths as agents write them."
