@@ -10,7 +10,6 @@ of the question it shows.
 Real tmux on private sockets, the staged workspace.py and menu.py, stand-ins for agent-pair and the dialog
 (tests/workspace/test_foreign_agent.py and tests/workspace/test_reopen.py lend their harnesses). Run: the workspace suite
 (seconds)."""
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -155,9 +154,7 @@ class V4Answer(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix='v4-answer-'))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         module = HOME / '.local/share/workspace/menu.py'
-        spec = importlib.util.spec_from_file_location('menu_v4_answer', module)
-        self.menu = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.menu)
+        self.menu = support.load_menu(module, 'menu_v4_answer')
 
     def test_a_version_4_pairs_answer_names_the_question(self):
         menu = self.menu
@@ -183,7 +180,7 @@ class V4Answer(unittest.TestCase):
             args = [str(a) for a in args]
             made.append(args + [Path(args[args.index('--text-file') + 1]).read_text()])
             return ''
-        with mock.patch.object(menu, 'run_tool', tool):
+        with mock.patch.object(menu.system, 'run_tool', tool):
             menu.relay_action(Ws, {'relay': relay}, 'answer')
         self.assertIn('The coder asks', ' '.join(shown[0]))
         self.assertEqual(made, [[str(menu.PAIR_BIN), 'control', str(directory), 'answer', '--text-file', made[0][5],

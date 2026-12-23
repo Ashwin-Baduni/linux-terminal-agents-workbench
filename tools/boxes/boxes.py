@@ -62,7 +62,7 @@ class Boxes:
         if answers is not None:          # capture: scripted answers, and every box's request kept
             dialogs.own_dialog = self.scripted
             pickers.run_listbox = lambda _listbox, spec: self.scripted(spec)[1] or None
-        menu.run_tool = self.tool
+        menu.system.run_tool = self.tool
         self.ws = self.workspace()
 
     def scripted(self, spec):
@@ -132,7 +132,7 @@ class Boxes:
                 'models': {'claude': [], 'codex': []}, 'me': {'pane_pid': '1'}}
 
     def walk(self, facts, path):
-        self.menu.gather = lambda *_a, **_k: facts
+        self.menu.facts.gather = lambda *_a, **_k: facts
         self.menu.dialogs(self.ws, facts['pane'], 'client,1,1', path)
 
     def relay(self, notes=(), questions=(), status=None, shape='three'):

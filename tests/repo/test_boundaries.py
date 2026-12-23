@@ -276,7 +276,7 @@ class ThisCheckout(unittest.TestCase):
         excepted = {(why.split(':')[0], e.where.split(':')[0]) for level, e, why in verdicts if level == 'EXCEPTED'}
         # W1 (the menu loading agent-pair by path for its model lists) is gone: it runs `agent-pair models --json`.
         # W2 (the relay loading workspace.py by path) is gone: it imports wb_workspace.api.
-        self.assertEqual(excepted, {('W7', 'payload/workspace/menu.py')})
+        self.assertEqual(excepted, {('W7', 'payload/workspace/lib/wb_menu/system.py')})
 
 
 if __name__ == '__main__':

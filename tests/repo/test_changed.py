@@ -594,6 +594,28 @@ class ASmallReleaseTestsLittle(unittest.TestCase):
         self.assertGreater(len(unproved), len(chosen['v4.1.4']))   # without the proof the label walks the relay
 
 
+class TheKnownHoles(unittest.TestCase):
+    """Files a test loads, runs or looks for that its suite's inputs do not name: the narrow selection runs it."""
+    HOLES = {
+        'payload/workspace/menu.py': ('relay/runtime/test_box.py', 'relay/runtime/test_banner.py',
+                                      'relay/runtime/test_revision4.py'),
+        'payload/workspace/listbox.py': ('relay/selection/test_views.py', 'relay/selection/test_selection.py',
+                                         'relay/legacy_split/test_legacy_fixes.py'),
+        'payload/agents/lib/wb_relay/protocol/topology.py': ('workspace/test_menu.py',),
+        'payload/workspace/workspace.py': ('installer/test_relay_pins.py',),
+        'payload/workspace/lib/wb_workspace/hooks.py': ('installer/test_relay_pins.py',),
+    }
+
+    def test_each_changed_file_runs_the_suite_of_the_script_that_reads_it(self):
+        arch = architecture.load(REPO)
+        suite_of = changed.suite_of_script(run.SUITES)
+        for path, scripts in self.HOLES.items():
+            chosen = changed.narrow([path], arch, run.SUITES, REPO).suites
+            for script in scripts:
+                with self.subTest(path=path, script=script):
+                    self.assertIn(suite_of[f'tests/{script}'], chosen)
+
+
 class TheReadersCatchTheirInput(unittest.TestCase):
     """Each new reader fails for the right reason when only its input is wrong: a good control passes, then one
     mutated input fails the reader's own test. The readers are loaded and pointed at a scratch copy; the runner is
@@ -658,6 +680,172 @@ class TheReadersCatchTheirInput(unittest.TestCase):
             self.assertEqual(self.outcome(case()), 'pass')
             self.copy('docs/media/workspace.svg', lambda text: text.replace('Pair three agents', 'Pair 3 agents'))
             self.assertEqual(self.outcome(case()), 'ValueError: substring not found')   # a real row is not drawn
+
+
+# --- the list proof (decision: a-longer-list-is-not-a-new-runner) ------------------------------------------------------
+LIST_RUNNER = '''#!/usr/bin/env python3
+"""A made-up runner."""
+SUITES = {
+    'code': ['code/test_a.py', 'code/test_f.py'],
+    'other': ['other/test_b.py'],
+    'repo': ['repo/test_c.py'],
+    'tooling': ['tooling/test_d.py'],
+}
+SPLITS = {'code/test_a.py': 4}
+
+
+def main():
+    return 0
+'''
+LIST_MAP = '''format = 1
+[component.harness]
+paths = ["tests/run.py", "manifests/architecture.toml"]
+[component.code]
+paths = ["src/**"]
+tests = ["tests/code/**"]
+[component.other]
+paths = ["other/**", "extra/**"]
+tests = ["tests/other/**"]
+[component.repo]
+paths = ["docs/**"]
+tests = ["tests/repo/**"]
+[component.tooling]
+paths = ["tools/**"]
+tests = ["tests/tooling/**"]
+[run-everything]
+paths = ["tests/run.py", "manifests/architecture.toml"]
+[selection]
+always = ["repo"]
+[selection.inputs]
+code = ["src/**"]
+other = ["other/**"]
+[selection.readers]
+"docs/x.md" = ["tests/code/test_a.py"]
+'''
+
+
+class TheListProof(unittest.TestCase):
+    """changed.list_proof() on a made-up history, and what the narrow selection does with what it proves."""
+    RUN, MAP = 'tests/run.py', 'manifests/architecture.toml'
+    NEW = ("'other': ['other/test_b.py'],", "'other': ['other/test_b.py', 'other/test_e.py'],")
+
+    def setUp(self):
+        self.repo = Path(tempfile.mkdtemp(prefix='changed-lists-'))
+        self.addCleanup(shutil.rmtree, self.repo, ignore_errors=True)
+        self.git('init', '-q', '-b', 'main')
+        for name, text in ((self.RUN, LIST_RUNNER), (self.MAP, LIST_MAP), ('extra/x.py', 'x'), ('docs/x.md', 'x')):
+            (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / name).write_text(text)
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'base')
+        self.base = self.git('rev-parse', 'HEAD').strip()
+
+    git = Git.git
+
+    def edit(self, path, old, new):
+        text = (LIST_RUNNER if path == self.RUN else LIST_MAP)
+        self.assertEqual(text.count(old), 1, old)
+        (self.repo / path).write_text(text.replace(old, new))
+
+    def suites(self):
+        return changed._suites_table((self.repo / self.RUN).read_text())[1]
+
+    def proof(self, path, base=None):
+        return changed.list_proof(self.repo, base or self.base, path, self.suites())
+
+    def test_a_new_script_in_a_suite_that_exists_is_proved(self):
+        self.edit(self.RUN, *self.NEW)
+        proof = changed.list_proof(self.repo, self.base, self.RUN, {})
+        self.assertEqual(proof['grown'], {'other': ['other/test_e.py']})
+        self.assertEqual(len(proof['base_blob']), 40)
+        self.assertEqual(len(proof['tested_sha256']), 64)
+
+    def test_anything_else_in_the_runner_is_not(self):
+        cases = {
+            'a removed script': ("'code/test_a.py', 'code/test_f.py'", "'code/test_a.py'"),
+            'a reordered list': ("'code/test_a.py', 'code/test_f.py'", "'code/test_f.py', 'code/test_a.py'"),
+            'a script in two suites': ("'repo': ['repo/test_c.py'],", "'repo': ['repo/test_c.py', 'other/test_b.py'],"),
+            'a new suite': ("    'code':", "    'new': ['new/test_n.py'],\n    'code':"),
+            'a new split': ("{'code/test_a.py': 4}", "{'code/test_a.py': 4, 'other/test_b.py': 2}"),
+            'a changed function': ('return 0', 'return 1'),
+            'two names for one table': ('SUITES = {', 'SPLITS = SUITES = {'),
+            'the table bound again': ('def main', 'SUITES = {}\n\n\ndef main'),
+            'a table that is not a literal': ("['repo/test_c.py']", "['repo/test_c.py'] + []"),
+            'another interpreter': ('python3\n', 'python2\n'),
+            'a comment alone': ('return 0', 'return 0  # as before'),
+        }
+        for what, (old, new) in cases.items():
+            with self.subTest(what):
+                self.edit(self.RUN, old, new)
+                self.assertIsNone(changed.list_proof(self.repo, self.base, self.RUN, {}))
+
+    def test_a_missing_base_a_mode_or_a_link_proves_nothing(self):
+        self.edit(self.RUN, *self.NEW)
+        self.assertIsNone(self.proof(self.RUN, '0' * 40))
+        os.chmod(self.repo / self.RUN, 0o755)
+        self.assertIsNone(self.proof(self.RUN))
+        os.chmod(self.repo / self.RUN, 0o644)
+        self.assertIsNotNone(self.proof(self.RUN))
+        (self.repo / self.RUN).rename(self.repo / 'moved.py')
+        (self.repo / self.RUN).symlink_to(self.repo / 'moved.py')
+        self.assertIsNone(changed.list_proof(self.repo, self.base, self.RUN, {}))
+
+    def test_new_entries_of_the_three_lists_of_the_map_are_proved(self):
+        self.edit(self.RUN, *self.NEW)
+        self.edit(self.MAP, 'other = ["other/**"]\n[selection.readers]\n"docs/x.md" = ["tests/code/test_a.py"]',
+                  'other = ["other/**", "extra/**"]\n[selection.readers]\n'
+                  '"docs/x.md" = ["tests/code/test_a.py", "tests/other/test_e.py"]')
+        proof = self.proof(self.MAP)
+        self.assertEqual(sorted(proof['grown']), ['other'])
+        self.assertEqual(len(proof['grown']['other']), 2)
+
+    def test_anything_else_in_the_map_is_not(self):
+        cases = {
+            'a new direct entry': ('[selection.readers]', '[selection.direct]\n"extra/x.py" = []\n[selection.readers]'),
+            'a new owner path': ('paths = ["src/**"]', 'paths = ["src/**", "lib/**"]'),
+            'a changed use': ('tests = ["tests/code/**"]', 'tests = ["tests/code/**"]\nuses = { other = "import" }'),
+            'a key twice': ('code = ["src/**"]', 'code = ["src/**"]\ncode = ["src/**", "lib/**"]'),
+            'a removed input': ('code = ["src/**"]\n', ''),
+            'a suite that is not registered': ('code = ["src/**"]', 'code = ["src/**"]\nghost = ["lib/**"]'),
+            'a reader that is no script': ('["tests/code/test_a.py"]', '["tests/code/test_a.py", "tests/code/x.py"]'),
+            'what always runs': ('always = ["repo"]', 'always = ["repo", "code"]'),
+        }
+        for what, (old, new) in cases.items():
+            with self.subTest(what):
+                self.edit(self.MAP, old, new)
+                self.assertIsNone(self.proof(self.MAP))
+
+    def choose(self, mode, files, arch=None):
+        arch = arch or architecture.load(self.repo)
+        proved = changed.proofs(self.repo, self.base, files, arch, self.suites())
+        chosen = getattr(changed, mode)(files, arch, self.suites(), self.repo, proved)
+        return chosen, proved
+
+    def test_the_narrow_selection_runs_what_grew_and_the_wide_one_everything(self):
+        self.edit(self.RUN, *self.NEW)
+        chosen, proved = self.choose('narrow', [self.RUN])
+        self.assertFalse(chosen.everything)
+        self.assertEqual(chosen.suites, ['other', 'repo', 'tooling'])
+        self.assertEqual(sorted(proved), [self.RUN])
+        said = changed.explain(chosen, architecture.load(self.repo), self.suites(), self.repo, proved)
+        self.assertEqual(said['other'], {'paths': [self.RUN], 'rules': ['proved lists']})
+        json.dumps(proved)   # it goes into the report
+        self.assertTrue(self.choose('wide', [self.RUN])[0].everything)
+        self.assertEqual(changed.proofs(self.repo, self.base, [self.RUN], architecture.load(self.repo)), {})
+
+    def test_a_new_input_never_takes_a_suite_away_from_another_changed_file(self):
+        self.edit(self.MAP, 'code = ["src/**"]', 'code = ["src/**", "extra/**"]')
+        (self.repo / 'extra/x.py').write_text('changed')
+        chosen, _ = self.choose('narrow', ['extra/x.py', self.MAP])
+        self.assertFalse(chosen.everything)
+        self.assertLessEqual({'code', 'other', 'repo', 'tooling'}, set(chosen.suites))
+        alone, _ = self.choose('narrow', ['extra/x.py'])
+        self.assertEqual(alone.suites, ['code', 'repo'])   # by the new map alone the suite of other would be gone
+
+    def test_another_forced_path_still_forces_everything(self):
+        self.edit(self.RUN, *self.NEW)
+        chosen, _ = self.choose('narrow', [self.RUN, 'nowhere/new.txt'])
+        self.assertTrue(chosen.everything)
 
 
 class TheLabelProof(unittest.TestCase):

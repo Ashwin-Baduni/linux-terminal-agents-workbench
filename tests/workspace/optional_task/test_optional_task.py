@@ -7,7 +7,6 @@ Runs the menu's own form and join code (menu.py from the staged home) with a sta
 agent-pair that records what it was asked; nothing real starts.
 Run: tests/run.py menu (instant; or run this file directly).
 """
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -20,9 +19,7 @@ import support  # noqa: E402
 
 HOME = support.home()   # the staged home, never the real one
 MODULE = Path(os.environ.get('MENU_UNDER_TEST', HOME / '.local/share/workspace/menu.py'))
-spec = importlib.util.spec_from_file_location('menu_optional_task', MODULE)
-menu = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(menu)
+menu = support.load_menu(MODULE, 'menu_optional_task')
 
 ROLES = ['orchestrator', 'researcher', 'auditor', 'coder']
 FREE = [{'pane': f'%{i}', 'name': f'Agent {i}', 'agent': 'claude' if i % 2 else 'codex', 'window': '@1',
@@ -57,7 +54,7 @@ class OptionalTask(unittest.TestCase):
         joins = []
         ws = Dialog(typed)
         tokens = ['%4', '%2', '%1', '%3'] if kind == 'four' else ['%1', '%2']
-        with mock.patch.object(menu, 'run_tool', lambda args, **kw: joins.append([str(a) for a in args])):
+        with mock.patch.object(menu.system, 'run_tool', lambda args, **kw: joins.append([str(a) for a in args])):
             menu.start_relay(ws, {'free': FREE}, kind, tokens)
         self.ws = ws
         return joins

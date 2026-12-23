@@ -15,7 +15,7 @@ What it reads:
     literals, comment lines skipped.
   installer/*.py: import statements only (the installer must never import the payload).
 
-The two library packages (library = true in manifests/files.toml: wb_relay, wb_workspace) are importable names of
+The library packages (library = true in manifests/files.toml: wb_relay, wb_workspace, wb_menu) are importable names of
 their components: `import wb_x...` and `from wb_x... import ...`, at module level or inside a function, is an import
 edge to the module file it names, checked like any other import (declared, a lower layer, one of the target's public
 modules). Imports inside a package's own component are not edges.

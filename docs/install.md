@@ -157,7 +157,7 @@ It enables and starts the selected user services: `workspace-monitor.service`, `
 
 ## Libraries, services and a running relay
 
-**Library generations.** The relay and the Workspace are Python packages, `wb_relay` and `wb_workspace`, that `agent-pair` and `workspace.py` import from `~/.local/share/workbench/lib/`. They are installed together as one complete set, a generation, in `lib/gen-<id>/`. The id comes from the files, so a reinstall that changes no library makes no new generation.
+**Library generations.** The relay, the Workspace and its right-click menu are Python packages, `wb_relay`, `wb_workspace` and `wb_menu`, that `agent-pair`, `workspace.py` and `menu.py` import from `~/.local/share/workbench/lib/`. They are installed together as one complete set, a generation, in `lib/gen-<id>/`. The id comes from the files, so a reinstall that changes no library makes no new generation.
 - A new generation is written beside the one in use and checked right before `lib/current` switches to it: every file is there as written and every module compiles. The switch renames a new link over the old one, so `current` always names a complete generation, even after a killed installation or rollback. A module that does not compile stops the plan.
 - Libraries and the switch come first in the plan, the program files after, so a rollback, going backwards, puts the program files back before it switches back.
 - A program reads `lib/current` once, when it starts. A hook, the relay or the Workspace monitor started before an installation keeps its generation to the end.

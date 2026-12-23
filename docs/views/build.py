@@ -3670,7 +3670,7 @@ INPUT_GROUPS = {
     'builder': ['docs/views/build.py', 'docs/views/deck_*.py'],
     'palette': ['payload/workspace/palette.py', 'payload/shared/roles.toml', 'payload/terminal/ghostty/themes/amoled-black'],
     'workspace': ['payload/workspace/tmux/*', 'payload/workspace/menu.py', 'payload/workspace/workspace.py',
-                  'payload/workspace/lib/wb_workspace/*.py', 'payload/workspace/bin/*'],
+                  'payload/workspace/lib/wb_menu/*.py', 'payload/workspace/lib/wb_workspace/*.py', 'payload/workspace/bin/*'],
     'dialogs': ['payload/workspace/listbox.py', 'payload/workspace/dialog-theme/gtk-4.0/gtk.css', 'tests/support.py'],
     'relay': ['payload/agents/bin/agent-pair', 'payload/agents/lib/wb_relay/*.py', 'payload/agents/lib/wb_relay/legacy/*.py',
               'payload/agents/lib/wb_relay/protocol/*.py', 'payload/agents/lib/wb_relay/runtime/*.py',

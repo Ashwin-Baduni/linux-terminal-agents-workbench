@@ -106,6 +106,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'tools/ci'))
 import changed  # noqa: E402
 import pool  # noqa: E402
+import reads as observation  # noqa: E402
 import reaper  # noqa: E402
 import shard  # noqa: E402
 import support  # noqa: E402
@@ -115,7 +116,8 @@ SUITES = {
              'repo/test_architecture.py', 'repo/test_boundaries.py'],
     'standards': ['repo/test_standards.py'],
     # The runner and its tools (tools/ci): ending what a run started, choosing suites from a change, sharding, the pool.
-    'tooling': ['repo/test_run_cleanup.py', 'repo/test_changed.py', 'repo/test_shard.py', 'repo/test_pool.py'],
+    'tooling': ['repo/test_run_cleanup.py', 'repo/test_changed.py', 'repo/test_shard.py', 'repo/test_pool.py',
+                'repo/test_reads.py'],
     'installer': ['installer/test_installer.py', 'installer/test_memory_rules_merge.py', 'installer/test_generations.py',
                   'installer/test_relay_pins.py'],
     'memory': ['memory/test_ai_memory.py', 'memory/starter/test_starter_content.py',
@@ -125,7 +127,8 @@ SUITES = {
                   'workspace/test_agent_names.py',
                   'workspace/test_open_path.py', 'workspace/test_foreign_agent.py', 'workspace/package_api/test_api.py',
                   'workspace/v4/test_v4_workspace.py'],
-    'menu': ['workspace/test_menu.py', 'workspace/optional_task/test_optional_task.py', 'workspace/test_producers.py'],
+    'menu': ['workspace/test_menu.py', 'workspace/optional_task/test_optional_task.py', 'workspace/test_producers.py',
+             'workspace/wb_menu/test_package.py'],
     'palette': ['workspace/test_palette.py', 'workspace/test_role_paint.py', 'workspace/test_listbox.py'],
     'menu-live': ['workspace/test_menu_live.py'],
     'four': ['agents/test_four_policy.py', 'agents/test_four_fake.py',
@@ -237,6 +240,9 @@ class Result:
     overlapped: list = field(default_factory=list)   # the scripts that ran at the same time
     exit_signal: str | None = None   # the signal that ended it, when one did
     rerun: str | None = None   # for a failure in the pool: the command that runs it alone
+    reads: list = field(default_factory=list)      # shipped files seen read (tools/ci/reads.py)
+    reads_unknown: list = field(default_factory=list)   # replaced or gone, so their reading cannot be told
+    observed: str = ''         # what the reads are worth: 'measured', 'partly measured: ...', 'not measured: ...'
 
     @property
     def verdict(self):
@@ -672,7 +678,7 @@ def choose_changed(base, quick, wide=False, dry_run=False):
     arch = changed.architecture.load(REPO)
     # The release label is on the direct list only when the diff against this same base proves it (decision:
     # a-small-release-tests-little); the proof goes into the report, so the commit can be checked against it.
-    proved = changed.proofs(REPO, ancestor, files, arch)
+    proved = changed.proofs(REPO, ancestor, files, arch, SUITES)
     selection = (changed.wide if wide else changed.narrow)(files, arch, SUITES, REPO, proved)
     selection.proved = proved
     selection.triggers = changed.explain(selection, arch, SUITES, REPO, proved, wide)
@@ -942,6 +948,10 @@ def merge(suite, script, parts, total):
     merged.start, merged.end = min(unit.started for unit, _ in done), max(unit.ended for unit, _ in done)
     merged.seconds = max(0.0, merged.end - merged.start)
     merged.counted_by = done[0][1].counted_by
+    merged.reads = sorted({path for _, result in done for path in result.reads})
+    merged.reads_unknown = sorted({path for _, result in done for path in result.reads_unknown})
+    merged.observed = max((result.observed for _, result in done), key=lambda text: (
+        text.startswith('not'), text.startswith('partly'), len(text)))
     merged.unit = ' and '.join(sorted({unit.phase for unit, _ in done}, reverse=True))
     merged.found = sum(result.found or 0 for _, result in done)
     merged.started = sum(result.started or 0 for _, result in done)
@@ -1021,7 +1031,7 @@ def pooled_results(state):
     return results + state.broken
 
 
-def run_alone(pairs, env, scratch, home, records, groups, optional, results, assigned=None):
+def run_alone(pairs, env, scratch, home, records, groups, optional, results, assigned=None, shared=False):
     """Suites' scripts in this process, one after another: each appended to results as it starts. assigned: the tests a
     unit's child was given of its one script."""
     for name, script in pairs:
@@ -1037,8 +1047,10 @@ def run_alone(pairs, env, scratch, home, records, groups, optional, results, ass
             if (script, WHOLE_SUITE) in optional:
                 result.skipped[0]['why'] = optional[(script, WHOLE_SUITE)]
             continue
-        run_script(result, script, argv, env, scratch, home, records / f'{len(results)}.jsonl', groups, optional,
-                   assigned)
+        record = records / f'{len(results)}.jsonl'
+        result.reads, result.reads_unknown, result.observed = observation.watch(
+            REPO, home, HERE / script, shared,
+            lambda: run_script(result, script, argv, env, scratch, home, record, groups, optional, assigned))
         for problem in result.safety:
             print('SAFETY: ' + problem, flush=True)
         for problem in result.evidence:
@@ -1157,7 +1169,8 @@ def main(argv=None):
             if pooled:
                 run_pool(state, pairs, slots, args.shards, env, scratch, groups, optional, stop, args.keep)
             else:
-                run_alone(pairs, env, scratch, home, records, groups, optional, results, assigned)
+                run_alone(pairs, env, scratch, home, records, groups, optional, results, assigned,
+                          shared=not spec and len(pairs) > 1)
         except pool.Interrupted:
             pass   # stop.signum says which: the cleanup below ends what the run started
         finally:
@@ -1181,6 +1194,10 @@ def main(argv=None):
         interrupted = signal.Signals(stop.signum).name if stop.signum is not None else None
         with contextlib.redirect_stdout(io.StringIO()) if spec else contextlib.nullcontext():
             green, required = summary(results, late, args.require_all, optional, interrupted, state.problems)
+        gaps = None
+        if not spec and any(result.reads for result in results):
+            gaps = observation.gaps(results, changed.architecture.load(REPO), SUITES, REPO)
+            print('\n'.join(observation.report(results, gaps)))
         code = 128 + stop.signum if interrupted else 0 if green else 1
         if args.report:
             run_facts = {'mode': {'pool': slots if pooled else 0, 'shards': args.shards or 1, 'why': why},
@@ -1190,6 +1207,8 @@ def main(argv=None):
                                                 'tests': None if unit.tests is None else len(unit.tests)}
                                    for unit in state.units if unit.process is not None},
                          'pressure': state.pressure, 'problems': list(state.problems)}
+            if gaps:
+                run_facts['observed_gaps'] = observation.listing(gaps)
             if selection and args.wide:
                 run_facts['shadow'] = shadow(selection, results, state.problems, interrupted)
             write_report(args, code, green, interrupted, left_out, selection, results, late, required, run_facts)

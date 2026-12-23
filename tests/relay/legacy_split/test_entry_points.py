@@ -45,7 +45,8 @@ class TheMenu(unittest.TestCase):
         codex = scratch(self) / 'codex'
         codex.mkdir()
         (codex / 'models_cache.json').write_text(json.dumps({'models': [MODEL]}))
-        code = ('import importlib.util, json\n'
+        code = ('import importlib.util, json, sys\n'
+                f'sys.path.insert(0, {str(HOME / ".local/share/workbench/lib/current")!r})   # as workspace.py does\n'
                 f'spec = importlib.util.spec_from_file_location("menu_under_test", {str(MENU)!r})\n'
                 'menu = importlib.util.module_from_spec(spec)\n'
                 'spec.loader.exec_module(menu)\n'

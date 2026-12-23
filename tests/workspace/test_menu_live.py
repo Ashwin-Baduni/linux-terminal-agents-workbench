@@ -8,7 +8,6 @@ MENU_TEST_CONTROL=<a workspace-control> tests copies of workspace.py and menu.py
 list's rows run it instead of ~/.local/bin/workspace-control.
 Dialogs and agent-pair join are stand-ins that record what they were asked; nothing real starts.
 """
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -32,10 +31,7 @@ CONF = Path(os.environ.get('MENU_TEST_CONF', HOME / '.config/tmux/workspace.conf
 CONTROL = os.environ.get('MENU_TEST_CONTROL', '')
 PAIR = HOME / '.local/bin/agent-pair'
 # Whether the menu under test has Pair four agents switched on (MENU_UNDER_TEST: a copy, as in test_menu.py).
-_spec = importlib.util.spec_from_file_location(
-    'menu_for_live', os.environ.get('MENU_UNDER_TEST', HOME / '.local/share/workspace/menu.py'))
-_menu = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_menu)
+_menu = support.load_menu(os.environ.get('MENU_UNDER_TEST', HOME / '.local/share/workspace/menu.py'), 'menu_for_live')
 FOUR_AGENTS_ON = bool(getattr(_menu, 'FOUR_AGENTS_ON', False))
 
 

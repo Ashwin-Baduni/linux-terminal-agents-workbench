@@ -3,7 +3,6 @@
 
 Run: tests/run.py menu   (instant; or run this file directly)
 """
-import importlib.util
 import html
 import json
 import os
@@ -20,9 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import support  # noqa: E402
 
 MODULE = Path(os.environ.get('MENU_UNDER_TEST', support.home() / '.local/share/workspace/menu.py'))
-spec = importlib.util.spec_from_file_location('menu', MODULE)
-menu = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(menu)
+menu = support.load_menu(MODULE)
 
 MODELS = {'claude': [('claude-opus-5-5', 'Opus 5.5'), ('claude-haiku-5-5', 'Haiku 5.5')],
           'codex': [('gpt-6.2-astra', 'GPT-6.2-Astra'), ('gpt-5.6-luna', 'GPT-5.6-Luna')]}
@@ -122,7 +119,7 @@ class EveryPath(unittest.TestCase):
 
     def test_no_chain_anywhere_one_relay_for_two_or_four(self):
         """2026-12-09: the four-agent relay is the same relay with a longer route; nothing says "Chain"."""
-        with mock.patch.object(menu, 'FOUR_AGENTS_ON', True):
+        with mock.patch.object(menu.rows, 'FOUR_AGENTS_ON', True):
             for name, f in self.SCENARIOS.items():
                 for path in menu.paths(f):
                     m = menu.build(path, f)
@@ -130,7 +127,7 @@ class EveryPath(unittest.TestCase):
                         self.assertNotIn('chain', text.lower(), f'{name} {path}')
 
     def test_the_four_agent_steps_fit_and_go_back_when_switched_on(self):
-        with mock.patch.object(menu, 'FOUR_AGENTS_ON', True):
+        with mock.patch.object(menu.rows, 'FOUR_AGENTS_ON', True):
             for name in ('four', 'five', 'eight', 'two'):
                 f = self.SCENARIOS[name]
                 found = menu.paths(f)
@@ -203,7 +200,7 @@ class Pairing(unittest.TestCase):
     def test_the_workspace_offers_exactly_the_shapes_the_relay_can_start(self):
         """The Workspace keeps its own list across the import boundary; this compares it with the relay's."""
         import ast
-        source = (Path(__file__).resolve().parents[2] / 'payload/agents/lib/wb_relay/protocol/topology.py').read_text()
+        source = (support.REPO / 'payload/agents/lib/wb_relay/protocol/topology.py').read_text()
         startable = next(ast.literal_eval(node.value) for node in ast.parse(source).body
                          if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', '') == 'STARTABLE')
         self.assertEqual(tuple(menu.SHAPES), startable)
@@ -227,7 +224,7 @@ class Pairing(unittest.TestCase):
         """On since 2026-12-10 (every gate and live run passed); the switch still dims it in one line."""
         on = row(menu.build('pairing', facts(4)), 'Pair four agents')
         self.assertEqual((on.go, on.dim), ('pairing/four', False))
-        with mock.patch.object(menu, 'FOUR_AGENTS_ON', False):
+        with mock.patch.object(menu.rows, 'FOUR_AGENTS_ON', False):
             dimmed = row(menu.build('pairing', facts(4)), 'Pair four agents (being merged)')
             self.assertTrue(dimmed.dim)
             self.assertIsNone(dimmed.go)
@@ -388,7 +385,7 @@ class RelayFolders(unittest.TestCase):
                 args.append(Path(args[args.index('--text-file') + 1]).read_text())
             made.append(args)
             return 'status\n'
-        with mock.patch.object(menu, 'run_tool', tool):
+        with mock.patch.object(menu.system, 'run_tool', tool):
             menu.relay_action(Ws, {'relay': relay}, what)
         return made
 
@@ -418,7 +415,7 @@ class RelayFolders(unittest.TestCase):
             args = [str(a) for a in args]
             made.append(args + [Path(args[args.index('--text-file') + 1]).read_text()])
             return ''
-        with mock.patch.object(menu, 'run_tool', tool):
+        with mock.patch.object(menu.system, 'run_tool', tool):
             menu.relay_action(Ws, {'relay': relay}, 'answer')
             self.assertIn('Which GPU?', shown[0])
             self.assertEqual(len(made), 1)
@@ -474,7 +471,7 @@ class RelayFolders(unittest.TestCase):
             args = [str(a) for a in args]
             made.append(Path(args[args.index('--text-file') + 1]).read_text())
             return ''
-        with mock.patch.object(menu, 'run_tool', tool):
+        with mock.patch.object(menu.system, 'run_tool', tool):
             menu.relay_action(Ws, {'relay': relay}, 'answer')
         return seen, made
 
@@ -629,7 +626,7 @@ class RelayFolders(unittest.TestCase):
         calls = []
         ws = mock.Mock()
         ws.resources = lambda pane, what: calls.append((pane, what))
-        with mock.patch.object(menu, 'gather', lambda *a, **k: {'pane': '%7'}):
+        with mock.patch.object(menu.facts, 'gather', lambda *a, **k: {'pane': '%7'}):
             menu.do(ws, '%7', 'c,1,1', 'usage')
             menu.do(ws, '%7', 'c,1,1', 'jobs')
         self.assertEqual(calls, [('%7', 'usage'), ('%7', 'jobs')])
@@ -638,8 +635,8 @@ class RelayFolders(unittest.TestCase):
     def test_starting_four_or_three_agents_joins_them_through_agent_pair(self):
         made = []
         f = facts(4)
-        with mock.patch.object(menu, 'run_tool', lambda args, **kw: made.append([str(a) for a in args])), \
-                mock.patch.object(menu, 'task_box', lambda ws, name, lines, draft='', back=False: made.append([name])
+        with mock.patch.object(menu.system, 'run_tool', lambda args, **kw: made.append([str(a) for a in args])), \
+                mock.patch.object(menu.starting, 'task_box', lambda ws, name, lines, draft='', back=False: made.append([name])
                                   or ('start', 'Do the thing')):
             menu.start_relay(None, f, 'four', ['%4', '%2', '%1', '%3'])
             menu.start_relay(None, f, 'pair', ['%1', 'n~codex~gpt-5.6-luna~low'])
@@ -671,10 +668,10 @@ class RelayFolders(unittest.TestCase):
         def form(ws, title, text, fields, ok, **kwargs):
             shown.append((title, fields))
             return None
-        started = mock.patch.object(menu, 'run_tool', lambda args, **kw: self.fail('Cancel starts nothing'))
+        started = mock.patch.object(menu.system, 'run_tool', lambda args, **kw: self.fail('Cancel starts nothing'))
         tokens = {'four': ['%4', '%2', '%1', '%3'], 'pair': ['%1', 'n~codex~gpt-5.6-luna~low'],
                   'three': ['%2', '%3', '%1']}
-        with started, mock.patch.object(menu, 'form', form):
+        with started, mock.patch.object(menu.boxes, 'form', form):
             for shape, chosen in tokens.items():
                 menu.start_relay(Ws, facts(4), shape, chosen)
                 if menu.PALETTE:
@@ -684,7 +681,7 @@ class RelayFolders(unittest.TestCase):
                     self.assertEqual(spec['fields'], [{'multiline': True, 'height': 92, 'name': 'Task (optional)',
                                                        'placeholder': 'Optional', 'text': ''}])
                     self.assertNotIn('label', json.dumps(spec['fields']))
-            with mock.patch.object(menu, 'PALETTE', None):
+            with mock.patch.object(menu.system, 'PALETTE', None):
                 for shape, chosen in tokens.items():
                     menu.start_relay(Ws, facts(4), shape, chosen)
         self.assertEqual(shown, [(name + ' · Task', ['Task (optional)']) for name in ('Four agents', 'Pair', 'Three agents')])
@@ -706,7 +703,7 @@ class StepWords(unittest.TestCase):
             def choose(title, rows, **kwargs):
                 shown.append((title, kwargs.get('text', ''), [label for _, label in rows]))
                 return answers.pop(0) if answers else None
-        with mock.patch.object(menu, 'gather', lambda ws, pane, models=False: dict(given)):
+        with mock.patch.object(menu.facts, 'gather', lambda ws, pane, models=False: dict(given)):
             menu.dialogs(Ws, '%1', 'c,1,1', path)
         return shown
 
@@ -737,7 +734,7 @@ class StepWords(unittest.TestCase):
         class Ws:
             markup = staticmethod(str)
             own_dialog = staticmethod(lambda spec: (shown.append(spec), (0, ''))[1])
-        with mock.patch.object(menu, 'run_tool', lambda args: 'Relay: running.\ncoder: holds nothing'):
+        with mock.patch.object(menu.system, 'run_tool', lambda args: 'Relay: running.\ncoder: holds nothing'):
             menu.relay_action(Ws, {'relay': relay}, 'status')
         last = re.sub(r'<[^>]*>', '', shown[0]['read']).split('\n')[-1]
         self.assertEqual(last, 'On release v4.1.1')
@@ -825,7 +822,7 @@ class DrawnMenu(unittest.TestCase):
     real menu offers in the same situation, and the path of each step as menu.dialogs() writes it. Corrected in v4.1.3:
     the drawing had no Pair three agents, said the first heading twice and dropped the orchestrator from the auditor's
     path (decision: plain-and-true-views)."""
-    SVG = Path(__file__).resolve().parents[2] / 'docs/media/workspace.svg'
+    SVG = support.REPO / 'docs/media/workspace.svg'
 
     def test_the_drawn_pairing_rows_are_the_real_ones(self):
         drawn = re.sub(r'<[^>]+>', '\n', self.SVG.read_text())
@@ -950,7 +947,7 @@ class QuestionsByNumber(unittest.TestCase):
 
         class Ws:
             dialog = staticmethod(lambda *args: shown.append(args))
-        with mock.patch.object(menu, 'run_tool', lambda *a, **k: self.fail('nothing may be sent')):
+        with mock.patch.object(menu.system, 'run_tool', lambda *a, **k: self.fail('nothing may be sent')):
             menu.relay_action(Ws, {'relay': self.relay(self.ASKED[:1])}, 'answer/5')
         self.assertEqual(shown[0][2], 'Relay 2 · Q5 closed\nNothing was sent.')
 
@@ -1070,7 +1067,7 @@ class ModelLists(unittest.TestCase):
         script = self.tmp / 'agent-pair'
         script.write_text('#!/usr/bin/env python3\nimport json, sys\n' + body)
         script.chmod(0o755)
-        return mock.patch.object(menu, 'PAIR_BIN', script)
+        return mock.patch.object(menu.system, 'PAIR_BIN', script)
 
     def test_the_lists_are_exactly_what_the_relay_gives(self):
         body = f'assert sys.argv[1:] == ["models", "--json"], sys.argv\nprint(json.dumps({self.FIXTURE!r}))\n'
@@ -1086,7 +1083,7 @@ class ModelLists(unittest.TestCase):
             with self.subTest(case), self.provider(body), self.assertRaises(ValueError) as caught:
                 menu.model_lists()
             self.assertIn(words, str(caught.exception))
-        with mock.patch.object(menu, 'PAIR_BIN', self.tmp / 'no-agent-pair'), self.assertRaises(ValueError) as caught:
+        with mock.patch.object(menu.system, 'PAIR_BIN', self.tmp / 'no-agent-pair'), self.assertRaises(ValueError) as caught:
             menu.model_lists()
         self.assertIn('could not run', str(caught.exception))
 
@@ -1125,7 +1122,8 @@ class ModelLists(unittest.TestCase):
             self.assertNotIn(default, json.dumps(gathered['models']))
 
     def test_the_menu_never_loads_the_relay_by_path(self):
-        source = MODULE.read_text()
+        package = sorted(Path(menu.system.__file__).parent.glob('*.py'))
+        source = ''.join(path.read_text() for path in [MODULE, *package])
         self.assertNotIn('SourceFileLoader', source)
         self.assertNotIn('load_pair', source)
         self.assertEqual(source.count('spec_from_file_location'), 1)   # the palette, beside the menu
@@ -1144,10 +1142,7 @@ class RolesFromTheCatalogue(unittest.TestCase):
         shutil.copy(MODULE, folder / 'menu.py')
         for name, text in files.items():
             (folder / name).write_text(text)
-        loaded = importlib.util.spec_from_file_location('menu_alone', folder / 'menu.py')
-        module = importlib.util.module_from_spec(loaded)
-        loaded.loader.exec_module(module)
-        return module
+        return support.load_menu(folder / 'menu.py', 'menu_alone')
 
     def test_role_names_come_from_the_catalogue(self):
         self.assertEqual(menu.SHAPES['four'][0], tuple((r, menu.PALETTE.role(r).name)
@@ -1224,7 +1219,7 @@ class WatchedAnswer(unittest.TestCase):
         relay = {**menu.relay_facts(pane or directory), 'number': 2}
         if tmux:
             Ws.tmux = staticmethod(tmux)
-        with mock.patch.object(menu, 'run_tool', tool), mock.patch.object(menu, 'gather', lambda *a, **k: {'relay': relay}), \
+        with mock.patch.object(menu.system, 'run_tool', tool), mock.patch.object(menu.facts, 'gather', lambda *a, **k: {'relay': relay}), \
                 mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(self.tmp)}):
             if click is None:
                 menu.relay_action(Ws, {'relay': relay}, 'answer/1')
@@ -1333,7 +1328,7 @@ class WatchedAnswer(unittest.TestCase):
 
         def gone(*args, **kwargs):
             raise ValueError('This pane has closed.')
-        with mock.patch.object(menu, 'gather', gone):
+        with mock.patch.object(menu.facts, 'gather', gone):
             menu.answer_click(mock.Mock(spec=[]), '%9', self.identity(directory), '1')
         self.assertIn('This pane has closed', (directory / 'relay.log').read_text())
 
@@ -1341,7 +1336,7 @@ class WatchedAnswer(unittest.TestCase):
         directory = self.made()
         seen = []
         with mock.patch.dict(os.environ, {menu.CLICKED: json.dumps(self.identity(directory))}), \
-                mock.patch.object(menu, 'answer_click', lambda *a: seen.append((a[1:], menu.CLICKED in os.environ))):
+                mock.patch.object(menu.answer, 'answer_click', lambda *a: seen.append((a[1:], menu.CLICKED in os.environ))):
             menu.do(None, '%9', ',0,0', 'relay/answer/1')
         self.assertEqual(seen, [(('%9', self.identity(directory), '1'), False)])
 
@@ -1356,7 +1351,7 @@ class WatchedAnswer(unittest.TestCase):
         specs, calls, boxes = self.run_box(directory, click=self.identity(directory))
         self.assertEqual((specs, calls, boxes), ([], [], []))
         relay = menu.relay_facts(directory)
-        with mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(self.tmp)}), mock.patch.object(menu, 'run_tool'):
+        with mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(self.tmp)}), mock.patch.object(menu.system, 'run_tool'):
             shown = []
 
             class Ws:
@@ -1387,8 +1382,8 @@ class WatchedAnswer(unittest.TestCase):
 
         relay = {**menu.relay_facts(directory), 'number': 2}
         identity = json.dumps(self.identity(directory, opened=True))
-        with mock.patch.object(menu, 'run_tool', lambda args, **kwargs: calls.append([str(a) for a in args]) or ''), \
-                mock.patch.object(menu, 'gather', lambda *a, **k: {'relay': relay}), \
+        with mock.patch.object(menu.system, 'run_tool', lambda args, **kwargs: calls.append([str(a) for a in args]) or ''), \
+                mock.patch.object(menu.facts, 'gather', lambda *a, **k: {'relay': relay}), \
                 mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': str(runtime or self.tmp), menu.CLICKED: identity}):
             try:
                 menu.do(Ws, '%9', ',0,0', 'relay/answer/1')
@@ -1456,7 +1451,7 @@ class WatchedAnswer(unittest.TestCase):
 
         def broken(*args):
             raise OSError(37, 'No locks available')
-        with mock.patch.object(menu.fcntl, 'flock', broken):
+        with mock.patch.object(menu.answer.fcntl, 'flock', broken):
             self.assertEqual(self.opened_box(directory)[:4], (menu.BOX_UNSHOWN, [], [], []))
             self.assertEqual(len(self.run_box(directory)[0]), 1)
             self.assertEqual(len(self.run_box(directory, click=self.identity(directory))[0]), 1)

@@ -534,6 +534,16 @@ class WholeQuestion(unittest.TestCase):
                 self.assertTrue(report['focus_on_answer'])
                 self.assertLessEqual(int(geometry['HEIGHT']), SCREEN[1])     # heading and buttons on the screen
 
+    def test_the_menus_box_of_every_shape_shows_the_whole_question(self):
+        for shape, asker in ASKERS:
+            with self.subTest(shape=shape):
+                spec = menu_spec(LONG_QUESTION, shape)
+                self.assertIn(asker.capitalize(), spec['title'] + spec['text'])   # the box names who asks
+                report, geometry = self.shown(spec)
+                self.assertEqual(report['text'], LONG_QUESTION)
+                self.assertTrue(report['last_line_in_view'] and report['focus_on_answer'], report)
+                self.assertLessEqual(int(geometry['HEIGHT']), SCREEN[1])
+
     def reading(self, markup):
         """The box of the relay's notes and questions (decision: notes-and-questions-are-read-whole)."""
         return {'title': 'Reading', 'window_title': 'Reading', 'read': markup, 'ok': 'Close', 'cancel': None,
@@ -607,7 +617,11 @@ class WholeQuestion(unittest.TestCase):
         self.assertEqual((proc.returncode, out.strip()), (0, 'yes, keep them'))
 
 
-def menu_spec(question):
+# Who asks in each shape's box.
+ASKERS = (('pair', 'coder'), ('three', 'researcher'), ('four', 'auditor'))
+
+
+def menu_spec(question, shape='four'):
     """The spec the menu builds for an open question of a relay, through its own path from the relay's folder."""
     menu, _ = staged_modules()
     found = []
@@ -616,10 +630,11 @@ def menu_spec(question):
                          'dialog': staticmethod(lambda *args: None)})()
     folder = Path(tempfile.mkdtemp(prefix='spec-'))
     try:
-        (folder / 'config.json').write_text(json.dumps({'id': 'relay-a', 'number': 1, 'shape': 'four',
+        asker = dict(ASKERS)[shape]
+        (folder / 'config.json').write_text(json.dumps({'id': 'relay-a', 'number': 1, 'shape': shape,
                                                         'folder': str(menu.HOME / 'projects/site'),
-                                                        'roles': {'auditor': {'name': 'Agent 3'}}}))
-        asked = {'id': 1, 'by': 'auditor', 'text': question, 'blocking': False, 'asked': 1000.0}
+                                                        'roles': {asker: {'name': 'Agent 3'}}}))
+        asked = {'id': 1, 'by': asker, 'text': question, 'blocking': False, 'asked': 1000.0}
         (folder / 'status.json').write_text(json.dumps({'mode': 'running', 'protocol': 4, 'relay_id': 'relay-a',
                                                         'capabilities': ['watched-questions'], 'question': asked,
                                                         'questions': [asked]}))

@@ -249,6 +249,15 @@ include = ["__init__.py", "actions.py", "api.py", "appserver.py", "cli.py", "dia
            "panes.py", "processes.py", "restore.py", "session_files.py", "storage.py", "system.py", "transcripts.py"]
 library = true
 
+# The right-click menu's package; menu.py beside the Workspace loads it from the same library.
+[[tree]]
+component = "workspace"
+source = "payload/workspace/lib/wb_menu"
+target = ".local/share/workbench/lib/wb_menu"
+include = ["__init__.py", "answer.py", "boxes.py", "facts.py", "front.py", "lists.py", "questions.py", "relays.py",
+           "rows.py", "starting.py", "system.py"]
+library = true
+
 [[file]]
 component = "workspace"
 source = "payload/workspace/palette.py"

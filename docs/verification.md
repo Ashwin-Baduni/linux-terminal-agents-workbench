@@ -1,5 +1,16 @@
 # Verification record
 
+## The menu in parts — 2026-12-24, "Official release v4.3.5"
+
+No small Haiku trials: no relay rule and no text an agent reads changed. All on one machine, with no display.
+- **One wide gate for v4.3.4 and v4.3.5,** from `5369fc0`: 103 scripts, 102 passed and 1 did not; 2,641 tests passed, none failed, 13 failed as expected, 4 skipped, 3 min 52 s with 36 places on 12 threads. **The gate was not green:** `check_workspace` passed its 9 checks and left a `yazi` process still running when its two seconds were over. Alone it then passed three times with nothing left; it is taken for a slow exit under load, which these runs do not prove.
+- **The menu split:** all 241 menus on the views deck's panes and the requests of all 13 boxes are equal before and after. Of 26 box photographs only the blinking text cursor differs, which also differed between two takes before the move.
+- **The narrow choice after the split:** a change to `answer.py` or `rows.py` selects the same 11 suites and 53 scripts as a change to `menu.py`.
+- **The list proof,** replayed over 26 releases: it lets off v4.1.7, v4.1.8, v4.2.2, v4.2.4, v4.2.5, v4.2.7, v4.3.1 and v4.3.3, and none of the other 18.
+- **Observed reads,** in the gate: 119 shipped files were read by a script without a declaration, 118 of them ones the narrow choice for the file would leave out. Only the four known holes were closed.
+- **The answer box** drawn for real on a virtual display for the pair, the three and the four.
+- **Not shown live:** the menu from the package on the real desktop, and the line about opening the menu again in a real process that held an older library.
+
 ## Ten-minute questions and a header written wrong — 2026-12-23, "Official release v4.3.4"
 
 All on one machine, with no display.

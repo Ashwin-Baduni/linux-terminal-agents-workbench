@@ -230,6 +230,26 @@ def home():
     return staged
 
 
+def load_menu(path, name='menu'):
+    """The right-click menu: menu.py at path, loaded fresh with its package wb_menu, so a test that replaces a name in
+    one of its modules reaches no other loading. The package is the one beside path (a checkout); without one, the
+    staged home's installed library."""
+    import importlib.util
+    library = Path(path).resolve().parent / 'lib'
+    if not (library / 'wb_menu').is_dir():
+        library = Path(home()) / '.local/share/workbench/lib/current'
+    for loaded in [n for n in sys.modules if n == 'wb_menu' or n.startswith('wb_menu.')]:
+        del sys.modules[loaded]
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(library))
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(library))
+    return module
+
+
 # --- the counts a suite hands the runner -----------------------------------------------------------------------------
 
 _recording = []

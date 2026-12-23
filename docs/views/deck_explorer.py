@@ -105,7 +105,7 @@ def record(ws, menu, contexts, plain, status_tool):
     recorder = Recorder()
     patch_dialogs([module for name, module in list(sys.modules.items())
                    if name == 'workspace' or name.startswith('wb_workspace')], recorder)
-    menu.model_lists = lambda: {'claude': [], 'codex': []}   # the steps here show no model list
+    menu.facts.model_lists = lambda: {'claude': [], 'codex': []}   # the steps here show no model list
     commands = []
 
     def run_tool(args, **kwargs):
@@ -114,7 +114,7 @@ def record(ws, menu, contexts, plain, status_tool):
         if len(args) == 3 and args[1] == 'status':   # the one command that only reads: run it for its words
             return status_tool(args)
         return ''
-    menu.run_tool = run_tool
+    menu.system.run_tool = run_tool
     steps = {}
     out = {'contexts': {}, 'steps': steps}
 

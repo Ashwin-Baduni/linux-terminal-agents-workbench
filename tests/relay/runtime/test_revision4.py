@@ -7,7 +7,6 @@ is refused and its words are kept in the conversation; the status names the revi
 the record; the line under what the human types says how to settle, and only the truth while paused; at the end the
 strip keeps a read-only link to the relay's folder. A relay under revision 3 gets none of it.
 Run: tests/run.py relay-runtime, or this file (a staged home is made for it)."""
-import importlib.util
 import json
 import stat
 import subprocess
@@ -155,9 +154,7 @@ class StripLinkInTmux(unittest.TestCase):
             team.route.record_link()
             panes.release(team.directory, config)
             panes.release(team.directory, config)
-        spec = importlib.util.spec_from_file_location('menu_link', h.support.REPO / 'payload/workspace/menu.py')
-        menu = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(menu)
+        menu = h.support.load_menu(h.support.REPO / 'payload/workspace/menu.py', 'menu_link')
 
         def me():
             shown = self.tmux('display-message', '-p', '-t', strip, '#{@relay_record}|#{@pair_dir}').stdout.strip()

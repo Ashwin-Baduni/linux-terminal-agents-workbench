@@ -128,13 +128,13 @@ class Agreement(unittest.TestCase):
         self.assertIn('38;2;{};{};{}m40m'.format(*palette.rgb(palette.TIME)), relay.colour('PAIR-WAIT 40m', relay.WHITE))
 
     def test_the_menu_takes_its_colours_from_the_palette(self):
-        menu = load('menu_under_test', WS / 'menu.py')
+        menu = support.load_menu(WS / 'menu.py', 'menu_under_test')
         self.assertEqual({k: v for k, v in menu.ROLE_COLOURS.items() if k != 'relay'}, palette.ROLES)
         self.assertEqual(menu.TIME_COLOUR, palette.TIME)
         self.assertIn('#[fg=#6cf3dc]Researcher', menu.tmux_label('Researcher · Agent 2'))
 
     def test_a_box_that_needs_him_says_so_in_red(self):
-        menu = load('menu_under_test', WS / 'menu.py')
+        menu = support.load_menu(WS / 'menu.py', 'menu_under_test')
 
         class Ws:
             markup = staticmethod(palette.pango)

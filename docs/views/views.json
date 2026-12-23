@@ -5,8 +5,8 @@
  "seconds": {
   "texts": 0.6,
   "tmux": 16.7,
-  "dialogs": 47.7,
-  "total": 66.6
+  "dialogs": 48.2,
+  "total": 67.1
  },
  "slides": [
   {
@@ -1322,9 +1322,9 @@
  },
  "inputs": {
   "builder": {
-   "docs/views/build.py": "2bd8b0509026e5fc",
+   "docs/views/build.py": "dc5ada144e347fdd",
    "docs/views/deck_arch.py": "a5d90c4dd1d8848c",
-   "docs/views/deck_explorer.py": "7974393459bd2339",
+   "docs/views/deck_explorer.py": "c948ed2481bfd437",
    "docs/views/deck_v4.py": "8e3d431b88e62ac9"
   },
   "palette": {
@@ -1336,8 +1336,19 @@
    "payload/workspace/tmux/agent-terminal.conf": "38cffdd3f1588bcd",
    "payload/workspace/tmux/workspace-tabs.sh": "33c953006679641e",
    "payload/workspace/tmux/workspace.conf": "a56f8be3a9485570",
-   "payload/workspace/menu.py": "56a5382126e4f626",
+   "payload/workspace/menu.py": "dc47e4cfd479a3c8",
    "payload/workspace/workspace.py": "a8a21579a76965c7",
+   "payload/workspace/lib/wb_menu/__init__.py": "e3b0c44298fc1c14",
+   "payload/workspace/lib/wb_menu/answer.py": "2b4f6fae459d4263",
+   "payload/workspace/lib/wb_menu/boxes.py": "5a45b8717a3e8a17",
+   "payload/workspace/lib/wb_menu/facts.py": "a7b4206e6b0d041e",
+   "payload/workspace/lib/wb_menu/front.py": "e21d2f8f0b4c8ff5",
+   "payload/workspace/lib/wb_menu/lists.py": "e5d04ffc65c070ef",
+   "payload/workspace/lib/wb_menu/questions.py": "cb8fccc731296343",
+   "payload/workspace/lib/wb_menu/relays.py": "808472cafdf7551d",
+   "payload/workspace/lib/wb_menu/rows.py": "496978b62e2a85eb",
+   "payload/workspace/lib/wb_menu/starting.py": "4648f85fa25c8e26",
+   "payload/workspace/lib/wb_menu/system.py": "d9a262cbadc7b48d",
    "payload/workspace/lib/wb_workspace/__init__.py": "7bb9d8b06089161d",
    "payload/workspace/lib/wb_workspace/actions.py": "ccb3ff79e36efaef",
    "payload/workspace/lib/wb_workspace/api.py": "90339afbb9b1f5e4",
@@ -1364,7 +1375,7 @@
   "dialogs": {
    "payload/workspace/listbox.py": "e2ae57bd359d6be1",
    "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "c8a2e8b5bb819cec",
-   "tests/support.py": "5aacd82c44cad074"
+   "tests/support.py": "67c15d0532340aa5"
   },
   "relay": {
    "payload/agents/bin/agent-pair": "c14f12a6049139a0",
@@ -1378,7 +1389,7 @@
    "payload/agents/lib/wb_relay/models.py": "f6e0f9760d3c7e85",
    "payload/agents/lib/wb_relay/panes.py": "4481c05853d443c8",
    "payload/agents/lib/wb_relay/pickers.py": "6d01fbcc758e22ee",
-   "payload/agents/lib/wb_relay/release.py": "00aa8b189bd0d9c8",
+   "payload/agents/lib/wb_relay/release.py": "b280ebb0eaacf4de",
    "payload/agents/lib/wb_relay/selection.py": "25d1b53c1ce45baf",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
    "payload/agents/lib/wb_relay/shutdown.py": "7b58161c1b3952d4",
@@ -1485,43 +1496,43 @@
    "templates/memory/relay-controls/v4/README.md": "e33b7777e00c8374",
    "templates/memory/relay-controls/v4/four/README.md": "d9705f9d188446a7",
    "templates/memory/relay-controls/v4/four/auditor/1-who-you-are.md": "f08707cd902ed6c9",
-   "templates/memory/relay-controls/v4/four/auditor/2-your-words.md": "1f1c6b3297fe3350",
+   "templates/memory/relay-controls/v4/four/auditor/2-your-words.md": "4820754b3efc4a2c",
    "templates/memory/relay-controls/v4/four/auditor/3-examples.md": "8299812cbc894e2e",
-   "templates/memory/relay-controls/v4/four/auditor/4-when-the-relay-writes-to-you.md": "65077414a230afaa",
+   "templates/memory/relay-controls/v4/four/auditor/4-when-the-relay-writes-to-you.md": "f18db8d2c59a838e",
    "templates/memory/relay-controls/v4/four/coder/1-who-you-are.md": "979cdb8c8315a167",
-   "templates/memory/relay-controls/v4/four/coder/2-your-words.md": "d557519af104e676",
+   "templates/memory/relay-controls/v4/four/coder/2-your-words.md": "5cef6a505fff0e1b",
    "templates/memory/relay-controls/v4/four/coder/3-examples.md": "7ea9a329b11079ab",
-   "templates/memory/relay-controls/v4/four/coder/4-when-the-relay-writes-to-you.md": "bee7699c672cee0b",
+   "templates/memory/relay-controls/v4/four/coder/4-when-the-relay-writes-to-you.md": "03e29948b0fb9806",
    "templates/memory/relay-controls/v4/four/orchestrator/1-who-you-are.md": "307bd790d3b3c4db",
-   "templates/memory/relay-controls/v4/four/orchestrator/2-your-words.md": "3628c1b9fe8167a8",
+   "templates/memory/relay-controls/v4/four/orchestrator/2-your-words.md": "1f74a1945d5cc781",
    "templates/memory/relay-controls/v4/four/orchestrator/3-examples.md": "83d58d28530a817b",
-   "templates/memory/relay-controls/v4/four/orchestrator/4-when-the-relay-writes-to-you.md": "ce12678ba892a238",
+   "templates/memory/relay-controls/v4/four/orchestrator/4-when-the-relay-writes-to-you.md": "b633f24c77f10e96",
    "templates/memory/relay-controls/v4/four/researcher/1-who-you-are.md": "3f5a5bc92fe171e7",
-   "templates/memory/relay-controls/v4/four/researcher/2-your-words.md": "56d734d19bf6dd29",
+   "templates/memory/relay-controls/v4/four/researcher/2-your-words.md": "fe9830aaf2b95360",
    "templates/memory/relay-controls/v4/four/researcher/3-examples.md": "de2611a53284c7d9",
-   "templates/memory/relay-controls/v4/four/researcher/4-when-the-relay-writes-to-you.md": "b3e4f11ae44234ab",
+   "templates/memory/relay-controls/v4/four/researcher/4-when-the-relay-writes-to-you.md": "62e70b79980c89da",
    "templates/memory/relay-controls/v4/pair/README.md": "27c4b4dad019c5c2",
    "templates/memory/relay-controls/v4/pair/coder/1-who-you-are.md": "b235a61363d9fee0",
-   "templates/memory/relay-controls/v4/pair/coder/2-your-words.md": "6403324bbe225e4f",
+   "templates/memory/relay-controls/v4/pair/coder/2-your-words.md": "00e8811cd538bf99",
    "templates/memory/relay-controls/v4/pair/coder/3-examples.md": "7f6a4587cdf091aa",
-   "templates/memory/relay-controls/v4/pair/coder/4-when-the-relay-writes-to-you.md": "bee7699c672cee0b",
+   "templates/memory/relay-controls/v4/pair/coder/4-when-the-relay-writes-to-you.md": "03e29948b0fb9806",
    "templates/memory/relay-controls/v4/pair/orchestrator/1-who-you-are.md": "b25abe300781cf79",
-   "templates/memory/relay-controls/v4/pair/orchestrator/2-your-words.md": "d977cf7a5706d891",
+   "templates/memory/relay-controls/v4/pair/orchestrator/2-your-words.md": "06fa51605c804ad4",
    "templates/memory/relay-controls/v4/pair/orchestrator/3-examples.md": "e0379641af119442",
-   "templates/memory/relay-controls/v4/pair/orchestrator/4-when-the-relay-writes-to-you.md": "ce12678ba892a238",
+   "templates/memory/relay-controls/v4/pair/orchestrator/4-when-the-relay-writes-to-you.md": "b633f24c77f10e96",
    "templates/memory/relay-controls/v4/three/README.md": "8817c18bc8327ad8",
    "templates/memory/relay-controls/v4/three/coder/1-who-you-are.md": "a818352728a32634",
-   "templates/memory/relay-controls/v4/three/coder/2-your-words.md": "0e15351e796264d1",
+   "templates/memory/relay-controls/v4/three/coder/2-your-words.md": "b942ce857d8d8a69",
    "templates/memory/relay-controls/v4/three/coder/3-examples.md": "8680f464323794ad",
-   "templates/memory/relay-controls/v4/three/coder/4-when-the-relay-writes-to-you.md": "bee7699c672cee0b",
+   "templates/memory/relay-controls/v4/three/coder/4-when-the-relay-writes-to-you.md": "03e29948b0fb9806",
    "templates/memory/relay-controls/v4/three/orchestrator/1-who-you-are.md": "200d501373b1dc96",
-   "templates/memory/relay-controls/v4/three/orchestrator/2-your-words.md": "50c7d060afc70f1f",
+   "templates/memory/relay-controls/v4/three/orchestrator/2-your-words.md": "b2114fb8dca4a46c",
    "templates/memory/relay-controls/v4/three/orchestrator/3-examples.md": "77e2a46eff03c319",
-   "templates/memory/relay-controls/v4/three/orchestrator/4-when-the-relay-writes-to-you.md": "ce12678ba892a238",
+   "templates/memory/relay-controls/v4/three/orchestrator/4-when-the-relay-writes-to-you.md": "b633f24c77f10e96",
    "templates/memory/relay-controls/v4/three/researcher/1-who-you-are.md": "31102ac35f182032",
-   "templates/memory/relay-controls/v4/three/researcher/2-your-words.md": "85e7a10a969aa9fa",
+   "templates/memory/relay-controls/v4/three/researcher/2-your-words.md": "e98d10b3fa1c1759",
    "templates/memory/relay-controls/v4/three/researcher/3-examples.md": "de2611a53284c7d9",
-   "templates/memory/relay-controls/v4/three/researcher/4-when-the-relay-writes-to-you.md": "b3e4f11ae44234ab",
+   "templates/memory/relay-controls/v4/three/researcher/4-when-the-relay-writes-to-you.md": "62e70b79980c89da",
    "templates/memory/repo-visibility.md": "13e919d546af826d",
    "templates/memory/rules/README.md": "bdd2af3bab5972e4",
    "templates/memory/rules/choosing-between-options.md": "8c53ac5e3c862bd8",
@@ -1541,7 +1552,7 @@
    "templates/memory/rules/times-from-the-clock.md": "1251faddd0dec876",
    "templates/memory/rules/visible-agents.md": "e3f593f5fb1e077b",
    "templates/memory/rules/workbench-development.md": "da8db0927afcfd76",
-   "manifests/files.toml": "f8ce5d0f1fb3291a",
+   "manifests/files.toml": "75ef8c2d045cb540",
    "manifests/components.toml": "5915faa76e0410f6",
    "installer/__init__.py": "e3b0c44298fc1c14",
    "installer/__main__.py": "13a1a5b340cdcfc1",
@@ -5160,7 +5171,7 @@
     ".claude/CLAUDE.md": "imports @~/ai-memory/MEMORY.md",
     ".codex/AGENTS.md": "a link to ~/ai-memory/MEMORY.md"
    },
-   "installed": "9ad6e5255092b0bf"
+   "installed": "cb9cfcc9ba6e926d"
   }
  },
  "arch": {
@@ -5305,6 +5316,6 @@
    ]
   }
  },
- "bytes": 932450,
- "html_sha256": "c3efbd6c60421a47a452b7f2ec7578a605d07b58de647c9c7a553d41ab9cc3bb"
+ "bytes": 932439,
+ "html_sha256": "94bb897a61e58ba114cc162730b08b82f672bc08f4726c8138f94c6dc4d77fa6"
 }

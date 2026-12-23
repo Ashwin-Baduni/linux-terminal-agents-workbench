@@ -4,7 +4,6 @@ the-question-banner): when it starts one, once, and what holds it back. The idle
 box are stand-ins and the "screen" is a socket of the test's own that nothing listens to, so nothing reaches a bus or a
 screen; the box itself is tested in tests/workspace/test_listbox.py and test_menu.py.
 Run: tests/run.py relay-runtime, or this file (a staged home is made for it)."""
-import importlib.util
 import io
 import json
 import os
@@ -26,10 +25,7 @@ QUESTION = 'Should archived rows count as well?'
 
 
 def menu_module():
-    spec = importlib.util.spec_from_file_location('menu_for_box', HOME / '.local/share/workspace/menu.py')
-    menu = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(menu)
-    return menu
+    return h.support.load_menu(HOME / '.local/share/workspace/menu.py', 'menu_for_box')
 
 
 class Box:

@@ -124,7 +124,12 @@ def kinds_of(value, where):
 
 
 def load(repo=REPO):
-    raw = tomllib.loads((Path(repo) / MANIFEST).read_text())
+    return parse((Path(repo) / MANIFEST).read_text())
+
+
+def parse(text):
+    """The map a manifest's text holds."""
+    raw = tomllib.loads(text)
     if raw.get('format') != 1:
         raise ValueError(f'{MANIFEST}: format 1 expected')
     components = {}

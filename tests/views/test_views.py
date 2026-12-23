@@ -1066,7 +1066,7 @@ class Deck(unittest.TestCase):
             time_colour = re.search(r"^TIME = '(#[0-9a-f]{6})'", (copy / 'payload/workspace/palette.py').read_text(),
                                     re.M)[1]
             nudged = time_colour[:-1] + ('0' if time_colour[-1] != '0' else '1')   # one step off the palette's blue
-            edits = [('payload/workspace/menu.py', "Row('Copy everything', do='copy-all')",
+            edits = [('payload/workspace/lib/wb_menu/lists.py', "Row('Copy everything', do='copy-all')",
                       "Row('Copy all the output', do='copy-all')"),
                      ('payload/workspace/palette.py', f"TIME = '{time_colour}'", f"TIME = '{nudged}'"),
                      ('payload/agents/lib/wb_relay/legacy/pair_text.py', 'Never message just to acknowledge',
@@ -1085,7 +1085,7 @@ class Deck(unittest.TestCase):
                          'facts.clipboard', 'facts.memory', 'facts.explorer', 'facts.arch'):
                 self.assertIn(fact, said, f'{fact} not reported')
             self.assertRegex(said, r'arch: docs/views/arch/relay\.architecture\.json: changed since')
-            for path in ('payload/workspace/menu.py', 'payload/workspace/palette.py', 'pair_text.py', 'extension.js',
+            for path in ('payload/workspace/lib/wb_menu/lists.py', 'payload/workspace/palette.py', 'pair_text.py', 'extension.js',
                          'zz-sample-rule.md', 'relay.architecture.json'):
                 self.assertRegex(said, r'input changed: [^\n]*' + re.escape(path), f'{path} not reported as an input')
             self.assertNotIn('SAFETY:', said)

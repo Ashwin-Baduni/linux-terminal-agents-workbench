@@ -4,7 +4,6 @@ the-question-banner): which question is offered, when it is withdrawn, what a cl
 publishes. The banner sender is a stand-in on two pipes of the test's own, so nothing reaches a bus or a screen; the
 sender itself is tested in test_banner_helper.py.
 Run: tests/run.py relay-runtime, or this file (a staged home is made for it)."""
-import importlib.util
 import json
 import os
 import re
@@ -373,9 +372,7 @@ class Picker(unittest.TestCase):
         self.assertEqual((sent, kept), ([], [('Q3 is no longer open.', 'main')]))
 
     def test_the_menu_and_the_picker_take_the_same_lock(self):
-        spec = importlib.util.spec_from_file_location('menu_for_lock', HOME / '.local/share/workspace/menu.py')
-        menu = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(menu)
+        menu = h.support.load_menu(HOME / '.local/share/workspace/menu.py', 'menu_for_lock')
         held = menu.answer_lock('relay-a', 3)
         sent, asked, _, boxes = self.answer()
         self.assertEqual((sent, asked), ([], []))

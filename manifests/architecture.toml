@@ -110,9 +110,10 @@ contracts = { relay = "tests/agents/test_opencode.py" }
 [component.menu]
 install = "workspace"
 layer = 2
-paths = ["payload/workspace/menu.py"]
+paths = ["payload/workspace/menu.py", "payload/workspace/lib/wb_menu/**"]
 tests = ["tests/workspace/test_menu.py", "tests/workspace/test_menu_live.py", "tests/workspace/menu_harness.py",
-         "tests/workspace/optional_task/**", "tests/workspace/test_producers.py"]
+         "tests/workspace/optional_task/**", "tests/workspace/test_producers.py",
+         "tests/workspace/wb_menu/**"]
 public = ["workspace-control menu / menu-do"]
 modules = ["payload/workspace/menu.py"]
 uses = { palette = "import", workspace = "cli", relay = "cli+files", budget = "cli" }
@@ -121,7 +122,7 @@ contracts = { relay = "tests/workspace/test_menu.py" }
 [component.workspace]
 install = "workspace"
 layer = 3
-paths = ["payload/workspace/workspace.py", "payload/workspace/lib/**", "payload/workspace/bin/**", "payload/workspace/tmux/**",
+paths = ["payload/workspace/workspace.py", "payload/workspace/lib/wb_workspace/**", "payload/workspace/bin/**", "payload/workspace/tmux/**",
          "payload/workspace/yazi-sidebar/**", "payload/workspace/systemd/**", "payload/workspace/applications/**",
          "payload/workspace/nautilus/**", "payload/workspace/icons/**", "payload/workspace/gsettings.json",
          "vendor/yazi-plugins/**", "licenses/yazi-plugins.LICENSE", "licenses/tabler-icons.LICENSE"]
@@ -219,7 +220,7 @@ from = "relay"
 to = "palette"
 kind = "import"
 where = "payload/agents/lib/wb_relay/views.py"
-reason = "five copies of 'load palette.py by path' (wb_relay/views.py, wb_workspace/dialogs.py, menu.py, agent-budget, ai-memory), not all the same"
+reason = "five copies of 'load palette.py by path' (wb_relay/views.py, wb_workspace/dialogs.py, wb_menu/system.py, agent-budget, ai-memory), not all the same"
 until = "one loader shape; palette importable from the shared library folder"
 record_only = true
 
@@ -238,7 +239,7 @@ id = "W7"
 from = "menu"
 to = "agent-chain"
 kind = "cli"
-where = "payload/workspace/menu.py"
+where = "payload/workspace/lib/wb_menu/system.py"
 reason = "the menu still runs the retired agent-chain command for relays started before the merge (no component ships it)"
 until = "kept while old relay folders can exist"
 
@@ -248,7 +249,7 @@ until = "kept while old relay folders can exist"
 paths = ["tests/run.py", "tests/support.py", "manifests/architecture.toml",
          "installer/stage.py", "installer/manifest.py", "manifests/files.toml", "manifests/components.toml",
          "pyproject.toml", "tools/ci/architecture.py", "tools/ci/changed.py", "tools/ci/reaper.py", "tools/ci/shard.py",
-         "tools/ci/pool.py"]
+         "tools/ci/pool.py", "tools/ci/reads.py"]
 
 # --- what each suite reads (tests/run.py --changed; decision: changed-two-selections) --------------------------
 
@@ -278,6 +279,16 @@ always = ["repo", "standards"]
 "docs/media/workspace.svg" = ["tests/workspace/test_menu.py"]                  # the drawn pairing rows
 "manifests/standards-allowlist.toml" = ["tests/workspace/test_palette.py", "tests/workspace/test_listbox.py"]   # the chosen fill
 "docs/views/deck_v4.py" = ["tests/relay/legacy_golden/test_texts_doc.py"]     # the relay text generator imports it
+# Loaded, run or only looked for by a test of a suite whose inputs do not name the file.
+"payload/workspace/menu.py" = ["tests/relay/runtime/test_box.py", "tests/relay/runtime/test_banner.py",
+                               "tests/relay/runtime/test_revision4.py"]
+"payload/workspace/lib/wb_menu/**" = ["tests/relay/runtime/test_box.py", "tests/relay/runtime/test_banner.py",
+                                      "tests/relay/runtime/test_revision4.py"]
+"payload/workspace/listbox.py" = ["tests/relay/selection/test_views.py", "tests/relay/selection/test_selection.py",
+                                  "tests/relay/legacy_split/test_legacy_fixes.py"]   # the pickers ask whether it is there
+"payload/agents/lib/wb_relay/protocol/topology.py" = ["tests/workspace/test_menu.py"]   # the menu offers its shapes
+"payload/workspace/workspace.py" = ["tests/installer/test_relay_pins.py"]                # runs a block of it
+"payload/workspace/lib/wb_workspace/hooks.py" = ["tests/installer/test_relay_pins.py"]   # reads it
 
 # The direct list (decision: a-small-release-tests-little): a changed file named here runs the suites that read it (the
 # readers above, the inputs below, its own suite if it is a registered script, and repo and standards) plus the suites
@@ -344,9 +355,9 @@ selection = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/**", "pa
              "tests/agents/test_four_fake.py", "tests/agents/fake_agent.py", "tests/relay/selection/**",
              "tests/relay/__init__.py"]
 legacy-split = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/**", "payload/agents/bin/agent-pair", "payload/agents/v3/**",
-                "payload/workspace/menu.py", "tests/relay/legacy_split/**", "tests/relay/__init__.py"]
+                "payload/workspace/menu.py", "payload/workspace/lib/wb_menu/**", "tests/relay/legacy_split/**", "tests/relay/__init__.py"]
 safety = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/**", "payload/agents/bin/agent-pair", "payload/agents/v3/**",
-          "payload/workspace/menu.py", "tests/relay/legacy_split/traces/**"]
+          "payload/workspace/menu.py", "payload/workspace/lib/wb_menu/**", "tests/relay/legacy_split/traces/**"]
 relay = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/*.py", "payload/agents/lib/wb_relay/legacy/**", "payload/agents/bin/agent-pair",
          "payload/agents/*.json", "payload/agents/policy/**", "payload/workspace/lib/wb_workspace/hooks.py",
          "payload/workspace/lib/wb_workspace/api.py", "payload/workspace/tmux/**", "tests/agents/fake_agent.py"]
@@ -362,17 +373,18 @@ workspace = ["payload/workspace/**", "payload/agents/lib/wb_relay/lifecycle.py",
              "tests/workspace/v4/**"]
 copy = ["payload/workspace/**", "payload/agents/lib/wb_relay/lifecycle.py", "payload/agents/lib/wb_relay/selection.py",
         "payload/agents/lib/wb_relay/session_files.py", "tests/agents/fake_agent.py", "tests/workspace/workspace_loader.py"]
-menu = ["payload/workspace/menu.py", "payload/workspace/palette.py", "payload/workspace/listbox.py",
+menu = ["payload/workspace/menu.py", "payload/workspace/lib/wb_menu/**", "payload/workspace/palette.py", "payload/workspace/listbox.py",
         "payload/workspace/tmux/**", "payload/workspace/lib/wb_workspace/**", "payload/shared/roles.toml",
-        "tests/workspace/optional_task/**", "tools/boxes/**", "payload/agents/lib/wb_relay/pickers.py"]
-menu-live = ["payload/workspace/menu.py", "payload/workspace/palette.py", "payload/workspace/listbox.py",
+        "tests/workspace/optional_task/**", "tests/workspace/wb_menu/**", "tools/boxes/**",
+        "payload/agents/lib/wb_relay/pickers.py"]
+menu-live = ["payload/workspace/menu.py", "payload/workspace/lib/wb_menu/**", "payload/workspace/palette.py", "payload/workspace/listbox.py",
              "payload/workspace/tmux/**", "payload/workspace/lib/wb_workspace/**", "payload/shared/roles.toml",
              "tests/workspace/menu_harness.py", "tests/workspace/workspace_loader.py"]
 palette = ["tests/relay/fake_screen.py", "payload/workspace/palette.py", "payload/workspace/listbox.py", "payload/workspace/dialog-theme/**",
            "payload/workspace/pinned-star.svg",
            "payload/shared/roles.toml", "payload/terminal/**", "payload/clipboard/**", "payload/workspace/tmux/**",
            "payload/workspace/yazi-sidebar/init.lua", "payload/workspace/icons/**", "payload/agents/lib/wb_relay/views.py",
-           "payload/agents/v3/words.py", "payload/agents/v3/controls.py", "payload/workspace/menu.py",
+           "payload/agents/v3/words.py", "payload/agents/v3/controls.py", "payload/workspace/menu.py", "payload/workspace/lib/wb_menu/**",
            "tests/workspace/workspace_loader.py"]
 budget = ["payload/agents/bin/agent-budget", "payload/agents/systemd/agentjobs.slice", "payload/workspace/palette.py",
           "tests/support.py"]
