@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The guard on frames saved from the real clients (frames/*.json: captured read-only, every letter and digit replaced,
-the styling kept), and on variants built from them (decision: the-relay-does-not-type-over-a-draft). A client's shape in
+"""The guard on frames saved from the real clients (frames/*.json: captured read-only, every letter and digit replaced
+or the frame cut to a box of made-up or fixed relay text, the styling kept), and on variants built from them (decision: the-relay-does-not-type-over-a-draft). A client's shape in
 a stand-in comes from a saved real frame: Codex's box was first drawn from a description, with borders it does not
 have, and the guard then never recognised the real one."""
+from dataclasses import replace
 import json
 from pathlib import Path
 import sys
@@ -12,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / 'payload/agents/lib'))
 sys.path.insert(0, str(HERE.parents[1]))   # tests/
 from wb_relay import guard  # noqa: E402
+from wb_relay.protocol import notes  # noqa: E402
 from relay.fake_screen import FakeScreen  # noqa: E402
 
 FRAMES = HERE / 'frames'
@@ -88,6 +90,54 @@ class RealFrames(unittest.TestCase):
             box = CODEX.box(other)
             self.assertTrue(box and CODEX.empty(other, box), footer)
             self.assertFalse(CODEX.dictating(other, box), footer)
+
+
+class SmallPanes(unittest.TestCase):
+    """Frames of the real Claude Code in panes of 38 and 27 columns, 26 rows, after a paste of the relay's ready notice,
+    cut to the box."""
+    NOTICE = '[relay → orchestrator · Agent 2 · the relay is ready]\n\n' + notes.ACTIVATION
+
+    def changed(self, name, text):
+        frame = replace(saved(name), command='claude', instance='1:1')
+        watch = guard.Guard(None, read=lambda *args: frame, sleep=lambda seconds: None)
+        return watch.changed('%1', 'claude', CLAUDE, guard.expectation('claude', text), frame.instance, None)
+
+    def test_the_notice_shown_as_typed_loses_its_first_row_and_cannot_be_checked(self):
+        self.assertIsNone(CLAUDE.box(saved('claude-low-typed-notice')))
+        self.assertEqual(self.changed('claude-low-typed-notice', self.NOTICE),
+                         (None, 'the input box did not show exactly the message'))
+
+    def test_a_tall_draft_is_said_to_have_hidden_rows(self):
+        frame = replace(saved('claude-low-draft'), command='claude', instance='1:1')
+        watch = guard.Guard(None, read=lambda *args: frame)
+        self.assertEqual(watch.look('%1', 'claude')[2], 'some rows of the input box are hidden')
+
+    def test_the_notice_as_the_relay_composes_it_is_a_label_that_is_checked_at_both_widths(self):
+        text = CLAUDE.composed(self.NOTICE, None)
+        self.assertEqual(text, self.NOTICE + '\n')
+        for name in ('claude-low-label', 'claude-low-narrow-label'):
+            with self.subTest(name):
+                self.assertEqual(self.changed(name, text), (1, ''))
+
+
+class SmallCodexPanes(unittest.TestCase):
+    """Frames of the real Codex CLI in panes of 38 and 27 columns, 26 rows, cut to the box."""
+    TEXT = ('made-up words of a long message ' * 22).strip()     # 703 characters
+
+    def look(self, name, text):
+        frame = replace(saved(name), command='codex', instance='1:1')
+        watch = guard.Guard(None, read=lambda *args: frame, sleep=lambda seconds: None)
+        return watch.changed('%1', 'codex', CODEX, guard.expectation('codex', text), frame.instance, None)
+
+    def test_a_tall_text_scrolls_and_cannot_be_checked(self):
+        self.assertEqual(self.look('codex-low-scrolled', self.TEXT), (None, 'some rows of the input box are hidden'))
+
+    def test_the_text_as_the_relay_composes_it_for_that_pane_is_a_label_checked_at_both_widths(self):
+        for name in ('codex-low-label', 'codex-low-narrow-label'):
+            with self.subTest(name):
+                sent = CODEX.composed(self.TEXT, saved(name))
+                self.assertEqual(sent, self.TEXT + ' ' * (1001 - len(self.TEXT)))
+                self.assertEqual(self.look(name, sent), (0, ''))
 
 
 class Variants(unittest.TestCase):

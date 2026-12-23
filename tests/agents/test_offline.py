@@ -1627,7 +1627,9 @@ class Units(RelayUnit):
         self.assertEqual(relay.queue['coder'][0]['composed'], sent)
         relay.resume()
         relay.deliver()
-        self.assertEqual(self.pasted(), [sent, sent])
+        first, second = self.pasted()
+        self.assertEqual(first, second)
+        self.assertEqual(first.rstrip('\n'), sent)  # Nothing added but the line breaks that make Claude show a label.
         self.assertEqual(relay.status['relayed']['orchestrator'], 1)  # Counted once.
 
     def test_a_joined_codex_gets_messages_through_its_queue(self):

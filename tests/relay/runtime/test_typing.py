@@ -45,6 +45,40 @@ def never_shows_screen(test, team):
     test.assertNotIn(DRAFT, text)
 
 
+class ALowNarrowPane(unittest.TestCase):
+    def test_every_shape_types_the_ready_notice_in_a_low_narrow_pane(self):
+        # With no task the orchestrator gets a short notice with two line breaks. Claude shows 8 rows of its box in a pane
+        # of 26 rows; shown as typed, the notice scrolled out of it and was held.
+        for shape in SHAPES:
+            for size in ((38, 26), (27, 26)):
+                with self.subTest(shape, size=size):
+                    team = Team(self, shape, task='', size=size)
+                    team.ready()
+                    team.step(3)
+                    self.assertIn('The relay is ready.', team.last('orchestrator'))
+                    self.assertEqual([a['state'] for a in team.attempts('orchestrator') if a['state'] == 'held'], [])
+                    self.assertEqual(len(enters(team, 'orchestrator')), 2)   # its brief and the notice
+
+
+    def test_every_shape_types_a_long_message_to_a_codex_member_in_a_low_narrow_pane(self):
+        # Some 700 characters are some 22 rows at 38 columns; Codex shows 15 of them at 26 rows and labels only above
+        # 1,000, so the relay adds spaces up to that size.
+        for shape in SHAPES:
+            for size in ((38, 26), (27, 26)):
+                with self.subTest(shape, size=size):
+                    worker = {'pair': 'coder', 'three': 'coder', 'four': 'researcher'}[shape]
+                    team = Team(self, shape, agents={worker: 'codex'}, size=size)
+                    team.ready()
+                    worker = worker_of(team)
+                    request(team, worker, 'MARK-A ' + 'a made-up row to count, ' * 28)
+                    team.step(3)
+                    self.assertIn('MARK-A', team.last(worker) or '')
+                    self.assertEqual([a['state'] for a in team.attempts(worker) if a['state'] == 'held'], [])
+                    self.assertEqual(len(enters(team, worker)), 2)   # its brief and the request
+                    team.take(worker)
+                    self.assertNotIn(worker, [a['role'] for a in team.attempts() if a['state'] == 'typed'])
+
+
 class ADraftInTheBox(unittest.TestCase):
     def test_mail_waits_for_an_empty_box_says_why_and_then_goes_once(self):
         for shape in SHAPES:

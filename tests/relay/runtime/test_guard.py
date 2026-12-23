@@ -12,6 +12,7 @@ sys.path.insert(0, str(HERE.parents[1]))
 sys.path.insert(0, str(HERE.parents[2] / 'payload' / 'agents' / 'lib'))
 from relay.fake_screen import FakeScreen  # noqa: E402
 from wb_relay import guard  # noqa: E402
+from wb_relay.runtime import turns  # noqa: E402
 
 PANE = '%1'
 MAIL = '\n'.join(f'[relay → coder] a made-up message, line {n}' for n in range(8))   # seven line breaks: a label
@@ -73,8 +74,46 @@ class Ordinary(Clean):
         self.assertEqual(seen['enter'][1], 1)
 
     def test_a_short_text_shown_whole_is_entered(self):
-        out, writes, _ = typed(FakeScreen(), SHORT)
+        out, writes, _ = typed(FakeScreen(), SHORT, 'codex')
         self.assertEqual((out.kind, out.shown, writes), ('entered', 'raw', ['paste', 'enter']))
+
+    def test_claude_is_given_three_line_breaks_so_every_text_is_a_label(self):
+        # A text shown as typed scrolls out of a low or narrow box with its mark; a label is checked in any pane.
+        for text in (SHORT, 'one made-up line', 'x' * 900, MAIL):
+            with self.subTest(breaks=text.count('\n'), size=len(text)):
+                screen = FakeScreen()
+                wire = Wire(screen)
+                pasted = []
+                screen.paste = lambda pane, sent, client=None, hear=screen.paste: (pasted.append(sent), hear(pane, sent))
+                screen.pane(PANE)['client'] = 'claude'
+                out = guard.Guard(wire, read=screen.read_frame, sleep=lambda s: None, quiet=0.0).type(PANE, 'claude', text)
+                self.assertEqual((out.kind, out.shown), ('entered', 'chip'), out.reason)
+                self.assertEqual(pasted, [text + '\n' * max(0, 3 - text.count('\n'))])
+                self.assertEqual(guard.KNOWN['opencode'].composed(text, None), text)
+
+    def test_codex_is_padded_only_when_the_pane_is_too_low_for_the_text(self):
+        words = ' '.join(['made-up'] * 50)                  # 399 characters: 3 rows at 160 columns, 13 at 38
+        unpredictable = 'x' * 200                           # one word wider than the box
+        for size, text, padded in (((160, 40), words, False), ((38, 26), words, False), ((38, 24), words, True),
+                                   ((27, 26), words, True), ((38, 26), unpredictable, True),
+                                   ((38, 26), 'y ' * 501, False)):
+            with self.subTest(size=size, chars=len(text)):
+                frame = guard.Frame((), size[0], size[1], 0, 0)
+                sent = guard.KNOWN['codex'].composed(text, frame)
+                self.assertEqual(sent, text + ' ' * (1001 - len(text)) if padded else text)
+
+    def test_a_padded_text_is_the_relays_own_when_it_comes_back_with_or_without_the_padding(self):
+        text = '[relay → coder] a made-up header\n\n' + 'made-up words ' * 30
+        for client, frame in (('claude', None), ('codex', guard.Frame((), 27, 26, 0, 0))):
+            sent = guard.KNOWN[client].composed(text if client == 'codex' else 'one made-up line', frame)
+            typed_text = text if client == 'codex' else 'one made-up line'
+            self.assertNotEqual(sent, typed_text)
+            for back in (sent, sent.rstrip(), f'<pasted_content id="1">\n{sent}\n</pasted_content id="1">'):
+                with self.subTest(client=client, back=len(back)):
+                    self.assertTrue(turns.carries(back, typed_text))
+                    if not back.startswith('<'):    # the digest knows no wrapper; the receipt does
+                        self.assertEqual(turns.digest(back), turns.digest(typed_text))
+                    self.assertFalse(turns.holds(back, typed_text))
 
     def test_every_client_takes_its_own_label_and_its_own_raw_text(self):
         for client in ('claude', 'codex', 'opencode'):
@@ -82,9 +121,7 @@ class Ordinary(Clean):
                 with self.subTest(client=client, size=len(text)):
                     out, writes, _ = typed(FakeScreen(), text, client)
                     self.check(out, writes)
-                    # Claude shows a long text with few line breaks as a label with no count: never pasted
-                    unchecked = client == 'claude' and len(text) > 800 and text.count('\n') < 3
-                    self.assertEqual(out.kind, 'queued' if unchecked else 'entered', out.reason)
+                    self.assertEqual(out.kind, 'entered', out.reason)
 
     def test_a_number_above_the_mark_is_accepted_even_when_numbers_skipped(self):
         screen = FakeScreen()
@@ -200,9 +237,11 @@ class BeforeAnyWrite(Clean):
     def test_a_torn_reading(self):
         self.queued(FakeScreen(), on_read=lambda pane, count: 'torn')
 
-    def test_a_text_with_control_characters_or_a_long_line_claude_shows_without_a_count(self):
+    def test_a_text_with_control_characters(self):
         self.assertTrue(self.queued(FakeScreen(), 'a\x1b[201~b').unsupported)
-        self.assertTrue(self.queued(FakeScreen(), 'x' * 900).unsupported)
+        # Claude shows one line of more than 800 characters as a label with no count; the relay never sends it so.
+        with self.assertRaises(guard.Unsupported):
+            guard.expectation('claude', 'x' * 900)
 
     def test_a_veto_before_the_paste(self):
         self.queued(FakeScreen(), veto=lambda: 'a click of yours came in')
@@ -306,10 +345,15 @@ class AfterAPossiblePaste(Clean):
         out, writes, seen = typed(screen, fail={'paste-buffer'})
         self.assertEqual((out.kind, writes, 'paste' in seen), ('held', [], True))
 
-    def test_a_tall_codex_text_that_scrolls(self):
-        screen = FakeScreen(height=12)
-        out, writes, _ = typed(screen, '\n'.join(f'r{n}' for n in range(30)), 'codex')
-        self.assertEqual((out.kind, writes), ('held', ['paste']))
+    def test_a_tall_codex_text_is_given_the_labels_size_and_one_that_scrolls_all_the_same_is_held(self):
+        text = '\n'.join(f'r{n}' for n in range(30))
+        out, writes, _ = typed(FakeScreen(height=12), text, 'codex')
+        self.assertEqual((out.kind, out.shown, writes), ('entered', 'chip', ['paste', 'enter']))
+        screen = FakeScreen()                               # a Codex that shows fewer rows than the measured ones
+        draw = screen.codex
+        screen.codex = lambda shown, dim, above=(): draw('r29 \x1b[2m↑\x1b[0m' if shown else shown, dim, above)
+        out, writes, _ = typed(screen, text, 'codex')
+        self.assertEqual((out.kind, writes), ('held', ['paste']), out.reason)
 
 
 class Enter(Clean):

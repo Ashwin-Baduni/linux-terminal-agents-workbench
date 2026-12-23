@@ -258,6 +258,15 @@ class Client:
     def box(self, frame):
         raise NotImplementedError
 
+    def unseen(self, frame):
+        """Why box() found none, for the person."""
+        return 'the input box was not recognised'
+
+    def composed(self, text, frame):
+        """What the relay pastes for this text into the pane of this frame (the one whose box was seen empty): the text
+        itself, unless the client needs it in another shape to show it in a form that can be checked there."""
+        return text
+
     def empty(self, frame, box):
         raise NotImplementedError
 
@@ -353,7 +362,10 @@ class Claude(Client):
     """Claude Code: '❯' and a no-break space, continuation rows indented two, between two border rows. A paste of three
     or more line breaks becomes '[Pasted text #N +L lines]', N the client process's own count of chipped pastes
     (pastes by anyone, kept or deleted; never reset but by a new process), L the line breaks sent. One line of more
-    than 800 characters becomes a label with no count, which the relay cannot check. A fresh client in a folder with
+    than 800 characters becomes a label with no count, which the relay cannot check. A box grows to about half the pane's
+    rows and then scrolls its first rows out ('↑ 3 more'), the mark with them, so a text shown as typed cannot be checked
+    in a low or narrow pane: the relay gives every text three line breaks, and so always gets a label
+    (decision: the-relay-does-not-type-over-a-draft). A fresh client in a folder with
     no history shows a dim 'Try "…"' placeholder in the empty box, and after a turn Claude may show a dim suggested
     prompt there. Either counts as empty only in that exact form: one row, every visible character dim, the cursor
     before it at the start of the row, and no dictation mark (look() checks those first). Dictated words are dim too
@@ -362,6 +374,15 @@ class Claude(Client):
 
     def box(self, frame):
         return _bordered(frame, '❯ ')
+
+    def unseen(self, frame):
+        # A draft taller than the box takes the mark with its first rows; the border still says so.
+        if any(BORDER.fullmatch(row.strip()) and HIDDEN.search(row) for row in frame.plain):
+            return 'some rows of the input box are hidden'
+        return super().unseen(frame)
+
+    def composed(self, text, frame):
+        return text + '\n' * max(0, 3 - text.count('\n'))
 
     def empty(self, frame, box):
         if len(box.rows) != 1 or (frame.cy, frame.cx) != (box.top, box.left):
@@ -386,11 +407,14 @@ class Codex(Client):
     (_banded); the text is three cells narrower than the pane and is drawn by laid_out. An empty box shows the main
     chat's dim hint, and only that hint, word for word, counts as empty: a blank row, another hint (the side chat's,
     or a later release's) or a disabled box never does. A paste of more than 1,000 characters becomes
-    '[Pasted Content N chars]'. A tall text scrolls its first rows out of the box, so it is never seen whole: held.
+    '[Pasted Content N chars]'. A tall text scrolls its first rows out of the box and cannot be seen whole, so in a
+    pane too low for it the relay adds spaces up to the label's size (decision: the-relay-does-not-type-over-a-draft).
     Not supported, and so never typed into: the '»' prompt, a terminal that draws real borders, very short layouts
     and shell mode."""
     name, tab = 'codex', ' '
     HINT = 'Ask Codex to do anything'
+    TYPED = 1000   # characters: a longer paste becomes a label
+    TALL = 12      # a text of more rows than the pane's less this may scroll (seen: 15 rows of 26, 14 of 24)
 
     def box(self, frame):
         return _banded(frame, '› ')
@@ -442,8 +466,16 @@ class Codex(Client):
         pending paste of the same length is not this one."""
         return 0 if self.drawn(frame, box, expect.label) else None
 
+    def composed(self, text, frame):
+        if len(text) > self.TYPED:
+            return text
+        found = laid_out(self.shown(text), frame.width - len('› ') - 1)   # as drawn() lays it out
+        if found and len(found[0]) <= frame.height - self.TALL:
+            return text
+        return text + ' ' * (self.TYPED + 1 - len(text))   # blanks a turn's receipt does not count
+
     def expect(self, text):
-        if len(text) > 1000:
+        if len(text) > self.TYPED:
             return Expect('chip', label=f'[Pasted Content {len(text)} chars]')
         return Expect('raw', text=self.shown(text))
 
@@ -492,13 +524,18 @@ class OpenCode(Client):
 KNOWN = {'claude': Claude(), 'codex': Codex(), 'opencode': OpenCode()}
 
 
-def expectation(client, text):
-    """What the client will show for exactly this text, or Unsupported. A text that could end the paste early or that
-    carries control characters is never pasted."""
+def refuse(client, text):
+    """Unsupported for a client the relay does not know, and for a text that could end the paste early or that carries
+    control characters: neither is ever pasted."""
     if client not in KNOWN:
         raise Unsupported(f'the relay cannot check what {client or "this program"} shows')
     if any((ord(ch) < 0x20 and ch not in '\n\t') or 0x7f <= ord(ch) <= 0x9f for ch in text):   # C0, DEL and C1
         raise Unsupported('the text holds control characters')
+
+
+def expectation(client, text):
+    """What the client will show for exactly this text, or Unsupported."""
+    refuse(client, text)
     return KNOWN[client].expect(text)
 
 
@@ -551,13 +588,18 @@ class Guard:
              before_paste=lambda instance: None, before_enter=lambda instance, number: None, buffer='pair-guard',
              watched=None):
         try:
-            expect = expectation(client, text)
+            refuse(client, text)
         except Unsupported as why:
             return Outcome('queued', str(why), unsupported=True)
         shape = KNOWN[client]
         seen, reason = self.empty_box(pane, client, shape, watched)
         if reason:
             return Outcome('queued', reason)
+        text = shape.composed(text, seen)
+        try:
+            expect = expectation(client, text)
+        except Unsupported as why:
+            return Outcome('queued', str(why), unsupported=True)
         reason = veto()
         if reason:
             return Outcome('queued', reason)
@@ -599,7 +641,7 @@ class Guard:
             return None, frame, reason
         box = shape.box(frame)
         if box is None:
-            return None, frame, 'the input box was not recognised'
+            return None, frame, shape.unseen(frame)
         if shape.dictating(frame, box):
             return None, frame, 'dictation is on'
         if shape.hiding(frame, box):

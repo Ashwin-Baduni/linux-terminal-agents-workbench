@@ -394,7 +394,8 @@ def main():
                         continue
                     screen.clear()
                     if composer.strip():
-                        prompt, composer = composer.decode('utf-8', 'replace'), b''
+                        # Without the line breaks the relay adds at a text's end to make it a label: no words of its own.
+                        prompt, composer = composer.decode('utf-8', 'replace').rstrip('\n'), b''
                         if prompt.strip() in ('/clear', '/compact', '/quit'):
                             command(prompt.strip())
                         else:

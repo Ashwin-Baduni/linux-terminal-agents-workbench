@@ -1,9 +1,18 @@
 # Verification record
 
+## A short message in a small pane — 2026-12-24, "Official release v4.3.6"
+
+- **Measured** on the real Claude Code and Codex CLI 0.177.4, on their own tmux sockets, at 38x26, 51x26, 27x26, 80x24 and 38x50, by pasting and reading only; no return reached either client. Claude ran sealed with only its sign-in. Codex needs to be told a background colour, as a terminal tells it, or it draws borders, which the guard does not take.
+- **Claude** shows at most half the pane's rows less five of its box (7 rows at 24, 8 at 26, 20 at 50), then scrolls and writes "↑ N more". The relay's ready notice, shown as typed, was held at 38x26 and 27x26. With a third line break it was a label, recognised at every size, also a single line of 900 characters.
+- **Codex** shows at most 15 rows of its box at 26 rows of pane (14 at 24, 30 or more at 50). It labels only a paste of more than 1,000 characters, so 700 and 1,000 characters were held at 38x26, 1,000 at 51x26 and 400 upwards at 27x26. A text padded to 1,001 characters, with spaces or line breaks, was a label and recognised; so the relay now pads a text too tall for its pane.
+- **Not shown live:** the fix in a running relay (the small Haiku trials of the batch give the Claude side), and what Codex sends its model of the spaces; no Codex turn was spent on it.
+- **Changed selection, offline:** 68 scripts, of which 66 passed; an old test still expected the pasted text without the added line breaks and the views page had not been rebuilt. Both were put right and their two scripts passed when run again (230 tests). The one wide gate and the trials of this release are those of v4.3.7, which follows it.
+
 ## The menu in parts — 2026-12-24, "Official release v4.3.5"
 
 No small Haiku trials: no relay rule and no text an agent reads changed. All on one machine, with no display.
-- **One wide gate for v4.3.4 and v4.3.5,** from `5369fc0`: 103 scripts, 102 passed and 1 did not; 2,641 tests passed, none failed, 13 failed as expected, 4 skipped, 3 min 52 s with 36 places on 12 threads. **The gate was not green:** `check_workspace` passed its 9 checks and left a `yazi` process still running when its two seconds were over. Alone it then passed three times with nothing left; it is taken for a slow exit under load, which these runs do not prove.
+- **One wide gate for v4.3.4 and v4.3.5,** from `5369fc0`: 103 scripts, 102 passed and 1 did not; 2,641 tests passed, none failed, 13 failed as expected, 4 skipped, 3 min 52 s with 36 places on 12 threads. **The gate was not green: `check_workspace` failed its first run.** It passed its 9 checks and left a `yazi` process still running when its two seconds were over; alone it then passed three times with nothing left.
+- **The cause, and the fix after the release:** the script ended its tmux server and returned without waiting for what the panes had run. On a private socket with the Directory's own launcher, with `yazi` killed 0.1 s or later after its start, the slowest of 5 kills at each of 5 delays took 5.0 s to end; killed 0.02 s after its start it ended at once. The script now waits for its pane programs, up to 15 s. With a pane program that ignores the hang-up for 4 s, the old script fails as in the gate and the new one passes. Inside the script `yazi` ended quickly in every traced run, so the gate's own case was not reproduced; why is not known.
 - **The menu split:** all 241 menus on the views deck's panes and the requests of all 13 boxes are equal before and after. Of 26 box photographs only the blinking text cursor differs, which also differed between two takes before the move.
 - **The narrow choice after the split:** a change to `answer.py` or `rows.py` selects the same 11 suites and 53 scripts as a change to `menu.py`.
 - **The list proof,** replayed over 26 releases: it lets off v4.1.7, v4.1.8, v4.2.2, v4.2.4, v4.2.5, v4.2.7, v4.3.1 and v4.3.3, and none of the other 18.

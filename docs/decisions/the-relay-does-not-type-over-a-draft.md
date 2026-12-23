@@ -101,6 +101,21 @@ An independent review of the fix against the source of Codex 0.177.4 then showed
 - **Voice and dictation:** the voice strip is refused as above. The footer under the box is not read: it holds the folder and a title a person or a model wrote. Speech typed in from outside Codex cannot be seen before it lands.
 - **Not supported, and never typed into:** the "»" prompt, a terminal that draws real borders around the box, very short layouts and shell mode.
 - **Not caught:** as for Claude's label, a different paste of the same length gives the same Codex label.
-- **Shown live:** only the empty box, on two real panes, one wide and one narrow. A short text, a wrapped text and a label were not captured: their layout comes from Codex's source and is not yet seen.
+- **Shown live:** only the empty box, on two real panes, one wide and one narrow. A short text, a wrapped text and a label were not captured: their layout comes from Codex's source and is not yet seen. (Seen with v4.3.6, below.)
 
 Claude's box was checked on six real panes, four of whose frames are kept, and is unchanged. No OpenCode pane was there to check.
+
+## Update (2026-12-24, with v4.3.6): a short message arrives in a small pane
+
+A relay of four held a 231-character notice that had arrived whole. Measured on the real Claude Code, at five pane sizes, pasting and reading only:
+
+- Claude's box grows to about half the pane's rows less five (8 rows in a pane 26 high, 7 in one 24 high), then scrolls its first rows out and writes "↑ N more" in its top border. The row with "❯" goes with them, so the guard finds no box.
+- The notice, two line breaks and so shown as typed, was held at 38x26 and 27x26. With a third line break it was a label, and was recognised at every size.
+
+So the relay gives every text for Claude at least three line breaks, added at its end: it is always a label, which is checked whole (count, number and cursor) in a pane of any size. The turn's receipt ignores spacing, so nothing else changes. One line of more than 800 characters, which Claude labels with no count, now gets a counted label too and is typed. "Paste once for me to check" still pastes the text as it is, for the person reads it. **Codex** grows its box to more rows (15 in a pane 26 high, 14 in one 24 high, 30 or more in one 50 high) and then scrolls it too, marking its first row. It labels only a paste of more than 1,000 characters, so texts of some 400 to 1,000 characters were held in a low or narrow pane. So when Codex's own layout of a text takes more rows than the pane's height less 12, or cannot be predicted, the relay adds spaces at its end up to 1,001 characters, and the text is a label. The pane is the one whose box was just seen empty. A text that fits, and one above 1,000 characters, is pasted as it is. A receipt ignores blanks, whether Codex keeps the spaces or trims them. **Not seen live:** what Codex sends its model of the spaces; at 38 columns they would be some 27 blank rows.
+
+Options for Codex: padding every text (simpler, but up to 1,000 blanks on each) and padding with line breaks (hundreds of blank rows if kept) were set aside; accepting a box that shows only its end was too, for the check would be looser.
+
+A draft taller than the box takes the mark with it, too: the guard then says that some rows of the box are hidden, where it said the box was not recognised.
+
+**Known effect:** Claude shows a pasted label's text to its model marked as pasted content, so a short relay note now arrives marked that way, as longer messages always have.

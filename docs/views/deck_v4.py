@@ -182,9 +182,9 @@ class Run:
 
     def collect(self):
         """What was typed and written on the strip since the last look, in order: pastes, then strip lines."""
-        pasted = self.team.transport.pasted
+        pasted = self.team.transport.pasted   # the line breaks the relay adds to make a label are no words of its own
         for role, text in pasted[self.seen:]:
-            self.log.append({'kind': 'paste', 'at': self.hhmm(), 'to': role, 'text': self.plain(text)})
+            self.log.append({'kind': 'paste', 'at': self.hhmm(), 'to': role, 'text': self.plain(text.rstrip('\n'))})
         self.seen = len(pasted)
         ansi = self.directory / 'relay.ansi'
         lines = ansi.read_text().splitlines() if ansi.exists() else []

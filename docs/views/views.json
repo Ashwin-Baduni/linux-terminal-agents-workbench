@@ -4,9 +4,9 @@
  "html": "docs/views/index.html",
  "seconds": {
   "texts": 0.6,
-  "tmux": 16.7,
-  "dialogs": 48.2,
-  "total": 67.1
+  "tmux": 16.8,
+  "dialogs": 49.7,
+  "total": 68.7
  },
  "slides": [
   {
@@ -1325,7 +1325,7 @@
    "docs/views/build.py": "dc5ada144e347fdd",
    "docs/views/deck_arch.py": "a5d90c4dd1d8848c",
    "docs/views/deck_explorer.py": "c948ed2481bfd437",
-   "docs/views/deck_v4.py": "8e3d431b88e62ac9"
+   "docs/views/deck_v4.py": "d7d8693164888587"
   },
   "palette": {
    "payload/workspace/palette.py": "73cac52cd83053ee",
@@ -1384,12 +1384,12 @@
    "payload/agents/lib/wb_relay/banner_helper.py": "156122ad263696d6",
    "payload/agents/lib/wb_relay/cli.py": "173e6b61355fdf84",
    "payload/agents/lib/wb_relay/dispatch.py": "35540da08c054958",
-   "payload/agents/lib/wb_relay/guard.py": "1e1a48bb2fee1ee9",
+   "payload/agents/lib/wb_relay/guard.py": "3a5f13bd4e0959c3",
    "payload/agents/lib/wb_relay/lifecycle.py": "363d7605073af0b7",
    "payload/agents/lib/wb_relay/models.py": "f6e0f9760d3c7e85",
    "payload/agents/lib/wb_relay/panes.py": "4481c05853d443c8",
    "payload/agents/lib/wb_relay/pickers.py": "6d01fbcc758e22ee",
-   "payload/agents/lib/wb_relay/release.py": "b280ebb0eaacf4de",
+   "payload/agents/lib/wb_relay/release.py": "65e0737d0e7ea76c",
    "payload/agents/lib/wb_relay/selection.py": "25d1b53c1ce45baf",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
    "payload/agents/lib/wb_relay/shutdown.py": "7b58161c1b3952d4",
@@ -1449,8 +1449,8 @@
    "payload/agents/v3/policy.py": "79b9316517116a5c",
    "payload/agents/v3/words.py": "7d386210f903cd3a",
    "tests/relay/legacy_golden/golden_render.py": "14263cb4389e61bc",
-   "tests/relay/conformance/conformance_engines.py": "0d0392bbffe88305",
-   "tests/relay/runtime/runtime_harness.py": "07e7cabf6ff9262f"
+   "tests/relay/conformance/conformance_engines.py": "6064a5a1ddd96db5",
+   "tests/relay/runtime/runtime_harness.py": "c9d55f414dcdd365"
   },
   "arch": {
    "docs/views/arch/relay.architecture.json": "997a303fdb7382bc",
@@ -5316,6 +5316,6 @@
    ]
   }
  },
- "bytes": 932439,
- "html_sha256": "94bb897a61e58ba114cc162730b08b82f672bc08f4726c8138f94c6dc4d77fa6"
+ "bytes": 932435,
+ "html_sha256": "8991cc823c766e1591e1d461952fd4deef58cc7bbabfb1db619e540091b78339"
 }

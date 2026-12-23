@@ -96,15 +96,19 @@ class FakeScreen:
         return rows
 
     def bordered(self, mark, shown, dim):
-        rows = self.wrapped(shown, self.width - 2)[-(self.height - 5):]   # a box taller than the pane loses its top
+        # Claude's box grows to half the pane's rows less five, then scrolls its first rows out, the mark with them, and
+        # says how many in its top border (measured on the real client at five pane sizes).
+        rows = self.wrapped(shown, self.width - 2)
+        hidden = max(0, len(rows) - max(1, self.height // 2 - 5))
+        rows = rows[hidden:]
         screen = [''] * self.height
         top = self.height - 3 - len(rows)
-        screen[top - 1] = BORDER
+        screen[top - 1] = f'─── ↑ {hidden} more '.ljust(self.width, '─') if hidden else '─' * self.width
         for i, row in enumerate(rows):
-            screen[top + i] = (mark if i == 0 else '  ') + row
+            screen[top + i] = (mark if i == 0 and not hidden else '  ') + row
         if dim and not shown:   # a fresh client's placeholder, or (a string) the prompt Claude suggests after a turn
             screen[top] = mark + '\x1b[2m' + (dim if isinstance(dim, str) else 'Try "a made-up example"') + '\x1b[0m'
-        screen[top + len(rows)] = BORDER
+        screen[top + len(rows)] = '─' * self.width
         screen[top + len(rows) + 1] = '  ? for shortcuts'
         return screen, min(2 + len(rows[-1]), self.width - 1), top + len(rows) - 1   # tmux keeps the cursor in the pane
 
@@ -130,7 +134,12 @@ class FakeScreen:
         return rows
 
     def codex(self, shown, dim, above=()):
-        rows = self.folded(shown, self.width - 3)[-(self.height - 5):]
+        # Codex's box grows to the pane's rows less eleven (15 of 26, measured), then scrolls and marks its first row.
+        rows = self.folded(shown, self.width - 3)
+        room = max(1, self.height - 11)
+        if len(rows) > room:
+            rows = rows[-room:]
+            rows[0] = rows[0][:self.width - 5].ljust(self.width - 4) + '\x1b[2m↑\x1b[0m'
         screen = [''] * self.height
         top = self.height - 3 - len(rows)
 

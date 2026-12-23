@@ -180,6 +180,11 @@ def nudge_kind(text):
     return 'notice'
 
 
+def words(pastes):
+    """What was typed, without the line breaks the guard adds at a text's end to make it a label."""
+    return [(to, text.rstrip('\n')) for to, text in pastes]
+
+
 class Transport:
     """tmux, as far as the relay's delivery uses it: what is pasted into which pane is recorded; nothing runs."""
 
@@ -511,7 +516,7 @@ class LegacyRuntime(Engine):
             self.journal.db.close()
         # The privacy checks read deliveries: every text typed into a pane must be one of them.
         typed = [(d.to, d.text) for d in self.obs.deliveries]
-        if typed != self.transport.pasted:
+        if words(typed) != words(self.transport.pasted):
             raise ScenarioError(f'{len(self.transport.pasted)} texts were pasted, {len(typed)} recorded as deliveries')
         return self.obs
 

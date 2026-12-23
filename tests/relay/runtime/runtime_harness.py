@@ -108,9 +108,11 @@ class Team:
     """One version 4 relay of a shape, joined agents in panes %1..%n. hook() writes an event file as a member's hook
     does; step() runs one loop step of the relay (its own step: controls, events, timers, delivery, status)."""
 
-    def __init__(self, test, shape='pair', task='Build the loader.', agents=None, pair=None, folder=None, rules=None):
+    def __init__(self, test, shape='pair', task='Build the loader.', agents=None, pair=None, folder=None, rules=None,
+                 size=None):
         """rules: the revision of version 4's rules its config names; None: the revision its tests were written for
-        (2 for the pair and the four, 3 for the three), every newer case naming 4 itself."""
+        (2 for the pair and the four, 3 for the three), every newer case naming 4 itself. size: each pane's (width,
+        height)."""
         self.test, self.shape, self.roles = test, shape, ROLES[shape]
         self.rules = rules
         self.agents = {role: (agents or {}).get(role, 'claude') for role in self.roles}
@@ -124,7 +126,7 @@ class Team:
         for key, value in {'AGENT_PAIR_STATE': self.base / 'state', 'AGENT_PAIR_CLAIMS': self.base / 'claims'}.items():
             os.environ[key] = str(value)
         self.pair = pair or load()
-        self.screen = FakeScreen().install(self.pair)   # fresh screens for each team, kept across a relay restart
+        self.screen = FakeScreen(*size or ()).install(self.pair)   # fresh screens for each team, kept across a relay restart
         self.directory = self.base / 'relay'
         if not (self.directory / 'config.json').exists():
             self.write_config(task)

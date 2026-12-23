@@ -45,6 +45,21 @@ with tempfile.TemporaryDirectory(prefix='workspace-check-') as temporary:
     project.mkdir()
     (project / 'example.py').write_text('first\nneedle on line 2\n')
     clients = []
+    in_panes = set()   # (pid, start time) of what the panes ran, noted before their server is killed
+
+    def started(pid):
+        try:
+            fields = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()
+        except OSError:
+            return None
+        return None if fields[0] == 'Z' else (int(fields[1]), fields[19])   # its parent and its start time
+
+    def note_panes():
+        table = {int(e.name): started(e.name) for e in Path('/proc').iterdir() if e.name.isdigit()}
+        found = [int(p['pane_pid']) for p in w.panes()]
+        for pid in found:   # the list grows as it is walked: children, and theirs
+            found += [child for child, row in table.items() if row and row[0] == pid]
+        in_panes.update((pid, table[pid][1]) for pid in found if table.get(pid))
 
     def attach(session, replace=False):
         args = ['tmux', '-S', w.SOCKET, '-C', 'attach-session']
@@ -136,6 +151,7 @@ with tempfile.TemporaryDirectory(prefix='workspace-check-') as temporary:
         w.snapshot()
         key = w.tmux('show-option', '-v', '-t', second, '@workspace_key').stdout.strip()
         expected = {p['@name'] for p in w.panes(second)}
+        note_panes()
         w.tmux('kill-server')  # The PC going off.
         d.wait(timeout=5)
         time.sleep(.2)
@@ -150,10 +166,17 @@ with tempfile.TemporaryDirectory(prefix='workspace-check-') as temporary:
         wait_for(lambda: 'Actions' in w.tmux('capture-pane', '-p', '-t', directory['pane_id']).stdout)
         print('PASS: migrated Directory browser loads its custom buttons', flush=True)
     finally:
+        if w.tmux('has-session', check=False).returncode == 0:
+            note_panes()
         w.tmux('kill-server', check=False)
         for process in clients:
             if process.poll() is None:
                 process.terminate()
             process.wait(timeout=5)
+        # A program in a pane can outlive its server for a while: yazi often takes 5 s to end once its terminal is gone.
+        # The script ends its own processes before it returns; one that is still there after this is reported as left.
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and any((started(pid) or (0, ''))[1] == began for pid, began in in_panes):
+            time.sleep(.1)
 
 print('Automated workspace checks passed. Visual and login checks still need a real desktop session.')

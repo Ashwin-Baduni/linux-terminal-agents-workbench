@@ -255,7 +255,7 @@ class RuntimeEngine(ce.Engine):
         finally:
             self.route.journal.close()
         typed = [(d.to, d.text) for d in self.obs.deliveries]
-        if typed != self.transport.pasted:
+        if ce.words(typed) != ce.words(self.transport.pasted):
             raise ce.ScenarioError(f'{len(self.transport.pasted)} texts were pasted, {len(typed)} recorded as deliveries')
         return self.obs
 
