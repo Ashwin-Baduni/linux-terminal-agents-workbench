@@ -14,9 +14,10 @@ KNOWN_PROTOCOLS = (4,)
 # reply-and-wait conflict settles its draft (decision: rules-revision-5); 6, of every relay started since v4.3.1: work
 # closes or reports only once it has reached its holder (decision: rules-revision-6); 7, of every relay started since
 # v4.3.4: a question waits 10 minutes and shows Unanswered, a relay that ends tells the human which questions were
-# never answered, and a sender hears that its mail still waits (decision: rules-revision-7). One engine runs them all
-# (finish.py, answers.py, questions.py, recovery.py, receipt.py, mail.py).
-RULES, KNOWN_RULES = 7, (1, 2, 3, 4, 5, 6, 7)
+# never answered, and a sender hears that its mail still waits (decision: rules-revision-7); 8, of every relay started
+# since v4.4.0: the Resume that ends a reopen's hold checks in at once on each member cut off in its work (decision:
+# reopen-check-in). One engine runs them all (finish.py, answers.py, questions.py, recovery.py, receipt.py, mail.py).
+RULES, KNOWN_RULES = 8, (1, 2, 3, 4, 5, 6, 7, 8)
 MINUTE = 60.0
 
 # Message kinds. A reply-expecting kind binds the turn its delivery starts to its work item.

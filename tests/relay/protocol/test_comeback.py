@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import protocol_harness as h  # noqa: E402
 
 h.stage_or_rerun()
-from wb_relay.protocol import mail, state_io  # noqa: E402
+from wb_relay.protocol import comeback, mail, state_io  # noqa: E402
 
 EDGES = (('pair', 'orchestrator', 'coder'), ('four', 'auditor', 'coder'))
 
@@ -274,6 +274,120 @@ class Saved(unittest.TestCase):
             self.assertEqual(state_io.dump(again.state), state_io.dump(team.state), shape)
             again.retry(team.now)
             self.assertIn('is still yours', again.next_delivery(leaf, team.now).text, shape)
+
+
+class ReopenCheckIn(unittest.TestCase):
+    """Revision 8 (decision: reopen-check-in): the Resume that ends a reopen's hold checks in at once on each member cut
+    off in its work."""
+    SHAPES = (('pair', 'orchestrator', 'coder'), ('three', 'orchestrator', 'coder'), ('four', 'auditor', 'coder'))
+
+    def reopen(self, team):
+        """As the runtime does it: a running relay pauses, open turns are gone; then the human's Resume."""
+        team.relay.pause('the workspace was reopened', team.now, {})
+        team.running.clear()
+        team.now += 60
+        return team.relay.resume(team.now) + comeback.reopened(team.relay, team.now, {})
+
+    def idle(self, shape, lead, leaf, **kwargs):
+        """The leaf holds MARK-R, its turn with it over."""
+        team = h.Team(shape, **kwargs)
+        team.got(lead)
+        team.say(lead, f'PAIR-REQUEST {leaf}\nRun the export. MARK-R')
+        team.got(leaf)
+        team.say(leaf, 'PAIR-NOTHING')
+        return team, team.item('MARK-R')
+
+    def checkins(self, team, role):
+        return [m.body for m in queued(team, role) if m.kind == 'check-in']
+
+    def test_the_holder_is_asked_at_once_and_the_five_minutes_start_again(self):
+        for shape, lead, leaf in self.SHAPES:
+            with self.subTest(shape):
+                team, item = self.idle(shape, lead, leaf)
+                out = self.reopen(team)
+                self.assertEqual([o.role for o in out if o.what == 'check-in'].count(leaf), 1)
+                [words] = self.checkins(team, leaf)
+                self.assertTrue(words.startswith(f'Check-in on #{item.number}: you hold it'), words)
+                self.assertNotIn('MARK-R', words)                      # never the request again
+                if lead == 'orchestrator':
+                    self.assertEqual(queued(team, lead), [])           # it holds the task its request covers
+                self.assertEqual(team.state.incidents[item.number].stage, 1)
+                team.got(leaf)
+                team.say(leaf, 'PAIR-NOTHING')
+                team.later(4, busy={})
+                self.assertEqual(self.checkins(team, leaf), [])
+                team.later(2, busy={})
+                [words] = self.checkins(team, leaf)
+                self.assertTrue(words.startswith(f'Second check-in on #{item.number}'), words)
+
+    def test_a_relay_on_earlier_rules_is_not_asked(self):
+        for shape, lead, leaf in self.SHAPES:
+            with self.subTest(shape):
+                team, _ = self.idle(shape, lead, leaf, rules=7)
+                self.reopen(team)
+                self.assertEqual(self.checkins(team, leaf), [])
+
+    def test_a_member_with_its_own_time_or_word_on_the_way_is_left_to_it(self):
+        for shape, lead, leaf in self.SHAPES:
+            with self.subTest((shape, 'its PAIR-WAIT, already over')):
+                team, item = self.idle(shape, lead, leaf)
+                team.say(leaf, f'PAIR-WAIT #{item.number} 30m', origin='auto')
+                team.now += 3600
+                self.reopen(team)
+                self.assertEqual(self.checkins(team, leaf), [])
+                team.later(0, busy={})
+                self.assertIn('wake', [m.kind for m in queued(team, leaf)])
+            with self.subTest((shape, 'a message queued for it')):
+                team, _ = self.idle(shape, lead, leaf)
+                mail.queue(team.state, leaf, 'relay', 'fyi', 'The file arrived.', team.now)
+                self.reopen(team)
+                self.assertEqual(self.checkins(team, leaf), [])
+            with self.subTest((shape, 'its turn with the human')):
+                team, _ = self.idle(shape, lead, leaf)
+                team.relay.pause('the workspace was reopened', team.now, {})
+                team.relay.resume(team.now)
+                self.assertNotIn(leaf, [o.role for o in comeback.reopened(team.relay, team.now, {leaf: True})])
+
+    def test_a_member_whose_question_is_open_is_not_asked_blocking_or_not(self):
+        for blocking in (True, False):
+            with self.subTest(blocking=blocking):
+                team = h.Team('pair')
+                team.got('orchestrator')
+                team.say('orchestrator', 'PAIR-ASK\nWhich sample, the December one?')
+                [question] = team.state.questions.values()
+                question.blocking = blocking
+                self.reopen(team)
+                self.assertEqual(self.checkins(team, 'orchestrator'), [])
+
+    def test_a_member_already_asked_twice_is_asked_once_and_spends_nothing(self):
+        for shape, lead, leaf in self.SHAPES:
+            with self.subTest(shape):
+                team, item = self.idle(shape, lead, leaf)
+                team.later(1, busy={})
+                for _ in range(2):                  # the ladder's two check-ins of the holder
+                    team.later(6, busy={})
+                    team.got(leaf)
+                    team.say(leaf, 'PAIR-NOTHING')
+                self.assertEqual(team.state.incidents[item.number].stage, 2)
+                self.reopen(team)
+                self.assertEqual(len(self.checkins(team, leaf)), 1)
+                self.assertEqual(team.state.incidents[item.number].stage, 2)
+                team.now += 60
+                team.relay.pause('paused from the relay controls', team.now, {})
+                team.now += 60
+                team.relay.resume(team.now)         # a real unpause drops the queued check-in and gives back its rung
+                self.assertEqual(self.checkins(team, leaf), [])
+                self.assertEqual(team.state.incidents[item.number].stage, 2)
+
+    def test_reopened_twice_before_it_was_typed_it_is_still_one_check_in(self):
+        for shape, lead, leaf in self.SHAPES:
+            with self.subTest(shape):
+                team, item = self.idle(shape, lead, leaf)
+                self.reopen(team)
+                team.now += 60
+                self.reopen(team)
+                self.assertEqual(len(self.checkins(team, leaf)), 1)
+                self.assertEqual(team.state.incidents[item.number].stage, 1)
 
 
 if __name__ == '__main__':

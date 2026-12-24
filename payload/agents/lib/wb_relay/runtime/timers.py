@@ -142,6 +142,8 @@ class Timers:
                 for role in list(self.rec['turns']):
                     out += self.close_unseen(role, 'the workspace closed')
                 self.rec.update(restored=now, held='the workspace was reopened')
+                if self.v4.state.life in ('running', 'paused'):
+                    self.rec['reopened'] = True   # its Resume checks in at once; a Pause before it writes over 'held'
                 if self.v4.state.life == 'running':
                     out += self.v4.pause('the workspace was reopened', now, {})
             return out

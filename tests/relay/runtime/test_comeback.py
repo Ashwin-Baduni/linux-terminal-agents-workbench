@@ -144,5 +144,81 @@ class BusyAtTheStart(Base):
                 self.assertEqual(team.status()['waiting_for'], {})
 
 
+class ReopenCheckIn(Base):
+    """Revision 8 (decision: reopen-check-in): a relay resumed after its workspace was reopened checks in at once on the
+    member that was cut off, mid-turn or idle with open work, without sending the request again."""
+
+    def cut_off(self, shape, idle, rules=8):
+        team = self.team(shape, rules=rules)
+        team.ready()
+        boss = 'auditor' if shape == 'four' else 'orchestrator'
+        if boss == 'orchestrator':
+            team.take(boss)
+        team.reply(boss, f'PAIR-REQUEST {LEAF}\nRun the export. MARK-R')
+        team.step(2)
+        team.take(LEAF)
+        if idle:
+            team.reply(LEAF, 'PAIR-NOTHING')
+        return team
+
+    def reopen(self, team):
+        team.close()
+        team.open(revived=True)
+        team.new()
+        team.later(60, steps=3)
+        self.assertEqual(team.new(), [])             # nothing typed while the reopen holds it
+
+    def resume(self, team, name='resume', restarted=True):
+        self.control(team, 'resume', name)
+        team.step(2)
+        for role in team.roles if restarted else ():   # each agent is up again on its conversation
+            team.hook(role, 'SessionStart', source='resume')
+        team.step(3)
+        return team.new(LEAF)
+
+    def test_closed_in_a_turn_or_idle_the_member_gets_one_check_in_at_resume(self):
+        for shape in ('pair', 'three', 'four'):
+            for idle in (False, True):
+                with self.subTest(shape=shape, idle=idle):
+                    team = self.cut_off(shape, idle)
+                    number = team.item('MARK-R').number
+                    self.reopen(team)
+                    [text] = self.resume(team)
+                    self.assertIn(f'Check-in on #{number}: you hold it', text)
+                    self.assertNotIn('MARK-R', text)
+                    self.assertIsNone(team.route.rec.get('reopened'))
+
+    def test_a_relay_he_had_paused_is_asked_at_that_resume_and_a_second_reopen_asks_again(self):
+        for shape in ('pair', 'three', 'four'):
+            with self.subTest(shape):
+                team = self.cut_off(shape, idle=True)
+                self.control(team, 'pause', 'pause')
+                team.new()
+                self.reopen(team)
+                [text] = self.resume(team)
+                self.assertIn('Check-in on #', text)
+                team.take(LEAF)
+                team.reply(LEAF, 'PAIR-NOTHING')
+                self.reopen(team)
+                [text] = self.resume(team, 'resume-again')
+                self.assertIn('Check-in on #', text)
+
+    def test_an_ordinary_pause_and_resume_asks_nobody(self):
+        for shape in ('pair', 'three', 'four'):
+            with self.subTest(shape):
+                team = self.cut_off(shape, idle=True)
+                self.control(team, 'pause', 'pause')
+                team.new()
+                self.assertEqual(self.resume(team, restarted=False), [])
+
+    def test_a_relay_on_earlier_rules_waits_for_its_ladder_as_before(self):
+        for shape in ('pair', 'three', 'four'):
+            with self.subTest(shape):
+                team = self.cut_off(shape, idle=True, rules=7)
+                self.reopen(team)
+                self.assertEqual(self.resume(team), [])
+                self.assertIsNone(team.route.rec.get('reopened'))
+
+
 if __name__ == '__main__':
     unittest.main()

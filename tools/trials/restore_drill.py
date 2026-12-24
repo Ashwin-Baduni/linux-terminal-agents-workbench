@@ -24,7 +24,10 @@ Steps, each a check:
      attempt is journalled and typed, and before its receipt is seen (the coder's hook holds the prompt back); roll
      back: the older agent-pair refuses it in its own words ("does not run (pair, protocol 4) ... Nothing was changed") and every file and folder of the relay,
      at every depth, stays as it was; reinstall the candidate, reopen, Resume, deliver unrelated work to the coder, and
-     check the original request stays one attempt, visibly uncertain (journal view and strip), typed exactly once.
+     check the original request stays one attempt, visibly uncertain (journal view and strip), typed exactly once;
+  7. (--with-v4, a candidate under rules revision 8 or later) a version-4 pair closed while its coder is idle and holds
+     the request: reopened, nothing is typed before Resume; at Resume the coder gets its check-in at once, once, and
+     the request is not sent again.
 Exit 0 when every check passes (a skipped step says why), 1 otherwise.
 """
 from __future__ import annotations
@@ -127,6 +130,13 @@ def v4_available(candidate):
     missing = [rel for rel in V4_NEEDS if not (Path(candidate) / rel).is_file()]
     return (not missing, '' if not missing else 'version 4 is not in the candidate yet (no ' + ', '.join(missing)
             + "): it needs package E's Route4 runtime and package F2's --protocol 4")
+
+
+def v4_rules(tree):
+    """The rules revision this version gives a new version-4 relay (0: it has none)."""
+    path = Path(tree) / 'payload/agents/lib/wb_relay/selection.py'
+    found = re.search(r'^V4_RULES = (\d+)', path.read_text(), re.M) if path.is_file() else None
+    return int(found.group(1)) if found else 0
 
 
 def has_version_4(tree):
@@ -478,6 +488,45 @@ class Drill:
         subprocess.run([pair, 'end', str(folder)], env=self.env, capture_output=True, text=True, timeout=120)
         self.close('v4-closed-at-the-end')
 
+    def v4_checkin(self):
+        """A version-4 pair closed with its coder idle and holding the request, reopened and resumed: the coder is
+        checked in at once, long before the five quiet minutes of the ordinary ladder, and once."""
+        spec = dict(V4_PAIR, plans={'orchestrator': V4_PAIR['plans']['orchestrator'],
+                                    'coder': ('coder', {'coder_script': ['PAIR-NOTHING'], 'no_files': True})},
+                    rest={'orchestrator': 2, 'coder': 2})
+        self.relays.clear()
+        if not self.start_relay('checkin', spec, ['--protocol', '4']):
+            return
+        relay = self.relays['checkin']
+        folder = relay['folder']
+        logs = [self.layout.agents / 'checkin' / 'coder' / 'fake-coder.jsonl', folder / 'fake-coder.jsonl']
+
+        def check_ins():
+            return sum(1 for log in logs for row in read_jsonl(log)
+                       if row.get('kind') == 'prompt' and 'Check-in on #' in (row.get('text') or ''))
+        self.save()
+        self.close('checkin-closed')
+        # The reopened stand-ins read their plans from the project folder.
+        (relay['project'] / 'fake-plan.json').write_text(json.dumps({'orchestrator': ['PAIR-NOTHING'],
+                                                                     'coder_script': ['PAIR-NOTHING']}))
+        self.reopen('reopened')
+        time.sleep(3)
+        early = check_ins()
+        subprocess.run([str(self.layout.home / '.local/bin/agent-pair'), 'resume', str(folder)], env=self.env,
+                       capture_output=True, text=True, timeout=60)
+        started = time.monotonic()
+        came = self.wait(lambda: check_ins() >= 1, 60)
+        took = int(time.monotonic() - started)
+        time.sleep(5)
+        count, sent = check_ins(), self.submissions(logs)
+        ok = early == 0 and came and count == 1 and sent == 1
+        self.note('checkin-after-resume', ok, f'the coder, idle and holding the request, got one check-in {took} s after '
+                  'Resume, nothing before it, and the request had reached it once' if ok
+                  else f'before Resume {early}, after it {count} check-in(s), the request typed {sent} time(s)')
+        subprocess.run([str(self.layout.home / '.local/bin/agent-pair'), 'end', str(folder)], env=self.env,
+                       capture_output=True, text=True, timeout=120)
+        self.close('checkin-closed-at-the-end')
+
     def submissions(self, logs, text=V4_REQUEST):
         """How many prompts the coder's stand-ins received that carry text as a message, not as a relay note."""
         return sum(1 for log in logs for row in read_jsonl(log) if row.get('kind') == 'prompt'
@@ -597,6 +646,12 @@ class Drill:
                 self.v4_steps(old_tree, candidate)
             else:
                 self.note('v4', True, why if self.args.with_v4 else 'not asked for (--with-v4)', skipped=True)
+            if self.args.with_v4 and v4_rules(candidate) >= 8:
+                self.install(candidate, 'checkin-install')
+                self.v4_checkin()
+            else:
+                self.note('checkin-after-resume', True, 'the candidate has no rules revision 8' if self.args.with_v4
+                          else 'not asked for (--with-v4)', skipped=True)
         finally:
             self.tmux.kill()
             stop_leftovers(self.layout.run)

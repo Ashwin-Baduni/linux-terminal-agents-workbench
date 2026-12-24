@@ -13,7 +13,7 @@ import uuid
 from .. import release, selection, system
 from ..shared.pair_text import FOUR_FAREWELL
 from ..shared.view import RelayView
-from ..protocol import controls as reference, notes as protocol_notes, topology
+from ..protocol import comeback, controls as reference, notes as protocol_notes, topology
 from ..protocol.policy import Relay as Protocol
 from ..protocol.types import Effect, ProtocolError
 from ..system import HOME, Late, conversation
@@ -324,11 +324,15 @@ class Route4(Inbox, Deliveries, Timers, Status, Record, Banners, RelayView):
 
         def change():
             held, self.rec['held'] = self.rec['held'], ''
+            reopened = self.rec.pop('reopened', False)   # in the one transaction with the check-ins it queues
             out, briefed = [], sorted(self.v4.state.brief_paused)
             for role in briefed:
                 out += api.brief_again(self.v4, role, now, human=True)
             if self.v4.state.life == 'paused':
-                return out + self.v4.resume(now, mid)
+                out += self.v4.resume(now, mid)
+                if reopened:
+                    out += comeback.reopened(self.v4, now, {role: role in self.rec['turns'] for role in self.order})
+                return out
             if held:
                 out += self.v4.held_lifted(now)   # the reopen's hold: a real unpause, so the clocks start again
             found = self.v4.retry(now, mid)

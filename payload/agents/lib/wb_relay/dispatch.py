@@ -42,7 +42,7 @@ def policy_for(config):
     shape, protocol = key = protocol_of(config)
     if key in POLICIES:
         rules = (config or {}).get('v4_rules')
-        if rules not in (None, 1, 2, 3, 4, 5, 6, 7):
+        if rules not in (None, 1, 2, 3, 4, 5, 6, 7, 8):
             # A revision of version 4's rules this program does not run: refused before anything is written, as an
             # unknown protocol is; none named means revision 1 (decision: relay-finish-v4-0-6).
             raise UnknownProtocol(f'This relay was started under revision {rules!r} of version 4\'s rules, which this '

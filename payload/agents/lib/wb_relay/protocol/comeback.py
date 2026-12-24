@@ -16,7 +16,7 @@ What a recovery queues, decided when it is made, from the state then:
 The same rule serves the end of the human's own turn with the member (recovery.human_done): every interruption it
 covers is marked together, a note already waiting is reused, and an automatic retry of the same failure is cancelled."""
 from . import mail, notes, questions, receipt, recovery, requests
-from .types import EXPECTS_REPLY, Effect
+from .types import EXPECTS_REPLY, Effect, Incident
 
 NOTHING = ('cancel', 'checkpoint')   # a delivery of only these kinds leaves nothing to recover
 
@@ -173,7 +173,8 @@ def clocks(st, now, items=None):
             if message.state == 'queued' and message.about == number and message.kind in ('check-in', 'escalation') \
                     and message.sender == 'relay' and message.created < now:
                 message.state = 'dropped'
-                incident.stage = max(0, incident.stage - 1)
+                if message.pause != 0:   # 0: it spent no rung (recovery.reopened)
+                    incident.stage = max(0, incident.stage - 1)
     if items is None:
         st.quiet = None
         questions.start_clocks(st, now)
@@ -214,3 +215,37 @@ def said(word, queued, busy=()):
 
 def expects_reply(st, delivery):
     return any(m.kind in EXPECTS_REPLY for m in mail.messages(st, delivery)) if delivery else False
+
+
+def reopened(relay, now, working):
+    """The check-ins of the Resume that ends a reopen's hold, from revision 8 (decision: reopen-check-in): each member
+    cut off in its work is asked now instead of after five quiet minutes. Called after resume(), whose recoveries count
+    as mail already queued. Each member once, on the oldest item the ladder would check it in on, when it also has no
+    turn open (working: {role: bool}), nothing queued for it, no PAIR-WAIT or retry pending and no question of its own
+    open. The words are a first check-in's. When the item's next rung is its holder's this is that rung; past it, the
+    member is asked all the same and no rung is spent (its message says so with pause 0, so a later unpause that drops
+    it gives none back)."""
+    st, topo = relay.state, relay.topo
+    if st.rules < 8 or st.life != 'running':
+        return []
+    out, handled = [], set()
+    for item in sorted((i for i in st.items.values() if i.state == 'open'), key=lambda i: i.number):
+        role = item.holder
+        if role in handled or recovery.covered(st, topo, item, working):
+            continue
+        handled.add(role)
+        if (any(m.to == role and m.state == 'queued' for m in st.messages.values())
+                or any(timer.role == role for timer in st.timers.values())
+                or any(q.role == role and q.state == 'open' for q in st.questions.values())):
+            continue
+        incident = st.incidents.get(item.number)
+        if not incident:
+            incident = st.incidents[item.number] = Incident(item.number, role, now, now)
+        chain = topo.levels(role)
+        spends = incident.stage < len(chain) and chain[incident.stage] == role
+        incident.stage += spends
+        incident.acted = now   # the five minutes start again from here
+        words = receipt.checkin_unseen(item) if receipt.untyped(st, item) else notes.checkin(item, 0, 0)
+        mail.queue(st, role, 'relay', 'check-in', words, now, about=item.number, pause=None if spends else 0)
+        out.append(Effect('check-in', role, f'the workspace was reopened with #{item.number} open', item=item.number))
+    return out

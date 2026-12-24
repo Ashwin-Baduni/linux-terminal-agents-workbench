@@ -15,7 +15,7 @@ from .session_files import write_session_files
 V4 = 4
 # The revision of version 4's rules a relay started now follows, saved in its config before setup as v4_rules (a
 # config with none ran revision 1; decision: relay-finish-v4-0-6).
-V4_RULES = 7   # revision 7 since v4.3.4 (decision: rules-revision-7)
+V4_RULES = 8   # revision 8 since v4.4.0 (decision: reopen-check-in)
 V4_SHAPES = ('pair', 'three', 'four')
 CHOICES = ('4',)                    # what --protocol takes; kept so that a command which names it still runs
 CONTROLS_ROOT_ENV = 'AGENT_PAIR_CONTROLS_ROOT'

@@ -857,8 +857,8 @@ class FinishV406(unittest.TestCase):
         data = state_io.dump(h.Team('pair', rules=2).state)
         # A revision that does not match its format, or one this program does not run (revision 4 is known since
         # v4.2.2, saved in format 4; revision 5 since v4.2.4, in format 5; revision 6 since v4.3.1, in format 6; revision 7
-        # since v4.3.4, in format 7).
-        for change in ({'rules': 1}, {'rules': 3}, {'rules': 4}, {'rules': 5}, {'rules': 8, 'format': 8}, {'format': 1}):
+        # since v4.3.4, in format 7; revision 8 since v4.4.0, in format 8).
+        for change in ({'rules': 1}, {'rules': 3}, {'rules': 4}, {'rules': 5}, {'rules': 9, 'format': 9}, {'format': 1}):
             with self.assertRaises(ProtocolError, msg=change):
                 state_io.load({**data, **change})
 

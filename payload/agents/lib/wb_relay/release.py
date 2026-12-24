@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-LABEL = 'v4.3.9'    # tests/installer/test_relay_pins.py keeps it equal to the newest "Official release" in .agent_log.md
+LABEL = 'v4.4.0'    # tests/installer/test_relay_pins.py keeps it equal to the newest "Official release" in .agent_log.md
 PIN = 1
 SHARED = 1
 NAME = re.compile(r'gen-[0-9a-f]{16}')

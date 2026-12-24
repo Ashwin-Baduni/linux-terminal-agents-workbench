@@ -54,7 +54,7 @@ class Version4Starts(Starts):
     def assert_v4(self, config, shape):
         self.assertEqual(config['protocol'], 4)
         self.assertIs(type(config['protocol']), int)                     # the number, never the text '4'
-        self.assertEqual(config['v4_rules'], 7)                          # every start saves the revision before setup
+        self.assertEqual(config['v4_rules'], 8)                          # every start saves the revision before setup
         self.assertEqual(config['shape'], shape)
         self.assertEqual(config['controls'], str(self.selection.v4_controls(shape)))
         self.assertEqual(config['controls'], str(HOME / f'ai-memory/relay-controls/v4/{shape}'))

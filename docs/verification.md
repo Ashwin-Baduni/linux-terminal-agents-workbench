@@ -1,5 +1,23 @@
 # Verification record
 
+## Check-in at Resume after a reopen — 2026-12-24, "Official release v4.4.0"
+
+One run covered this release and v4.3.9. All on one machine, with no display.
+- **The gate:** `tests/run.py --changed=<v4.3.8> --wide`, 8 threads, through `agent-budget run`: **passed**. 97 scripts;
+  2,258 tests passed, none failed, 4 skipped (two of them need the network), in 3 min 37 s.
+- **While working,** the relay suites with revision 8 first failed in five scripts: tests that still expected revision 7,
+  a new test that restarted agents during an ordinary pause, a recorded function name, and two modules over their size
+  limit, which the check-in code had caused. All were put right before the gate.
+- **Restore drill from v4.3.5,** with stand-in agents: **passed**. Its new step closed a version 4 pair with the coder
+  idle and holding a request, reopened it and resumed it: nothing was typed before Resume, the coder got one check-in
+  3 s after it, and the request had reached the coder once. A probe on revision 7 typed nothing there, which is the
+  fault fixed.
+- **One sealed small Haiku trial per shape,** Claude Haiku at low effort with no tools: the pair, the three and the four
+  each passed on the first run (7, 14 and 20 responses). The trials close no workspace, so they show the two releases
+  break nothing they reach and say nothing about the check-in itself.
+- **Not shown live:** no real Claude or Codex member has been closed and reopened under revision 8, and no workspace on
+  the real desktop.
+
 ## The run loop without the older rules — 2026-12-24, "Official release v4.3.9"
 
 The relay, repository and installer suites ran on the code commit before this release: 67 scripts, 64 passed; the
