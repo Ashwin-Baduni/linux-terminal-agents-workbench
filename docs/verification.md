@@ -1,5 +1,14 @@
 # Verification record
 
+## The run loop without the older rules — 2026-12-24, "Official release v4.3.9"
+
+The relay, repository and installer suites ran on the code commit before this release: 67 scripts, 64 passed; the
+three that failed (a missed import path, a stand-in policy that left Pause to the run loop, a deck not yet rebuilt)
+were fixed and passed when run again, as did the budget contract test, which loads the run loop of two pinned
+releases. The command help, command runs and briefs recorded before the change are byte for byte the same. The wide
+gate, the small Haiku trials and the restore drill run on this release and the next together, and are recorded
+with the next.
+
 ## Version 4 only — 2026-12-24, "Official release v4.3.8"
 
 All on one machine, with no display.

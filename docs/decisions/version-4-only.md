@@ -33,3 +33,10 @@ The older rules were about 6,000 lines beside version 4, and their three end-to-
 ## How to check
 
 `tests/run.py selection legacy-split conformance`, and `tools/trials/restore_drill.py --old v4.3.5`.
+
+## Update, v4.3.9
+
+The branches of the run loop that version 4 cannot reach are removed, and what every relay shares moved to
+`wb_relay/shared/`. `wb_relay/legacy/` keeps only `four3_route.py`, with the two names the entry program imports:
+that program is not changed while a relay runs, so the folder goes in the first release made with none running.
+The Workspace's own hooks keep the older urgent handover, since the guarded Workspace program imports it.
