@@ -114,7 +114,7 @@ class WorkspaceHook(unittest.TestCase):
 
     def test_the_relay_and_the_workspace_read_a_binding_the_same_way(self):
         """The Workspace cannot import the relay (component boundary), so the rule has two copies; they must agree."""
-        relay_hooks = sys.modules['wb_relay.legacy.hooks']
+        relay_hooks = sys.modules['wb_relay.shared.hooks']
         path = self.tmp / 'offer.md'
         cases = [({'session': 's', 'prompt_id': 'p'}, {'session_id': 's', 'prompt_id': 'p'}),
                  ({'session': 's', 'prompt_id': 'p'}, {'session_id': 's', 'prompt_id': 'q'}),
@@ -133,7 +133,7 @@ class WorkspaceHook(unittest.TestCase):
     def test_a_binding_needs_one_matching_id_and_no_contradiction(self):
         """Both copies: the same session, at least one id the offer names matched by the call, and no id both carry
         that differs. A matching turn id never covers a contradictory prompt id, nor the reverse."""
-        relay_hooks = sys.modules['wb_relay.legacy.hooks']
+        relay_hooks = sys.modules['wb_relay.shared.hooks']
         path = self.tmp / 'offer.md'
         both = {'session': 's', 'turn_id': 't', 'prompt_id': 'p'}
         cases = [(both, {'session_id': 's', 'turn_id': 't', 'prompt_id': 'p'}, True),
@@ -282,7 +282,7 @@ class PowerDecision(unittest.TestCase):
     def test_the_workspace_and_the_relay_name_the_same_event_and_actions(self):
         """The Workspace cannot import the relay (component boundary): the writer and the reader keep two copies."""
         from wb_workspace import hooks, processes
-        from wb_relay.legacy import pair_text
+        from wb_relay.shared import pair_text
         self.assertEqual(hooks.REFUSED_EVENT, pair_text.REFUSED_EVENT)
         self.assertEqual(processes.POWER_ACTIONS, pair_text.REFUSED_WORDS)
         self.assertEqual(set(REFUSED), set(processes.POWER_ACTIONS))
@@ -491,7 +491,7 @@ class RefusalLine(unittest.TestCase):
         return [line for line in team.strip().splitlines() if 'was refused' in line]
 
     def test_one_report_one_line_with_the_role_and_fixed_words_and_no_command(self):
-        from wb_relay.legacy import pair_text
+        from wb_relay.shared import pair_text
         for rules in RULE_SETS:
             for action, words in pair_text.REFUSED_WORDS.items():
                 with self.subTest(rules=rules, action=action):
@@ -536,7 +536,7 @@ class RefusalLine(unittest.TestCase):
                 self.assertTrue((team.directory / 'events' / 'done' / path.name).exists())
 
     def test_an_unknown_action_gets_general_words_and_an_unknown_role_nothing(self):
-        from wb_relay.legacy import pair_text
+        from wb_relay.shared import pair_text
         for rules in RULE_SETS:
             with self.subTest(rules=rules):
                 team = self.team(rules)

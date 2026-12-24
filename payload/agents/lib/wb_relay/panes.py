@@ -9,7 +9,7 @@ import re
 import subprocess
 
 from . import system
-from .legacy.settings import RELAY_LINES, relay_members
+from .shared.settings import RELAY_LINES, relay_members
 from .system import Late, SEP, STATE, atomic_json, read_json, workspace
 from .views import relay_title
 

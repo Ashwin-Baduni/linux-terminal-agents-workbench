@@ -255,7 +255,7 @@ class LateEnds(Base):
     def ended_unseen(self, team, worker):
         """The worker's turn ends and its end never comes: after a still screen the relay closes it unseen."""
         team.later(30)   # the stall watch looks every 20 seconds at most: this look starts the still screen's count
-        team.later(sys.modules['wb_relay.legacy.settings'].ENDED_SECONDS + 1)
+        team.later(sys.modules['wb_relay.shared.settings'].ENDED_SECONDS + 1)
         self.assertNotIn(worker, team.route.rec['turns'])
 
     def two_turns(self, shape, ids, agent='claude'):

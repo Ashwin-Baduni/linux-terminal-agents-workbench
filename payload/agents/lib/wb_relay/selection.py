@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import system
 from .dispatch import protocol_of
-from .legacy.pair_text import STATUS_COMMAND
+from .shared.pair_text import STATUS_COMMAND
 from .session_files import write_session_files
 
 V4 = 4

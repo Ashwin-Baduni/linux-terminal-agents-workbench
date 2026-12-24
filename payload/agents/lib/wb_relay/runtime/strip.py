@@ -4,7 +4,7 @@ detail."""
 from __future__ import annotations
 
 from .. import system
-from ..legacy.grammar import question_line
+from ..shared.grammar import question_line
 from ..system import Late
 
 notify = Late(system, 'notify')

@@ -210,7 +210,7 @@ from = "workspace"
 to = "relay"
 kind = "files"
 where = "payload/workspace/lib/wb_workspace/hooks.py"
-reason = "the urgent-claim and event-file protocol is written twice: wb_workspace/hooks.py (take_urgent, claim_urgent) and wb_relay/legacy/hooks.py (take_urgent)"
+reason = "the urgent-claim and event-file protocol is written twice: wb_workspace/hooks.py (take_urgent, claim_urgent) and wb_relay/shared/hooks.py (hand_urgent)"
 until = "one implementation that both call, with a contract test over it"
 record_only = true
 
@@ -340,9 +340,10 @@ standards = ["**/*.md", "docs/**", "scripts/**", "manifests/standards-allowlist.
 tooling = ["tools/ci/**"]
 protocol = ["payload/agents/lib/wb_relay/protocol/**", "tests/relay/protocol/**", "tests/relay/__init__.py"]
 relay-runtime = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/protocol/**", "payload/agents/lib/wb_relay/runtime/**",
-                 "payload/agents/lib/wb_relay/legacy/runtime.py", "payload/agents/lib/wb_relay/legacy/hooks.py",
-                 "payload/agents/lib/wb_relay/legacy/watch.py", "payload/agents/lib/wb_relay/legacy/view.py",
-                 "payload/agents/lib/wb_relay/legacy/settings.py", "payload/agents/lib/wb_relay/legacy/grammar.py",
+                 "payload/agents/lib/wb_relay/shared/runtime.py", "payload/agents/lib/wb_relay/shared/hooks.py",
+                 "payload/agents/lib/wb_relay/shared/watch.py", "payload/agents/lib/wb_relay/shared/view.py",
+                 "payload/agents/lib/wb_relay/shared/settings.py", "payload/agents/lib/wb_relay/shared/grammar.py",
+                 "payload/agents/lib/wb_relay/shared/pair_text.py", "payload/agents/lib/wb_relay/shared/typed_box.py",
                  "payload/agents/lib/wb_relay/system.py", "payload/agents/lib/wb_relay/panes.py",
                  "payload/agents/lib/wb_relay/dispatch.py", "payload/agents/lib/wb_relay/selection.py",
                  "payload/agents/lib/wb_relay/shutdown.py", "payload/agents/bin/agent-pair", "payload/opencode/plugin/**",
@@ -358,7 +359,7 @@ legacy-split = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/**", 
                 "payload/workspace/menu.py", "payload/workspace/lib/wb_menu/**", "tests/relay/legacy_split/**", "tests/relay/__init__.py"]
 safety = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/**", "payload/agents/bin/agent-pair", "payload/agents/v3/**",
           "payload/workspace/menu.py", "payload/workspace/lib/wb_menu/**", "tests/relay/legacy_split/traces/**"]
-relay = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/*.py", "payload/agents/lib/wb_relay/legacy/**", "payload/agents/bin/agent-pair",
+relay = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/*.py", "payload/agents/lib/wb_relay/legacy/**", "payload/agents/lib/wb_relay/shared/**", "payload/agents/bin/agent-pair",
          "payload/agents/*.json", "payload/agents/policy/**", "payload/workspace/lib/wb_workspace/hooks.py",
          "payload/workspace/lib/wb_workspace/api.py", "payload/workspace/tmux/**", "tests/agents/fake_agent.py"]
 projection = ["payload/agents/lib/wb_relay/protocol/**", "scripts/build-relay-controls.py",
@@ -388,7 +389,7 @@ memory = ["payload/memory/**", "templates/memory/**", "payload/workspace/palette
           "tests/memory/**"]
 opencode = ["tests/relay/fake_screen.py", "payload/opencode/**", "payload/agents/lib/wb_relay/cli.py", "payload/agents/lib/wb_relay/models.py",
             "payload/agents/lib/wb_relay/selection.py", "payload/agents/lib/wb_relay/session_files.py",
-            "payload/agents/lib/wb_relay/legacy/hooks.py", "payload/agents/lib/wb_relay/system.py",
+            "payload/agents/lib/wb_relay/shared/hooks.py", "payload/agents/lib/wb_relay/system.py",
             "templates/memory/repo-visibility.md", "scripts/build-relay-controls.py"]
 installer = ["installer/**", "install.sh", "manifests/third-party.toml", "templates/memory/**", "vendor/**", "licenses/**", "payload/gnome-look/**",
              "payload/agents/applications/**", "payload/agents/systemd/**", "payload/workspace/systemd/**", "payload/workspace/applications/**",

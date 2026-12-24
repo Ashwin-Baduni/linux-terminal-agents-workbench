@@ -32,7 +32,10 @@ READER = r'''
 import json, os, sys, time, types
 sys.path.insert(0, sys.argv[1])
 from wb_relay import shutdown
-from wb_relay.legacy import runtime
+try:
+    from wb_relay.shared import runtime
+except ImportError:             # a pinned release from before the folder had this name
+    from wb_relay.legacy import runtime
 configs = json.loads(sys.argv[2])
 out = {'budget': shutdown.budget_jobs()}
 stubs = {name: types.SimpleNamespace(config=config, say=lambda *a, **k: None) for name, config in configs.items()}

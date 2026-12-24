@@ -74,7 +74,7 @@ def hook():
     try:
         if config is None:
             raise ValueError('the config cannot be read')
-        policy = policy_for(config)
+        policy_for(config)
     except ValueError:
         # Rules this program does not run (a relay saved by a newer agent-pair), or a config that exists but cannot be
         # read (no permission, damaged): checked before anything is written, so its folder stays exactly as it was: no
@@ -94,12 +94,7 @@ def hook():
         heartbeat(directory, role)
         # A message the orchestrator marked PAIR-NOW reaches the agent next to its tool result; never a
         # background helper's, whose context it would land in.
-        if getattr(policy, 'OWNS_DELIVERY', False):
-            hand_urgent(directory, role, name, data)
-            return
-        urgent = None if data.get('agent_id') else take_urgent(directory, role)
-        if urgent:
-            print(json.dumps({'hookSpecificOutput': {'hookEventName': name, 'additionalContext': urgent}}))
+        hand_urgent(directory, role, name, data)
         return
     if data.get('agent_id'):
         return  # A background helper's own turn (or its error) is not the agent's.
@@ -143,22 +138,8 @@ EVENT_FIELDS = ('hook_event_name', 'session_id', 'turn_id', 'prompt', 'last_assi
                 'source', 'reason', 'error', 'error_details', 'background_tasks', 'session_crons', 'prompt_id', 'effort')
 
 
-def take_urgent(directory, role):
-    """The oldest urgent message waiting for this agent, claimed so that the relay never sends it as well."""
-    folder = Path(directory) / 'urgent' / role
-    for path in sorted(folder.glob('*.md')) if folder.is_dir() else []:
-        taken = path.with_suffix('.read')
-        try:
-            path.rename(taken)  # Atomic: the relay claims an unread message the same way, so one of them wins.
-        except OSError:
-            continue
-        write_event(directory, role, {'hook_event_name': 'UrgentRead', 'file': taken.name})
-        return taken.read_text()
-    return None
-
-
 def hand_urgent(directory, role, name, data):
-    """Version 4: the urgent message the relay offered to this agent's running turn, claimed atomically, handed over,
+    """The urgent message the relay offered to this agent's running turn, claimed atomically, handed over,
     and only then marked read. A hook stopped between the two leaves a claimed message with no read mark, which the
     relay reports as uncertain; marking it first could count a message as read that never reached the agent. Only a tool
     hook of the turn the offer is bound to may claim it (urgent_bound), and never a heartbeat, which hands nothing over."""
@@ -180,7 +161,7 @@ def hand_urgent(directory, role, name, data):
 
 
 def urgent_bound(path, data):
-    """Whether a tool hook's event belongs to the turn a version 4 urgent offer is bound to (its <id>.json beside it):
+    """Whether a tool hook's event belongs to the turn an urgent offer is bound to (its <id>.json beside it):
     the same session, at least one id the offer names (turn id, prompt id) carried and matched by the event, and no id
     both carry that differs. An offer naming neither, or with no binding, is claimed by nobody: the relay then gives
     the message in the next delivery. The Workspace's hook has the same rule (wb_workspace.hooks)."""

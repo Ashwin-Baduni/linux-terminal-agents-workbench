@@ -32,8 +32,6 @@ class Died(BaseException):
 
 
 class Policy:
-    OWN_CONTROLS = frozenset({'answer'})
-
     def __init__(self):
         self.controls, self.fail = [], None
 
@@ -64,7 +62,6 @@ class Gaps(unittest.TestCase):
         self.relay.policy = Policy()
         self.relay.say = lambda text, tone='', detail='', message='', for_you=False: self.said.append((text, tone, detail))
         self.relay.handle = self.handle
-        self.relay.resume = lambda: self.relay.status.update(mode='running')
         self.told.clear()
 
     def handle(self, event):
@@ -139,7 +136,7 @@ class Gaps(unittest.TestCase):
     def test_a_control_is_removed_only_after_it_was_applied(self):
         self.click('1.json', 'pause')
         self.relay.control()
-        self.assertEqual((self.relay.status['mode'], self.names(self.tmp / 'control')), ('paused', []))
+        self.assertEqual((self.relay.policy.controls, self.names(self.tmp / 'control')), ([('pause', None)], []))
 
     def test_a_crash_between_reading_and_applying_does_not_lose_the_click(self):
         self.click('1.json', 'answer', text='Use the December sample.')
@@ -165,9 +162,10 @@ class Gaps(unittest.TestCase):
         self.assertIn('RuntimeError: journal is broken', self.said[0][2])
         self.assertEqual(len(self.told), 1)
         self.assertEqual(json.loads((self.tmp / 'control' / 'failed' / '1.json').read_text())['text'], 'Use the December sample.')
-        self.relay.control()                                              # The next step: the other click still works.
-        self.assertEqual((self.relay.status['mode'], self.names(self.tmp / 'control')), ('paused', []))
-        self.assertEqual(self.relay.policy.controls, [])                  # The failed one is not applied behind your back.
+        self.relay.control()                                              # The next step: the other click still works,
+        self.assertEqual(self.names(self.tmp / 'control'), [])
+        self.assertEqual(self.relay.policy.controls, [('pause', None)])   # and the failed one is not applied behind
+                                                                          # your back.
 
     def test_a_control_that_cannot_be_read_waits_then_is_set_aside(self):
         path = self.tmp / 'control' / '1.json'

@@ -199,27 +199,5 @@ class CodexMember(unittest.TestCase):
                 self.assertFalse(any('MARK-NOW' in t for t in self.queued + team.typed(worker)))
 
 
-class OlderRelay(unittest.TestCase):
-    def test_an_older_relays_events_gain_the_turn_id_and_nothing_else(self):
-        import shutil
-        import tempfile
-        from pathlib import Path
-        pair = h.load('agent_pair_v4_codex_legacy')
-        directory = Path(tempfile.mkdtemp(prefix='v4-codex-legacy-'))
-        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
-        api = Api(type('Clock', (), {'time': staticmethod(lambda: 10 ** 10)})())
-        api.turn('setup', '[relay → coder · setup · T:coder] hi')
-        relay = type('Relay', (), {'dir': directory, 'setup_sent': {'coder': True}, 'say': lambda *a, **k: None,
-                                   'config': {'roles': {'coder': {'token': 'T:coder'}}}, 'status': {}})()
-        pair.codex_server = lambda: api
-        pair.WORKSPACE = type('Workspace', (), {'open_session_files': staticmethod(lambda pid: set())})
-        self.addCleanup(setattr, pair, 'WORKSPACE', None)
-        watch = pair.CodexWatch(relay, 'coder')
-        watch.poll()
-        found = [json.loads(p.read_text()) for p in sorted((directory / 'events').glob('*.json'))]
-        self.assertEqual([(e['hook_event_name'], e.get('turn_id'), 'session_id' in e) for e in found],
-                         [('UserPromptSubmit', 'setup', False)])
-
-
 if __name__ == '__main__':
     unittest.main(verbosity=2)

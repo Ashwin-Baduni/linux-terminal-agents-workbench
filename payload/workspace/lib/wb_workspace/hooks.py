@@ -67,7 +67,7 @@ def hook():
 
 
 # The event that tells a relay one of its members had a command refused, and the words the agent reads. The relay reads
-# the same name and fields (wb_relay.legacy.runtime REFUSED_EVENT; tests/relay/runtime/test_hooks.py keeps them equal).
+# the same name and fields (wb_relay.shared.pair_text REFUSED_EVENT; tests/relay/runtime/test_hooks.py keeps them equal).
 REFUSED_EVENT = 'PowerCommandRefused'
 REFUSAL = ('Not run: this pane is in a relay, and a relay member never powers off, restarts or suspends the PC, logs '
            'the human out, or switches the PC shutdown on. Other agents may still be working. The human decides it with '
@@ -240,7 +240,7 @@ def urgent_bound(path, event):
     """Whether a tool call belongs to the turn a version 4 urgent offer is bound to (its <id>.json beside it): the same
     session, at least one id the offer names (turn id, prompt id) carried and matched by the call, and no id both carry
     that differs. A heartbeat, an offer naming neither or one without its binding is claimed by nobody. The relay's own
-    hook reads the same file the same way (wb_relay.legacy.hooks)."""
+    hook reads the same file the same way (wb_relay.shared.hooks)."""
     if event.get('heartbeat'):
         return False
     try:

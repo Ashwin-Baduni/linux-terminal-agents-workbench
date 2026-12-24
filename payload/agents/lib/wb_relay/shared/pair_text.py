@@ -22,6 +22,8 @@ AWAY_NOTE = ('(Relay note: the human is away, and the PC shuts down once every p
              'and end with PAIR-STUCK.)')
 # Switched off again for every pair after the away note went: the human may well be back.
 BACK_NOTE = '(Relay note: the PC no longer shuts down when the pairs finish.)'
+FOUR_FAREWELL = ('{head}\n\nThe relay is off: {why}. It is disconnected until further notice. If the relay is started '
+                 'again, you will get a new brief.')
 # The jobs in an agent's notes are PIDs and a count (shutdown.job_ids), never a command: another process's words stay
 # with the human's strip, notification and agent-budget; each agent stops only its own job (decision: relay-texts-v4-0-4).
 FAREWELL_JOBS = (' Agent-budget still lists jobs for this relay: {jobs}.{why} Stop only your own confirmed obsolete job.')

@@ -9,7 +9,7 @@ import re
 import shutil
 
 from . import system
-from .legacy.settings import ROLES
+from .shared.settings import ROLES
 from .system import Late, read_json
 
 print = Late(system, 'print')

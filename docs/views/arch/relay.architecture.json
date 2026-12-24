@@ -134,7 +134,7 @@
           "label": "event file"
         },
         {
-          "path": "payload/agents/lib/wb_relay/legacy/hooks.py",
+          "path": "payload/agents/lib/wb_relay/shared/hooks.py",
           "line": 62,
           "end_line": 70,
           "label": "agent-pair hook"
@@ -280,9 +280,9 @@
           "label": "effects to lines"
         },
         {
-          "path": "payload/agents/lib/wb_relay/legacy/runtime.py",
-          "line": 143,
-          "end_line": 154,
+          "path": "payload/agents/lib/wb_relay/shared/runtime.py",
+          "line": 123,
+          "end_line": 134,
           "label": "say"
         }
       ]
@@ -302,9 +302,9 @@
       ],
       "sources": [
         {
-          "path": "payload/agents/lib/wb_relay/legacy/runtime.py",
-          "line": 253,
-          "end_line": 258,
+          "path": "payload/agents/lib/wb_relay/shared/runtime.py",
+          "line": 189,
+          "end_line": 194,
           "label": "notes.md"
         },
         {

@@ -27,7 +27,7 @@ def refuse():
 
 
 def settings():
-    return sys.modules['wb_relay.legacy.settings']
+    return sys.modules['wb_relay.shared.settings']
 
 
 class Shared(unittest.TestCase):

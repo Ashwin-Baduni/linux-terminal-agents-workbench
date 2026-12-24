@@ -17,8 +17,8 @@ from . import selection
 from . import shutdown
 from . import system
 from .dispatch import BeforeVersion4, policy_for
-from .legacy.pair_text import AWAY_NOTE
-from .legacy.settings import LEAD, ROLES, SHAPE_ORDER, relay_members, relay_shape
+from .shared.pair_text import AWAY_NOTE
+from .shared.settings import LEAD, ROLES, SHAPE_ORDER, relay_members, relay_shape
 from .models import agent_command, describe, opencode_command, publicly_listed
 from .panes import free_number, label_pair, name_agent, on_screen_question, place_relay, relay_position, release, send_control
 from .selection import V4, V4_RULES

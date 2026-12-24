@@ -106,7 +106,6 @@ These are known and not fixed yet:
 - A sealed OpenCode sandbox still sees `~/.local/state/agent-pair/briefs` read-only. It holds every OpenCode member's brief on the machine.
 - The test runner cannot clean up after a SIGKILL: what its suite had started keeps running. A helper that leaves its process group and clears its environment cannot be found either; it is listed as left alone.
 - The publication check `tools/ci/public_check.py` leaves out one known finding, the author address of the old merge commit `3b113f3baa`, which stays in the published history. It is matched by commit and kind and counted, so the same fault anywhere else still fails.
-- The run loop every relay shares still sits in the package folder `wb_relay/legacy/`, under its old name.
 - Each existing conformance scenario is written for one shape; nothing forces a twin for the other. The tests added in v4.0.1 run on both.
 - No live trial with real models was run for v4.0.1; its relay changes are covered by offline tests only.
 - A relay started since v4.0.6 runs revision 2 of version 4's rules: its ending never gives up your message or your answer. Do not roll the workbench back to v4.0.5 or earlier while such a relay exists: the older program refuses its state ([relay-finish-v4-0-6](docs/decisions/relay-finish-v4-0-6.md)).

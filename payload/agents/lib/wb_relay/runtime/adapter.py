@@ -1,7 +1,7 @@
 """Route4: the policy the shared runtime is given for a relay saved with protocol 4, for both shapes.
 
-It owns the relay's delivery outright (OWNS_DELIVERY): the runtime hands it every hook event and every loop step
-before any of the legacy prompt matching, retries or requeues run (decision: one-relay-two-shapes). Every decision is
+It owns the relay's delivery outright: the runtime hands it every hook event and every loop step
+(decision: one-relay-two-shapes). Every decision is
 the protocol's (wb_relay.protocol.Relay); every input is applied once, in one journal transaction with the state it
 leaves (journal.py). Pane typing, hooks, Codex watching, crash restarts, shutdown and the strip stay the runtime's."""
 from __future__ import annotations
@@ -11,8 +11,8 @@ from pathlib import Path
 import uuid
 
 from .. import release, selection, system
-from ..legacy.four_common import FOUR_FAREWELL
-from ..legacy.view import RelayView
+from ..shared.pair_text import FOUR_FAREWELL
+from ..shared.view import RelayView
 from ..protocol import controls as reference, notes as protocol_notes, topology
 from ..protocol.policy import Relay as Protocol
 from ..protocol.types import Effect, ProtocolError
@@ -50,8 +50,6 @@ def effect_dict(effect):
 
 class Route4(Inbox, Deliveries, Timers, Status, Record, Banners, RelayView):
     """A version 4 relay of either shape for the shared runtime (see the module notes)."""
-    OWNS_DELIVERY = True
-    NUMBERED_QUESTIONS = True
     BRIEF = 'relay brief'
     OTHERS_RUN = 'the other agents keep running'
     FAREWELL = FOUR_FAREWELL
@@ -190,12 +188,6 @@ class Route4(Inbox, Deliveries, Timers, Status, Record, Banners, RelayView):
 
     def owes(self, role, purpose):
         return self.v4.state.life == 'running' and bool(self.v4.status()['holds'].get(role))
-
-    def quiet_nudge(self, quiet):
-        return None   # the protocol's ladder asks the one agent that holds the stalled item
-
-    def slow_starters(self):
-        return []
 
     def drafts(self, state='open'):
         return self.v4.drafts(state)

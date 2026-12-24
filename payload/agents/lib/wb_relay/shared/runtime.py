@@ -1,7 +1,6 @@
-"""The legacy relay's runtime (Relay), moved whole: one process per relay that reads the hooks' events and the
-controls, asks the relay's policy what each reply means, types the next message into the receiver's pane, watches
-the panes, times check-ins, retries and restarts, draws the strip and decides the shutdown. The same runtime serves
-a pair and four agents; only the policy differs."""
+"""The relay's runtime (Relay): one process per relay that gives its policy each hook event and loop step, types
+what the policy says into the receiver's pane, watches the panes, restarts a crashed agent, draws the strip and
+decides the shutdown. The same runtime serves every shape; only the policy's topology differs."""
 from __future__ import annotations
 
 import contextlib
@@ -14,14 +13,14 @@ import sys
 from .. import panes
 from .. import shutdown
 from .. import system
-from ..dispatch import policy_for, setup_text
+from ..dispatch import policy_for
 from ..panes import PANE_FIELDS, SHELLS, busy, release
 from ..shutdown import job_ids, job_line, running_chains
-from ..system import AgentGone, BIN, Held, NotTyped, HOME, Late, SEP, STATE, atomic_json, binary, clean, conversation, dated, read_json, screen_error
+from ..system import AgentGone, BIN, Held, NotTyped, HOME, Late, SEP, STATE, atomic_json, binary, conversation, dated, read_json
 from ..views import AMBER, BLUE, GREY, TIMES, WHITE, colour, paint, relay_label, strip_lines
-from .grammar import AUTOMATIC, RELAYED, clock, error_name, failure_kind, header, human_prompt_place, minutes, question_line, retry_wait, signature, transcript_origin, words
+from .grammar import clock, header, minutes
 from .pair_text import AWAY_NOTE, BACK_NOTE, FAREWELL_JOBS, FOREIGN_NOTE, FOREIGN_WORDS, REFUSED_DETAIL, REFUSED_EVENT, REFUSED_LINE, REFUSED_OTHER, REFUSED_WORDS, RULES
-from .settings import ENDED_SECONDS, FAILING_PARK, JOB_CPU, JOB_IDLE, LEAD, LOW_MEMORY, PARK_AFTER, PAUSE_REMINDER, RESTARTS_PER_HOUR, SHUTDOWN_DELAY, STUCK_ANSWER, STUCK_QUIET, STUCK_SECONDS, TIME_SCALE, UNREADABLE_AFTER, WAIT_ALERT, WAIT_DEFAULT, relay_members, relay_shape
+from .settings import JOB_CPU, JOB_IDLE, LEAD, LOW_MEMORY, PAUSE_REMINDER, RESTARTS_PER_HOUR, SHUTDOWN_DELAY, TIME_SCALE, UNREADABLE_AFTER, relay_members, relay_shape
 from .typed_box import TypedBox
 from .view import RelayView
 from .watch import CodexWatch
@@ -46,12 +45,9 @@ tmux = Late(system, 'tmux')
 # --- the relay ---------------------------------------------------------------
 
 class Relay(TypedBox):
-    """The relay runtime: one message in flight per member, replies matched to the message they answer. It does what
-    every shape shares: delivery into the panes, hooks and Codex watching (one event source per member), timers, health
-    checks, stalls, API errors, crash restarts, the strip, the border and its PC flag, controls, shutdown, reopening and
-    the farewell. What a reply means and where it goes is the shape's policy (self.policy, see policy_for): the runtime
-    asks it who owes work, who hears of a problem, and what to send (one relay, a pair or four
-    agents being only a shorter or longer route)."""
+    """The relay runtime: what every shape shares. Delivery into the panes, the Codex watcher, health checks, crash
+    restarts, the strip, the border and its PC flag, the shutdown controls, reopening and the farewell. What a turn
+    means, where it goes and every timer on it are the policy's (self.policy, see policy_for)."""
 
     def __init__(self, directory):
         self.dir = Path(directory)
@@ -59,10 +55,9 @@ class Relay(TypedBox):
         self.members = relay_members(self.config)  # Top of the hierarchy first; the lead is always the orchestrator.
         self.lead = LEAD
         self.policy = policy_for(self.config)(self)
-        # A policy that owns its delivery (protocol 4) is this relay's delivery strategy, chosen once from the saved
-        # protocol: it alone decides setup, attempts, receipt, restarts, urgent handover and timeouts, and the entry
-        # points below hand it every event and step before any legacy matching, retry or requeue runs.
-        self.strategy = self.policy if getattr(self.policy, 'OWNS_DELIVERY', False) else None
+        # The policy is also this relay's delivery strategy: it alone decides setup, attempts, receipt, restarts, urgent
+        # handover and timeouts, and the entry points below hand it every event and step.
+        self.strategy = self.policy
         self.panes = self.config['panes']
         roles = self.config['roles']
         saved = read_json(self.dir / 'status.json', {})
@@ -82,7 +77,6 @@ class Relay(TypedBox):
                 self.status['footnotes'].append(AWAY_NOTE)
         # A restarted relay cannot know what happened while it was gone; assume every member waits.
         self.side = {role: 'idle' if saved else 'starting' for role in self.members}
-        self.origin = {role: None for role in self.members}  # Who started the running turn: relay, you or before.
         self.queue = {role: [] for role in self.members}
         # Mail the relay had queued and not yet typed comes back with it: a relay reopened with its workspace, or
         # restarted, that lost a report still waiting would hold the lead's next message for ever (the pair's turn says
@@ -90,31 +84,16 @@ class Relay(TypedBox):
         for role, items in (saved.get('queued') or {}).items():
             if role in self.queue and isinstance(items, list):
                 self.queue[role] = [item for item in items if isinstance(item, dict) and item.get('kind') != 'setup']
-        self.pending = {}
-        # role -> the item whose delivery started the member's running turn: the message its reply answers, which the
-        # policy is given with the reply (for the four-agent policy; the pair's rounds already say it).
-        self.answering = {}
         self.checked = self.watched = 0
         self.started = time.monotonic()
-        self.warned = False
         self.attached = {role: roles[role].get('attached', False) for role in self.members}
         # Launched agents get their brief at start; joined ones get it as their first relayed message.
         self.setup_sent = {role: not self.attached[role] or bool(saved) for role in self.members}
-        if not saved and self.strategy is None:
-            for role in self.members:
-                if self.attached[role]:
-                    self.queue[role].append({'kind': 'setup', 'text': self.config['setup'][role]})
         self.watchers = [CodexWatch(self, role) for role in self.members
                          if self.attached[role] and roles[role]['agent'] == 'codex' and not roles[role].get('hooked')]
         self.watching = {watcher.role: watcher for watcher in self.watchers}
-        self.busy_warned = set()
         self.idle_since, self.last_event = {}, {}
         self.frozen = {}  # role -> (screen print, since): a busy screen that stopped changing.
-        self.interrupting = {}  # role -> when the relay pressed Esc; its next Stop is not a reply.
-        # When a member that owed work answered the human instead (the pair's coder owing a report): after
-        # ENDED_SECONDS of quiet the policy reminds it to carry on, so a chat with it never leaves the relay waiting.
-        self.after_you = {}
-        self.stall_time = {}
         self.last_human = 0
         self.leaving = {}  # role -> when it said its session ended; the relay stops once the agent has gone.
         # From each Claude turn end: its background work still running and the check-ins it scheduled itself,
@@ -122,13 +101,8 @@ class Relay(TypedBox):
         self.background = {role: [] for role in self.members}
         self.crons = {role: set() for role in self.members}
         self.heard_human = {}  # role -> when the human last wrote to it: no check-ins mid-conversation.
-        self.unsure = {}  # role -> (transcript, prompt id) of a turn that looked typed, checked at its end.
-        self.queued_you = {}  # role -> (transcript, prompt id) of a message the human typed while a relay turn ran.
-        self.mixed = set()  # Roles whose turn ending now carried the relay's message and a folded one from the human.
         self.restarting = {}  # role -> when the relay restarted it after a crash.
         self.restart_due = {}  # role -> (when to try again, why, give up at): a restart waiting for free memory.
-        self.rebriefed = {}  # role -> why it was sent the brief again ('compact').
-        self.urgent_checked = 0
         self.event_id = None  # The event (or control) being handled now; see handle().
         # Reopened by the Workspace after its window closed: every agent starts again on its own conversation,
         # which is not a switch to another one (as after a crash restart).
@@ -198,14 +172,6 @@ class Relay(TypedBox):
     def label(self, role):
         return role.title() + ' (' + self.config['roles'][role]['label'] + ')'
 
-    def wait(self, reason, text, *, alert=True):
-        self.status['mode'], self.status['reason'] = 'waiting', reason
-        self.status['alerted'] = {'at': time.time(), 'count': sum(len(q) for q in self.queue.values())
-                                  + self.policy.held_count()}
-        self.say(text, 'problem')
-        if alert:
-            notify('Agent relay — ' + text, self.config['folder'].replace(str(HOME), '~'))
-
     def resume(self):
         self.status.update(mode='running', reason='', quiet_checkins={})
         self.status.pop('alerted', None)
@@ -220,43 +186,6 @@ class Relay(TypedBox):
         if text not in self.status['footnotes']:
             self.status['footnotes'].append(text)
 
-    def checkins(self):
-        """Look in on a member the relay waits for: at the time its PAIR-WAIT gave, or after a quiet spell, so a
-        relay never waits in silence for good. Never while the human is talking to it. The policy says who owes work
-        and what the check-in says."""
-        if self.status['mode'] != 'running':
-            return
-        now = time.time()
-        for role in self.members:
-            free = (self.side[role] == 'idle' and role not in self.pending and not self.queue[role]
-                    and role not in self.status['failures'] and role not in self.interrupting and role not in self.restarting)
-            wait = self.status['waits'].get(role)
-            if not wait:
-                owes = self.policy.owes(role, 'checkin')
-                if owes and free and role not in self.after_you and time.monotonic() - self.stall_time.get(role, -1e9) > 60:
-                    self.status['waits'][role] = {'since': now, 'at': now, 'due': now + WAIT_DEFAULT * TIME_SCALE,
-                                                  'implicit': True, 'tasks': []}
-                continue
-            if not free or wait.get('due') is None or now < wait['due']:
-                continue
-            if time.monotonic() - self.heard_human.get(role, -1e9) < ENDED_SECONDS or screen_busy(self.panes[role]):
-                continue
-            ago = minutes(round(now - wait['at']))
-            wait['due'] = None
-            if wait.get('implicit'):
-                count = self.status['quiet_checkins'][role] = self.status['quiet_checkins'].get(role, 0) + 1
-                if count > 3:
-                    self.status['quiet_checkins'].pop(role, None)
-                    self.wait('stalled', f'The {role} has done nothing after three check-ins. Look at its pane, then Resume.')
-                    return
-            text = self.policy.checkin_text(role, wait, now, ago)
-            self.queue[role].insert(0, {'kind': 'nudge', 'text': text})
-            self.say(f'Checking in on the {role}', detail=f"{'quiet' if wait.get('implicit') else 'waiting'} for {ago}")
-            if now - wait['since'] >= WAIT_ALERT * TIME_SCALE and not wait.get('alerted'):
-                wait['alerted'] = True
-                notify(f'Agent relay — the {role} has been waiting for {minutes(round(now - wait["since"]))}',
-                       'It is waiting on its own work and the relay keeps checking in. Look at its pane if that seems wrong.')
-
     def note(self, role, notes):
         with (self.dir / 'notes.md').open('a') as file:
             for text in notes:
@@ -265,35 +194,6 @@ class Relay(TypedBox):
         self.status['notes'] = self.status.get('notes', 0) + len(notes)
         for text in notes:
             self.say(f'Note for you from the {role}', message=text[:300], for_you=True)
-
-    def park(self, why, pending=''):
-        """The pair cannot go on without the human. With the shutdown chosen it stops, so the PC can go off and the
-        human reads what is pending in the morning; otherwise it pauses and tells them."""
-        conversation(self.dir, 'Relay · parked: ' + why, pending or '(nothing more was said)')
-        line = question_line(pending) if pending else ''
-        self.note('relay', [f'Parked: {why}.' + (f' Pending: {line[:600]}' if line else '')])
-        if self.status['shutdown']:
-            self.status.update(mode='stopped', reason='parked', waits={})
-            self.say(f'Parked: {why}', 'problem', detail='the PC shuts down next; what is pending is in the conversation')
-        else:
-            self.wait('needs you', f'Parked: {why}. Answer in its pane; the relay then runs again.')
-
-    def away(self):
-        """Shutdown chosen: a pair left waiting for the human (a pause they did not choose, or agents unable to
-        work for hours) parks, so the PC does not stay on all night for nothing."""
-        if not self.status['shutdown']:
-            return
-        now = time.time()
-        if self.status['mode'] in ('waiting', 'paused') and self.status['reason'] not in ('by you', 'needs you'):
-            since = self.status.setdefault('paused_at', now)
-            if now - since >= PARK_AFTER * TIME_SCALE:
-                self.park(f"the relay paused ({self.status['reason']}) and nobody resumed it")
-        elif self.status['mode'] == 'waiting' and self.status['reason'] == 'needs you':
-            self.status.update(mode='stopped', reason='parked')  # Shutdown switched on after the pair parked.
-        elif self.status['mode'] == 'running':
-            failing = [f for f in self.status['failures'].values() if now - f.get('since', now) >= FAILING_PARK * TIME_SCALE]
-            if failing:
-                self.park(f"the agents could not work for hours ({failing[0].get('error', 'an error')})")
 
     def sync_shutdown(self, here=False):
         """Follow the PC-wide shutdown choice wherever it was made (here: in this pair's own controls)."""
@@ -337,37 +237,6 @@ class Relay(TypedBox):
             # The agent's note names no command: that stays with the human's strip, notification and conversation.
             self.queue[self.lead].append({'kind': 'note', 'text': FOREIGN_NOTE.format(
                 role=role, members=shape['members'], starts=shape['starts'])})
-
-    def stuck_check(self):
-        """Shutdown chosen: a running pair where nothing has happened for STUCK_QUIET, and nothing is waiting on a time
-        (no PAIR-WAIT, no retry), is asked whether it is stuck; nothing for STUCK_ANSWER more and it stops, so it does
-        not keep the PC on all night."""
-        asked = self.status.get('stuck_asked')
-        if not self.status['shutdown'] or self.status['mode'] != 'running':
-            self.status.pop('stuck_asked', None)
-            return
-        now = time.time()
-        quiet = min([self.quiet_for(role) for role in self.members] + [time.monotonic() - self.started])
-        if asked and quiet < now - asked:
-            self.status.pop('stuck_asked', None)  # Something happened since: it answered.
-            return
-        if quiet < STUCK_QUIET * TIME_SCALE or any(self.side[role] in ('working', 'delivering') for role in self.members):
-            return
-        timed = [w for w in self.status['waits'].values() if w.get('due') and w['due'] > now]
-        timed += [f for f in self.status['failures'].values() if f.get('due') and f['due'] > now]
-        if timed or self.pending or any(screen_busy(self.panes[role]) for role in self.members):
-            return
-        if not asked:
-            nudge = self.policy.quiet_nudge(quiet)  # The member that owes work is asked.
-            if nudge is None:
-                return  # The policy's own wait is on (four agents: a pause, or the orchestrator's half hour).
-            role, text = nudge
-            self.status['stuck_asked'] = now
-            self.queue[role].insert(0, {'kind': 'nudge', 'text': text})
-            self.say(f'Nothing has happened in this pair for {minutes(round(quiet))}',
-                     detail=f'the {role} is asked whether it is stuck; with no answer the pair stops, so the PC can go off')
-        elif now - asked >= STUCK_ANSWER * TIME_SCALE:
-            self.park(f'nothing happened for {minutes(round(quiet))}, and it did not answer the relay')
 
     def pause_reminder(self):
         """A pause the human did not choose is announced again, at most every half hour, while messages pile up."""
@@ -419,20 +288,13 @@ class Relay(TypedBox):
         recent.append(now)
         self.status['restarts'][role] = recent
         was_working = self.side[role] in ('working', 'gone')
-        if self.strategy is not None:
-            self.strategy.restarted(role, was_working)  # What the restart means for work in flight is the strategy's.
-        else:
-            item = self.pending.pop(role, None)
-            if item:
-                self.queue[role].insert(0, {**item['item'], 'composed': item['text']})  # Never started: sent again unchanged.
-            elif was_working or self.policy.owes(role, 'restart'):
-                self.queue[role].insert(0, {'kind': 'nudge', 'text': self.policy.relay_note('restarted', role)})
-        for table in (self.interrupting, self.frozen, self.idle_since, self.after_you, self.status['failures']):
+        self.strategy.restarted(role, was_working)  # What the restart means for work in flight is the strategy's.
+        for table in (self.frozen, self.idle_since, self.status['failures']):
             table.pop(role, None)
         self.leaving.pop(role, None)
         command = shlex.join([sys.executable, str(BIN), 'run-agent', '--role', role, '--resume', session, str(self.dir)])
         tmux('respawn-pane', '-k', '-t', self.panes[role], '-c', self.config['folder'], command, check=False)
-        self.side[role], self.origin[role] = 'starting', None
+        self.side[role] = 'starting'
         self.restarting[role] = time.monotonic()
         self.say(f'The {role} ended unexpectedly; restarting it on the same conversation',
                  detail=f'{why}; restart {len(recent)} of {RESTARTS_PER_HOUR} this hour')
@@ -471,8 +333,9 @@ class Relay(TypedBox):
             what = REFUSED_WORDS.get(str(event.get('action')), REFUSED_OTHER)
             self.say(REFUSED_LINE.format(role=role, what=what), 'problem', detail=REFUSED_DETAIL)
             return
-        if self.strategy is not None and self.strategy.handle(event):
+        if self.strategy.handle(event):
             return  # The strategy updates the conversation a restart carries on, from the events it accepts only.
+        # What is left is an agent that exited or quit, and the start of one the relay restarted after a crash.
         if event.get('session_id'):
             self.status['sessions'][role] = event['session_id']  # The conversation a restart carries on.
         if name == 'Exited':
@@ -482,223 +345,18 @@ class Relay(TypedBox):
             self.side[role] = 'gone'
             self.status['mode'], self.status['reason'] = 'stopped', role + ' exited'
             self.say(self.label(role) + ' exited. Relay stopped; ' + self.policy.OTHERS_RUN + '.', 'problem')
-        elif name == 'UserPromptSubmit':
-            self.prompt(role, event.get('prompt') or '', event)
-        elif name == 'Stop':
-            self.background[role] = [task for task in event.get('background_tasks') or []
-                                     if isinstance(task, dict) and task.get('status') == 'running']
-            self.crons[role] = {str(cron.get('prompt') or '').strip() for cron in event.get('session_crons') or []
-                                if isinstance(cron, dict)}
-            self.reply(role, clean(event.get('last_assistant_message') or '').strip())
-        elif name == 'UrgentRead':
-            self.policy.urgent_read(role)
-        elif name == 'StopFailure':
-            self.failed(role, str(event.get('error') or 'unknown'),
-                        clean(event.get('error_details') or event.get('last_assistant_message') or '').strip())
-        elif name == 'Interrupt':
-            self.interrupted(role)
         elif name == 'SessionStart':
-            self.session_start(role, event.get('source'))
+            self.session_start(role)
         elif name == 'SessionEnd' and event.get('reason') not in ('clear', 'resume'):
             self.leaving[role] = time.monotonic()  # Quitting; the pane check confirms it.
 
-    def prompt(self, role, text, event=None):
-        # The turn that starts with the relay's message carries its first words; any other turn leaves
-        # the delivery waiting. A header alone also marks the relay's words (a launched agent's first prompt).
-        event = event or {}
-        pending = self.pending.get(role)
-        ours = pending is not None and (not text.strip() or pending['signature'] in words(text))
-        if ours:
-            del self.pending[role]
-            self.answering[role] = pending.get('item')
-            self.policy.turn_started(role, pending.get('item'))
-        relayed = ours or bool(RELAYED.search(text[:400]))
-        # A check-in Claude scheduled for itself arrives as plain text; its last turn end listed it.
-        automatic = not relayed and (bool(AUTOMATIC.match(text)) or bool(text.strip() and text.strip() in self.crons[role]))
-        if not self.setup_sent[role]:
-            self.origin[role] = 'before'
-        elif automatic:
-            # The agent's own notice continues its work for the relay when it owes work (the policy says);
-            # otherwise the turn is its own and its reply goes nowhere.
-            if self.origin[role] is None:
-                self.origin[role] = self.policy.automatic_origin(role)
-        elif not relayed:
-            if self.side[role] == 'working' and self.origin[role] in ('relay', 'auto'):
-                # Typed while a relay turn runs. Claude may queue it and run it as the next turn, yet report the prompt
-                # at once (Haiku test: the coder's report was kept from the orchestrator as an answer to
-                # the human, and its answer to the human went on as the report). The turn's end checks the transcript.
-                self.queued_you[role] = (event.get('transcript_path'), event.get('prompt_id'), self.origin[role], text)
-            self.origin[role] = 'you'  # An answer to the human stays with the human.
-            if self.status['failures'].pop(role, None) is not None:  # The human has taken over: no retry on top of them.
-                self.policy.taken_over(role)  # What the failed turn was on is now uncertain (the shape says).
-            if event.get('prompt_id') and event.get('transcript_path'):
-                self.unsure[role] = (event['transcript_path'], event['prompt_id'])  # Checked against the transcript at its end.
-        elif self.origin[role] is None:
-            self.origin[role] = 'relay'
-        self.side[role] = 'working'
-        self.restarting.pop(role, None)
-        if relayed:
-            self.after_you.pop(role, None)
-        if relayed or automatic or not self.setup_sent[role]:
-            return
-        self.last_human = self.heard_human[role] = time.monotonic()
-        conversation(self.dir, 'You → ' + role.title(), text)
-        self.say('You messaged the ' + role + '.')
-        self.policy.human_typed(role, text)  # What the human's own message changes, if anything (the shape says).
-
-    def reply(self, role, text):
-        """A turn ended. If the human typed while a relay turn ran, Claude's transcript says whose turn this was: the
-        relay's when their message runs later (that next turn is theirs) or was folded into this one; theirs when they
-        stopped the relay's turn with Esc and started their own. Without a transcript it is theirs, as before."""
-        queued = self.queued_you.pop(role, None)
-        place = human_prompt_place(queued[0], queued[1], text, queued[3]) if queued else None
-        if place in ('later', 'folded'):
-            self.origin[role] = queued[2]
-            self.unsure.pop(role, None)
-        if place == 'folded':
-            self.policy.folded(role)  # Its reply may hold words for the human and for the relay.
-        try:
-            self.turn_ended(role, text)
-        finally:
-            if place == 'later':
-                self.origin[role], self.side[role] = 'you', 'working'
-                self.unsure[role] = (queued[0], queued[1])
-
-    def turn_ended(self, role, text):
-        """Whose turn it was and whether the member is ready; then the policy decides what the reply means and where
-        it goes, given its origin and the message it answers."""
-        origin, self.origin[role] = self.origin[role], None
-        unsure = self.unsure.pop(role, None)
-        answering = self.answering.pop(role, None)
-        if origin == 'you' and unsure and transcript_origin(*unsure) == 'automatic':
-            # Claude's transcript says nobody typed it (a scheduled check-in, a notice): the agent's own work.
-            origin = self.policy.automatic_origin(role)
-        self.side[role] = 'idle'
-        self.status['failures'].pop(role, None)
-        if role in self.interrupting:  # An agent may confirm the relay's Esc with an empty Stop.
-            del self.interrupting[role]
-            conversation(self.dir, role.title() + ' (stopped by the relay)', text or '(no reply text)')
-            self.stalled(role, 'stuck')
-            return
-        if origin is None and not text and time.monotonic() - self.stall_time.get(role, -60) < 60:
-            return  # A late confirmation of a stall the watchdog already handled.
-        if origin is None:
-            # No turn start was seen, so this turn may well have been the relay's message.
-            answering = (self.pending.pop(role, None) or {}).get('item') or answering
-        ready = role + '_ready'
-        if not self.setup_sent[role] or origin == 'before' or (origin is None and self.attached[role] and not self.status[ready]):
-            self.say(f'The {role} finished a turn from before the pair', detail='not forwarded')
-            return
-        if not self.status[ready] and origin != 'relay':
-            self.say(f'The {role} answered you before its READY', detail='that reply stays with you')
-            return
-        if not self.status[ready]:
-            self.status[ready] = True
-            if self.policy.became_ready(role, text):
-                return  # Its answer to the brief, which goes nowhere.
-        if self.status['mode'] == 'stopped':
-            conversation(self.dir, role.title() + ' (not forwarded)', text or '(no reply text)')
-            return
-        self.policy.turn_ended(role, origin, text, answering)
-
-    def failed(self, role, error, details=''):
-        """A turn that stopped on an API error: try it again later, or pause when waiting cannot help."""
-        origin, self.origin[role] = self.origin[role], None
-        self.side[role] = 'idle'
-        self.interrupting.pop(role, None)
-        conversation(self.dir, f'{role.title()} · stopped on an error ({error})', details or '(no details)')
-        for_relay = origin == 'relay' or (origin is None and self.policy.owes(role, 'relay-turn'))
-        # What the relay runs on (the policy says: in a pair the orchestrator, and a coder that still owes a report) is
-        # tried again whoever started the turn (overnight the orchestrator's own work sat in
-        # Error for 76 minutes, because the human had started that turn). One only talking to the human is left to them.
-        if self.status['mode'] == 'stopped' or not (for_relay or self.policy.owes(role, 'retry')):
-            self.say(f'The {role} stopped on an error', detail=error)
-            return
-        failure = self.status['failures'].get(role) or {'count': 0, 'since': time.time()}
-        failure.update(count=failure['count'] + 1, error=error, kind=failure_kind(error))
-        self.status['failures'][role] = failure
-        wait = retry_wait(failure['kind'], failure['count'])
-        if wait is None:
-            failure['due'] = None  # Tried again when you resume.
-            self.wait('error', f'The {role} stopped on an error ({error}). Look at its pane, then Resume.')
-            return
-        if not for_relay:
-            # A turn the human started (or one the relay did not see start) waits until they have been quiet with that
-            # agent for ENDED_SECONDS; writing to it before then takes over from the retry, as for any failure.
-            wait = max(wait, ENDED_SECONDS - (time.monotonic() - self.heard_human.get(role, -1e9)))
-        failure['due'] = time.time() + wait
-        self.say(f'The {role} stopped on an error ({error}); trying again in {minutes(round(wait))}'
-                 + ('.' if for_relay else ' unless you write to it first.'))
-        if failure['kind'] == 'rate_limit' and failure['count'] == 1:
-            notify(f'Agent relay — the {role} hit a usage limit',
-                   'The relay keeps trying by itself and carries on when the limit resets.')
-
-    def retries(self):
-        """Send each failed turn's retry note once its wait is over."""
-        if self.status['mode'] != 'running':
-            return
-        for role, failure in self.status['failures'].items():
-            due = failure.get('due')
-            if due is None or time.time() < due or self.side[role] != 'idle' or role in self.pending:
-                continue
-            failure['due'] = None
-            self.queue[role].insert(0, {'kind': 'nudge', 'text': self.policy.relay_note('retry', role).format(
-                error=failure['error'])})
-            self.say(f'Trying the {role} again after the error ({failure["error"]}).')
-
-    def interrupted(self, role):
-        """Codex reports Esc as Interrupt, with no Stop."""
-        if role in self.interrupting:
-            del self.interrupting[role]
-            conversation(self.dir, role.title() + ' (stopped by the relay)', '(interrupted)')
-            self.stalled(role, 'stuck')
-        elif self.side[role] == 'working' and time.monotonic() - self.stall_time.get(role, -60) >= 60:
-            # Your Esc. The turn counts as ended without a reply: unless you write to the agent, it gets
-            # a note to carry on after ENDED_SECONDS, as a Claude does after Esc.
-            self.say(f"The {role}'s turn was interrupted.")
-
-    def session_start(self, role, source):
-        if role in self.restarting and source in ('resume', 'startup'):
-            # The relay's own restart after a crash, on the same conversation: not a switch to another one.
-            # Codex reports it only when its first message arrives, so the agent may already be at work.
-            del self.restarting[role]
-            if self.side[role] == 'starting':
-                self.side[role] = 'idle'
-            self.say(f'The {role} is back.')
-            return
-        if source == 'compact':
-            if not self.attached[role]:
-                return  # A launched agent's brief is its system prompt, which compacting keeps.
-            if self.side[role] == 'working':
-                # Compacted mid-turn: that turn carries on, and the next message to it carries a reminder.
-                self.status['reminders'][role] = self.policy.relay_note('remind', role)
-                self.say(f"The {role}'s conversation was compacted", detail='its next message reminds it of the relay')
-            else:
-                # Compacted between turns (/compact): the brief may be gone, and the next message may be
-                # yours, so it gets the brief again now. Its READY is not forwarded.
-                self.queue[role] = [item for item in self.queue[role] if item['kind'] != 'setup']
-                self.queue[role].insert(0, {'kind': 'setup', 'handshake': True,
-                                            'text': setup_text(self.config, role, extra=self.policy.reminders_for(role),
-                                                               again=self.policy.begun())})
-                self.status['reminders'].pop(role, None)
-                self.rebriefed[role] = 'compact'
-                self.say(f"The {role}'s conversation was compacted", detail=f'it gets the {self.policy.BRIEF} again')
-        elif source in ('clear', 'resume'):
-            self.cleared(role, 'cleared' if source == 'clear' else 'switched to another conversation')
-
-    def cleared(self, role, what):
-        """/clear or /resume: the agent no longer knows the step it was on, and a joined one not even the pair."""
-        self.side[role], self.origin[role] = 'idle', None
-        for table in (self.interrupting, self.after_you, self.frozen, self.idle_since,
-                      self.status['failures'], self.status['reminders']):
-            table.pop(role, None)
-        self.queue[role] = [item for item in self.queue[role] if item['kind'] not in ('nudge', 'setup')]
-        if self.attached[role]:
-            self.setup_sent[role], self.status[role + '_ready'] = False, False
-            self.queue[role].insert(0, {'kind': 'setup', 'text': setup_text(self.config, role)})
-        again = f' It gets the {self.policy.BRIEF} again.' if self.attached[role] else ''
-        if not self.policy.cleared(role, what, again):  # Work it owed goes back to whoever decides next.
-            self.say(f"The {role}'s conversation was {what}." + again)
+    def session_start(self, role):
+        """The start of an agent the relay restarted after a crash, on the same conversation: not a switch to another
+        one. Codex reports it only when its first message arrives, so the agent may already be at work."""
+        del self.restarting[role]
+        if self.side[role] == 'starting':
+            self.side[role] = 'idle'
+        self.say(f'The {role} is back.')
 
     def send(self, role, text):
         """Paste the message into the agent's pane and press Enter, under the guard (guarded()); returns 'paste'. A
@@ -724,79 +382,6 @@ class Relay(TypedBox):
             self.say("Codex's queue did not take the message, so it is pasted instead", detail=problem[0][:160])
         return self.guarded(role, text)
 
-    def deliver(self):
-        """Send each agent its next message once it is free, and make sure the message started a turn.
-
-        A delivery is confirmed only by the turn whose prompt carries its first words. While the agent
-        is busy (its own turn, or one of yours) the delivery waits; after 45 seconds (90 for Codex's queue)
-        the relay pauses rather than lose it. Enter is pressed once, by the guard: never a second time
-        (decision: the-relay-does-not-type-over-a-draft). A paste the guard held waits for you, with no timeout."""
-        now = time.monotonic()
-        for role, item in list(self.pending.items()):
-            if item['via'] == 'held':
-                continue  # A paste may be in the box: you check it; it is never typed again.
-            if screen_busy(self.panes[role]):
-                item['busy'] = now  # A turn is running; the message may still be waiting behind it.
-                continue
-            quiet = now - max(item['since'], item.get('busy', 0))
-            if quiet >= (45 if item['via'] == 'paste' else 90):
-                if self.policy.undelivered(role, item):
-                    continue  # The policy took it (four agents: held, never typed again; the orchestrator decides).
-                del self.pending[role]
-                self.queue[role].insert(0, {**item['item'], 'composed': item['text']})  # Sent again exactly as it was.
-                self.side[role] = 'idle'
-                self.status['mode'], self.status['reason'] = 'paused', 'delivery failed'
-                goal = ' (A Codex working toward a /goal takes no queued messages: pause or clear the goal.)' \
-                    if item['via'] == 'queue' else ''
-                self.say(f'The {role} did not take the message. Check its pane for a question, then Resume.' + goal, 'problem')
-                notify('Agent relay — could not reach the ' + role, 'Check its pane, then resume the relay.')
-        if self.status['mode'] != 'running':
-            return
-        for role in self.members:
-            if not self.queue[role] or role in self.pending or self.side[role] != 'idle':
-                continue
-            if screen_busy(self.panes[role]):
-                continue  # Still answering someone: a paste now would land inside that turn.
-            watcher = self.watching.get(role)
-            if not (watcher and watcher.thread) and not self.box_ready(role):
-                continue  # The input box is not seen empty and still yet: nothing is typed over a draft.
-            item = self.queue[role][0]
-            text = self.policy.compose(role, item)
-            try:
-                via = self.send(role, text)
-            except subprocess.CalledProcessError:
-                continue
-            except NotTyped:
-                continue  # Nothing was written: the message stays first in line.
-            except Held as held:
-                self.queue[role].pop(0)
-                self.pending[role] = {'since': time.monotonic(), 'retried': True, 'item': item, 'text': text,
-                                      'via': 'held', 'signature': signature(text)}
-                self.side[role] = 'delivering'
-                self.told_held(role, held.reason)
-                continue
-            except AgentGone:
-                self.status['mode'], self.status['reason'] = 'stopped', role + ' is not running'
-                self.say(f'The {role} pane is back at a shell, so the relay stopped instead of typing into it.', 'problem')
-                return
-            self.queue[role].pop(0)
-            self.pending[role] = {'since': time.monotonic(), 'retried': False, 'item': item, 'text': text,
-                                  'via': via, 'signature': signature(text)}
-            self.side[role] = 'delivering'
-            kind, again = item['kind'], bool(item.get('composed'))
-            if not again:
-                self.status['reminders'].pop(role, None)  # It went with this message (or the brief).
-            if kind == 'setup':
-                self.setup_sent[role] = True
-                if item.get('handshake'):
-                    self.status[role + '_ready'] = False  # Its reply to the brief is a READY again.
-                self.say(f'Sent the {self.policy.BRIEF} to the {role}.')
-                continue
-            if kind == 'nudge':
-                self.say(f'Relay → {role.title()}', detail='note', message=item['text'])
-                continue
-            self.policy.delivered(role, item, again, text)  # What it means for the turn, and its strip line.
-
     def control(self):
         folder = self.dir / 'control'
         # A control (your click in the menu) is removed only once it has been applied. Before 2026-12-10 it was removed
@@ -818,96 +403,11 @@ class Relay(TypedBox):
             path.unlink(missing_ok=True)
 
     def apply_control(self, command, data):
-        if command == 'answer' and 'question' in data and not self.policy.NUMBERED_QUESTIONS:
-            # An answer naming a question by number, to a relay whose questions have none (a pair, four on version 2):
-            # it would reach the orchestrator whatever was asked, so it reaches nobody (review round 2, finding 6).
-            self.say(f"Your answer was not sent: this relay's questions have no numbers (#{data['question']}). "
-                     'Answer from its relay controls.', 'problem')
-            return
-        if command in self.policy.OWN_CONTROLS:
-            self.policy.control(command, data)  # A shape that pauses, resumes and ends its own way (four agents).
-        elif command in ('shutdown-on', 'shutdown-off', 'shutdown-cancel'):
+        if command in ('shutdown-on', 'shutdown-off', 'shutdown-cancel'):
             set_shutdown(command == 'shutdown-on', by=self.config.get('id', ''), reason='by you')
             self.sync_shutdown(here=True)
-        elif command == 'pause' and self.status['mode'] == 'running':
-            self.status['mode'], self.status['reason'] = 'paused', 'by you'
-            self.say('Paused. Replies are held until you resume; you can talk to either agent.', 'paused')
-        elif command == 'resume' and self.status['mode'] in ('paused', 'waiting'):
-            self.resume()
-        elif command == 'stop':
-            self.status['mode'], self.status['reason'] = 'stopped', 'by you'
-            self.say('Relay stopped. Both agents keep running as normal chats.')
         else:
-            self.policy.control(command, data)  # The shape's own: answering its question, skipping a report.
-
-    def startup_warning(self):
-        stuck = self.policy.slow_starters()
-        if stuck and not self.warned and time.monotonic() - self.started > 25:
-            self.warned = True
-            self.say('Still waiting for the ' + ' and '.join(stuck) + ' to start. If its pane shows a question '
-                     '(folder trust or hook review), answer it there.')
-
-    def refresh_attached(self):
-        """Until a joined agent gets its brief, its pane state says whether it is free."""
-        for role in self.members:
-            if self.attached[role] and not self.setup_sent[role] and role not in self.pending:
-                waiting = busy(pane_info(self.panes[role])) or screen_busy(self.panes[role])
-                self.side[role] = 'busy' if waiting else 'idle'
-                if waiting and role not in self.busy_warned and time.monotonic() - self.started > 20:
-                    self.busy_warned.add(role)
-                    self.say(f'Waiting for the {role} to finish its current turn before it joins.')
-
-    def watchdog(self):
-        """Overnight nobody is there to press Esc or say "carry on", so the relay does.
-
-        A turn that ended without its Stop hook (Esc on Claude) gets a note after ENDED_SECONDS of idle screen.
-        A busy screen frozen for STUCK_SECONDS (a hung command) is stopped with Esc, then gets a note.
-        The same agent stalling twice on one step goes where the policy says (a pair: the orchestrator decides for
-        the coder; an orchestrator stalling twice pauses it)."""
-        now = time.monotonic()
-        if now - self.watched < min(20, ENDED_SECONDS / 4, STUCK_SECONDS / 4):
-            return
-        self.watched = now
-        self.policy.after_you_check(now)  # A member that owed work and answered the human instead is reminded.
-        for role in self.members:
-            pane = self.panes[role]
-            if self.side[role] != 'working' or self.status['mode'] != 'running':
-                self.idle_since.pop(role, None)
-                self.frozen.pop(role, None)
-                continue
-            if role in self.interrupting:
-                # Claude reports no Stop after Esc: an idle screen, or 15 seconds, says the step has stopped.
-                if not screen_busy(pane) or now - self.interrupting[role] > 15:
-                    del self.interrupting[role]
-                    self.stalled(role, 'stuck')
-                continue
-            if screen_busy(pane):
-                self.idle_since.pop(role, None)
-                screen = screen_print(pane)
-                print_, since = self.frozen.get(role, (None, now))
-                if screen != print_:
-                    self.frozen[role] = (screen, now)
-                elif now - since >= STUCK_SECONDS and self.quiet_for(role) >= STUCK_SECONDS:
-                    self.frozen.pop(role, None)
-                    self.say(f'The {role} has shown no change for {minutes(STUCK_SECONDS)}; stopping that step.')
-                    tmux('send-keys', '-t', pane, 'Escape', check=False)
-                    self.interrupting[role] = now
-                continue
-            self.frozen.pop(role, None)
-            since = self.idle_since.setdefault(role, now)
-            if now - since >= ENDED_SECONDS and self.quiet_for(role) >= ENDED_SECONDS:
-                self.idle_since.pop(role, None)
-                error = screen_error(pane) if self.config['roles'][role]['agent'] == 'codex' else ''
-                if error:
-                    self.failed(role, error_name(error), error)  # A Codex turn that failed: its hooks never said.
-                else:
-                    self.stalled(role, 'ended')
-
-    def beat(self, role):
-        try:
-            return (self.dir / f'heartbeat-{role}').stat().st_mtime
-        except OSError:
-            return 0
+            self.policy.control(command, data)  # Pause, resume, stop, answering a question, and the rest.
 
     def quiet_for(self, role):
         """Seconds since the agent last showed it was working: any event, a tool call, a new Codex turn item."""
@@ -916,12 +416,6 @@ class Relay(TypedBox):
         except OSError:
             beat = float('inf')
         return min(beat, time.monotonic() - self.last_event.get(role, float('-inf')))
-
-    def stalled(self, role, kind):
-        """Send the stalled agent back to work, unless it already stalled on this step."""
-        self.side[role], self.origin[role] = 'idle', None
-        self.stall_time[role] = time.monotonic()
-        self.policy.stalled(role, kind)
 
     def panes_alive(self):
         if time.monotonic() - self.checked < (1 if self.leaving else 3):
@@ -993,28 +487,7 @@ class Relay(TypedBox):
             path.replace(done / path.name)
 
     def step(self, events, done):
-        if self.strategy is not None:
-            return self.strategy.step(events, done)  # Only the strategy's timers run, and it calls the shared parts.
-        self.control()
-        for watcher in self.watchers:
-            watcher.poll()
-        self.take_events(events, done)
-        self.refresh_attached()
-        self.retries()
-        self.restarts()
-        self.policy.early_timers()
-        self.foreign_check()
-        self.checkins()
-        self.policy.late_timers()
-        self.deliver()
-        self.pause_reminder()
-        self.sync_shutdown()
-        self.away()
-        self.stuck_check()
-        self.startup_warning()
-        self.watchdog()
-        self.panes_alive()
-        self.save()
+        return self.strategy.step(events, done)  # Only the strategy's timers run, and it calls the shared parts.
 
     # shutting down when the pair is done
     def power_off(self):

@@ -449,9 +449,7 @@ class RelayPane(unittest.TestCase):
         for word in ('Clarification requested', 'Stuck', 'Unreachable'):
             self.assertIn(word, conf)   # red on the pane label
 
-    def test_a_length_of_time_is_said_in_words_and_painted_blue(self):
-        self.assertEqual([self.pair.span_words(n) for n in (45, 1200, 3600, 5400, 9000)],
-                         ['45 seconds', '20 minutes', '1 hour', '1 hour 30 minutes', '2 hours 30 minutes'])
+    def test_a_length_of_time_is_painted_blue(self):
         blue = '38;2;137;180;250m'
         line = self.pair.colour('The coder is waiting for 20 minutes', self.pair.WHITE)
         self.assertIn(blue + '20 minutes', line)

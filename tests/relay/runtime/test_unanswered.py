@@ -45,7 +45,7 @@ def to_the_end(team):
     team.relay.policy.introduce = lambda: None
     team.relay.farewell = lambda: None
     team.clock.sleep = sleep
-    legacy = sys.modules['wb_relay.legacy.runtime']
+    legacy = sys.modules['wb_relay.shared.runtime']
     with mock.patch.object(legacy, 'release', lambda *a, **k: None), mock.patch.object(legacy, 'print', lambda *a, **k: None):
         try:
             team.relay.loop()

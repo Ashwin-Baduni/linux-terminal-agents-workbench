@@ -3313,6 +3313,7 @@ INPUT_GROUPS = {
                   'payload/workspace/lib/wb_menu/*.py', 'payload/workspace/lib/wb_workspace/*.py', 'payload/workspace/bin/*'],
     'dialogs': ['payload/workspace/listbox.py', 'payload/workspace/dialog-theme/gtk-4.0/gtk.css', 'tests/support.py'],
     'relay': ['payload/agents/bin/agent-pair', 'payload/agents/lib/wb_relay/*.py', 'payload/agents/lib/wb_relay/legacy/*.py',
+              'payload/agents/lib/wb_relay/shared/*.py',
               'payload/agents/lib/wb_relay/protocol/*.py', 'payload/agents/lib/wb_relay/runtime/*.py',
               'tests/relay/runtime/runtime_harness.py'],
     'arch': ['docs/views/arch/*.json'],

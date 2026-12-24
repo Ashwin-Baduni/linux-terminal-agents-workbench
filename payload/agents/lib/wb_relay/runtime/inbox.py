@@ -13,7 +13,7 @@ was applied, never from a stale one, nor from the delayed SessionEnd of an older
 from __future__ import annotations
 
 from .. import system
-from ..legacy.grammar import failure_kind, retry_wait, transcript_origin
+from ..shared.grammar import failure_kind, retry_wait, transcript_origin
 from ..system import Late, clean, conversation
 from ..protocol.types import Effect
 from . import protocol_api as api, turns

@@ -19,7 +19,7 @@ import tempfile
 import uuid
 
 from .. import panes, system
-from ..legacy.settings import LONG
+from ..shared.settings import LONG
 from ..panes import SHELLS
 from ..system import AgentGone, Held, Late, NotTyped, conversation
 from ..protocol import mail

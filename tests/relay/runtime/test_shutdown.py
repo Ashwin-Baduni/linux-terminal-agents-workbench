@@ -189,7 +189,7 @@ class IdleJobMeasure(unittest.TestCase):
     def setUp(self):
         h.load()
         self.shutdown, self.system = sys.modules['wb_relay.shutdown'], sys.modules['wb_relay.system']
-        self.runtime = sys.modules['wb_relay.legacy.runtime']
+        self.runtime = sys.modules['wb_relay.shared.runtime']
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.claims, self.runs, self.root = work / 'agent-claims', work / 'agent-budget-runs', work / 'cgroup'
         self.claims.mkdir()

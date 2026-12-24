@@ -19,7 +19,7 @@ import subprocess
 import sys
 
 from .. import system
-from ..legacy.grammar import question_line
+from ..shared.grammar import question_line
 from ..system import Late
 from . import box
 

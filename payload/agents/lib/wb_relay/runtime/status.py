@@ -11,8 +11,8 @@ from pathlib import Path
 import time
 
 from .. import release
-from ..legacy.grammar import clock, question_preview
-from ..legacy.settings import LEAD
+from ..shared.grammar import clock, question_preview
+from ..shared.settings import LEAD
 from ..protocol import grammar, ledger, mail, notes as protocol_notes, questions as asked_rules, topology
 from .banner import CAPABILITY
 

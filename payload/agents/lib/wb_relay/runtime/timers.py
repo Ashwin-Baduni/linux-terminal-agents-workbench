@@ -2,7 +2,7 @@
 
 A version 4 relay runs only these: the protocol's clock (its waits, retries, check-ins and ladder), deliveries that
 started no turn, urgent offers whose turn is over, and the stall watch (a turn that ended unseen, a screen frozen for
-STUCK_SECONDS). The legacy check-ins, retries, quiet nudge and parking never run for it. The step also runs what the
+STUCK_SECONDS). The step also runs what the
 runtime shares with every relay: the controls, the Codex watchers, the hook events, crash restarts, the note about
 another agent in a pane, the shutdown, the pane checks and the saved status."""
 from __future__ import annotations
@@ -10,8 +10,8 @@ from __future__ import annotations
 import uuid
 
 from .. import shutdown as pc_shutdown, system
-from ..legacy.grammar import error_name, minutes
-from ..legacy.settings import ENDED_SECONDS, STUCK_SECONDS
+from ..shared.grammar import error_name, minutes
+from ..shared.settings import ENDED_SECONDS, STUCK_SECONDS
 from ..system import Late
 from ..protocol import mail
 from . import protocol_api as api
@@ -49,7 +49,6 @@ class Timers:
         self.offer_urgent()
         relay.pause_reminder()
         relay.sync_shutdown()
-        relay.startup_warning()
         relay.panes_alive()
         self.publish_questions()   # at the start, after a restart, and whenever the questions changed (record.py)
         relay.save()

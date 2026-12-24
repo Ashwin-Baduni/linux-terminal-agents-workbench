@@ -3,7 +3,7 @@ and the brief a member gets when it joins or after its conversation was compacte
 rules this program runs (decision: version-4-only)."""
 from __future__ import annotations
 
-from .legacy.settings import relay_shape
+from .shared.settings import relay_shape
 
 # The rules this program runs, by (shape, protocol). A relay keeps the rules it was started with, so any other pair is
 # refused before anything changes: a relay saved by a newer agent-pair is never run under rules its agents were not
@@ -61,8 +61,8 @@ def policy_for(config):
 
 
 def setup_text(config, role, **_):
-    """The first message for an agent that joins: the brief, which a launched agent gets as its system prompt. The
-    keywords the shared runtime still passes for the older rules are not used."""
+    """The first message for an agent that joins: the brief, which a launched agent gets as its system prompt. Keywords
+    a caller written for the older rules still passes are not used."""
     policy_for(config)  # A relay under rules this program does not run gets no brief from it.
     from .selection import v4_setup_text
     return v4_setup_text(config, role)

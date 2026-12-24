@@ -15,18 +15,12 @@ CLAUDE_HOOKS ('UserPromptSubmit', 'Stop', 'StopFailure', 'SessionStart', 'Sessio
 CLAUDE_MODELS [('claude-fable-5-2', 'Fable 5.2'), ('claude-opus-5-5', 'Opus 5.5'), ('claude-sonnet-5-5', 'Sonnet 5.5'), ('claude-haiku-5-5', 'Haiku 5.5')]
 CODEX_HOOKS ('UserPromptSubmit', 'Stop', 'Interrupt', 'SessionStart', 'SessionEnd', 'PostToolUse')
 CONFIG Path($HOME/.config/tmux/workspace.conf)
-CONTROL_LINE re.compile('PAIR[-_ ](DONE|ASK|NOW|STUCK|SEND|WAIT)(?![\\w-])(.*)', 34)
-COPIED_HEADER re.compile('\\A\\s*[*_`#>]*\\s*\\[(?:orchestrator|coder|relay|researcher|auditor)(?:\\s*·[^\\]\\n→]*)?\\s*(?:→|->)\\s*(?:orchestrator|coder|researcher|auditor)(?:[\\s·,:;-][^\\]\\n]*)?\\][*_`]*[ \\t]*\\n*', 34)
-CodexWatch class CodexWatch(object) b77611c80c44a8ee
+CodexWatch class CodexWatch(object) 7bbbdaeeebfd75dd
 DIM (108, 112, 134)
-DRESS re.compile('^(?:[#>*+•-]+\\s*|\\d+[.)]\\s+)+', 32)
-ECHOED re.compile("(?:your|the human\\'s|his) (?:question|worry|point|ask)\\b", 34)
 EFFORTS ('low', 'medium', 'high', 'xhigh', 'max')
 ENDED_SECONDS 300
 EVENT_FIELDS ('hook_event_name', 'session_id', 'turn_id', 'prompt', 'last_assistant_message', 'model', 'transcript_path', 'source', 'reason', 'error', 'error_details', 'background_tasks', 'session_crons', 'prompt_id', 'effort')
-FAILING_PARK 18000
 FAREWELL_JOBS ' Agent-budget still lists jobs for this relay: {jobs}.{why} Stop only your own confirmed obsolete job.'
-FENCE re.compile('\\s*(?:```|~~~)[\\w-]*\\s*', 32)
 FOREIGN_NOTE "(Relay note: another agent was started inside the {role}'s pane. The relay ignores it: its messages are not the {role}'s, and nothing you write goes to it. {members} never start other agents; if work needs another agent, the human {starts}.)"
 FOR_YOU (255, 255, 255)
 FOUR_PROTOCOL 3
@@ -34,40 +28,28 @@ GREY (150, 152, 168)
 HOME Path($HOME)
 HOOK '$HOME/.local/bin/agent-pair hook'
 HOOK_ROLES ('orchestrator', 'coder', 'top', 'researcher', 'auditor')
-INLINE_TO_CODER re.compile('[ \\t]*[*_`#>]*[ \\t]*\\[(?:orchestrator|relay)\\s*(?:→|->)\\s*coder\\b[^\\]\\n]*\\][*_`]*[ \\t]*', 34)
 JOB_CPU 1.0
 JOB_IDLE 900
 LABEL_COLOURS {'paused': '#f9e2af', 'blue': '#89b4fa', 'green': '#a6e3a1', 'red': '#ff5555', 'grey': '#9698a8', 'amber': '#f9e2af', 'white': '#e4e4e4', 'orchestrator': '#cba6f7', 'coder': '#ffa891'}
 LEAD 'orchestrator'
-LIST_ITEM re.compile('\\s*(?:[-*+•]|\\d+[.)])\\s+\\S', 32)
 LOG_FOR_YOU re.compile('Note for you|asks you|cannot go on without you|needs you', 32)
 LOG_STAMP re.compile('(\\d\\d:\\d\\d)(?::\\d\\d)?  (.*)', 32)
 LOG_TONES (('problem', re.compile('asks you|cannot go on|did not take|stalled|stuck|Parked|problem|failed|crash', 34)), ('done', re.compile('^✓|^Resumed', 32)), ('paused', re.compile('^Paused|Paused by', 32)), ('shutdown', re.compile('shuts? down|PC ', 32)))
 LONG 20000
-LOOP_REPEATS 2
 LOW_MEMORY 2147483648
 MEMBER_ROLES ('orchestrator', 'researcher', 'auditor', 'coder')
-NOTE_LINE re.compile('[\\s*_`>#•+-]*PAIR[-_ ]NOTE[*_`]*\\s*[:—–-][*_`\\s]*(.*?)[\\s*_`]*', 34)
-NOTHING_NEW re.compile('\\bnothing (?:new|more|else|further) (?:to report|to add)\\b|\\bnothing has changed\\b', 34)
 OPENCODE_MODELS [('opencode/deepseek-v4.1-flash-free', 'DeepSeek V4.1 Flash (free)'), ('opencode/mimo-v2.6-flash-free', 'MiMo V2.6 Flash (free)'), ('opencode/glm-5.3-flash-free', 'GLM 5.3 Flash (free)'), ('opencode/longcat-2.5-free', 'LongCat 2.5 (free)'), ('opencode/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash'), ('opencode/deepseek-v4-pro', 'DeepSeek V4 Pro')]
 OPENCODE_PLUGIN Path($HOME/.local/share/agent-pair/opencode-plugin/agent-pair.js)
 OPENCODE_SANDBOX Path($HOME/.local/share/agent-pair/tests/sandbox)
 PANE_FIELDS ('pane_id', 'pane_pid', 'pane_current_command', 'pane_current_path', 'pane_title', 'window_id', 'session_id', '@name', '@workspace_status', '@pair_dir', '@workspace_agent', '@workspace_turn', '@workspace_turn_at')
-PARK_AFTER 900
 PAUSED (249, 226, 175)
 PAUSE_REMINDER 1800
 PERMANENT {'account_on_hold', 'authentication_failed', 'badRequest', 'billing_error', 'cloud_credential_error', 'contextWindowExceeded', 'cyberPolicy', 'invalid_request', 'misalignmentPolicyViolation', 'model_not_found', 'oauth_org_not_allowed', 'sandboxError', 'sessionBudgetExceeded', 'threadRollbackFailed', 'tooManyDenials', 'unauthorized', 'verification_required'}
-PROGRESS_ABOVE_WAIT 800
-PROGRESS_LEAD '(Progress on round {round}, written while the coder waits on its own work; its report comes later. Reply only if it needs something from you now; otherwise end with PAIR-WAIT.)\n\n'
 Path class pathlib.Path
-QUESTION_NOTE 900
-QUESTION_REMINDERS (3600, 7200, 14400)
-QUIET_ROUNDS 10
 RATE_LIMITS {'rateLimitExceeded', 'rate_limit', 'usageLimitExceeded'}
 RELAYED re.compile("\\[(?:orchestrator|coder|relay|researcher|auditor|the human(?:'s answer)?)(?: · [^\\]\\n→]*)? → (?:orchestrator|coder|researcher|auditor)(?: · [^\\]\\n]*)?\\]", 32)
 RELAY_LINES 3
 RELAY_POSITIONS ('top', 'bottom', 'left', 'right')
-REMINDER_EVERY 20
 RESTARTS_PER_HOUR 3
 RETRY_SCALE 1.0
 RETRY_WAITS {'rate_limit': (300, 900, 1800, 3600), 'transient': (60, 180, 600), 'permanent': ()}
@@ -76,26 +58,20 @@ ROLES ('orchestrator', 'coder')
 ROLE_COLOURS {'orchestrator': (203, 166, 247), 'researcher': (108, 243, 220), 'auditor': (245, 196, 81), 'coder': (255, 168, 145), 'you': (255, 145, 200)}
 ROLE_HEX {'orchestrator': '#cba6f7', 'researcher': '#6cf3dc', 'auditor': '#f5c451', 'coder': '#ffa891', 'you': '#ff91c8'}
 RULES 2
-Relay class Relay(TypedBox) 20c7b4b2f17f88a5
-RelayView class RelayView(object) 139a972d5c97b16b
+Relay class Relay(TypedBox) 5a01489d3806448e
+RelayView class RelayView(object) c0e83edcc576079a
 SCREEN_QUESTION re.compile('Enter to confirm · Esc to cancel|enter continue · esc skip|Update available|Yes, I trust this folder|Do you trust the files', 34)
-SELF_ANSWER re.compile('(?:yes|no|nope|not (?:yet|really|quite|clearly)|only (?:half|partly|in part)|partly|half|mostly|largely|both|neither|probably|likely|unclear|short answer|in short)\\b[\\s,.;:!—–-]', 34)
-SEND_LINE re.compile('[\\s*_`>#•+-]*PAIR[-_ ]SEND[*_`]*\\s*[:—–-][*_`\\s]*(.*?)[\\s*_`]*', 34)
 SEP '\x1f'
 SESSION_ITEM {'type': 'item'}
 SESSION_MARKS (b'"task_started"', b'"item_completed"', b'"task_complete"', b'"turn_aborted"')
 SHAPE_ORDER {'pair': ('orchestrator', 'coder'), 'three': ('orchestrator', 'researcher', 'coder'), 'four': ('orchestrator', 'researcher', 'auditor', 'coder')}
 SHELLS {'bash', 'dash', 'fish', 'sh', 'zsh'}
 SHUTDOWN_DELAY 900
-SIGN_OFF 2
-SIGN_OFF_CHARS 600
 SIMILAR 0.9
 SKIP_DIRS {'.cache', '.git', '.venv', '__pycache__', 'build', 'dist', 'node_modules', 'venv'}
 SOCKET '$SOCKET'
 STATE Path($SCRATCH/state-root/state)
 STATUS_COMMAND '$HOME/.local/bin/agent-pair status'
-STUCK_ANSWER 900
-STUCK_QUIET 2700
 STUCK_SECONDS 1800
 TALK_HEAD re.compile('### (\\d\\d:\\d\\d)(?::\\d\\d)? · (.*)', 32)
 THEME Path($HOME/.local/share/workspace/dialog-theme)
@@ -103,21 +79,10 @@ THREAD_ID re.compile('[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 TIMES re.compile('\\b\\d{1,2}:\\d{2}(?::\\d{2})?\\b|\\b\\d+(?:\\.\\d+)?[ -]?(?:seconds?|minutes?|hours?|days?)\\b|\\b\\d+(?:\\.\\d+)?[hm]\\b', 32)
 TIME_SCALE 1.0
 TONES {'': (228, 228, 228), 'quiet': (150, 152, 168), 'problem': (255, 85, 85), 'done': (166, 227, 161), 'shutdown': (249, 226, 175), 'paused': (249, 226, 175)}
-TO_CODER re.compile('\\A\\s*[*_`#>]*\\s*\\[(?:orchestrator|relay)\\s*(?:→|->)\\s*coder\\b', 34)
-TO_ORCHESTRATOR re.compile('\\A\\s*[*_`#>]*\\s*(?:\\[(?:coder|relay)\\s*(?:→|->)\\s*orchestrator\\b|(?:to|for) the orchestrator\\s*[*_`]*\\s*[:—–-])', 34)
 TURN_FRESH 20.0
 UNREADABLE_AFTER 5
 V3_HOME Path($HOME/.local/share/agent-pair/v3)
 VISIBILITY_NOTE Path($HOME/ai-memory/repo-visibility.md)
-WAITS_FOR_HUMAN re.compile('\\bhuman\\b', 34)
-WAITS_FOR_OTHER re.compile('\\b(?:orchestrator|human|your|approval|go-ahead)\\b', 34)
-WAIT_ALERT 14400
-WAIT_BACKGROUND 2700
-WAIT_CACHE 2700
-WAIT_CACHE_UP_TO 4500
-WAIT_DEFAULT 900
-WAIT_MAX 14400
-WAIT_MIN 60
 WHITE (228, 228, 228)
 WORKSPACE None
 _palette def dc3f35c2916f0cc1
@@ -126,7 +91,6 @@ annotations _Feature((3, 7, 0, 'beta', 1), None, 16777216)
 atomic_json def 2e5c3bd930fbd244
 attach def cb8ff4c7c3294542
 binary def f4d4ccd49cc968a8
-body_of def 5e80480d3829837d
 boot_time def a88c8d8965ca184d
 budget_jobs def e2cbcd6a7bd5d08a
 busy def 38cd6c63ccab1588
@@ -136,43 +100,36 @@ clock def 8a7c251336d92921
 codex_models def 7046dc38ddcd4cff
 codex_server def a13735cb7704f375
 colour def 18e6128b7cee0420
-control_line def 3dfa798a74097689
 conversation def 1c71a3a088458572
 create def a745c87214810b94
 describe def ffa9c6e8f401381a
 dialog def 7a86c79fd2a2ddc1
-duration def 88575e4312da00c8
 end def e459b18492016f10
 error_name def 106783a283718ecb
 failure_kind def 49419f700d29f919
-find_control def 2dd253c822a7b915
 folder_state def 8d3661886dd1afee
 foreign_caller def ee44430b2b389071
 four3 def 7be214f197253021
 free_number def 09bec066f8d7b8ff
 header def 7ea6b8174cd3fc97
 heartbeat def a222c9cf5039c1e6
-hook def 825eefaff5f6242b
+hook def 8ba9cb427cb688be
 hook_target def 4253194b419e101d
 human_context def 2109281ef7e71c08
-human_prompt_place def a3be48dd2e8591ce
 job_line def acd1cf3d0b52ffce
 join def e3cb5c2c56f3c3ba
 join_four def 2abb349f2770e39a
 join_four_locked def f28892c3eda856ec
 join_locked def 2e2c26b30500c3bd
 label_pair def def0ed631ea2f721
-last_line def 8fa49b27ce97f99a
 log_row def a811892895b4f76c
 main def 6e037ffca04d17f5
-marker def eeb8e778eedd3f68
 markup def 3360f7dfebcc5e5e
 memory_available def 0f7954aa90206749
 minutes def c248581a8be7317e
 move_relay def d657d7c260927e24
 name_agent def eaa61e5567c31e1c
 new_agent_pane def 2d7959ffb04eccb6
-note_asks def f275a340f5abb4b4
 notify def 2ed9ec58dc054816
 on_screen_question def 5490b4cf285820ab
 opencode_command def 23702f5602e3925b
@@ -211,35 +168,23 @@ screen_print def e661191e2ff3953d
 send_control def fcd3ee83071d9c73
 set_shutdown def a680524c6cd76e01
 set_shutdown_due def 33c8f960c018858a
-setup_text def 556daf6fbf3759ef
+setup_text def df82cd28fe76fbb5
 shell_idle def 3ebdff25eb8115fc
 shutdown_lock def f3a176323713238e
 shutdown_plan def a631e2a88ca7669c
-signature def 8d8172191cf5386b
-similar def f5beaaaae96a2461
-span_words def 28578630e8087c4b
 spawn def 83557b6bdfc69afe
-split_for_coder def 8af4092eb10ffb22
-split_lines def 69269bebfbbbe853
-split_notes def b4aeb40d59a05af6
-split_sends def 4f62ea46b473acc5
 start_dialog def b1b5a2f3b2a2fa2d
 start_from_pane def 2fb8bd25a6b8ae1d
 status_text def ad12db558fd6e15b
 strip_lines def 0a8e54facd2b66be
-take_urgent def 012bb8bc499392f6
 talk_row def 49c6fb27c2d41154
-task_label def e486b8b435358ba0
 themed def f64cc0e36e5e1f7d
 time module time
 tmux def f48d8d32886c5090
 transcript_origin def a8307ad023f35aa4
-trivial def 33d1661f21530822
 turn_text def beb9e3211835c584
 view def d2e7fd2dd1825abd
 window_pair def 114b8bfc1b4d4d46
 window_panes def 09f94ca79bad31b1
-words def de0a883fe5efa7e1
 workspace def 508bed18e06c3d30
-wrapped def aa19296da30741c1
 write_event def 294ab63cfcefa357

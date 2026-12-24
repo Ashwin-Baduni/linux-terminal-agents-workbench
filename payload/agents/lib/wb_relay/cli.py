@@ -19,11 +19,10 @@ from . import release
 from . import shutdown
 from . import system
 from .dispatch import BeforeVersion4, policy_for
-from .legacy.grammar import clock
-from .legacy.hooks import hook, hook_target, human_context
-from .legacy.four3_route import question_number
-from .legacy.runtime import Relay
-from .legacy.settings import MEMBER_ROLES, ROLES, SHAPE_ORDER, relay_members, relay_shape
+from .shared.grammar import clock, question_number
+from .shared.hooks import hook, hook_target, human_context
+from .shared.runtime import Relay
+from .shared.settings import MEMBER_ROLES, ROLES, SHAPE_ORDER, relay_members, relay_shape
 from .lifecycle import create, end, join, join_four, revive, run_agent
 from .models import CLAUDE_MODELS, VISIBILITY_NOTE, choices, codex_models, parse_spec, public_data_folders, public_root
 from .panes import RELAY_POSITIONS, move_relay, send_control

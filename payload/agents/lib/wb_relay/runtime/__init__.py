@@ -10,4 +10,4 @@ The protocol (wb_relay.protocol) decides; this package binds its decisions to pa
   timers        the version 4 relay's own timers: the protocol's clock, deliveries that started no turn, stalls
   strip         what the protocol's effects show on the strip, in the conversation and in the notes
 
-Nothing here is imported by a legacy relay: dispatch loads the adapter only for a relay saved with protocol 4."""
+dispatch loads the adapter only when a relay's rules are asked for, so a command that needs none pays nothing."""

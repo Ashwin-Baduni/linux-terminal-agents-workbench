@@ -22,7 +22,7 @@ import hashlib
 import json
 import re
 
-from ..legacy.grammar import AUTOMATIC
+from ..shared.grammar import AUTOMATIC
 
 CLOSED_KEPT = 8        # turn ends remembered per member, to recognise a repeated one
 NAMES = ('turn_id', 'prompt_id')

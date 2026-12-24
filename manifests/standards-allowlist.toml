@@ -336,12 +336,6 @@ reason = "The comment says which locale prints a 12-hour time and why C.UTF-8 is
 context = '"01:02 PM"'
 
 [[clock]]
-path = "payload/agents/lib/wb_relay/legacy/grammar.py"
-kind = "input"
-reason = "duration() reads the wait lengths agents write (PAIR-WAIT 1h 30m); the relay shows minutes."
-context = "'1h 30m'"
-
-[[clock]]
 path = "payload/agents/v3/words.py"
 kind = "input"
 reason = "seconds_of() reads the wait lengths agents write; the relay shows minutes."

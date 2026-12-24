@@ -269,7 +269,7 @@ class Bannered(unittest.TestCase):
         relay.policy.introduce = lambda: None
         team.clock.sleep = sleep
         team.route.control('stop', {})
-        legacy = sys.modules['wb_relay.legacy.runtime']
+        legacy = sys.modules['wb_relay.shared.runtime']
         with mock.patch.object(legacy, 'release', lambda *a, **k: order.append('release')), \
                 mock.patch.object(legacy, 'print', lambda *a, **k: None):
             self.assertRaises(Stopped, relay.loop)

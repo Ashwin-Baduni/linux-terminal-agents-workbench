@@ -101,8 +101,8 @@ class CodexWatch:
                 continue  # Older than the pair: the human's own conversation.
             state, status, reply = self.seen.get(turn['id']), turn.get('status'), turn.get('reply')
             if state is None:
-                given = self.user_messages(turn) if self.v4() else turn_text(turn, 'userMessage')
-                if status == 'inProgress' and not given:   # version 4: an input with no text (an image) is one too
+                given = self.user_messages(turn)
+                if status == 'inProgress' and not given:   # an input with no text (an image) is one too
                     # Its message is written just after it starts: tell the relay what it was given. The shared server
                     # too lists the turn before its message (scans of real pairs: three of the human's messages, one an
                     # overnight script of 8,768 characters, were logged as empty); after 15 seconds it goes without.
@@ -110,23 +110,20 @@ class CodexWatch:
                     if turn.get('file') or time.monotonic() - first < 15:
                         continue
                 self.unread.pop(turn['id'], None)
-                if self.v4():
-                    # Each input on its own, in order, before the turn's end: the first starts the turn, every other was
-                    # added to it (a turn first seen complete holds them all), so a delivery is never read off a prompt
-                    # that also holds the human's words.
-                    given = self.inputs(turn)
-                    text, others = given[0] if given else ('', 0)
-                    # attachments: parts that are not text (an image), which the relay never types: no receipt then.
-                    self.event('UserPromptSubmit', turn['id'], prompt=text, **({'attachments': others} if others else {}))
-                    for index, (text, others) in enumerate(given[1:], 1):
-                        self.added(turn, text, index, others)
-                else:
-                    self.event('UserPromptSubmit', turn['id'], prompt=turn_text(turn, 'userMessage'))
+                # Each input on its own, in order, before the turn's end: the first starts the turn, every other was
+                # added to it (a turn first seen complete holds them all), so a delivery is never read off a prompt
+                # that also holds the human's words.
+                given = self.inputs(turn)
+                text, others = given[0] if given else ('', 0)
+                # attachments: parts that are not text (an image), which the relay never types: no receipt then.
+                self.event('UserPromptSubmit', turn['id'], prompt=text, **({'attachments': others} if others else {}))
+                for index, (text, others) in enumerate(given[1:], 1):
+                    self.added(turn, text, index, others)
                 self.said[turn['id']] = len(self.user_messages(turn))
                 state = 'started'
-            elif status == 'inProgress' or self.v4():
+            else:
                 # The human added to a running turn (Codex takes it in at once): logged, as nothing else records it.
-                # Version 4 also reads what a turn's last look adds, before its end below.
+                # What a turn's last look adds is read too, before its end below.
                 given = self.inputs(turn)
                 for index in range(self.said.get(turn['id'], len(given)), len(given)):
                     text, others = given[index]
@@ -250,22 +247,17 @@ class CodexWatch:
             del turns[old['id']]  # Only the newest turns matter.
         return turns
 
-    def v4(self):
-        """Whether the watched relay is a version 4 one (its runtime owns delivery and binds turns by their ids)."""
-        return getattr(self.relay, 'strategy', None) is not None
-
     def added(self, turn, text, index, others=0):
         """An input added to a turn after its first (index: its place among the turn's inputs; others: how many of its
         parts are not text). The relay's own steer coming back is the relay's: text alone, as the steer sent it. Any
-        other is the human's: logged (nothing else records it), and a version 4 relay hears of every one, text or not (an
+        other is the human's: logged (nothing else records it), and the relay hears of every one, text or not (an
         image alone too), as that turn's reply is no longer the relay's alone."""
-        if self.v4() and not others and self.echo(turn['id'], text):
+        if not others and self.echo(turn['id'], text):
             return
         if text.strip() and not RELAYED.search(text[:400]):
             conversation(self.relay.dir, f'You → {self.role.title()} (added to its running turn)', text)
             self.relay.say(f'You added a message to the {self.role}\'s running turn.')
-        if self.v4():
-            self.event('UserPromptAdded', turn['id'], prompt=text, input=index)
+        self.event('UserPromptAdded', turn['id'], prompt=text, input=index)
 
     def echo(self, turn, text):
         """Whether an input is a text the relay's own steer added to this turn (PAIR-NOW), used up once seen: by its
@@ -279,10 +271,10 @@ class CodexWatch:
 
     def event(self, name, turn=None, **fields):
         """A hook-like event for the relay, carrying the Codex turn it belongs to (turn_id), so a turn's end settles
-        only the turn it ends; a version 4 relay also gets the conversation (session_id), which it binds turns to."""
+        only the turn it ends, and the conversation (session_id), which the relay binds turns to."""
         if turn is not None:
             fields['turn_id'] = turn
-            if self.v4() and self.thread:
+            if self.thread:
                 fields['session_id'] = self.thread
         write_event(self.relay.dir, self.role, {'hook_event_name': name, **fields})
 
