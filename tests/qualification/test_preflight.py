@@ -49,7 +49,7 @@ class Inside(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp(prefix='q'))
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.owner, _ = owner_home(self.root)
-        args = argparse.Namespace(agent='fake', relay='legacy', claude=None, run_dir=self.root / 'run',
+        args = argparse.Namespace(agent='fake', relay='v4', claude=None, run_dir=self.root / 'run',
                                   owner_home=self.owner, desktop_tmux=self.root / 'desktop-tmux', candidate=support.REPO,
                                   up_seconds=5)
         self.check = preflight.Preflight(args, 'pair')
@@ -352,7 +352,7 @@ class PaidGate(unittest.TestCase):
                 settings.unlink()
                 settings.symlink_to(target)
 
-        args = argparse.Namespace(agent='claude', relay='legacy', claude=str(self.claude), owner_home=self.owner,
+        args = argparse.Namespace(agent='claude', relay='v4', claude=str(self.claude), owner_home=self.owner,
                                   desktop_tmux=self.desktop, candidate=support.REPO, up_seconds=30,
                                   run_dir=self.root / 'v4-x' / 'linked-probe')
         probe = LinkedProbe(args, ['orchestrator'])

@@ -69,13 +69,44 @@ exit 1
 --- stderr
 agent-pair: Not in an agent pair: give the pair folder.
 
+$ agent-pair status $SCRATCH/pairs/now
+exit 0
+--- stdout
+Agent pair 20260101-000000-sample in ~/project.
+Relay: running, 1 request open.
+Orchestrator: holds nothing.
+Coder: holds request #2.
+
+$ agent-pair status --json $SCRATCH/pairs/now
+exit 0
+--- stdout
+{
+  "shape": "pair",
+  "protocol": 4,
+  "mode": "running",
+  "phase": "running",
+  "life": "running",
+  "order": [
+    "orchestrator",
+    "coder"
+  ],
+  "open": [
+    {
+      "kind": "request"
+    }
+  ],
+  "holds": {
+    "coder": [
+      "request #2"
+    ]
+  }
+}
+
 $ agent-pair status $SCRATCH/pairs/pair
 exit 0
 --- stdout
 Agent pair 20260101-000000-sample in ~/project.
-Relay: running, round 2.
-Orchestrator: waiting for the coder.
-Coder: owes the report on round 2.
+It ran the rules from before version 4, which this agent-pair no longer runs. Its log and conversation can still be read: agent-pair view $SCRATCH/pairs/pair log|conversation
 
 $ agent-pair status --json $SCRATCH/pairs/pair
 exit 0
@@ -98,21 +129,13 @@ $ agent-pair status $SCRATCH/pairs/four2
 exit 0
 --- stdout
 Relay of four agents 20260101-000000-sample in ~/project.
-Relay: running, phase execution.
-Orchestrator: waiting for its turn.
-Researcher: waiting for its turn.
-Auditor: waiting for its turn.
-Coder: waiting for its turn.
+It ran the rules from before version 4, which this agent-pair no longer runs. Its log and conversation can still be read: agent-pair view $SCRATCH/pairs/four2 log|conversation
 
 $ agent-pair status $SCRATCH/pairs/four3
 exit 0
 --- stdout
 Relay of four agents 20260101-000000-sample in ~/project.
-Relay: running, 0 requests open.
-Orchestrator: holds nothing.
-Researcher: holds nothing.
-Auditor: holds nothing.
-Coder: holds nothing.
+It ran the rules from before version 4, which this agent-pair no longer runs. Its log and conversation can still be read: agent-pair view $SCRATCH/pairs/four3 log|conversation
 
 $ agent-pair status $SCRATCH/pairs/four9
 exit 1
@@ -158,174 +181,130 @@ $ agent-pair control $SCRATCH/pairs/pair pause
 exit 0
 
   control {"command": "pause"}
+$ agent-pair human-context $SCRATCH/pairs/now orchestrator  <<< 'How is it going?'
+exit 0
+
+$ agent-pair hook  <<< '{"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "session_id": "s-1"}'
+exit 0
+
+  event {"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "role": "orchestrator", "session_id": "s-1"}
+$ agent-pair hook  <<< '{"hook_event_name": "Stop", "last_assistant_message": "Done.\\nPAIR-DONE", "session_id": "s-1"}'
+exit 0
+
+  event {"hook_event_name": "Stop", "last_assistant_message": "Done.\nPAIR-DONE", "role": "orchestrator", "session_id": "s-1"}
+$ agent-pair human-context $SCRATCH/pairs/now coder  <<< 'How is it going?'
+exit 0
+
+$ agent-pair hook  <<< '{"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "session_id": "s-1"}'
+exit 0
+
+  event {"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "role": "coder", "session_id": "s-1"}
+$ agent-pair hook  <<< '{"hook_event_name": "Stop", "last_assistant_message": "Done.\\nPAIR-DONE", "session_id": "s-1"}'
+exit 0
+
+  event {"hook_event_name": "Stop", "last_assistant_message": "Done.\nPAIR-DONE", "role": "coder", "session_id": "s-1"}
+$ agent-pair hook  <<< '{"hook_event_name": "PostToolUse"}'
+exit 0
+
 $ agent-pair human-context $SCRATCH/pairs/pair orchestrator  <<< 'How is it going?'
 exit 0
---- stdout
-(Relay: this message is from the human, not the coder. Your answer stays with them; end it with PAIR-SEND if the coder should get it too.)
 
 $ agent-pair hook  <<< '{"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "session_id": "s-1"}'
 exit 0
---- stdout
-{"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "(Relay: this message is from the human, not the coder. Your answer stays with them; end it with PAIR-SEND if the coder should get it too.)"}}
 
-  event {"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "role": "orchestrator", "session_id": "s-1"}
 $ agent-pair hook  <<< '{"hook_event_name": "Stop", "last_assistant_message": "Done.\\nPAIR-DONE", "session_id": "s-1"}'
 exit 0
 
-  event {"hook_event_name": "Stop", "last_assistant_message": "Done.\nPAIR-DONE", "role": "orchestrator", "session_id": "s-1"}
 $ agent-pair human-context $SCRATCH/pairs/pair coder  <<< 'How is it going?'
 exit 0
---- stdout
-(Relay: this message is from the human, not the orchestrator. Your answer stays with them; put anything they ask you to pass on in a line starting PAIR-SEND:.)
 
 $ agent-pair hook  <<< '{"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "session_id": "s-1"}'
 exit 0
---- stdout
-{"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "(Relay: this message is from the human, not the orchestrator. Your answer stays with them; put anything they ask you to pass on in a line starting PAIR-SEND:.)"}}
 
-  event {"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "role": "coder", "session_id": "s-1"}
 $ agent-pair hook  <<< '{"hook_event_name": "Stop", "last_assistant_message": "Done.\\nPAIR-DONE", "session_id": "s-1"}'
 exit 0
 
-  event {"hook_event_name": "Stop", "last_assistant_message": "Done.\nPAIR-DONE", "role": "coder", "session_id": "s-1"}
 $ agent-pair hook  <<< '{"hook_event_name": "PostToolUse"}'
 exit 0
---- stdout
-{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "[orchestrator \u2192 coder] Stop the import."}}
 
-  event {"file": "1.read", "hook_event_name": "UrgentRead", "role": "coder"}
 $ agent-pair human-context $SCRATCH/pairs/four2 orchestrator  <<< 'How is it going?'
 exit 0
---- stdout
-(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent.)
 
 $ agent-pair hook  <<< '{"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "session_id": "s-1"}'
 exit 0
---- stdout
-{"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent.)"}}
 
-  event {"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "role": "orchestrator", "session_id": "s-1"}
 $ agent-pair hook  <<< '{"hook_event_name": "Stop", "last_assistant_message": "Done.\\nPAIR-DONE", "session_id": "s-1"}'
 exit 0
 
-  event {"hook_event_name": "Stop", "last_assistant_message": "Done.\nPAIR-DONE", "role": "orchestrator", "session_id": "s-1"}
 $ agent-pair human-context $SCRATCH/pairs/four2 researcher  <<< 'How is it going?'
 exit 0
---- stdout
-(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent.)
 
 $ agent-pair hook  <<< '{"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "session_id": "s-1"}'
 exit 0
---- stdout
-{"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent.)"}}
 
-  event {"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "role": "researcher", "session_id": "s-1"}
 $ agent-pair hook  <<< '{"hook_event_name": "Stop", "last_assistant_message": "Done.\\nPAIR-DONE", "session_id": "s-1"}'
 exit 0
 
-  event {"hook_event_name": "Stop", "last_assistant_message": "Done.\nPAIR-DONE", "role": "researcher", "session_id": "s-1"}
 $ agent-pair human-context $SCRATCH/pairs/four2 auditor  <<< 'How is it going?'
 exit 0
---- stdout
-(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent.)
 
 $ agent-pair hook  <<< '{"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "session_id": "s-1"}'
 exit 0
---- stdout
-{"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent.)"}}
 
-  event {"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "role": "auditor", "session_id": "s-1"}
 $ agent-pair hook  <<< '{"hook_event_name": "Stop", "last_assistant_message": "Done.\\nPAIR-DONE", "session_id": "s-1"}'
 exit 0
 
-  event {"hook_event_name": "Stop", "last_assistant_message": "Done.\nPAIR-DONE", "role": "auditor", "session_id": "s-1"}
 $ agent-pair human-context $SCRATCH/pairs/four2 coder  <<< 'How is it going?'
 exit 0
---- stdout
-(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent.)
 
 $ agent-pair hook  <<< '{"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "session_id": "s-1"}'
 exit 0
---- stdout
-{"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent.)"}}
 
-  event {"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "role": "coder", "session_id": "s-1"}
 $ agent-pair hook  <<< '{"hook_event_name": "Stop", "last_assistant_message": "Done.\\nPAIR-DONE", "session_id": "s-1"}'
 exit 0
 
-  event {"hook_event_name": "Stop", "last_assistant_message": "Done.\nPAIR-DONE", "role": "coder", "session_id": "s-1"}
 $ agent-pair hook  <<< '{"hook_event_name": "PostToolUse"}'
 exit 0
---- stdout
-{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "[orchestrator \u2192 coder] Stop the import."}}
 
-  event {"file": "1.read", "hook_event_name": "UrgentRead", "role": "coder"}
 $ agent-pair human-context $SCRATCH/pairs/four3 orchestrator  <<< 'How is it going?'
 exit 0
---- stdout
-(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent. To pass something on, put it under its header, for example PAIR-FYI or PAIR-REQUEST.)
 
 $ agent-pair hook  <<< '{"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "session_id": "s-1"}'
 exit 0
---- stdout
-{"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent. To pass something on, put it under its header, for example PAIR-FYI or PAIR-REQUEST.)"}}
 
-  event {"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "role": "orchestrator", "session_id": "s-1"}
 $ agent-pair hook  <<< '{"hook_event_name": "Stop", "last_assistant_message": "Done.\\nPAIR-DONE", "session_id": "s-1"}'
 exit 0
 
-  event {"hook_event_name": "Stop", "last_assistant_message": "Done.\nPAIR-DONE", "role": "orchestrator", "session_id": "s-1"}
 $ agent-pair human-context $SCRATCH/pairs/four3 researcher  <<< 'How is it going?'
 exit 0
---- stdout
-(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent. To pass something on, put it under its header, for example PAIR-FYI or PAIR-REQUEST.)
 
 $ agent-pair hook  <<< '{"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "session_id": "s-1"}'
 exit 0
---- stdout
-{"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent. To pass something on, put it under its header, for example PAIR-FYI or PAIR-REQUEST.)"}}
 
-  event {"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "role": "researcher", "session_id": "s-1"}
 $ agent-pair hook  <<< '{"hook_event_name": "Stop", "last_assistant_message": "Done.\\nPAIR-DONE", "session_id": "s-1"}'
 exit 0
 
-  event {"hook_event_name": "Stop", "last_assistant_message": "Done.\nPAIR-DONE", "role": "researcher", "session_id": "s-1"}
 $ agent-pair human-context $SCRATCH/pairs/four3 auditor  <<< 'How is it going?'
 exit 0
---- stdout
-(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent. To pass something on, put it under its header, for example PAIR-FYI or PAIR-REQUEST.)
 
 $ agent-pair hook  <<< '{"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "session_id": "s-1"}'
 exit 0
---- stdout
-{"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent. To pass something on, put it under its header, for example PAIR-FYI or PAIR-REQUEST.)"}}
 
-  event {"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "role": "auditor", "session_id": "s-1"}
 $ agent-pair hook  <<< '{"hook_event_name": "Stop", "last_assistant_message": "Done.\\nPAIR-DONE", "session_id": "s-1"}'
 exit 0
 
-  event {"hook_event_name": "Stop", "last_assistant_message": "Done.\nPAIR-DONE", "role": "auditor", "session_id": "s-1"}
 $ agent-pair human-context $SCRATCH/pairs/four3 coder  <<< 'How is it going?'
 exit 0
---- stdout
-(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent. To pass something on, put it under its header, for example PAIR-FYI or PAIR-REQUEST.)
 
 $ agent-pair hook  <<< '{"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "session_id": "s-1"}'
 exit 0
---- stdout
-{"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent. To pass something on, put it under its header, for example PAIR-FYI or PAIR-REQUEST.)"}}
 
-  event {"hook_event_name": "UserPromptSubmit", "prompt": "How is it going?", "role": "coder", "session_id": "s-1"}
 $ agent-pair hook  <<< '{"hook_event_name": "Stop", "last_assistant_message": "Done.\\nPAIR-DONE", "session_id": "s-1"}'
 exit 0
 
-  event {"hook_event_name": "Stop", "last_assistant_message": "Done.\nPAIR-DONE", "role": "coder", "session_id": "s-1"}
 $ agent-pair hook  <<< '{"hook_event_name": "PostToolUse"}'
 exit 0
---- stdout
-{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "[orchestrator \u2192 coder] Stop the import."}}
 
-  event {"file": "1.read", "hook_event_name": "UrgentRead", "role": "coder"}
 $ agent-pair human-context $SCRATCH/pairs/four9 orchestrator  <<< 'How is it going?'
 exit 0
 

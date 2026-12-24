@@ -431,21 +431,11 @@ target = ".local/share/workbench/lib/wb_relay"
 include = ["*.py"]
 library = true
 
-# Each role's rules and words, for both relay shapes, where agents and the human read them:
-# rendered from the relay's own code by scripts/build-relay-controls.py (a test keeps them equal).
-# Versioned folders only; an unversioned relay-controls/<role>/ or README from an older relay is
-# never written. The source sits in templates/memory/, which mirrors ~/ai-memory; the agents
-# component still installs it, so a memory-only install stays as it was.
-# decision: relay-controls-in-memory
-[[tree]]
-component = "agents"
-source = "templates/memory/relay-controls"
-target = "ai-memory/relay-controls"
-include = ["v3/README.md", "v3/four/*.md", "legacy/pair/*.md"]
-live = false
-
-# Version 4's reference files, every shape (decision: relay-of-three), from the same renderer. A file the owner edited stays
-# theirs and is listed as kept (seed-or-managed), unlike the v3 files above.
+# Each role's rules and words, for every relay shape, where agents and the human read them: rendered from the
+# relay's own code by scripts/build-relay-controls.py (a test keeps them equal). The source sits in templates/memory/,
+# which mirrors ~/ai-memory; the agents component installs it, so a memory-only install stays as it was.
+# A file the owner edited stays theirs and is listed as kept (seed-or-managed). An unversioned relay-controls/<role>/, or a
+# folder an older release installed, is never written or removed.
 # decision: relay-controls-in-memory
 [[tree]]
 component = "agents"

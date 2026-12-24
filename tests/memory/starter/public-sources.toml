@@ -28,7 +28,7 @@ sha256 = "635181a90fb8324f5a05cb7740447d3a6d8d419ec9c3eb067e538a408403db7b"
 [[source]]
 path = "templates/memory/README.md"
 origin = "written"
-sha256 = "78c314f42379a803a500fcbe5d0b9d9a94c7986e6e79650d5f77f672a82deccb"
+sha256 = "0251bfa8509079803b1c3c471e931557ac4b9bdc391203feb0f377ed0cf9ab8d"
 
 [[source]]
 path = "templates/memory/global/README.md"
@@ -44,106 +44,6 @@ sha256 = "59a1046eb55389805e597a28c7dc738dda58b6745903c5e16822df7d02441633"
 path = "templates/memory/projects/README.md"
 origin = "written"
 sha256 = "5f3df4d78764183a28ea98d61ba641074c13ec74f6a9cade02b69383a5c8c3a7"
-
-[[source]]
-path = "templates/memory/relay-controls/legacy/pair/coder/1-brief.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/legacy/pair/orchestrator/1-brief.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/README.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/README.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/auditor/1-who-you-are.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/auditor/2-your-words.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/auditor/3-examples.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/auditor/4-when-the-relay-writes-to-you.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/coder/1-who-you-are.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/coder/2-your-words.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/coder/3-examples.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/coder/4-when-the-relay-writes-to-you.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/orchestrator/1-who-you-are.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/orchestrator/2-your-words.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/orchestrator/3-examples.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/orchestrator/4-when-the-relay-writes-to-you.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/researcher/1-who-you-are.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/researcher/2-your-words.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/researcher/3-examples.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
-
-[[source]]
-path = "templates/memory/relay-controls/v3/four/researcher/4-when-the-relay-writes-to-you.md"
-origin = "generated"
-generator = "scripts/build-relay-controls.py"
 
 [[source]]
 path = "templates/memory/relay-controls/v4/README.md"
@@ -433,7 +333,7 @@ sha256 = "1251faddd0dec876945242ba23dd899264cbbbefc16ca8ce8183ce23581b98ad"
 [[source]]
 path = "templates/memory/rules/visible-agents.md"
 origin = "written"
-sha256 = "e3f593f5fb1e077bedb015374a4da829836cbfdf6dbeefa6b5787fe2fcba71fc"
+sha256 = "7683c10112c892d3e73e96d1a636a9d80fc132cc7028de368ed43051274789e1"
 
 [[source]]
 path = "templates/memory/rules/workbench-development.md"

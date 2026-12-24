@@ -2,8 +2,7 @@
 """The free rehearsal before the live trials: the pre-flight, then both scripts through the harness with stand-in
 agents behind the trial's launch line, each judged by the checker. One line per run at the end.
 
-  tools/trials/rehearse.py                    the legacy relay (a pair; four agents on version 3)
-  tools/trials/rehearse.py --relay v4         version 4, once packages E and F2 are in the candidate
+  tools/trials/rehearse.py                    both scripts
   tools/trials/rehearse.py --scripts pair     one script only
 
 Start it as run.py is started (agent-budget, no screen, outside tmux). Every run keeps its own folder under the runs
@@ -22,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--relay', choices=('legacy', 'v4'), default='legacy')
+    parser.add_argument('--relay', choices=('v4',), default='v4')
     parser.add_argument('--scripts', choices=('pair', 'four', 'both'), default='both')
     parser.add_argument('--runs-root', type=Path)
     parser.add_argument('--owner-home', type=Path)

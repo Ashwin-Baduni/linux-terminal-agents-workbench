@@ -179,28 +179,6 @@ class Gaps(unittest.TestCase):
         self.relay.control()
         self.assertEqual((self.names(self.tmp / 'control'), self.names(self.tmp / 'control' / 'failed')), ([], ['1.json']))
 
-    # --- the four-agent journal: the same input read twice is applied once -------------------------------------------
-    def test_with_four_agents_an_input_read_again_after_a_crash_is_applied_once(self):
-        """The crash can also come after the journal saved the effect and before the file was archived or removed.
-        Then the file is read again, and the journal knows its name."""
-        sys.path.insert(0, str(HOME / '.local/share/agent-pair/v3'))
-        import policy
-        clock = [1_800_000_000.0]
-        relay = policy.Relay4(':memory:', now=lambda: clock[0])
-        relay.setup({}, task='A task.')
-        for role in policy.ROLES:
-            relay.agent_ready(role)
-        task = relay.next_message('orchestrator')
-        relay.mark(task['id'], 'started')
-        first = relay.turn_ended('1700-orchestrator.json', 'orchestrator', 'relay', 'PAIR-ASK\nWhich sample?', answering=task['id'])
-        again = relay.turn_ended('1700-orchestrator.json', 'orchestrator', 'relay', 'PAIR-ASK\nWhich sample?', answering=task['id'])
-        self.assertEqual((first[0]['what'], again[0]['why']), ('question', policy.DUPLICATE))
-        self.assertEqual(len(relay.questions()), 1)
-        self.assertEqual(relay.human_answered('control:1701.json', 'The December one.'), 'orchestrator')
-        self.assertEqual(relay.human_answered('control:1701.json', 'The December one.'), policy.DUPLICATE)
-        answers = relay.rows("SELECT * FROM messages WHERE kind = 'answer'")
-        self.assertEqual(len(answers), 1)                                 # The answer is typed to the agent once.
-
     # --- reopening: what was still waiting is kept apart and reported ------------------------------------------------
     def test_reopening_keeps_unapplied_input_apart_and_says_which_click_never_took(self):
         # The code of revive() (which files the inputs) and of the runtime (which reports them), wherever each is.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What a person reads about a version 4 relay: `agent-pair status` and the relay's border show a version 4 pair
-without rounds (the phase words its rules give, as for four agents), a legacy pair keeps its rounds, and skip is
-refused for a relay whose rules have no reports to skip. The menu's boxes are tested in workspace/test_menu.py.
+without rounds (the phase words its rules give, as for four agents). The menu's boxes are tested in
+workspace/test_menu.py.
 
 In process, through the relay's own code from the staged home. Dispatch's version 4 rules are a stand-in here, with
 recognisable words, so the test sees which text each view uses whatever runtime adapter the program has. No window.
@@ -29,8 +29,6 @@ QUESTION = {'id': 2, 'by': 'coder', 'text': 'Should archived rows count as well?
 
 class StandInRules:
     """The CLI and menu half of a version 4 policy, with words a test can find."""
-    NUMBERED_QUESTIONS = True
-
     @staticmethod
     def phase_words(status):
         return 'PHASE-WORDS'
@@ -77,9 +75,6 @@ class Status(Views):
         self.assertEqual(lines[2:], ['Orchestrator: STATE-OF-orchestrator.', 'Coder (you): STATE-OF-coder.', 'NOTE-LINE'])
         self.assertNotIn('round', text)
 
-    def test_a_legacy_pair_keeps_its_rounds(self):
-        lines = self.pair.status_text(self.folder('pair', None)).split('\n')
-        self.assertEqual(lines[1], 'Relay: running, round 3.')
 
 
 class Border(Views):
@@ -95,38 +90,6 @@ class Border(Views):
         status = {'mode': 'running', 'shape': 'pair', 'protocol': 4, 'phase': 'setup', **self.ready}
         self.assertEqual(self.pair.relay_label(status)[0], 'Ready')
 
-    def test_a_legacy_pair_still_counts_rounds(self):
-        self.assertEqual(self.pair.relay_label({'mode': 'running', 'round': 2, **self.ready})[0], 'Active')
-        self.assertEqual(self.pair.relay_label({'mode': 'running', 'round': 0, **self.ready})[0], 'Ready')
-
-
-class Skip(Views):
-    """Skip is refused for a relay whose rules have no reports to skip."""
-
-    def skip(self, directory, *words):
-        saved = sys.argv
-        sys.argv = ['agent-pair', *words]
-        self.addCleanup(setattr, sys, 'argv', saved)
-        import contextlib
-        import io
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            code = self.pair.main()
-        return code, err.getvalue(), sorted((directory / 'control').glob('*.json'))
-
-    def test_skip_is_refused_for_a_relay_with_no_reports_to_skip(self):
-        for shape in ('pair', 'four'):
-            directory = self.folder(shape, 4)
-            for words in (('skip', str(directory)), ('control', str(directory), 'skip')):
-                with self.subTest((shape, words)):
-                    code, said, queued = self.skip(directory, *words)
-                    self.assertEqual((code, queued), (1, []))
-                    self.assertIn('no reports to skip', said)
-
-    def test_skip_still_reaches_a_pair_under_the_older_rules(self):
-        directory = self.folder('pair', None)
-        code, said, queued = self.skip(directory, 'skip', str(directory))
-        self.assertEqual((code, len(queued)), (0, 1), said)
 
 
 if __name__ == '__main__':

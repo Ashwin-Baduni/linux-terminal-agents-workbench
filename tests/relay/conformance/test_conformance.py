@@ -2,9 +2,7 @@
 """The relay conformance suite: hand-written scenarios (conformance_scenarios.py) run against every engine
 (conformance_engines.py), each compared with its expected outcome by the checks in conformance_format.py.
 
-For today's engines a scenario with a known fault runs its expected checks as an expected failure, and its
-legacy_observed checks as an ordinary test: the suite is green today and says so when an engine starts doing the
-right thing. A scenario no engine can run is skipped with its reason, never left out.
+A scenario no engine can run is skipped with its reason, never left out.
 
 Run: tests/run.py conformance, python3 tests/relay/conformance/test_conformance.py, or from the checkout
   python3 -m unittest discover -s tests/relay -t .
@@ -37,12 +35,12 @@ _SEEN = {}
 
 
 def observe(engine, scenario):
-    """The engine's observation of one scenario, run once per process (both kinds of test read it)."""
+    """The engine's observation of one scenario, run once per process."""
     key = (engine.name, scenario.name)
     if key not in _SEEN:
         try:
             _SEEN[key] = engine.run(scenario)
-        except Exception as error:  # noqa: BLE001  A broken scenario fails both of its tests, with the cause.
+        except Exception as error:  # noqa: BLE001  A broken scenario fails its test, with the cause.
             _SEEN[key] = error
     if isinstance(_SEEN[key], Exception):
         raise _SEEN[key]
@@ -58,7 +56,7 @@ def describe(problems, obs):
 
 
 class Scenarios(unittest.TestCase):
-    """One test per scenario and engine for the expected outcome, and one for what today's engine was seen to do."""
+    """One test per scenario and engine."""
 
 
 def _expected(engine, scenario):
@@ -68,26 +66,6 @@ def _expected(engine, scenario):
         if problems:
             self.fail(describe(problems, obs))
     test.__doc__ = f'{scenario.title} [{scenario.finding}]'
-    return unittest.expectedFailure(test) if engine.legacy and scenario.known_fault else test
-
-
-def _observed(engine, scenario):
-    def test(self):
-        obs = observe(engine, scenario)
-        problems = fmt.run_checks(scenario.legacy_observed, obs)
-        if problems:
-            self.fail(describe(problems, obs))
-    test.__doc__ = f'What {engine.name} does today: {scenario.known_fault}'
-    return test
-
-
-def _history(engine, scenario):
-    def test(self):
-        obs = observe(engine, scenario)
-        problems = fmt.run_checks(scenario.history, obs)
-        if problems:
-            self.fail(describe(problems, obs))
-    test.__doc__ = f'A sequence {engine.name} was seen to produce, kept as a fixture (not a contract): {scenario.title}'
     return test
 
 
@@ -105,12 +83,7 @@ for _scenario in data.SCENARIOS:
     if not _found:
         setattr(Scenarios, f'test_{_scenario.name}__no_engine', _no_engine(_scenario))
     for _engine in _found:
-        _base = f'test_{_scenario.name}__{_engine.name.replace("-", "_")}'
-        setattr(Scenarios, _base + '__expected', _expected(_engine, _scenario))
-        if _engine.legacy and _scenario.known_fault:
-            setattr(Scenarios, _base + '__legacy_observed', _observed(_engine, _scenario))
-        if _engine.legacy and _scenario.history:
-            setattr(Scenarios, _base + '__history', _history(_engine, _scenario))
+        setattr(Scenarios, f'test_{_scenario.name}__{_engine.name.replace("-", "_")}', _expected(_engine, _scenario))
 
 
 # --- the oracle is not self-confirming ------------------------------------------------------------------------------
@@ -120,7 +93,7 @@ class SwappedRecipients(engines_module.Engine):
 
     def __init__(self, inner, one, other):
         self.inner, self.one, self.other = inner, one, other
-        self.name, self.legacy = inner.name + f'-swapped-{one}-{other}', inner.legacy
+        self.name = inner.name + f'-swapped-{one}-{other}'
 
     def skip_reason(self, scenario):
         return self.inner.skip_reason(scenario)
@@ -136,7 +109,7 @@ class ChangedBody(engines_module.Engine):
     """A test double: another engine whose deliveries lose one word on the way."""
 
     def __init__(self, inner, word):
-        self.inner, self.word, self.name, self.legacy = inner, word, inner.name + '-changed-body', inner.legacy
+        self.inner, self.word, self.name = inner, word, inner.name + '-changed-body'
 
     def skip_reason(self, scenario):
         return self.inner.skip_reason(scenario)
@@ -149,31 +122,27 @@ class ChangedBody(engines_module.Engine):
         return obs
 
 
-class KeepsCancelledSelection(engines_module.LegacyRuntime):
-    """A real fault planted in today's runtime: it keeps a message it selected for an agent even after the message was
-    withdrawn, and types it once the agent is free (its queue no longer drops what the journal dropped)."""
+class LosesWithdrawals(engines_module.V4Runtime):
+    """A real fault planted in version 4: a withdrawn request stays open, so the message that was waiting for its holder
+    is typed all the same."""
 
     def __init__(self):
         super().__init__('four')
-        self.name = 'legacy-four-v3-keeps-cancelled'
+        self.name = 'v4-four-loses-withdrawals'
 
     def run(self, scenario):
-        ap, _ = engines_module.legacy_modules()
-        real = ap.FourRoute3.feed
+        engines_module.v4_protocol()
+        from wb_relay.protocol import mail
+        real = mail.close_item
 
-        def feed(route):
-            for role in route.members:
-                if any(item.get('id') for item in route.queue[role]) or (route.pending.get(role) or {}).get('item', {}).get('id'):
-                    continue
-                message = route.journal.next_message(role)
-                if message:
-                    route.queue[role].append({'kind': 'message', 'id': message['id'], 'four_kind': message['kind'],
-                                              'sender': message['sender'], 'text': message['body']})
-        ap.FourRoute3.feed = feed
+        def keep(st, number, state, now):
+            if state != 'withdrawn':
+                real(st, number, state, now)
+        mail.close_item = keep
         try:
             return super().run(scenario)
         finally:
-            ap.FourRoute3.feed = real
+            mail.close_item = real
 
 
 class BrokenV4(engines_module.V4Runtime):
@@ -220,7 +189,7 @@ def scenario(name):
 
 
 def checks_of(case):
-    return tuple(case.expected) + tuple(case.legacy_observed or ()) + tuple(case.history or ())
+    return tuple(case.expected)
 
 
 def engine(name):
@@ -232,9 +201,7 @@ class Oracle(unittest.TestCase):
     the cheapest scenario of each shape."""
 
     def cheapest(self):
-        return [('pair_one_request_one_edge', 'legacy-pair', 'orchestrator', 'coder'),
-                ('four_one_request_one_edge', 'legacy-four-v3', 'auditor', 'coder'),
-                ('pair_addressed_one_request_one_edge', 'v4-pair', 'orchestrator', 'coder'),
+        return [('pair_addressed_one_request_one_edge', 'v4-pair', 'orchestrator', 'coder'),
                 ('four_one_request_one_edge', 'v4-four', 'auditor', 'coder'),
                 ('lwc_one_request_one_edge', 'v4-lead-worker-checker', 'checker', 'worker')]
 
@@ -262,9 +229,9 @@ class Oracle(unittest.TestCase):
             problems = fmt.run_checks(scenario(name).expected, double.run(scenario(name)))
             self.assertTrue(problems, f'{name}: the oracle passed an engine that changes the body')
 
-    def test_a_runtime_that_types_a_cancelled_selection_fails_the_cancel_case(self):
+    def test_a_version_4_that_types_withdrawn_work_fails_the_cancel_case(self):
         case = scenario('four_cancel_of_a_selected_start')
-        problems = fmt.run_checks(case.expected, KeepsCancelledSelection().run(case))
+        problems = fmt.run_checks(case.expected, LosesWithdrawals().run(case))
         self.assertTrue(any('MARK-JB' in p for p in problems), problems)
 
     def test_a_forbidden_quote_in_any_single_rung_fails_the_ladder_cases(self):
@@ -294,11 +261,11 @@ class Oracle(unittest.TestCase):
 
     def test_every_scenario_expecting_a_receipt_notices_a_swapped_recipient(self):
         """For each scenario that expects some agent to get something: swapping that agent with one of the others
-        fails the checks that pass on today's engine (expected, or legacy_observed for a known fault)."""
+        fails its checks."""
         insensitive = []
         for case in data.SCENARIOS:
             for real in runners(case):
-                checks = case.legacy_observed if real.legacy and case.known_fault else case.expected
+                checks = case.expected
                 receivers = {c.to for c in checks if isinstance(c, fmt.Got)}
                 if not receivers:
                     continue
@@ -347,8 +314,6 @@ class Checks(unittest.TestCase):
     def test_drafts_are_read_from_the_engine_and_must_match_exactly(self):
         check = fmt.Drafts('coder', unresolved=('MARK-DA',))
         self.assertTrue(check.check(self.observation(drafts=None)))
-        self.assertEqual(fmt.NoDraftState().check(self.observation(drafts=None)), [])
-        self.assertTrue(fmt.NoDraftState().check(self.observation(drafts=[])))
         self.assertEqual(check.check(self.observation(drafts=[{'role': 'coder', 'text': 'x MARK-DA'}])), [])
         both = self.observation(drafts=[{'role': 'coder', 'text': 'x MARK-DA'}, {'role': 'coder', 'text': 'y MARK-DB'}])
         self.assertTrue(check.check(both))
@@ -371,13 +336,10 @@ class Checks(unittest.TestCase):
                                                             confirmed=True)])
         self.assertEqual(check.check(reached), [])
 
-    def test_selected_and_exactly(self):
+    def test_not_typed_and_exactly(self):
         typed = fmt.Delivery(1, 'coder', 'Start B MARK-JB', 'auditor', 'work', 'ask', 0, confirmed=True)
-        ahead = self.observation(selects_ahead=True, selected=[{'label': 'ask', 'role': 'coder', 'text': 'Start B MARK-JB'}])
-        self.assertEqual(fmt.Selected('coder', 'MARK-JB', at='ask').check(ahead), [])
-        self.assertTrue(fmt.Selected('coder', 'MARK-JB', at='ask').check(self.observation(selects_ahead=True)))
-        self.assertTrue(fmt.Selected('coder', 'MARK-JB', at='ask').check(self.observation(deliveries=[typed])))
-        self.assertEqual(fmt.Selected('coder', 'MARK-JB', at='ask').check(self.observation()), [])
+        self.assertEqual(fmt.NotTyped('coder', 'MARK-JB', at='ask').check(self.observation()), [])
+        self.assertTrue(fmt.NotTyped('coder', 'MARK-JB', at='ask').check(self.observation(deliveries=[typed])))
         c = fmt.Delivery(2, 'coder', 'Start run C. MARK-JC', 'auditor', 'work', 'silence', 9, confirmed=True)
         u = fmt.Delivery(3, 'coder', 'The disk is fine. MARK-U', 'auditor', 'fyi', 'silence', 9, confirmed=True)
         extra = fmt.Delivery(4, 'coder', 'something else', 'auditor', 'work', 'silence', 9, confirmed=True)
@@ -465,23 +427,16 @@ class RoundTrip(unittest.TestCase):
 # --- the format itself ----------------------------------------------------------------------------------------------
 
 class Format(unittest.TestCase):
-    def test_names_are_unique_and_each_scenario_names_a_known_topology_and_vocabulary(self):
+    def test_names_are_unique_and_each_scenario_names_a_known_topology(self):
         names = [s.name for s in data.SCENARIOS]
         self.assertEqual(len(names), len(set(names)))
         for case in data.SCENARIOS:
             self.assertIn(case.shape, data.TOPOLOGIES, case.name)
-            self.assertIn(case.vocabulary, fmt.VOCABULARIES, case.name)
             self.assertRegex(case.name, r'^[a-z0-9_]+$')
             for event in case.events:
                 self.assertIsInstance(event, fmt.EVENTS, case.name)
             for check in checks_of(case):
                 self.assertIsInstance(check, fmt.CHECKS, case.name)
-
-    def test_a_known_fault_records_what_today_does_and_only_then(self):
-        for case in data.SCENARIOS:
-            self.assertEqual(bool(case.known_fault), bool(case.legacy_observed), case.name)
-            if case.known_fault or case.history:
-                self.assertTrue(any(e.legacy for e in runners(case)), f'{case.name}: no legacy engine runs it')
 
     def test_only_the_deferred_cases_have_no_engine(self):
         """A case no engine runs is skipped; only those pinned in DEFERRED may be. Any other case without an engine
@@ -519,7 +474,7 @@ class Format(unittest.TestCase):
     def test_the_runtime_engines_join_when_their_file_exists(self):
         """engines() adds the engines its RUNTIME_ENGINES file lists, when the file exists; a broken file fails the
         suite rather than dropping its engines."""
-        builtin = ['legacy-pair', 'legacy-four-v3', 'v4-pair', 'v4-four', 'v4-lead-worker-checker']
+        builtin = ['v4-pair', 'v4-four', 'v4-lead-worker-checker']
         folder = Path(tempfile.mkdtemp(prefix='runtime-engines-'))
         self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
         sys.path.insert(0, str(folder))
@@ -585,9 +540,6 @@ def show(name):
             print('alert', row)
         problems = fmt.run_checks(case.expected, obs)
         print('expected:', 'pass' if not problems else '\n  ' + '\n  '.join(problems))
-        if case.legacy_observed and real.legacy:
-            problems = fmt.run_checks(case.legacy_observed, obs)
-            print('legacy_observed:', 'pass' if not problems else '\n  ' + '\n  '.join(problems))
 
 
 if __name__ == '__main__':

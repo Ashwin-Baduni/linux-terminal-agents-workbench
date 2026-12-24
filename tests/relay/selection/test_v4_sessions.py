@@ -3,7 +3,7 @@
 --protocol 4`, the relay process, the Workspace's hook for joined agents, `agent-pair revive`, `status` and
 `control ... answer --question N`, with stand-in agents (tests/agents/fake_agent.py) on a private tmux server.
 
-  - Cancel in the start form makes no session, whatever chooses version 4;
+  - Cancel in the start form makes no session;
   - a blank task gives one activation after every READY, and neither a READY again nor a reopen gives another;
   - a task given is the one numbered root;
   - a version 4 pair's status has no rounds, and its questions have numbers an answer names.
@@ -27,7 +27,7 @@ for path in (TESTS, TESTS / 'agents'):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 import support  # noqa: E402
-import test_four_fake as base  # noqa: E402  (a module, so its own tests are not collected here)
+import four_harness as base  # noqa: E402
 
 HOME = support.home()   # the staged home, never the real one
 PAIR = base.PAIR
@@ -54,7 +54,7 @@ NEEDS = ('needs a staged agent-pair that runs version 4: the runtime adapter (wb
 
 
 class Cancel(unittest.TestCase):
-    """Cancel makes no session even when version 4 is chosen: nothing is written before the person says Start."""
+    """Cancel makes no session: nothing is written before the person says Start."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix='v4-cancel-'))
@@ -71,7 +71,7 @@ class Cancel(unittest.TestCase):
                                           f'open({str(self.dialogs)!r}, "a").write(sys.stdin.read() + "\\n")\n'
                                           'sys.exit(int(os.environ.get("LISTBOX_EXIT", "1")))\n')
         self.socket = str(self.tmp / 'tmux.sock')
-        self.env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE', 'AGENT_PAIR_PROTOCOL')}
+        self.env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE')}
         self.env.update(AGENT_PAIR_STATE=str(self.tmp / 'state'), AGENT_PAIR_BIN=str(PAIR), WORKSPACE_TMUX_SOCKET=self.socket,
                         AGENT_PAIR_CONTROLS_ROOT=str(self.tmp / 'controls'), PATH=str(tools) + ':' + os.environ['PATH'],
                         WORKSPACE_LISTBOX=str(tools / 'listbox.py'))
@@ -81,14 +81,9 @@ class Cancel(unittest.TestCase):
         return listed.stdout.splitlines() if listed.returncode == 0 else []
 
     def test_cancel_in_the_start_form_makes_no_session(self):
-        setting = self.tmp / 'state/protocol.json'
-        for how, extra in (('the environment', {'AGENT_PAIR_PROTOCOL': '4'}), ('the setting', {}),
-                           ('the command line', {}), ('the form', {'LISTBOX_EXIT': '3'})):
+        for how, extra in (('the command line', {}), ('no option', {}), ('the form', {'LISTBOX_EXIT': '3'})):
             with self.subTest(how):
                 self.dialogs.unlink(missing_ok=True)
-                if how == 'the setting':
-                    setting.parent.mkdir(parents=True, exist_ok=True)
-                    setting.write_text(json.dumps({'new': '4'}))
                 args = ['start', '--folder', str(self.tmp / 'project')] + (['--protocol', '4'] if how == 'the command line' else [])
                 result = subprocess.run([sys.executable, str(PAIR), *args], env=dict(self.env, **extra), capture_output=True,
                                         text=True, stdin=subprocess.DEVNULL, timeout=60)

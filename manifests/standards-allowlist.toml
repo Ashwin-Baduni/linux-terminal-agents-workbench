@@ -256,15 +256,6 @@ kind = "third-party"
 reason = "Catppuccin Mocha for glow (MIT); listed in manifests/third-party.toml."
 
 [[colour]]
-path = "tests/agents/test_offline.py"
-kind = "fixture"
-reason = "Asserts the strip's exact escapes and the PC-off flag's tmux styles."
-# the dimmed flag #4a4a4a, until the palette names it
-allow = [
-  "self.assertIn('#[fg=#4a4a4a]#{@pair_flag}', conf)  # Dimmed: the plain flag, all dark.",
-]
-
-[[colour]]
 path = "tests/relay/runtime/frames/*.json"
 kind = "capture"
 reason = "A declared exception for other programs' colours in test fixtures: screens saved from the real Claude and Codex, masked, so the guard on typing is tested on what they really draw."
@@ -363,12 +354,6 @@ reason = "A stand-in agent prints Codex's usage-limit message as Codex writes it
 context = "3:05 AM"
 
 [[clock]]
-path = "tests/agents/test_offline.py"
-kind = "fixture"
-reason = "Agent CLI screens and messages as the vendors print them; the wait lengths agents write."
-context = ["8:40 PM", "6:16 PM", "3:05 AM", "1h 30m"]
-
-[[clock]]
 path = "tests/relay/runtime/test_parts.py"
 kind = "fixture"
 reason = "Idle agent CLI screens as the vendors print them."
@@ -379,12 +364,6 @@ path = "tests/relay/runtime/test_shared.py"
 kind = "fixture"
 reason = "A usage-limit message as the vendor prints it."
 context = ["3:05 AM"]
-
-[[clock]]
-path = "tests/agents/v3/test_words.py"
-kind = "fixture"
-reason = "The reader must understand wait lengths as agents write them."
-context = "1h 30m"
 
 [[clock]]
 path = "tests/workspace/test_palette.py"

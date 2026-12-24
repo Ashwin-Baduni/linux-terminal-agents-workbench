@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import re
 
-from .legacy.pair_text import role_brief
 from .system import BIN, HOME, HOOK, STATE, binary, read_json
 
 
@@ -132,10 +131,9 @@ def opencode_command(spec, brief, folder, prompt, resume):
     return args + (['--prompt', prompt] if prompt else [])
 
 
-def agent_command(spec, role, folder, other, prompt, resume=None, brief=None):
-    """The agent with the pair's hooks and brief; resume carries on an earlier conversation (a restart). brief: the
-    relay's own when its shape has one (four agents), else the pair brief for the role."""
-    brief = brief or role_brief(role, spec['agent'], folder, other)
+def agent_command(spec, folder, brief, prompt='', resume=None):
+    """The agent with the relay's hooks and this brief as its system prompt; resume carries on an earlier conversation
+    (a restart)."""
     if spec['agent'] == 'opencode':
         return opencode_command(spec, brief, folder, prompt, resume)
     if spec['agent'] == 'claude':

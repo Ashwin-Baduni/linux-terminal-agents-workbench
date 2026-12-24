@@ -3,10 +3,10 @@
  "generator": "docs/views/build.py",
  "html": "docs/views/index.html",
  "seconds": {
-  "texts": 0.6,
+  "relays": 0.4,
   "tmux": 16.6,
-  "dialogs": 48.0,
-  "total": 66.8
+  "dialogs": 47.7,
+  "total": 66.2
  },
  "slides": [
   {
@@ -240,177 +240,114 @@
   },
   {
    "number": 22,
-   "id": "default-protocol",
-   "kicker": "Chapter 6 · The relay",
-   "headline": "New relays run version 4; a saved relay keeps the rules it started with",
-   "views": [
-    "default-protocol"
-   ]
-  },
-  {
-   "number": 23,
    "id": "v4-pair-animated",
-   "kicker": "Chapter 6 · The relay · version 4 (the default)",
+   "kicker": "Chapter 6 · The relay · version 4",
    "headline": "In a pair of version 4 every message names its request, and a reply closes it",
    "views": [
     "v4-pair-animated"
    ]
   },
   {
-   "number": 24,
+   "number": 23,
    "id": "v4-four-animated",
-   "kicker": "Chapter 6 · The relay · version 4 (the default)",
+   "kicker": "Chapter 6 · The relay · version 4",
    "headline": "Four agents of version 4: the auditor holds the plan and drives the coder",
    "views": [
     "v4-four-animated"
    ]
   },
   {
-   "number": 25,
+   "number": 24,
    "id": "v4-three-animated",
-   "kicker": "Chapter 6 · The relay · version 4 (the default)",
+   "kicker": "Chapter 6 · The relay · version 4",
    "headline": "Three agents of version 4: the coder holds the plan and hands back the result",
    "views": [
     "v4-three-animated"
    ]
   },
   {
-   "number": 26,
+   "number": 25,
    "id": "v4-briefs",
-   "kicker": "Chapter 6 · The relay · version 4 (the default)",
+   "kicker": "Chapter 6 · The relay · version 4",
    "headline": "A joined agent is typed its whole brief; an agent the relay started gets a short handshake",
    "views": [
     "v4-briefs"
    ]
   },
   {
-   "number": 27,
+   "number": 26,
    "id": "v4-briefs-four",
-   "kicker": "Chapter 6 · The relay · version 4 (the default)",
+   "kicker": "Chapter 6 · The relay · version 4",
    "headline": "Four agents of version 4 each get a brief written from the same rules",
    "views": [
     "v4-briefs-four"
    ]
   },
   {
-   "number": 28,
+   "number": 27,
    "id": "v4-relay-line",
-   "kicker": "Chapter 6 · The relay · version 4 (the default)",
+   "kicker": "Chapter 6 · The relay · version 4",
    "headline": "A delivery can end with one line suggesting what the receiver can do next",
    "views": [
     "v4-relay-line"
    ]
   },
   {
-   "number": 29,
+   "number": 28,
    "id": "v4-again",
-   "kicker": "Chapter 6 · The relay · version 4 (the default)",
+   "kicker": "Chapter 6 · The relay · version 4",
    "headline": "After a compaction an agent is told again who it is and what it holds",
    "views": [
     "v4-again"
    ]
   },
   {
-   "number": 30,
+   "number": 29,
    "id": "v4-start",
-   "kicker": "Chapter 6 · The relay · version 4 (the default)",
+   "kicker": "Chapter 6 · The relay · version 4",
    "headline": "The relay starts when every agent says READY, then the task goes to the orchestrator",
    "views": [
     "v4-start"
    ]
   },
   {
-   "number": 31,
+   "number": 30,
    "id": "v4-end",
-   "kicker": "Chapter 6 · The relay · version 4 (the default)",
+   "kicker": "Chapter 6 · The relay · version 4",
    "headline": "At the end each agent hears the relay is off, and you keep the notes",
    "views": [
     "v4-end"
    ]
   },
   {
-   "number": 32,
+   "number": 31,
    "id": "v4-chain-pair",
-   "kicker": "Chapter 6 · The relay · version 4 (the default)",
+   "kicker": "Chapter 6 · The relay · version 4",
    "headline": "A pair's evening: one numbered request, a wait, a private answer, a reply",
    "views": [
     "v4-chain-pair"
    ]
   },
   {
-   "number": 33,
+   "number": 32,
    "id": "v4-chain-four",
-   "kicker": "Chapter 6 · The relay · version 4 (the default)",
+   "kicker": "Chapter 6 · The relay · version 4",
    "headline": "Four agents' evening: research, a plan handed down, a result handed up",
    "views": [
     "v4-chain-four"
    ]
   },
   {
-   "number": 34,
+   "number": 33,
    "id": "v4-words",
-   "kicker": "Chapter 6 · The relay · version 4 (the default)",
+   "kicker": "Chapter 6 · The relay · version 4",
    "headline": "Which word goes where in version 4",
    "views": [
     "v4-words"
    ]
   },
   {
-   "number": 35,
-   "id": "pair-animated",
-   "kicker": "Chapter 6 · The relay · legacy (agent-pair protocol legacy)",
-   "headline": "In a legacy pair, the orchestrator instructs and the coder reports back",
-   "views": [
-    "pair-animated"
-   ]
-  },
-  {
-   "number": 36,
-   "id": "four-animated",
-   "kicker": "Chapter 6 · The relay · legacy (agent-pair protocol legacy)",
-   "headline": "Four legacy agents pass work down and results up",
-   "views": [
-    "four-animated"
-   ]
-  },
-  {
-   "number": 37,
-   "id": "briefs-pair",
-   "kicker": "Chapter 6 · The relay · legacy (agent-pair protocol legacy)",
-   "headline": "At the start each agent of a legacy pair gets its brief",
-   "views": [
-    "briefs-pair"
-   ]
-  },
-  {
-   "number": 38,
-   "id": "briefs-four",
-   "kicker": "Chapter 6 · The relay · legacy (agent-pair protocol legacy)",
-   "headline": "Four legacy agents each get a brief for their role",
-   "views": [
-    "briefs-four"
-   ]
-  },
-  {
-   "number": 39,
-   "id": "chain",
-   "kicker": "Chapter 6 · The relay · legacy (agent-pair protocol legacy)",
-   "headline": "A legacy night of four: research up, a plan down, the coder driven by the auditor",
-   "views": [
-    "chain"
-   ]
-  },
-  {
-   "number": 40,
-   "id": "words",
-   "kicker": "Chapter 6 · The relay · legacy (agent-pair protocol legacy)",
-   "headline": "Which word goes where, in the legacy relay of four",
-   "views": [
-    "words"
-   ]
-  },
-  {
-   "number": 41,
+   "number": 34,
    "id": "relay-folder",
    "kicker": "Chapter 6 · The relay",
    "headline": "A relay keeps everything in one folder",
@@ -419,7 +356,7 @@
    ]
   },
   {
-   "number": 42,
+   "number": 35,
    "id": "relay-tabs",
    "kicker": "Chapter 6 · The relay",
    "headline": "The relay's log, its conversation, the machine and the jobs open as tabs of the workspace",
@@ -432,7 +369,7 @@
    ]
   },
   {
-   "number": 43,
+   "number": 36,
    "id": "memory",
    "kicker": "Chapter 7 · Also",
    "headline": "~/ai-memory holds the rules both agents load, and room for notes",
@@ -441,7 +378,7 @@
    ]
   },
   {
-   "number": 44,
+   "number": 37,
    "id": "installed",
    "kicker": "Chapter 7 · Also",
    "headline": "An installation puts programs in ~/.local and keeps each generation",
@@ -450,7 +387,7 @@
    ]
   },
   {
-   "number": 45,
+   "number": 38,
    "id": "clipboard",
    "kicker": "Chapter 7 · Also",
    "headline": "Super+V lists what you copied, newest first",
@@ -459,7 +396,7 @@
    ]
   },
   {
-   "number": 46,
+   "number": 39,
    "id": "colours",
    "kicker": "Chapter 7 · Also",
    "headline": "One colour, one meaning, everywhere",
@@ -468,7 +405,7 @@
    ]
   },
   {
-   "number": 47,
+   "number": 40,
    "id": "made",
    "kicker": "Chapter 8 · How this deck is made",
    "headline": "Every view was captured or rendered by build.py from this checkout",
@@ -477,7 +414,7 @@
    ]
   },
   {
-   "number": 48,
+   "number": 41,
    "id": "fine-print",
    "kicker": "Chapter 9 · The fine print",
    "headline": "What this deck does not show",
@@ -1044,15 +981,6 @@
     "relay"
    ]
   },
-  "default-protocol": {
-   "kind": "rendered",
-   "producer": "wb_relay.selection DEFAULT_NEW and PAIR_EXAMPLE",
-   "inputs": [
-    "builder",
-    "palette",
-    "relay"
-   ]
-  },
   "v4-pair-animated": {
    "kind": "rendered",
    "producer": "deck_v4 pair run: what the runtime typed; relay.ansi",
@@ -1155,60 +1083,6 @@
   "v4-words": {
    "kind": "rendered",
    "producer": "deck_v4 runs: each word and the strip lines its turn wrote",
-   "inputs": [
-    "builder",
-    "palette",
-    "relay"
-   ]
-  },
-  "pair-animated": {
-   "kind": "rendered",
-   "producer": "golden_render.render() pair-messages; views.strip_lines()",
-   "inputs": [
-    "builder",
-    "palette",
-    "relay"
-   ]
-  },
-  "four-animated": {
-   "kind": "rendered",
-   "producer": "v3 policy Relay4; views.strip_lines()",
-   "inputs": [
-    "builder",
-    "palette",
-    "relay"
-   ]
-  },
-  "briefs-pair": {
-   "kind": "rendered",
-   "producer": "golden_render.render()",
-   "inputs": [
-    "builder",
-    "palette",
-    "relay"
-   ]
-  },
-  "briefs-four": {
-   "kind": "rendered",
-   "producer": "golden_render.render()",
-   "inputs": [
-    "builder",
-    "palette",
-    "relay"
-   ]
-  },
-  "chain": {
-   "kind": "rendered",
-   "producer": "v3 policy Relay4 with CHAIN in docs/views/build.py",
-   "inputs": [
-    "builder",
-    "palette",
-    "relay"
-   ]
-  },
-  "words": {
-   "kind": "rendered",
-   "producer": "v3 policy Relay4 outcomes",
    "inputs": [
     "builder",
     "palette",
@@ -1322,10 +1196,10 @@
  },
  "inputs": {
   "builder": {
-   "docs/views/build.py": "7ece6c7c090c8540",
+   "docs/views/build.py": "6f58a50e6ed4d710",
    "docs/views/deck_arch.py": "a5d90c4dd1d8848c",
    "docs/views/deck_explorer.py": "4e54a1bfd07dffd9",
-   "docs/views/deck_v4.py": "d7d8693164888587"
+   "docs/views/deck_v4.py": "54ceab47fe4b1e54"
   },
   "palette": {
    "payload/workspace/palette.py": "73cac52cd83053ee",
@@ -1343,9 +1217,9 @@
    "payload/workspace/lib/wb_menu/boxes.py": "5a45b8717a3e8a17",
    "payload/workspace/lib/wb_menu/facts.py": "a7b4206e6b0d041e",
    "payload/workspace/lib/wb_menu/front.py": "e21d2f8f0b4c8ff5",
-   "payload/workspace/lib/wb_menu/lists.py": "e5d04ffc65c070ef",
+   "payload/workspace/lib/wb_menu/lists.py": "97349f683ce358d6",
    "payload/workspace/lib/wb_menu/questions.py": "cb8fccc731296343",
-   "payload/workspace/lib/wb_menu/relays.py": "808472cafdf7551d",
+   "payload/workspace/lib/wb_menu/relays.py": "539faf6911928bcf",
    "payload/workspace/lib/wb_menu/rows.py": "496978b62e2a85eb",
    "payload/workspace/lib/wb_menu/starting.py": "4648f85fa25c8e26",
    "payload/workspace/lib/wb_menu/system.py": "d9a262cbadc7b48d",
@@ -1355,12 +1229,12 @@
    "payload/workspace/lib/wb_workspace/appserver.py": "aef98d1b0c1335ae",
    "payload/workspace/lib/wb_workspace/cli.py": "d3d3eaf7ed77f6e0",
    "payload/workspace/lib/wb_workspace/dialogs.py": "ac48592d8de1ad93",
-   "payload/workspace/lib/wb_workspace/files.py": "e546d96097839c55",
+   "payload/workspace/lib/wb_workspace/files.py": "262307d9d2a92e7a",
    "payload/workspace/lib/wb_workspace/hooks.py": "548a322a4300c3d6",
    "payload/workspace/lib/wb_workspace/layout.py": "d8c3b1073c224ccd",
    "payload/workspace/lib/wb_workspace/monitor.py": "bb359da726ad386f",
    "payload/workspace/lib/wb_workspace/panes.py": "7e85356f207062b0",
-   "payload/workspace/lib/wb_workspace/processes.py": "67b72942daa9a22c",
+   "payload/workspace/lib/wb_workspace/processes.py": "91eb18cae70ff015",
    "payload/workspace/lib/wb_workspace/restore.py": "c020407ea2220b60",
    "payload/workspace/lib/wb_workspace/session_files.py": "29034b911d3eaf03",
    "payload/workspace/lib/wb_workspace/storage.py": "e460e57ea4b684ee",
@@ -1374,7 +1248,7 @@
   },
   "dialogs": {
    "payload/workspace/listbox.py": "edbe8e59d5f89823",
-   "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "c8a2e8b5bb819cec",
+   "payload/workspace/dialog-theme/gtk-4.0/gtk.css": "efc19795cca27a32",
    "tests/support.py": "67c15d0532340aa5"
   },
   "relay": {
@@ -1382,32 +1256,29 @@
    "payload/agents/lib/wb_relay/__init__.py": "9b0ef4cf72a3d2d8",
    "payload/agents/lib/wb_relay/__main__.py": "5adaf8586353afae",
    "payload/agents/lib/wb_relay/banner_helper.py": "156122ad263696d6",
-   "payload/agents/lib/wb_relay/cli.py": "ae05e39705978f4d",
-   "payload/agents/lib/wb_relay/dispatch.py": "35540da08c054958",
+   "payload/agents/lib/wb_relay/cli.py": "cb3c10f6c7e385a5",
+   "payload/agents/lib/wb_relay/dispatch.py": "62529362f7c07703",
    "payload/agents/lib/wb_relay/guard.py": "3a5f13bd4e0959c3",
-   "payload/agents/lib/wb_relay/lifecycle.py": "363d7605073af0b7",
-   "payload/agents/lib/wb_relay/models.py": "f6e0f9760d3c7e85",
+   "payload/agents/lib/wb_relay/lifecycle.py": "1b29f51c619804ac",
+   "payload/agents/lib/wb_relay/models.py": "bc555cb7ff96f25c",
    "payload/agents/lib/wb_relay/panes.py": "4481c05853d443c8",
    "payload/agents/lib/wb_relay/pickers.py": "be315cb16ff14793",
-   "payload/agents/lib/wb_relay/release.py": "8e7ca8337dcd8101",
-   "payload/agents/lib/wb_relay/selection.py": "25d1b53c1ce45baf",
+   "payload/agents/lib/wb_relay/release.py": "d4b47571568de3fa",
+   "payload/agents/lib/wb_relay/selection.py": "bc8c3b563164c601",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
    "payload/agents/lib/wb_relay/shutdown.py": "7b58161c1b3952d4",
    "payload/agents/lib/wb_relay/system.py": "6244c4a669383ee5",
    "payload/agents/lib/wb_relay/views.py": "6eb4ff0ff3b2f294",
-   "payload/agents/lib/wb_relay/legacy/__init__.py": "6ea15ce28954221d",
-   "payload/agents/lib/wb_relay/legacy/four2_policy.py": "48246d2431bb9af3",
-   "payload/agents/lib/wb_relay/legacy/four2_route.py": "d5be8e185d35da90",
-   "payload/agents/lib/wb_relay/legacy/four3_route.py": "aac1f0927be09bfa",
+   "payload/agents/lib/wb_relay/legacy/__init__.py": "60eecb98b1c1ffe1",
+   "payload/agents/lib/wb_relay/legacy/four3_route.py": "928e06442680b48d",
    "payload/agents/lib/wb_relay/legacy/four_common.py": "492477dba3b75a2e",
    "payload/agents/lib/wb_relay/legacy/grammar.py": "2764cbe1e94ee821",
-   "payload/agents/lib/wb_relay/legacy/hooks.py": "8f2eea15ce130d85",
-   "payload/agents/lib/wb_relay/legacy/pair_policy.py": "cdd17528f0dda8c4",
-   "payload/agents/lib/wb_relay/legacy/pair_text.py": "bbcc6c61de68837a",
+   "payload/agents/lib/wb_relay/legacy/hooks.py": "21fdcdf54d634510",
+   "payload/agents/lib/wb_relay/legacy/pair_text.py": "15548d22510b9d99",
    "payload/agents/lib/wb_relay/legacy/runtime.py": "d953ba65acd8db16",
-   "payload/agents/lib/wb_relay/legacy/settings.py": "ca3a04ebe00e7116",
+   "payload/agents/lib/wb_relay/legacy/settings.py": "6253a0e7faf87133",
    "payload/agents/lib/wb_relay/legacy/typed_box.py": "bf13af5f4b053aed",
-   "payload/agents/lib/wb_relay/legacy/view.py": "e85860347cfed713",
+   "payload/agents/lib/wb_relay/legacy/view.py": "1f95734ed20b1604",
    "payload/agents/lib/wb_relay/legacy/watch.py": "e2f0db954818c27f",
    "payload/agents/lib/wb_relay/protocol/__init__.py": "d9ca2fe9ffe3aa49",
    "payload/agents/lib/wb_relay/protocol/answers.py": "777d80ba8b77da2a",
@@ -1443,13 +1314,8 @@
    "payload/agents/lib/wb_relay/runtime/record.py": "53a68705ea8eba31",
    "payload/agents/lib/wb_relay/runtime/status.py": "0e59e3ca081e50fa",
    "payload/agents/lib/wb_relay/runtime/strip.py": "acfe42c106268731",
-   "payload/agents/lib/wb_relay/runtime/timers.py": "60b5ba82d08c0d35",
+   "payload/agents/lib/wb_relay/runtime/timers.py": "33ee268a70c8986e",
    "payload/agents/lib/wb_relay/runtime/turns.py": "cf1eef09682e8b3a",
-   "payload/agents/v3/controls.py": "67b40797e9bf5d4a",
-   "payload/agents/v3/policy.py": "79b9316517116a5c",
-   "payload/agents/v3/words.py": "7d386210f903cd3a",
-   "tests/relay/legacy_golden/golden_render.py": "14263cb4389e61bc",
-   "tests/relay/conformance/conformance_engines.py": "4aefa5c3717dec22",
    "tests/relay/runtime/runtime_harness.py": "c9d55f414dcdd365"
   },
   "arch": {
@@ -1469,31 +1335,11 @@
    "templates/memory/AGENTS-reference.md": "ddce678e8e924b4d",
    "templates/memory/CLAUDE.md": "1eebd0846962d3f6",
    "templates/memory/MEMORY.md": "635181a90fb8324f",
-   "templates/memory/README.md": "78c314f42379a803",
+   "templates/memory/README.md": "0251bfa850907980",
    "templates/memory/global/README.md": "aacb7b1f33de26c9",
    "templates/memory/managed-block.md": "59a1046eb5538980",
    "templates/memory/projects/README.md": "5f3df4d78764183a",
-   "templates/memory/relay-controls/legacy/pair/coder/1-brief.md": "508c63eda26b92cc",
-   "templates/memory/relay-controls/legacy/pair/orchestrator/1-brief.md": "ffaabdbc6ee4c0c5",
-   "templates/memory/relay-controls/v3/README.md": "2761dc614cae5f36",
-   "templates/memory/relay-controls/v3/four/README.md": "a1b86c7700141f6a",
-   "templates/memory/relay-controls/v3/four/auditor/1-who-you-are.md": "da1956e793604d9b",
-   "templates/memory/relay-controls/v3/four/auditor/2-your-words.md": "e83d452bd3f0d045",
-   "templates/memory/relay-controls/v3/four/auditor/3-examples.md": "1694dd6e06f0648e",
-   "templates/memory/relay-controls/v3/four/auditor/4-when-the-relay-writes-to-you.md": "6b041158130215f1",
-   "templates/memory/relay-controls/v3/four/coder/1-who-you-are.md": "5e4a187f889c807a",
-   "templates/memory/relay-controls/v3/four/coder/2-your-words.md": "cda8096eaaea41e3",
-   "templates/memory/relay-controls/v3/four/coder/3-examples.md": "64624b56b05ad604",
-   "templates/memory/relay-controls/v3/four/coder/4-when-the-relay-writes-to-you.md": "3097f6bf938804e6",
-   "templates/memory/relay-controls/v3/four/orchestrator/1-who-you-are.md": "ec8b838c64c21208",
-   "templates/memory/relay-controls/v3/four/orchestrator/2-your-words.md": "8ec0505bb7bd25d8",
-   "templates/memory/relay-controls/v3/four/orchestrator/3-examples.md": "b3966b4bc1275cf7",
-   "templates/memory/relay-controls/v3/four/orchestrator/4-when-the-relay-writes-to-you.md": "08ee840a810fb290",
-   "templates/memory/relay-controls/v3/four/researcher/1-who-you-are.md": "52f4440cfa50b456",
-   "templates/memory/relay-controls/v3/four/researcher/2-your-words.md": "ad55f13ec322dd46",
-   "templates/memory/relay-controls/v3/four/researcher/3-examples.md": "c7057fc51b81afd4",
-   "templates/memory/relay-controls/v3/four/researcher/4-when-the-relay-writes-to-you.md": "79277cf09fda40c4",
-   "templates/memory/relay-controls/v4/README.md": "e33b7777e00c8374",
+   "templates/memory/relay-controls/v4/README.md": "f4a64aea24686645",
    "templates/memory/relay-controls/v4/four/README.md": "d9705f9d188446a7",
    "templates/memory/relay-controls/v4/four/auditor/1-who-you-are.md": "f08707cd902ed6c9",
    "templates/memory/relay-controls/v4/four/auditor/2-your-words.md": "4820754b3efc4a2c",
@@ -1550,9 +1396,9 @@
    "templates/memory/rules/research-before-lasting-fixes.md": "fb0a2a1e1be623d1",
    "templates/memory/rules/showing-results.md": "38340a99d7598fec",
    "templates/memory/rules/times-from-the-clock.md": "1251faddd0dec876",
-   "templates/memory/rules/visible-agents.md": "e3f593f5fb1e077b",
+   "templates/memory/rules/visible-agents.md": "7683c10112c892d3",
    "templates/memory/rules/workbench-development.md": "da8db0927afcfd76",
-   "manifests/files.toml": "75ef8c2d045cb540",
+   "manifests/files.toml": "247b6ec4497e5441",
    "manifests/components.toml": "5915faa76e0410f6",
    "installer/__init__.py": "e3b0c44298fc1c14",
    "installer/__main__.py": "13a1a5b340cdcfc1",
@@ -1617,8 +1463,6 @@
    "slides": [
     "pair",
     "four",
-    "pair-animated",
-    "four-animated",
     "v4-pair-animated",
     "v4-four-animated",
     "v4-three-animated"
@@ -1795,7 +1639,7 @@
   },
   {
    "id": "typing-box",
-   "surface": "Typing boxes (Rename, Find file, …)",
+   "surface": "Typing boxes (Rename, Find a file, …)",
    "slides": [
     "buttons"
    ]
@@ -1871,8 +1715,6 @@
    "id": "briefs",
    "surface": "What the agents get at the start",
    "slides": [
-    "briefs-pair",
-    "briefs-four",
     "v4-briefs",
     "v4-briefs-four",
     "v4-start"
@@ -1897,13 +1739,6 @@
    ]
   },
   {
-   "id": "default-protocol",
-   "surface": "Which rules a new relay runs, and how to switch",
-   "slides": [
-    "default-protocol"
-   ]
-  },
-  {
    "id": "relay-folder",
    "surface": "A relay's folder",
    "slides": [
@@ -1921,8 +1756,6 @@
    "id": "chain",
    "surface": "How the agents divide the work, and which word goes where",
    "slides": [
-    "chain",
-    "words",
     "v4-chain-pair",
     "v4-chain-four",
     "v4-words"
@@ -3639,17 +3472,6 @@
   },
   {
    "context": "member2",
-   "path": "relay/skip",
-   "title": "Workspace 5 · Relay 1 · Skip",
-   "clicks": [
-    "right-click",
-    "Pairing agents",
-    "Relay 1 controls",
-    "Skip coder report"
-   ]
-  },
-  {
-   "context": "member2",
    "path": "relay/strip",
    "title": "Workspace 5 · Relay 1 · Position",
    "clicks": [
@@ -4567,7 +4389,7 @@
      "━━ Orchestrator 1 · Agent 1 — Finished ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━ Coder 1 · Agent 2 — Working ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
      "━━ Relay 1 · Agent 1 → Agent 2 — Active ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┻━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     ],
-    "words": "6ccdebe4477929e7",
+    "words": "53d828451de0b918",
     "colours": [
      "#2f2f2f",
      "#6c7086",
@@ -4576,6 +4398,7 @@
      "#a6e3a1",
      "#cba6f7",
      "#e4e4e4",
+     "#ff91c8",
      "#ffa891",
      "#ffffff"
     ],
@@ -4587,11 +4410,12 @@
      "━━ Auditor 1 · Agent 3 — Finished ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╋━━ Coder 1 · Agent 4 — Working ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
      "━━ Relay 1 · Agent 1 → Agent 2 → Agent 3 → Agent 4 — Clarification requested · ⏻ PC off when done ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     ],
-    "words": "d1e282bb71fd2517",
+    "words": "2adf649d76fb4569",
     "colours": [
      "#000000",
      "#1c1c1c",
      "#2f2f2f",
+     "#6c7086",
      "#6cf3dc",
      "#89b4fa",
      "#9698a8",
@@ -4610,9 +4434,10 @@
    },
    "tab-log": {
     "labels": [
-     "━━ Relay 1 · Relay log ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+     "━━ Relay 1 · Relay log ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+     "── 2026-01-01 ──"
     ],
-    "words": "7328a56ac4c60288",
+    "words": "44fdbd608ae452a9",
     "colours": [
      "#000000",
      "#1c1c1c",
@@ -4635,7 +4460,7 @@
     "labels": [
      "━━ Relay 1 · Conversation ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     ],
-    "words": "4da6f8fb715836da",
+    "words": "29866fef14caab7a",
     "colours": [
      "#000000",
      "#1c1c1c",
@@ -4766,15 +4591,16 @@
      "│ Conversation                            │                ┃",
      "├─────────────────────────────────────────┤                ┃",
      "━━ Relay 1 · Agent 1│ Shut down the PC when relays finish     │ion requested · ⏻ PC off when done ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-     "21:40  Note for you ├─────────────────────────────────────────┤n every page; I kept it.",
-     "21:42  The auditor a│ Unpair relay                            │keep the page header on every page?",
+     "comes in a new plan├─────────────────────────────────────────┤",
+     "21:52  The orchestra│ Unpair relay                            │port keep the page header on every page? · it carries on meanwhile",
      "╰─────────────────────────────────────────╯"
     ],
-    "words": "167a74a33e99f52f",
+    "words": "aad043f16a9d60c3",
     "colours": [
      "#000000",
      "#1c1c1c",
      "#2f2f2f",
+     "#6c7086",
      "#6cf3dc",
      "#89b4fa",
      "#9698a8",
@@ -4861,38 +4687,13 @@
     "title": ""
    }
   },
-  "texts": {
-   "golden": {
-    "pair-orchestrator-brief-task.txt": "3747473aa1848b46",
-    "pair-coder-brief-task.txt": "52e612cf56762788",
-    "pair-orchestrator-brief-no-task.txt": "c2f2f59b984a0108",
-    "pair-coder-brief-no-task.txt": "52e612cf56762788",
-    "pair-orchestrator-rebrief.txt": "fb05db49b7d05edb",
-    "pair-coder-rebrief.txt": "efac478632afbdb4",
-    "four3-orchestrator-brief.txt": "30d92cda574dd629",
-    "four3-orchestrator-rebrief.txt": "dc5b5821a5f2c88a",
-    "four3-researcher-brief.txt": "8aae642f5a40e96b",
-    "four3-researcher-rebrief.txt": "2011950f8d1460a9",
-    "four3-auditor-brief.txt": "c03a95591634b402",
-    "four3-auditor-rebrief.txt": "aebed69577653df5",
-    "four3-coder-brief.txt": "b476ecb6da69770a",
-    "four3-coder-rebrief.txt": "c6565905373970ed",
-    "compaction-reminders.txt": "8473597c63bdc28c",
-    "four3-footers.txt": "dc5a79a4a416c0af",
-    "pair-messages.txt": "ab0367d2f09ea2ff",
-    "hook-human-context.txt": "d20f03e9126f86c0"
-   },
-   "chain": "69a7598c8b20c471",
-   "pair": "d2a1638d1afa428a",
-   "chain_end": "stopped"
-  },
-  "menu": "bdacebde196309bf",
+  "menu": "d23f456ac34c82b2",
   "palette": "b56a4e8de3b4c4cf",
   "explorer": {
-   "steps": "100894a6257e7d7a",
-   "dialogs": "4d552f41438defa3",
-   "targets": "b15c9b2657ac103e",
-   "contexts": "184b9659a4454571",
+   "steps": "c2208e975835ebc9",
+   "dialogs": "bc924ab63ebc4964",
+   "targets": "e07856ed70f0d7a0",
+   "contexts": "fddaf228eca9ee13",
    "guides": "383c8f60ede142cc",
    "look": {
     "bg": "#000000",
@@ -5028,7 +4829,6 @@
    }
   ],
   "v4": {
-   "default": "4",
    "pair": "e707b517fd4469ed",
    "four": "dae9cb1bb5c8d895",
    "launched": "b2224ecb5d1a4d2f",
@@ -5057,36 +4857,6 @@
     "global/",
     "projects/",
     "relay-controls/",
-    "relay-controls/legacy/",
-    "relay-controls/legacy/pair/",
-    "relay-controls/legacy/pair/coder/",
-    "relay-controls/legacy/pair/coder/1-brief.md",
-    "relay-controls/legacy/pair/orchestrator/",
-    "relay-controls/legacy/pair/orchestrator/1-brief.md",
-    "relay-controls/v3/",
-    "relay-controls/v3/README.md",
-    "relay-controls/v3/four/",
-    "relay-controls/v3/four/README.md",
-    "relay-controls/v3/four/auditor/",
-    "relay-controls/v3/four/auditor/1-who-you-are.md",
-    "relay-controls/v3/four/auditor/2-your-words.md",
-    "relay-controls/v3/four/auditor/3-examples.md",
-    "relay-controls/v3/four/auditor/4-when-the-relay-writes-to-you.md",
-    "relay-controls/v3/four/coder/",
-    "relay-controls/v3/four/coder/1-who-you-are.md",
-    "relay-controls/v3/four/coder/2-your-words.md",
-    "relay-controls/v3/four/coder/3-examples.md",
-    "relay-controls/v3/four/coder/4-when-the-relay-writes-to-you.md",
-    "relay-controls/v3/four/orchestrator/",
-    "relay-controls/v3/four/orchestrator/1-who-you-are.md",
-    "relay-controls/v3/four/orchestrator/2-your-words.md",
-    "relay-controls/v3/four/orchestrator/3-examples.md",
-    "relay-controls/v3/four/orchestrator/4-when-the-relay-writes-to-you.md",
-    "relay-controls/v3/four/researcher/",
-    "relay-controls/v3/four/researcher/1-who-you-are.md",
-    "relay-controls/v3/four/researcher/2-your-words.md",
-    "relay-controls/v3/four/researcher/3-examples.md",
-    "relay-controls/v3/four/researcher/4-when-the-relay-writes-to-you.md",
     "relay-controls/v4/",
     "relay-controls/v4/README.md",
     "relay-controls/v4/four/",
@@ -5161,12 +4931,12 @@
     "rules/visible-agents.md",
     "rules/workbench-development.md"
    ],
-   "about": "7de154926e28390c",
+   "about": "5524441d56260e95",
    "links": {
     ".claude/CLAUDE.md": "imports @~/ai-memory/MEMORY.md",
     ".codex/AGENTS.md": "a link to ~/ai-memory/MEMORY.md"
    },
-   "installed": "cb9cfcc9ba6e926d"
+   "installed": "e1d09ca300251bb5"
   }
  },
  "arch": {
@@ -5311,6 +5081,6 @@
    ]
   }
  },
- "bytes": 932482,
- "html_sha256": "c9fb4b49c9fd7221d633d545a42717ed689a952fb796f1fb34b067051ba207b7"
+ "bytes": 862755,
+ "html_sha256": "d71f29918b37b2533fdd6ff469bc91ddc80ce51123fa1ba1df2ee59e7a11ee33"
 }

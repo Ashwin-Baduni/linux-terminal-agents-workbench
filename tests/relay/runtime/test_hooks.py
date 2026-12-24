@@ -2,9 +2,8 @@
 """The event producers a version 4 relay settles turns by (amendment item 1).
 
 - The Workspace's hook, which passes a joined Claude's turns to its relay, writes the turn's ids (session_id,
-  turn_id, prompt_id) into its events; for a version 4 relay it hands an urgent message over before it marks it read,
-  for an older relay in the old order.
-- The relay's own hook gives a version 4 relay's members, in both shapes, the protocol's line on what the human types.
+  turn_id, prompt_id) into its events, and hands an urgent message over before it marks it read.
+- The relay's own hook gives its members, in every shape, the protocol's line on what the human types.
 
 Run: python3 tests/relay/runtime/test_hooks.py (a staged home is made for it), in seconds."""
 import contextlib
@@ -51,18 +50,16 @@ class WorkspaceHook(unittest.TestCase):
 
         def tmux(*args, check=True, **kwargs):
             return type('Done', (), {'stdout': f'{folder}{sep}coder\n', 'stderr': '', 'returncode': 0})()
-        known = set(self.hooks.KNOWN_RELAYS) | {('pair', 4), ('four', 4)}
-        for name, value in (('tmux', tmux), ('KNOWN_RELAYS', known)):
-            patcher = mock.patch.object(self.hooks, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(self.hooks, 'tmux', tmux)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         return folder
 
     def events(self, folder):
         return [json.loads(p.read_text()) for p in sorted((folder / 'events').glob('*.json'))]
 
     def test_events_carry_the_turns_ids(self):
-        for config in ({'shape': 'pair', 'protocol': 4}, {'shape': 'four', 'protocol': 3}, {'shape': 'pair'}):
+        for config in RULE_SETS.values():
             with self.subTest(config):
                 folder = self.relay(config)
                 for event in ({'hook_event_name': 'UserPromptSubmit', 'session_id': 's-1', 'turn_id': 't-1',
@@ -77,8 +74,7 @@ class WorkspaceHook(unittest.TestCase):
                 self.assertEqual(found[0]['prompt_id'], 'p-1')
 
     def test_version_4_hands_the_urgent_message_over_before_marking_it_read(self):
-        for config, first in (({'shape': 'pair', 'protocol': 4}, 'text'), ({'shape': 'four', 'protocol': 4}, 'text'),
-                              ({'shape': 'four', 'protocol': 3}, 'mark'), ({'shape': 'pair'}, 'mark')):
+        for config in RULE_SETS.values():
             with self.subTest(config):
                 folder = self.relay(config)
                 order = []
@@ -96,7 +92,7 @@ class WorkspaceHook(unittest.TestCase):
                 out = Out()
                 with mock.patch.object(self.hooks, 'mark_read', mark), contextlib.redirect_stdout(out):
                     self.hooks.forward_to_pair('%1', {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash', **TOOL})
-                self.assertEqual(order[0], first)
+                self.assertEqual(order[0], 'text')
                 self.assertIn('MARK-NOW', out.getvalue())
                 self.assertEqual([e['hook_event_name'] for e in self.events(folder)], ['UrgentRead'])
                 self.assertTrue((folder / 'urgent' / 'coder' / '7.read').exists())
@@ -209,8 +205,9 @@ class RelayHook(unittest.TestCase):
 
 # --- the power-off guard (decision: relay-power-off-guard) ---------------------------------------------------------------
 # Every rule set the Workspace's hooks know, as (shape, protocol) and the config that saves it.
-RULE_SETS = {('pair', None): {'shape': 'pair'}, ('four', 2): {'shape': 'four'}, ('four', 3): {'shape': 'four', 'protocol': 3},
-             ('pair', 4): {'shape': 'pair', 'protocol': 4}, ('four', 4): {'shape': 'four', 'protocol': 4}}
+RULE_SETS = {(shape, 4): {'shape': shape, 'protocol': 4} for shape in ('pair', 'three', 'four')}
+# Folders no hook of this release touches: rules from before version 4, and rules nobody knows.
+NOT_RUN = (('pair', None), ('four', 3), ('five', 9))
 REFUSED = {'power-off': ['shutdown now', 'shutdown -h +5', 'sudo shutdown -h now', 'sudo -n shutdown now',
                          'sudo -u root /usr/sbin/shutdown now', '/sbin/poweroff', 'poweroff -f', 'halt', 'systemctl poweroff',
                          'systemctl -i poweroff', 'systemctl halt', 'loginctl poweroff', 'init 0', 'telinit 0',
@@ -334,7 +331,7 @@ class PowerGuard(unittest.TestCase):
         folder.mkdir()
         if events:
             (folder / 'events').mkdir()
-        config = RULE_SETS.get(rules, {'shape': rules[0], 'protocol': rules[1]})
+        config = RULE_SETS.get(rules, {'shape': rules[0], **({'protocol': rules[1]} if rules[1] else {})})
         (folder / 'config.json').write_text(json.dumps(config))
         if mode:
             (folder / 'status.json').write_text(json.dumps({'mode': mode}))
@@ -427,15 +424,16 @@ class PowerGuard(unittest.TestCase):
                 self.assertEqual(len(self.reports(folder)), 2)
 
     def test_no_running_relay_no_refusal(self):
-        unknown = self.relay(('five', 9))
+        others = [self.relay(rules) for rules in NOT_RUN]
         cases = {'a pane in no relay': ('', ''), 'a relay that has ended': (str(self.relay(mode='stopped')), 'coder'),
-                 'a folder that is gone': (str(self.tmp / 'gone'), 'coder'), 'a folder under unknown rules': (str(unknown), 'coder')}
-        files = {p: p.read_bytes() for p in unknown.rglob('*') if p.is_file()}
+                 'a folder that is gone': (str(self.tmp / 'gone'), 'coder')}
+        cases.update({f'a folder under rules {rules}': (str(folder), 'coder') for rules, folder in zip(NOT_RUN, others)})
+        files = {p: p.read_bytes() for folder in others for p in folder.rglob('*') if p.is_file()}
         for name, pane in cases.items():
             with self.subTest(name):
                 self.pane = pane
                 self.assertEqual(self.refused(self.run_hook('shutdown now')), [])
-        self.assertEqual({p: p.read_bytes() for p in unknown.rglob('*') if p.is_file()}, files)
+        self.assertEqual({p: p.read_bytes() for folder in others for p in folder.rglob('*') if p.is_file()}, files)
 
     def test_a_refused_call_leaves_the_urgent_message_unclaimed(self):
         for rules in RULE_SETS:
@@ -481,25 +479,7 @@ class RefusalLine(unittest.TestCase):
     """The line for the person: one report, one strip line and one relay.log line, under every rule set."""
 
     def team(self, rules):
-        shape, protocol = rules
-
-        class Team(h.Team):
-            def write_config(self, task):
-                super().write_config(task)
-                path = self.directory / 'config.json'
-                config = json.loads(path.read_text())
-                config.pop('protocol', None)
-                config.update({'protocol': protocol} if protocol in (3, 4) else {})
-                config['setup'] = {role: f'The brief for the {role}.' for role in self.roles}   # the older rules type it
-                path.write_text(json.dumps(config))
-
-            def open(self, revived=False):
-                try:
-                    super().open(revived)
-                except AttributeError as error:   # the older rules keep no journal for the harness to close
-                    if 'journal' not in str(error):
-                        raise
-        team = Team(self, shape)
+        team = h.Team(self, rules[0])
         team.said = []
         team.pair.print = lambda *args, **kwargs: team.said.append(' '.join(str(a) for a in args))
         import wb_workspace.hooks as hooks
@@ -546,8 +526,7 @@ class RefusalLine(unittest.TestCase):
                 team.report('coder', 'suspend')
                 path = next((team.directory / 'events').glob('*.json'))
                 team.relay.handle(json.loads(path.read_text()))   # applied, then the relay stops before archiving it
-                with contextlib.suppress(AttributeError):
-                    team.close()
+                team.close()
                 team.open()
                 team.pair.print = lambda *args, **kwargs: None
                 team.events()

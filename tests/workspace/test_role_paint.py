@@ -199,7 +199,7 @@ def relay_roles():
         sys.path.remove(str(v3))
     return relay, {
         'pair': relay.SHAPE_ORDER['pair'], 'four': relay.SHAPE_ORDER['four'], 'members': relay.MEMBER_ROLES,
-        'hook roles': relay.HOOK_ROLES, 'four (v2)': relay.FOUR_ROLES, 'four (v2) legacy': tuple(relay.FOUR_LEGACY_ROLES),
+        'hook roles': relay.HOOK_ROLES,
         'four (v3) words': words.ROLES, 'four (v3) panes': tuple(controls.AGENT),
     }
 

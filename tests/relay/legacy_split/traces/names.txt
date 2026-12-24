@@ -1,31 +1,18 @@
 # name and description; written by tests/relay/legacy_split/traces.py --write
 ACTIVITY ('PreToolUse', 'PostToolUse', 'PostToolUseFailure')
-AFTER_YOU_NOTE '(Relay note: your last reply went to the human, not the orchestrator, and the orchestrator is still waiting for your report on round {round}. Carry on, then report; end with PAIR-WAIT only while your own work is still running.)'
 AMBER (249, 226, 175)
-ANSWER 'The human answered your question:\n\n{text}'
 ASKING {'Clarification requested', 'Needs input', 'Permission required'}
-ASK_NOTE '(Relay note: the human has not answered your question for {minutes} and most likely cannot answer for now. Answer it yourself: pick the most sensible option, tell the human which in a PAIR-NOTE: line so they can change it later, and carry on with everything you can. Leave actions requiring permission until the human approves them. If you truly cannot go on without them, say what is pending and end with PAIR-STUCK. Their answer still reaches you here if it comes.)'
 AUTOMATIC re.compile('\\s*<(task-notification|system-reminder|local-command-stdout|bash-notification|agent-message)\\b', 32)
 AWAY_NOTE '(Relay note: the human is away, and the PC shuts down once every pair on it has finished. Work through everything you can rather than stopping to ask: make the decisions yourself and note them in PAIR-NOTE: lines so the human can change them later. Leave actions requiring permission until the human approves them. End with PAIR-DONE when the work is done; if you truly cannot go on without the human, say what is pending and end with PAIR-STUCK.)'
-AWAY_WAIT '(The human is away: if what you are waiting for is them, end with PAIR-STUCK instead, so the PC can shut down.)'
 AgentGone class AgentGone(Exception) b557c6278e15732c
 BACK_NOTE '(Relay note: the PC no longer shuts down when the pairs finish.)'
 BIN Path($HOME/.local/bin/agent-pair)
 BLUE (137, 180, 250)
-BRIEFED_NOTE {'coder': '(Relay note: carry on with the step you were on, then report to the orchestrator.)', 'orchestrator': '(Relay note: carry on where you left off; your next message goes to the coder.)'}
-BRIEFS {'orchestrator': "A relay connects you with a coding agent ({other}); you both work in {folder}.\nYou are the orchestrator: you plan and review, and the coder (in its own pane, not a helper you start) does the work. Edit files yourself only for quick fixes.\n- Your replies to the coder's reports and to relay notes go to the coder; its replies come headed [coder → orchestrator].\n- Notes headed [relay → orchestrator] come from the relay; messages without a header, from the human. Your reply to their first message (the task) goes to the coder; later answers stay with the human.\n- When needed, end a turn with one of these words alone on its last line:\n  PAIR-DONE when the work is complete; the relay stops.\n  PAIR-WAIT, or PAIR-WAIT 50m, while your own work runs; it reaches nobody, not even the human. The relay checks in then.\n  PAIR-ASK after a question for the human. Carry on meanwhile.\n  PAIR-STUCK after saying what is pending, when you cannot go on without the human.\n  PAIR-NOW after a message the coder must read at once; otherwise one sent while it works comes back with its report.\n  PAIR-SEND after an answer to the human that the coder should also get.\n- A line starting PAIR-NOTE: goes only to the human. Never message just to acknowledge or to say you wait. `{status}` shows the relay.\n- Background work: plan a check-in rather than a timeout that kills it, make sure failures reach you, restart only clear stalls.\n- Never shut down the computer or start another agent.", 'coder': 'A relay connects you with an orchestrating agent ({other}); you both work in {folder}.\nYou are the coder: the orchestrator gives you the work.\n- Instructions arrive headed [orchestrator → coder]. Do the work, then end your turn with a short report for the orchestrator: what changed, how you checked it.\n- Notes headed [relay → coder] come from the relay. Messages without a header come from the human; your answers stay with them. What they ask you to pass on goes in a PAIR-SEND: line to the orchestrator.\n- End with PAIR-WAIT (or PAIR-WAIT 20m) only while your own work runs, under a line saying what you wait for; the relay checks in then. Never use it to wait for the orchestrator: report, and its next message continues the work. Never report just to acknowledge.\n- An urgent instruction can arrive mid-task: read it and adjust.\n- A line starting PAIR-NOTE: goes only to the human. `{status}` shows the relay.\n- Background work: plan a check-in rather than a timeout that kills it, make sure failures reach you, restart only clear stalls.\n- Never shut down the computer or start another agent.'}
 BUSY {'Clarification requested', 'Needs input', 'Permission required', 'Starting', 'Working'}
 BUSY_SCREEN re.compile('esc (to )?(interrupt|…)|…\\s*\\(\\d+[hms]|\\bWorking \\(\\d+[hms]', 32)
-CARRY {'coder': ' and report on round {round} to the orchestrator', 'orchestrator': '; your next message goes to the coder'}
-CHECKIN_ABOVE {'unsent': ' A turn that ends with PAIR-WAIT sends nothing, so the {other} has not seen what you wrote in it.', 'sent': ' What you wrote above it went to the {other} as progress.', '': ''}
-CHECKIN_HUMAN {'orchestrator': ' If you are waiting for the human, ask with PAIR-ASK, or say what is pending and end with PAIR-STUCK: PAIR-WAIT does not reach them.', 'coder': ''}
-CHECKIN_NOTE '(Relay check-in: you ended your turn with PAIR-WAIT {ago} ago.{tasks}{above}{owed} Check that your background work is still making progress, and restart only what has clearly stalled or failed. Then carry on{carry}, or end with PAIR-WAIT again while your own work is still running. If you are waiting for the {other} instead, end your turn without PAIR-WAIT, and what you write goes to it.{human})'
-CHECKIN_OWED {'coder': ' The orchestrator is still waiting for your report on round {round}.', 'orchestrator': ' The coder is still waiting for your next message.'}
 CLAIMS Path($SCRATCH/state-root/claims)
 CLAUDE_HOOKS ('UserPromptSubmit', 'Stop', 'StopFailure', 'SessionStart', 'SessionEnd', 'PostToolUse', 'PostToolUseFailure')
 CLAUDE_MODELS [('claude-fable-5-2', 'Fable 5.2'), ('claude-opus-5-5', 'Opus 5.5'), ('claude-sonnet-5-5', 'Sonnet 5.5'), ('claude-haiku-5-5', 'Haiku 5.5')]
-CLEARED_NOTE "(Relay note: the coder's conversation was cleared, so it lost the step it was on. Decide what to send next.)"
-CODER_IDLE_NOTE "(Relay note: the coder has nothing to do: the relay has not sent it anything yet. You ended your turn with PAIR-WAIT, so nothing you wrote in it was sent. Only a message without PAIR-WAIT reaches the coder, and a helper agent you start yourself is not the coder. If that message was for the coder, send it again now without PAIR-WAIT; the coder's report wakes you. If you are waiting on your own work, end with PAIR-WAIT again. If you are waiting for the human, ask with PAIR-ASK, or say what is pending and end with PAIR-STUCK.)"
 CODEX_HOOKS ('UserPromptSubmit', 'Stop', 'Interrupt', 'SessionStart', 'SessionEnd', 'PostToolUse')
 CONFIG Path($HOME/.config/tmux/workspace.conf)
 CONTROL_LINE re.compile('PAIR[-_ ](DONE|ASK|NOW|STUCK|SEND|WAIT)(?![\\w-])(.*)', 34)
@@ -35,95 +22,21 @@ DIM (108, 112, 134)
 DRESS re.compile('^(?:[#>*+•-]+\\s*|\\d+[.)]\\s+)+', 32)
 ECHOED re.compile("(?:your|the human\\'s|his) (?:question|worry|point|ask)\\b", 34)
 EFFORTS ('low', 'medium', 'high', 'xhigh', 'max')
-ENDED_NOTE {'coder': '(Relay note: your last turn ended without a report. Carry on where you left off, then report to the orchestrator.)', 'orchestrator': '(Relay note: your last turn ended without a message for the coder. Carry on where you left off.)'}
 ENDED_SECONDS 300
 EVENT_FIELDS ('hook_event_name', 'session_id', 'turn_id', 'prompt', 'last_assistant_message', 'model', 'transcript_path', 'source', 'reason', 'error', 'error_details', 'background_tasks', 'session_crons', 'prompt_id', 'effort')
 FAILING_PARK 18000
-FAREWELL '{head}\n\nThe relay is off: {why}. It is disconnected until further notice. If the pair is started again, you will get a new brief.'
 FAREWELL_JOBS ' Agent-budget still lists jobs for this relay: {jobs}.{why} Stop only your own confirmed obsolete job.'
-FAREWELL_WHY {'done': {'orchestrator': 'you ended it with PAIR-DONE', 'coder': 'the orchestrator ended it with PAIR-DONE'}, 'by you': 'the human stopped it', 'parked': 'it was parked because the work needs the human'}
 FENCE re.compile('\\s*(?:```|~~~)[\\w-]*\\s*', 32)
 FOREIGN_NOTE "(Relay note: another agent was started inside the {role}'s pane. The relay ignores it: its messages are not the {role}'s, and nothing you write goes to it. {members} never start other agents; if work needs another agent, the human {starts}.)"
 FOR_YOU (255, 255, 255)
-FOUR3_ENDED_NOTE '(Relay note: your last turn ended without a reply. Carry on where you left off. You hold: {items}.)'
-FOUR3_HUMAN_CONTEXT '(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent. To pass something on, put it under its header, for example PAIR-FYI or PAIR-REQUEST.)'
-FOUR3_KINDS {'request': 'request', 'plan': 'plan', 'reply': 'reply', 'result': 'result', 'fyi': 'FYI', 'task': 'the task', 'answer': 'your answer', 'cancel': 'withdrawn', 'probe': 'check-in', 'lead': 'told', 'wake': 'wake', 'repair': 'note', 'info': 'note', 'resume': 'resumed', 'away': 'note', 'checkpoint-ask': 'checkpoint', 'confirm-done': 'note', 'confirm-handoff': 'note', 'alarm': 'told', 'confirm-result': 'note'}
-FOUR3_PAUSE_CONTEXT '(Relay: the human asks to pause the work. Finish only what is already running and start nothing new; the relay asks you for a short checkpoint if you have work running.)'
-FOUR3_REMIND "(Relay reminder: you are the {role} in a relay of four agents. Your words and what the relay's notes mean are in {folder}. You hold: {items}.)"
-FOUR3_RESTARTED_NOTE '(Relay note: your session ended unexpectedly, so the relay restarted it on the same conversation. Background shells and helpers you started may have stopped with it: check them, then carry on. You hold: {items}.)'
-FOUR3_RETRY_NOTE '(Relay note: your last turn stopped on an error ({error}). Carry on where you left off. You hold: {items}.)'
-FOUR3_STUCK_NOTE "(Relay note: nothing changed on your screen for {minutes}, so your last step was stopped. If a command hung, rerun it with a timeout or in the background and carry on; if you can't, say what is blocking you. You hold: {items}.)"
-FOUR_AWAY_AFTER 1800
-FOUR_AWAY_NOTE 'The human has not answered for {minutes} minutes and is most likely away (it is night, or they are busy). Decide yourself: make the most sensible assumption, say it in a PAIR-NOTE: line so they can change it later, and carry on. If you truly cannot go on, write what is finished, what failed and how to resume, and end with PAIR-DONE so the PC can switch off.'
-FOUR_BARE_WAIT_NOTE 'You ended with PAIR-WAIT and nothing above it. PAIR-WAIT is only for a command or job of yours that is running now, said above it. Nothing moves until you write: reply now with your message; it goes to the {partner}{extra}.'
-FOUR_BRIEFED_NOTE '(Relay note: carry on where you left off; your next reply goes to the {partner}.)'
-FOUR_CHECKPOINT_IDLE '(Relay check-in: the human paused the work {ago} ago and your checkpoint has not come. Finish only what is already running, then write it: what is done, what is running or stopped, and how to resume. It goes to {goes}.)'
-FOUR_CHECK_IN_DEFAULT 900
-FOUR_CHECK_IN_MAX 2700
-FOUR_CHECK_IN_NOTE 'Check-in: you ended your last reply with PAIR-WAIT. If your own command or job is still running, check it is progressing and end with PAIR-WAIT again. Otherwise carry on with your part. Another agent only gets your message when you reply without PAIR-WAIT; you never need to wait for one. Your next reply goes to the {partner}.'
-FOUR_CONTROL_LINE re.compile('PAIR[-_ ](DONE|ASK|STUCK|WAIT|HANDOFF|BLOCKED|CONSULT|PAUSE)(?![\\w-])(.*)', 34)
-FOUR_CRASH_POINTS ('event seen', 'reply accepted', 'state changed', 'message queued', 'before commit')
-FOUR_DUPLICATE 'duplicate event'
-FOUR_DUTIES {'orchestrator': "You are the ORCHESTRATOR: you own the job. Work out a robust plan with the researcher, hand it to the auditor, audit the result, then hand over the next plan or finish.\n- In research and audit your replies go to the researcher; its replies come to you.\n- When the plan is ready, put it above PAIR-HANDOFF: it goes to the auditor, and you hear nothing more until the auditor reports a result or needs your decision.\n- When the auditor needs your decision, your reply goes to the auditor; to ask the researcher first, end with PAIR-CONSULT.\n- Never write or change the project's files yourself, not even small ones: the coder does all the work, step by step through the auditor. A hand-off is a plan of what to build and how to check it, not finished work. You may read files and run quick read-only checks.\n- When the whole job is complete, end with PAIR-DONE. PAIR-ASK after a question for the human (carry on meanwhile); PAIR-STUCK only when you cannot go on without the human.", 'researcher': 'You are the RESEARCHER: you research, debate and check with the orchestrator. Every reply of yours goes to the orchestrator. Write little code: short checks only.', 'auditor': "You are the AUDITOR: you receive a plan from the orchestrator, give the coder one small, exact step at a time, check each report, and give the next step or a fix. Your replies go to the coder.\n- When the plan is done and checked, write the result (what was done, files, checks, open points) above PAIR-DONE: it goes to the orchestrator.\n- Never write or change the project's files yourself: every change is a step for the coder. You may read files and run checks.\n- When you need the orchestrator's decision, write the question above PAIR-BLOCKED.", 'coder': 'You are the CODER: you do the steps the auditor gives you and end each turn with a short report: what changed and how you checked it. Your replies go to the auditor.'}
-FOUR_EMPTY_HANDOFF_NOTE 'PAIR-HANDOFF needs the plan above it, in the same message. The auditor has seen nothing you wrote to the researcher, so write the whole plan out in full, then PAIR-HANDOFF alone on the last line.'
-FOUR_EMPTY_NOTE 'Your reply had no message, only a control word, so nothing was passed on. Write the message itself above the control word; it goes to the {partner}{extra}.'
-FOUR_ENDED_NOTE '(Relay note: your last turn ended without a reply. Carry on where you left off; your next reply goes to the {partner}.)'
-FOUR_FAILED_NOTE "The {title}'s ({label}) turn {what} without a reply. The human has been told. Reply with what the relay should do next"
-FOUR_FAREWELL '{head}\n\nThe relay is off: {why}. It is disconnected until further notice. If the relay is started again, you will get a new brief.'
-FOUR_GOES {'researcher': 'orchestrator', 'auditor': 'coder', 'coder': 'auditor'}
-FOUR_HEADER_EXTRA re.compile('\\[[^\\]\\n]*?→ \\w+(?: · ([^\\]\\n]*))?\\]', 32)
-FOUR_HELD_NOTE 'Your last reply came from a turn that also carried a message the human typed meanwhile, so the relay kept it from the relay. Send the part meant for the relay again, on its own, without the words for the human.'
-FOUR_HUMAN_CONTEXT '(Relay: this message is from the human, not another agent. Your answer stays with them and reaches no other agent.)'
-FOUR_IDLE_NOTE '(Relay check-in: your last turn ended {ago} ago and nothing has happened since. You still owe the next reply; it goes to the {partner}. Carry on, or end with PAIR-WAIT while your own command or job runs.)'
-FOUR_LEGACY_ROLES {'top': 'orchestrator'}
-FOUR_MESSAGE_FIELDS ('id', 'to', 'sender', 'kind', 'text', 'status', 'version', 'takes_turn')
-FOUR_NEGATION re.compile("\\b(?:no|not|nothing|none|never|without|neither|nor|isn't|wasn't|aren't|weren't|hasn't|haven't|n't)\\b", 34)
-FOUR_OWN_WORK_RUNS re.compile('\\b(?:running|started|starting|launched|in progress|still going|in the background|training|downloading|building|compiling|installing|will (?:report|check|come) back|when it (?:finishes|ends|is done)|once it (?:finishes|ends|is done))\\b', 34)
-FOUR_PARTNER {'orchestrator': 'researcher', 'researcher': 'orchestrator', 'auditor': 'coder', 'coder': 'auditor'}
-FOUR_PAUSED_CHECK_IN_NOTE 'Check-in: you ended your last reply with PAIR-WAIT while the human has paused the work. If your own command or job still runs, check it is progressing and end with PAIR-WAIT again. Once it has ended, write your checkpoint: what is done, what is running or stopped, and how to resume. Start nothing new. Your checkpoint goes to {goes}.'
-FOUR_PAUSE_CONTEXT '(Relay: the human asks to pause the work. Finish only what is already running and start nothing new, then write a short checkpoint: what is done, what is running or stopped, and how to resume. Your checkpoint goes to {goes}.)'
-FOUR_PAUSE_NOTE 'The human asked to pause the work: "{reason}". Finish only what is already running, then write a short checkpoint: what is done, what is running or stopped, and how to resume. Start nothing new.'
-FOUR_PHASES {'setup': 'setting up (waiting for READY)', 'research': 'research', 'execution': 'execution', 'decision': 'decision', 'audit': 'audit', 'done': 'done'}
 FOUR_PROTOCOL 3
-FOUR_QUIET_NOTE '(Relay check-in: nothing has happened in this relay for {minutes}: no message, no command and no PAIR-WAIT. If you are stuck, say on what. Carry on; your next reply goes to the {partner}. End with PAIR-WAIT while your own work runs. The PC shuts down once every relay is done, so a relay that stays silent another {answer} is stopped.)'
-FOUR_RELAY_HEADER re.compile('\\s*\\[(?:relay|top|orchestrator|researcher|auditor|coder)\\b[^\\]\\n]*\\]', 32)
-FOUR_REMIND '(Relay reminder: you are the {role} in a relay of four agents. Every message starts with a header that says who sent it; your next reply goes to the {partner}. One control word per message, alone on the last line; PAIR-WAIT only while your own command or job runs. $HOME/.local/bin/agent-pair status shows the relay.)'
-FOUR_RESTARTED_NOTE '(Relay note: your session ended unexpectedly, so the relay restarted it on the same conversation. Background shells and helpers you started may have stopped with it: check them, then carry on; your next reply goes to the {partner}.)'
-FOUR_RESTORED_NOTE '(Relay note: the workspace closed and was reopened, perhaps because the PC restarted, and the relay is running again. Your conversation carried over, but any shells, background jobs and helpers you started before are gone. Check what was lost and restart what is still needed, then carry on; your next reply goes to the {partner}.)'
-FOUR_RESUME_NOTE 'The human lifted the pause: the relay runs again. Carry on from your checkpoint (above in this conversation): finish what was left and go on with your part{lead}. Your next reply goes to the {partner}.'
-FOUR_RETRY_NOTE '(Relay note: your last turn stopped on an error ({error}). Carry on where you left off; your next reply goes to the {partner}.)'
-FOUR_REVIEW_AFTER 20
-FOUR_REVIEW_NOTE 'The auditor and the coder have exchanged {count} messages on plan v{version} without the auditor moving on. Here is the last exchange. Decide: reply with guidance for the auditor (it goes to the auditor), or a new plan ending with PAIR-HANDOFF.\n\n{last}'
-FOUR_ROLES ('orchestrator', 'researcher', 'auditor', 'coder')
-FOUR_RULES "- Every message you get starts with a header that says who sent it, e.g. [researcher · {example} → orchestrator]. Headers starting [relay are the relay's notes. A message without a header is from the human: your answer stays with them and reaches no other agent.\n- One control word per message, alone on the last line. PAIR-WAIT (or PAIR-WAIT 20m) only while your own command or job runs; never to wait for another agent: just send your message, and the relay brings the reply to you. A line starting PAIR-NOTE: goes only to the human. `{status}` shows the relay.\n- Background work: plan a check-in rather than a timeout that kills it, make sure failures reach you, restart only clear stalls.\n- Never shut down the computer or start another agent."
-FOUR_SCHEMA '\n    CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);\n    CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, to_role TEXT, sender TEXT, kind TEXT, text TEXT,\n        status TEXT, created REAL, changed REAL, version INTEGER, takes_turn INTEGER, answered_by TEXT);\n    CREATE TABLE IF NOT EXISTS inbox (event_id TEXT PRIMARY KEY, seen REAL);\n    CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY, at REAL, kind TEXT, role TEXT, text TEXT);'
-FOUR_SCHEMA_VERSION 2
-FOUR_SETUP_AGAIN '\n\nYour conversation was compacted, so this is the brief again. Carry on where you were. A reply of only READY is not passed on.'
-FOUR_SETUP_END {True: '\n\nReply READY. The task comes once all four agents are ready.', False: '\n\nReply READY.'}
-FOUR_SHOWN ('shape', 'order', 'phase', 'version', 'owes', 'paused', 'end_reason', 'question', 'notes')
-FOUR_STUCK_NOTE "(Relay note: nothing changed on your screen for {minutes}, so your last step was stopped. If a command hung, rerun it with a timeout or in the background and carry on; if you can't, say what is blocking you. Your next reply goes to the {partner}.)"
-FOUR_TASK_NOTE '(Relay: this is the job for the relay. Start by working it out with the researcher: your reply goes to the researcher, who has not seen this task, so include what it needs.)'
-FOUR_TITLES {'orchestrator': 'orchestrator', 'researcher': 'researcher', 'auditor': 'auditor', 'coder': 'coder'}
-FOUR_UNSURE_NOTE 'A message to the {title} ({label}) has not started a turn after 90 seconds; its pane may be waiting on something. The relay will not type it again and the human has been told. Reply with what the relay should do next'
-FOUR_UP {'coder': 'auditor', 'auditor': 'orchestrator', 'researcher': 'orchestrator'}
-FOUR_WORDS ('DONE', 'ASK', 'STUCK', 'WAIT', 'HANDOFF', 'BLOCKED', 'CONSULT', 'PAUSE')
-FourPolicy class FourPolicy(object) dea3a75abfaebaff
-FourRoute class FourRoute(RelayView) 038de4d1c4e5dd3c
-FourRoute3 class FourRoute3(RelayView) dd749a9ccdbdc5aa
 GREY (150, 152, 168)
-HANDSHAKE '[relay → coder · setup] Reply READY. Instructions come next.'
-HELD 'While the coder was working, you also wrote this. It was not sent to the coder:\n\n'
 HOME Path($HOME)
 HOOK '$HOME/.local/bin/agent-pair hook'
 HOOK_ROLES ('orchestrator', 'coder', 'top', 'researcher', 'auditor')
-HUMAN_CONTEXT {'orchestrator': '(Relay: this message is from the human, not the coder. Your answer stays with them; end it with PAIR-SEND if the coder should get it too.)', 'coder': '(Relay: this message is from the human, not the orchestrator. Your answer stays with them; put anything they ask you to pass on in a line starting PAIR-SEND:.)'}
-HUMAN_IDLE_NOTE '(Relay check-in: you last answered the human {ago} ago, and nothing has happened since. Those answers went only to them; the coder has nothing to do. If work for the coder is ready, send it now: what you write goes to it. If you are waiting for the human, ask with PAIR-ASK, or say what is pending and end with PAIR-STUCK. If the work is complete, end with PAIR-DONE.)'
-IDLE_NOTE '(Relay check-in: your last turn ended {ago} ago and nothing has happened since.{owed} Carry on{carry}, or end with PAIR-WAIT if you are waiting on your own work.{human})'
 INLINE_TO_CODER re.compile('[ \\t]*[*_`#>]*[ \\t]*\\[(?:orchestrator|relay)\\s*(?:→|->)\\s*coder\\b[^\\]\\n]*\\][*_`]*[ \\t]*', 34)
-JOBS_DONE_NOTE '(Relay note: you ended with PAIR-DONE, but jobs started through agent-budget for this pair are still running, and the PC stays on while they work: {jobs}. Stop only your own confirmed obsolete job; one that must finish can keep running. Then end with PAIR-DONE again.)'
 JOB_CPU 1.0
 JOB_IDLE 900
-JOINED '[relay → {role} · setup · {token}]\n\n(If you had a relay brief before, this one replaces it.)\n\n'
 LABEL_COLOURS {'paused': '#f9e2af', 'blue': '#89b4fa', 'green': '#a6e3a1', 'red': '#ff5555', 'grey': '#9698a8', 'amber': '#f9e2af', 'white': '#e4e4e4', 'orchestrator': '#cba6f7', 'coder': '#ffa891'}
 LEAD 'orchestrator'
 LIST_ITEM re.compile('\\s*(?:[-*+•]|\\d+[.)])\\s+\\S', 32)
@@ -131,19 +44,14 @@ LOG_FOR_YOU re.compile('Note for you|asks you|cannot go on without you|needs you
 LOG_STAMP re.compile('(\\d\\d:\\d\\d)(?::\\d\\d)?  (.*)', 32)
 LOG_TONES (('problem', re.compile('asks you|cannot go on|did not take|stalled|stuck|Parked|problem|failed|crash', 34)), ('done', re.compile('^✓|^Resumed', 32)), ('paused', re.compile('^Paused|Paused by', 32)), ('shutdown', re.compile('shuts? down|PC ', 32)))
 LONG 20000
-LOOP_NOTE '(Relay note: the last few messages between you and the coder look almost the same. If the work is complete, end with PAIR-DONE; otherwise try a different approach.)'
 LOOP_REPEATS 2
 LOW_MEMORY 2147483648
 MEMBER_ROLES ('orchestrator', 'researcher', 'auditor', 'coder')
-MIXED_NOTE "(Relay note: your last reply came from a turn that carried both the relay's message and a message the human typed meanwhile, so the relay cannot tell which words were for the coder. Nothing went to the coder; that reply stays with the human. If the coder should get something, send only that part now, in a new reply, without the words for the human.{done})"
-NEW_ORCHESTRATOR '[relay → orchestrator · setup] Reply READY. The task comes next.'
 NOTE_LINE re.compile('[\\s*_`>#•+-]*PAIR[-_ ]NOTE[*_`]*\\s*[:—–-][*_`\\s]*(.*?)[\\s*_`]*', 34)
 NOTHING_NEW re.compile('\\bnothing (?:new|more|else|further) (?:to report|to add)\\b|\\bnothing has changed\\b', 34)
 OPENCODE_MODELS [('opencode/deepseek-v4.1-flash-free', 'DeepSeek V4.1 Flash (free)'), ('opencode/mimo-v2.6-flash-free', 'MiMo V2.6 Flash (free)'), ('opencode/glm-5.3-flash-free', 'GLM 5.3 Flash (free)'), ('opencode/longcat-2.5-free', 'LongCat 2.5 (free)'), ('opencode/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash'), ('opencode/deepseek-v4-pro', 'DeepSeek V4 Pro')]
 OPENCODE_PLUGIN Path($HOME/.local/share/agent-pair/opencode-plugin/agent-pair.js)
 OPENCODE_SANDBOX Path($HOME/.local/share/agent-pair/tests/sandbox)
-OWED {'coder': ' You still owe the orchestrator your report on round {round}.', 'orchestrator': ' The coder is waiting for your next message.'}
-OWED_REMINDER '\n\n(You still owe the orchestrator your report on round {round}.)'
 PANE_FIELDS ('pane_id', 'pane_pid', 'pane_current_command', 'pane_current_path', 'pane_title', 'window_id', 'session_id', '@name', '@workspace_status', '@pair_dir', '@workspace_agent', '@workspace_turn', '@workspace_turn_at')
 PARK_AFTER 900
 PAUSED (249, 226, 175)
@@ -151,28 +59,16 @@ PAUSE_REMINDER 1800
 PERMANENT {'account_on_hold', 'authentication_failed', 'badRequest', 'billing_error', 'cloud_credential_error', 'contextWindowExceeded', 'cyberPolicy', 'invalid_request', 'misalignmentPolicyViolation', 'model_not_found', 'oauth_org_not_allowed', 'sandboxError', 'sessionBudgetExceeded', 'threadRollbackFailed', 'tooManyDenials', 'unauthorized', 'verification_required'}
 PROGRESS_ABOVE_WAIT 800
 PROGRESS_LEAD '(Progress on round {round}, written while the coder waits on its own work; its report comes later. Reply only if it needs something from you now; otherwise end with PAIR-WAIT.)\n\n'
-PUSH_NOTE '(Relay note: before you stop, make sure nothing is left that you can do without the human. Where a decision is missing, make it yourself, note it in a PAIR-NOTE: line and carry on. Leave actions requiring permission until the human approves them. If you still cannot go on, end with PAIR-STUCK again: {then}.)'
-PUSH_THEN {True: 'the relay then stops and the PC shuts down, and the human reads what is pending in the morning', False: 'the relay then pauses and tells the human'}
-PairPolicy class PairPolicy(RelayView) 158e4f31dcdc4204
 Path class pathlib.Path
 QUESTION_NOTE 900
 QUESTION_REMINDERS (3600, 7200, 14400)
-QUIET_NOTE '(Relay note: the last {count} reports changed no files. If that is intended, carry on; if the work is complete, end with PAIR-DONE.)'
-QUIET_PAIR_NOTE '(Relay check-in: nothing has happened in this pair for {minutes}: no message, no command and no PAIR-WAIT. If you are stuck, say on what. Carry on{carry}; end with PAIR-WAIT while your own work runs, or with PAIR-STUCK if you need the human. The PC shuts down once every pair is done, so a pair that stays silent another {answer} is stopped.)'
 QUIET_ROUNDS 10
 RATE_LIMITS {'rateLimitExceeded', 'rate_limit', 'usageLimitExceeded'}
 RELAYED re.compile("\\[(?:orchestrator|coder|relay|researcher|auditor|the human(?:'s answer)?)(?: · [^\\]\\n→]*)? → (?:orchestrator|coder|researcher|auditor)(?: · [^\\]\\n]*)?\\]", 32)
 RELAY_LINES 3
 RELAY_POSITIONS ('top', 'bottom', 'left', 'right')
-REMIND {'orchestrator': "(Relay reminder: you are the orchestrator. Your reply to the coder's reports and to relay notes goes to the coder, and its replies come back headed [coder → orchestrator]. Your answers to the human stay with them; end one with PAIR-SEND when the coder should get it too. End with PAIR-WAIT only while your own work runs, PAIR-ASK after a question for the human, and PAIR-DONE on its own line when the work is complete. $HOME/.local/bin/agent-pair status shows the relay.)", 'coder': '(Relay reminder: you are the coder. Instructions arrive headed [orchestrator → coder]; end each turn with a short report of what you changed and how you checked it, which goes back to the orchestrator. End with PAIR-WAIT only while your own work is still running, never to wait for the orchestrator. Your answers to the human stay with them; a line starting PAIR-SEND: passes something on. $HOME/.local/bin/agent-pair status shows the relay.)'}
-REMINDER '(Relay reminder: PAIR-DONE ends the relay when needed.)'
 REMINDER_EVERY 20
-RESTARTED_NOTE {'coder': '(Relay note: your session ended unexpectedly, so the relay restarted it on the same conversation. Background shells and helpers you started may have stopped with it: check them, carry on where you left off, then report to the orchestrator.)', 'orchestrator': '(Relay note: your session ended unexpectedly, so the relay restarted it on the same conversation. Background shells and helpers you started may have stopped with it: check them, then carry on.)'}
 RESTARTS_PER_HOUR 3
-RESTORED '(Relay note: the workspace closed and was reopened, perhaps because the PC restarted, and the relay is running again. Your conversation carried over, but any shells, background jobs and helpers {who} started before are gone. {then})'
-RESTORED_THEN {'coder': 'Check what was lost and restart what is still needed, then carry on with round {round} and report to the orchestrator.', 'orchestrator-waits': 'The coder is still on round {round} and has been told the same; its report comes to you. If nothing needs saying to it now, end your turn with PAIR-WAIT.', 'orchestrator': 'Check what was lost; your next message goes to the coder.'}
-RESUMED_NOTE '(Relay note: the relay is running again. Carry on; your next message goes to the coder.)'
-RETRY_NOTE {'coder': '(Relay note: your last turn stopped on an error ({error}). Carry on where you left off, then report to the orchestrator.)', 'orchestrator': '(Relay note: your last turn stopped on an error ({error}). Carry on where you left off.)'}
 RETRY_SCALE 1.0
 RETRY_WAITS {'rate_limit': (300, 900, 1800, 3600), 'transient': (60, 180, 600), 'permanent': ()}
 RISKY 'Leave actions requiring permission until the human approves them.'
@@ -182,17 +78,12 @@ ROLE_HEX {'orchestrator': '#cba6f7', 'researcher': '#6cf3dc', 'auditor': '#f5c45
 RULES 2
 Relay class Relay(TypedBox) 20c7b4b2f17f88a5
 RelayView class RelayView(object) 139a972d5c97b16b
-SANDBOX_HELP {True: 'Your partner ({other}) is sandboxed too, so put the NEED: in a PAIR-NOTE: line for the human.', False: 'Your partner ({other}) has full access and will answer.'}
-SANDBOX_OTHER "\nThe {role} ({other}) runs inside a sandbox: it sees only {folder}, with no sudo, drives, keys or browser, and its only network is its model gateway. A report line starting `NEED:` asks for something only you can do. Do it yourself (download, install, run a command) and put the result in {folder}, then tell it where. A file kept outside the folder may be there on purpose, because it is private or too big: do not copy it in just because it was asked for. Do the step that needs it yourself, or give a small harmless excerpt, or ask the human with PAIR-ASK. Never copy in anything private (keys, tokens, browser data, the memory folder): the folder's content goes to a third-party model. Never widen its network (`~/.config/opencode-sandbox/allowed-hosts`) unless the human said so; fetch things yourself instead. Its blocked requests are logged in `~/.local/state/opencode-sandbox/proxy.log`."
-SANDBOX_SELF '\nYou run inside a sandbox. You can read and write only {folder} (the project folder). There is no sudo and no other folder, drive, browser or key, and the only network is HTTPS to opencode.ai (your model). A blocked network step says "blocked by opencode-sandbox". A path outside this folder, or a link in it that points outside, is hidden, not missing, even though the error says "No such file": run `sandbox-info PATH` to check, and `sandbox-info` alone to see the limits and the links that point outside. Do not look for workarounds. When you need something outside, such as a file from elsewhere, a download or package install, a root command or another web host, do everything else you can first, then end your report with a line starting `NEED:` that says exactly what, why, and where in this folder to put it. {help}'
 SCREEN_QUESTION re.compile('Enter to confirm · Esc to cancel|enter continue · esc skip|Update available|Yes, I trust this folder|Do you trust the files', 34)
 SELF_ANSWER re.compile('(?:yes|no|nope|not (?:yet|really|quite|clearly)|only (?:half|partly|in part)|partly|half|mostly|largely|both|neither|probably|likely|unclear|short answer|in short)\\b[\\s,.;:!—–-]', 34)
 SEND_LINE re.compile('[\\s*_`>#•+-]*PAIR[-_ ]SEND[*_`]*\\s*[:—–-][*_`\\s]*(.*?)[\\s*_`]*', 34)
 SEP '\x1f'
 SESSION_ITEM {'type': 'item'}
 SESSION_MARKS (b'"task_started"', b'"item_completed"', b'"task_complete"', b'"turn_aborted"')
-SETUP_AGAIN {'orchestrator': '\n\nYour conversation was compacted, so this is the brief again. Carry on where you were. A reply of only READY is not passed on.', 'coder': '\n\nYour conversation was compacted, so this is the brief again. Carry on where you were and report to the orchestrator as before. A reply of only READY is not passed on.'}
-SETUP_END {'orchestrator': '\n\nReply READY. The task comes next.', 'orchestrator-task': '\n\nThe task: {task}', 'coder': '\n\nReply READY. Instructions come next.'}
 SHAPE_ORDER {'pair': ('orchestrator', 'coder'), 'three': ('orchestrator', 'researcher', 'coder'), 'four': ('orchestrator', 'researcher', 'auditor', 'coder')}
 SHELLS {'bash', 'dash', 'fish', 'sh', 'zsh'}
 SHUTDOWN_DELAY 900
@@ -200,12 +91,10 @@ SIGN_OFF 2
 SIGN_OFF_CHARS 600
 SIMILAR 0.9
 SKIP_DIRS {'.cache', '.git', '.venv', '__pycache__', 'build', 'dist', 'node_modules', 'venv'}
-SKIP_NOTE "The coder's last turn ended without a report. Decide what to send next."
 SOCKET '$SOCKET'
 STATE Path($SCRATCH/state-root/state)
 STATUS_COMMAND '$HOME/.local/bin/agent-pair status'
 STUCK_ANSWER 900
-STUCK_NOTE {'coder': "(Relay note: nothing changed on your screen for {minutes}, so your last step was stopped. If a command hung, rerun it with a timeout or in the background and carry on; if you can't, report what is blocking you to the orchestrator.)", 'orchestrator': '(Relay note: nothing changed on your screen for {minutes}, so your last step was stopped. If a command hung, rerun it with a timeout or in the background and carry on.)'}
 STUCK_QUIET 2700
 STUCK_SECONDS 1800
 TALK_HEAD re.compile('### (\\d\\d:\\d\\d)(?::\\d\\d)? · (.*)', 32)
@@ -216,12 +105,8 @@ TIME_SCALE 1.0
 TONES {'': (228, 228, 228), 'quiet': (150, 152, 168), 'problem': (255, 85, 85), 'done': (166, 227, 161), 'shutdown': (249, 226, 175), 'paused': (249, 226, 175)}
 TO_CODER re.compile('\\A\\s*[*_`#>]*\\s*\\[(?:orchestrator|relay)\\s*(?:→|->)\\s*coder\\b', 34)
 TO_ORCHESTRATOR re.compile('\\A\\s*[*_`#>]*\\s*(?:\\[(?:coder|relay)\\s*(?:→|->)\\s*orchestrator\\b|(?:to|for) the orchestrator\\s*[*_`]*\\s*[:—–-])', 34)
-TRIVIAL_NOTE '(Relay note: the coder answered round {round} with only {what}, so nothing else was sent.)'
 TURN_FRESH 20.0
-TWICE_NOTE '(Relay note: the coder got stuck twice on this step. Decide what to send next.)'
 UNREADABLE_AFTER 5
-UNSENT_URGENT 'You ended this with PAIR-NOW, but the coder finished round {round} before it could read it:\n\n'
-URGENT_TAIL '\n\n(Relay: the orchestrator sent this while you were working on round {round}. Read it now and adjust; your report on round {round} still goes back when you finish.)'
 V3_HOME Path($HOME/.local/share/agent-pair/v3)
 VISIBILITY_NOTE Path($HOME/ai-memory/repo-visibility.md)
 WAITS_FOR_HUMAN re.compile('\\bhuman\\b', 34)
@@ -233,11 +118,10 @@ WAIT_CACHE_UP_TO 4500
 WAIT_DEFAULT 900
 WAIT_MAX 14400
 WAIT_MIN 60
-WAIT_REMINDER '\n\n(You were waiting on your own work: you ended a turn with PAIR-WAIT at {since}, and the relay checks in at {due} unless you carry on first.)'
 WHITE (228, 228, 228)
 WORKSPACE None
 _palette def dc3f35c2916f0cc1
-agent_command def b99d78a3d9a4d89a
+agent_command def ab72408ab0c7a494
 annotations _Feature((3, 7, 0, 'beta', 1), None, 16777216)
 atomic_json def 2e5c3bd930fbd244
 attach def cb8ff4c7c3294542
@@ -254,7 +138,7 @@ codex_server def a13735cb7704f375
 colour def 18e6128b7cee0420
 control_line def 3dfa798a74097689
 conversation def 1c71a3a088458572
-create def a3d609f8ab4e2f7d
+create def a745c87214810b94
 describe def ffa9c6e8f401381a
 dialog def 7a86c79fd2a2ddc1
 duration def 88575e4312da00c8
@@ -264,37 +148,23 @@ failure_kind def 49419f700d29f919
 find_control def 2dd253c822a7b915
 folder_state def 8d3661886dd1afee
 foreign_caller def ee44430b2b389071
-four3 def 88b480028a6c4761
-four3_brief def f1015d92e7853ce1
-four_body_of def 27131472d52f8ba2
-four_brief def 01f0b60a6fc6b3f9
-four_control_line def 8413148e4dd210ff
-four_find_control def 807c2043dd3983f9
-four_own_work_runs def 55f527332cf9f7b9
-four_role_of def cefab23b0e0736f5
-four_seconds_in def 2464c25149467bee
-four_setup_text def 26b8462aeb64b6f4
-four_split_notes def 844134138976b241
-four_strip_copied_header def 8e3526eb818eeac1
-four_substantive def d87af5a29ccdd6cf
-four_take_leading_control def 12c84db26257ef2c
-four_take_word_lines def 8e2a53317cbb7854
+four3 def 7be214f197253021
 free_number def 09bec066f8d7b8ff
 header def 7ea6b8174cd3fc97
 heartbeat def a222c9cf5039c1e6
 hook def 825eefaff5f6242b
 hook_target def 4253194b419e101d
-human_context def 98cd5d6a13e2df57
+human_context def 2109281ef7e71c08
 human_prompt_place def a3be48dd2e8591ce
 job_line def acd1cf3d0b52ffce
 join def e3cb5c2c56f3c3ba
 join_four def 2abb349f2770e39a
-join_four_locked def a4b746337ce7c5b3
-join_locked def d7cfb3261c6126c8
+join_four_locked def f28892c3eda856ec
+join_locked def 2e2c26b30500c3bd
 label_pair def def0ed631ea2f721
 last_line def 8fa49b27ce97f99a
 log_row def a811892895b4f76c
-main def 5e69d24b554629ba
+main def 6e037ffca04d17f5
 marker def eeb8e778eedd3f68
 markup def 3360f7dfebcc5e5e
 memory_available def 0f7954aa90206749
@@ -313,7 +183,7 @@ pane_info def 1547dc364d57b077
 parse_spec def 73342cb5f62ec979
 place_relay def 0d156eb93f491ce0
 plain_title def f8a05d454f913f1b
-policy_for def d9d5714947e5d89b
+policy_for def 098f9b35e7aacb22
 process_table def d340c9cd64c653bb
 public_data_folders def 12218a247af3fe25
 public_entries def b80a6662b1b5929f
@@ -330,10 +200,9 @@ relay_split def 7234de50ed70b862
 relay_title def 95bfbd83c6a7ec90
 release def d0cc351f778a1ded
 retry_wait def 1d2728b7f7183634
-revive def a0070108cd72a25e
-role_brief def d91c35c089a8a157
+revive def cec14ae2052f7087
 run def d82889f394a352ac
-run_agent def 3985b844e094421c
+run_agent def 2f58181ebfd4407b
 running_agent def 8f303ff0de4415c5
 running_chains def 4ed429c327d87017
 screen_busy def fa889400cbcf04c4
@@ -342,7 +211,7 @@ screen_print def e661191e2ff3953d
 send_control def fcd3ee83071d9c73
 set_shutdown def a680524c6cd76e01
 set_shutdown_due def 33c8f960c018858a
-setup_text def 4e2047103071c8f2
+setup_text def 556daf6fbf3759ef
 shell_idle def 3ebdff25eb8115fc
 shutdown_lock def f3a176323713238e
 shutdown_plan def a631e2a88ca7669c
@@ -356,7 +225,7 @@ split_notes def b4aeb40d59a05af6
 split_sends def 4f62ea46b473acc5
 start_dialog def b1b5a2f3b2a2fa2d
 start_from_pane def 2fb8bd25a6b8ae1d
-status_text def 182e3217a236850d
+status_text def ad12db558fd6e15b
 strip_lines def 0a8e54facd2b66be
 take_urgent def 012bb8bc499392f6
 talk_row def 49c6fb27c2d41154

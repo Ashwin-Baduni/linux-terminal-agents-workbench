@@ -154,13 +154,13 @@ class Command(unittest.TestCase):
     def test_private_folder_is_refused_with_a_clear_message(self):
         spec = ap.parse_spec('opencode:opencode/deepseek-v4.1-flash-free')
         with self.assertRaises(ValueError) as caught:
-            ap.agent_command(spec, 'coder', str(private_folder(self)), 'Claude', 'x')
+            ap.agent_command(spec, str(private_folder(self)), 'A brief.', 'x')
         self.assertIn('public', str(caught.exception))
 
     def test_command_shape(self):
         spec = ap.parse_spec('opencode:opencode/deepseek-v4.1-flash-free:high')
         folder = ap.OPENCODE_SANDBOX
-        args = ap.agent_command(spec, 'coder', str(folder), 'Claude · Haiku 5.5', 'hello', resume='ses_abc')
+        args = ap.agent_command(spec, str(folder), 'A relay connects you to another agent.', 'hello', resume='ses_abc')
         self.assertEqual(args[0], 'env')
         settings = json.loads(next(a for a in args if a.startswith('OPENCODE_CONFIG_CONTENT=')).split('=', 1)[1])
         self.assertEqual(settings['plugin'], [ap.OPENCODE_PLUGIN.as_uri()])
@@ -234,39 +234,17 @@ class Wrapper(unittest.TestCase):
 
 
 class Briefs(unittest.TestCase):
-    """A sandboxed agent must know its limits and how to ask; its partner must know what a request means."""
+    """The words of the sandbox notes are held by tests/relay/protocol/test_controls.py; here, that a member's program
+    decides who gets them."""
 
-    def test_sandboxed_coder_is_told_to_ask_with_need(self):
-        brief = ap.role_brief('coder', 'opencode', '/work/x', 'Claude · Haiku 5.5')
-        for word in ('sandbox', '/work/x', 'NEED:', 'Do not look for workarounds', 'has full access',
-                     'hidden, not missing', 'sandbox-info PATH'):
-            self.assertIn(word, brief)
-
-    def test_orchestrator_is_told_what_a_need_means_and_the_limits(self):
-        brief = ap.role_brief('orchestrator', 'claude', '/work/x', 'OpenCode · DeepSeek V4.1 Flash (free)')
-        for word in ('sandbox', 'NEED:', 'something only you can do', 'Never copy in anything private',
-                     'kept outside the folder may be there on purpose', 'PAIR-ASK',
-                     'Never widen its network', 'allowed-hosts', 'proxy.log'):
-            self.assertIn(word, brief)
-
-    def test_two_sandboxed_agents_send_needs_to_the_human(self):
-        brief = ap.role_brief('coder', 'opencode', '/work/x', 'OpenCode · DeepSeek V4.1 Flash (free)')
-        self.assertIn('PAIR-NOTE:', brief)
-        self.assertNotIn('has full access', brief)
-
-    def test_pairs_without_opencode_keep_their_briefs_exactly(self):
-        for role, agent, other in (('coder', 'claude', 'Codex · GPT'), ('orchestrator', 'codex', 'Claude · Opus 5.5')):
-            self.assertEqual(ap.role_brief(role, agent, '/w', other),
-                             ap.BRIEFS[role].format(other=other, folder='/w', status=ap.STATUS_COMMAND))
-
-    def test_the_added_notes_stay_short(self):
-        for text in (ap.SANDBOX_OTHER, ap.SANDBOX_SELF):
-            self.assertLess(len(text.split()), 190)
-
-    def test_a_joined_agent_gets_the_same_note(self):
-        config = {'folder': '/w', 'roles': {'orchestrator': {'agent': 'claude', 'label': 'Claude', 'token': 't'},
-                                            'coder': {'agent': 'opencode', 'label': 'OpenCode · DeepSeek', 'token': 'u'}}}
-        self.assertIn('NEED:', ap.setup_text(config, 'orchestrator'))
+    def test_a_joined_agent_gets_the_note_with_its_brief(self):
+        role = {'agent': 'claude', 'label': 'Claude', 'token': 't', 'attached': True}
+        config = {'folder': '/w', 'shape': 'pair', 'protocol': 4, 'controls': '/c', 'roles': {
+            'orchestrator': role, 'coder': {**role, 'agent': 'opencode', 'label': 'OpenCode · DeepSeek'}}}
+        self.assertIn('runs inside a sandbox', ap.setup_text(config, 'orchestrator'))
+        self.assertIn('You run inside a sandbox', ap.setup_text(config, 'coder'))
+        config['roles']['coder']['agent'] = 'codex'
+        self.assertNotIn('sandbox', ap.setup_text(config, 'orchestrator'))
 
 
 def load_sandbox():
@@ -1019,14 +997,15 @@ class SealedSession(unittest.TestCase):
 
 
 class HookServer(unittest.TestCase):
-    """The host side of a sealed session's hook socket, with the real hook (a relay of an earlier protocol, whose
-    folder the real program accepts, so the whole path can be seen once)."""
+    """The host side of a sealed session's hook socket, with the real hook writing into a relay's folder, so the whole
+    path is seen once."""
 
     def setUp(self):
         self.scratch = Path(tempfile.mkdtemp(prefix='hook-server-'))
         self.addCleanup(shutil.rmtree, self.scratch, True)
         self.relay = self.scratch / 'relay'
         self.relay.mkdir()
+        (self.relay / 'config.json').write_text(json.dumps({'shape': 'pair', 'protocol': 4}))
         self.socket = self.scratch / 'hook.sock'
 
     def serve(self, program=None, role='coder'):

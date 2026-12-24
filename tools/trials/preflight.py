@@ -2,8 +2,8 @@
 """The pre-flight, before any paid turn: the trial's exact launch line and hooks with stand-in agents, checked from
 inside each pane. It costs nothing.
 
-  tools/trials/preflight.py                         both shapes on the legacy relay (a pair; four agents on version 3)
-  tools/trials/preflight.py --shape four --relay v4 once packages E and F2 are in the candidate
+  tools/trials/preflight.py                         both shapes (a pair; four agents)
+  tools/trials/preflight.py --shape four            one shape
   tools/trials/preflight.py --claude-sessionstart   then one real Claude started and stopped before any prompt (its
                                                     SessionStart needs no model turn); run by the integration owner
 
@@ -278,7 +278,7 @@ def run_all(parser, args):
     """Every stand-in pre-flight asked for, then (with --claude-sessionstart) the probe and its ticket."""
     args.agent = 'fake'
     passed, standins = True, []
-    every = {'both': ('pair', 'four'), 'all': ('pair', 'three', 'four')}   # 'both': the two legacy shapes
+    every = {'both': ('pair', 'four'), 'all': ('pair', 'three', 'four')}   # 'both': the pair and the four
     for shape in every.get(args.shape, (args.shape,)):
         shaped = finish_options(parser, argparse.Namespace(**vars(args)), ['preflight', shape])
         check = Preflight(shaped, shape)

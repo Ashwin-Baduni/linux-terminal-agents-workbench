@@ -18,7 +18,7 @@ from . import lifecycle
 from . import release
 from . import shutdown
 from . import system
-from .dispatch import policy_for
+from .dispatch import BeforeVersion4, policy_for
 from .legacy.grammar import clock
 from .legacy.hooks import hook, hook_target, human_context
 from .legacy.four3_route import question_number
@@ -28,7 +28,7 @@ from .lifecycle import create, end, join, join_four, revive, run_agent
 from .models import CLAUDE_MODELS, VISIBILITY_NOTE, choices, codex_models, parse_spec, public_data_folders, public_root
 from .panes import RELAY_POSITIONS, move_relay, send_control
 from .pickers import start_dialog, start_from_pane
-from .selection import CHOICES, choice_line, is_v4, set_setting, tell_once
+from .selection import CHOICES
 from .system import HOME, Late, read_json
 from .views import WHITE, colour, strip_lines, view
 
@@ -66,17 +66,16 @@ def status_text(directory, me=None):
     """The relay's state in a few lines, for the agents (agent-pair status in their pane) and the human."""
     status, config = read_json(directory / 'status.json', {}), read_json(directory / 'config.json', {})
     folder = str(config.get('folder', '?')).replace(str(HOME), '~')
-    mode, reason, round_ = status.get('mode', 'running'), status.get('reason', ''), status.get('round', 0)
-    policy = policy_for(config)
-    if relay_shape(config) in ('three', 'four'):
-        lines = [f"Relay of {relay_shape(config)} agents {config.get('id', directory.name)} in {folder}" + (f'; you are the {me}.' if me else '.'),
-                 f"Relay: {mode}{' (' + reason + ')' if reason else ''}, {policy.phase_words(status)}."]
-    elif is_v4(config):   # A version 4 pair has numbered requests, no rounds: its phase as its rules word it.
-        lines = [f"Agent pair {config.get('id', directory.name)} in {folder}" + (f'; you are the {me}.' if me else '.'),
-                 f"Relay: {mode}{' (' + reason + ')' if reason else ''}, {policy.phase_words(status)}."]
-    else:
-        lines = [f"Agent pair {config.get('id', directory.name)} in {folder}" + (f'; you are the {me}.' if me else '.'),
-                 f"Relay: {mode}{' (' + reason + ')' if reason else ''}, round {round_}."]
+    mode, reason = status.get('mode', 'running'), status.get('reason', '')
+    shape = relay_shape(config)
+    name = 'Agent pair' if shape == 'pair' else f'Relay of {shape} agents'
+    lines = [f"{name} {config.get('id', directory.name)} in {folder}" + (f'; you are the {me}.' if me else '.')]
+    try:
+        policy = policy_for(config)
+    except BeforeVersion4:   # nothing runs it any more; what it wrote stays readable
+        return '\n'.join(lines + ['It ran the rules from before version 4, which this agent-pair no longer runs. Its log '
+                                  f'and conversation can still be read: agent-pair view {directory} log|conversation'])
+    lines.append(f"Relay: {mode}{' (' + reason + ')' if reason else ''}, {policy.phase_words(status)}.")
     if release.label(config):   # the release it runs on, kept while newer ones are installed (relays-keep-their-release)
         lines[1] = lines[1][:-1] + f', on release {release.label(config)}.'
     for role in relay_members(config):  # Each member's line, in the relay's order, as its policy reads its state.
@@ -85,24 +84,7 @@ def status_text(directory, me=None):
     return '\n'.join(lines + policy.status_notes(status))
 
 
-PROTOCOL_HELP = ('The rules this new relay runs: 4 (relay protocol version 4) or legacy. Default: AGENT_PAIR_PROTOCOL, '
-                 "then the PC-wide `agent-pair protocol`, then this agent-pair's own default (`agent-pair protocol` "
-                 'prints which applies)')
-
-
-def told_once(directory):
-    """A new pair under version 4, started from a terminal: the pair's new words, once (standard error, so standard
-    output still carries only the relay folder)."""
-    config = read_json(Path(directory) / 'config.json', {}) or {}
-    if relay_shape(config) == 'pair' and is_v4(config):
-        tell_once(sys.stderr)
-
-
-def refuse_skip(directory):
-    """Skip is a control of the older pair's rounds only: for any other relay it is refused before anything is queued."""
-    if not getattr(policy_for(read_json(Path(directory) / 'config.json', {}) or {}), 'SKIPS', False):
-        raise ValueError("This relay has no reports to skip: skip belongs to a pair under the older rules. "
-                         'Nothing was sent.')
+PROTOCOL_HELP = 'The rules this new relay runs: 4 (relay protocol version 4), the only ones.'
 
 
 def main():
@@ -131,29 +113,25 @@ def main():
     joining.add_argument('--task', default='')
     joining.add_argument('--shutdown-when-done', action='store_true', help='Shut the PC down 15 minutes after PAIR-DONE')
     joining.add_argument('--protocol', choices=CHOICES, help=PROTOCOL_HELP)
-    for name in ('pause', 'resume', 'skip', 'stop', 'end', 'cancel-shutdown'):
+    for name in ('pause', 'resume', 'stop', 'end', 'cancel-shutdown'):
         control = sub.add_parser(name, help=name.replace('-', ' ').capitalize() + ' (a pair)')
         control.add_argument('pair', type=Path)
     powering = sub.add_parser('shutdown', help='PC-wide: shut down once every pair and chain is done (on), or keep the '
                               'PC on (off; also cancels a running countdown). No argument: print the setting')
     powering.add_argument('setting', nargs='?', choices=('on', 'off'))
-    choosing = sub.add_parser('protocol', help='PC-wide: the rules new pairs and four-agent relays start under, 4 (relay '
-                              'protocol version 4) or legacy; saved relays keep theirs. No argument: print it')
-    choosing.add_argument('setting', nargs='?', choices=CHOICES)
     controlling = sub.add_parser('control', help='Send a control to a pair (the right-click menu uses this)')
     controlling.add_argument('pair', type=Path)
-    controlling.add_argument('name', choices=('pause', 'resume', 'skip', 'answer', 'paste-once', 'discarded'))
+    controlling.add_argument('name', choices=('pause', 'resume', 'answer', 'paste-once', 'discarded'))
     controlling.add_argument('--role', help='For paste-once and discarded: the member whose input box it is')
     controlling.add_argument('--bound', help='For paste-once and discarded: what the menu showed (the mail ids waiting, '
                              'or the held delivery), so a click on changed work does nothing')
     controlling.add_argument('--text-file', help='The answer, for answer')
     controlling.add_argument('--question', type=question_argument, metavar='N',
-                             help="For answer (four agents on version 3, either shape on version 4): the number of the "
-                                  "question you were shown (status --json: question.id). The answer then goes only to that "
-                                  "question's asker, or to nobody when there is no question N. Without it, the first open "
-                                  "question's asker gets it. Refused for a relay whose questions have no numbers")
+                             help="For answer: the number of the question you were shown (status --json: question.id). The "
+                                  "answer then goes only to that question's asker, or to nobody when there is no question N. "
+                                  "Without it, the first open question's asker gets it")
     controlling.add_argument('--expect-open', action='store_true',
-                             help='For answer with --question, on a relay under revision 4 of version 4\'s rules: send it '
+                             help='For answer with --question, on a relay under revision 4 of the rules or later: send it '
                                   'only if that question is still open when the relay applies it (a question that timed '
                                   'out meanwhile gets no late answer by accident; your words stay in the conversation)')
     showing = sub.add_parser('status', help="The relay's state; inside an agent's pane, its own pair")
@@ -254,9 +232,7 @@ def main():
         elif args.command == 'models':
             for spec, label in choices():
                 print(f'{spec:32} {label}')
-        elif args.command in ('pause', 'resume', 'skip', 'stop'):
-            if args.command == 'skip':
-                refuse_skip(args.pair)
+        elif args.command in ('pause', 'resume', 'stop'):
             send_control(args.pair, args.command)
         elif args.command == 'shutdown':
             if args.setting:
@@ -264,12 +240,6 @@ def main():
                 set_shutdown(args.setting == 'on', by='menu', reason='by you')
             plan = shutdown_plan()
             print('on' + (f' (shuts down at {clock(plan["due"])})' if plan.get('due') else '') if plan['on'] else 'off')
-        elif args.command == 'protocol':
-            if args.setting:
-                set_setting(args.setting)
-            print(choice_line())
-            if args.setting == '4':
-                tell_once(sys.stdout)   # The pair's new words, once, to a person at a terminal.
         elif args.command == 'control':
             text = Path(args.text_file).read_text().strip() if args.text_file else ''
             if args.name == 'answer' and not text:
@@ -278,12 +248,6 @@ def main():
                 raise ValueError('--question goes with answer only.')
             if args.expect_open and args.question is None:
                 raise ValueError('--expect-open goes with answer --question N only.')
-            if args.name == 'skip':
-                refuse_skip(args.pair)
-            if args.question is not None and not policy_for(read_json(Path(args.pair) / 'config.json', {})).NUMBERED_QUESTIONS:
-                # A pair's or a version 2 four's adapter would drop the number and give the answer to the orchestrator.
-                raise ValueError("This relay's questions have no numbers (a pair, or four agents on version 2): "
-                                 'send the answer without --question.')
             if args.name in ('paste-once', 'discarded') and not (args.role and args.bound):
                 raise ValueError(f'{args.name} needs --role and --bound.')
             send_control(args.pair, args.name, **({'text': text} if text else {}),
@@ -340,7 +304,6 @@ def main():
                 sides[role] = {'pane': pane} if pane else {'spec': parse_spec(spec)}
             directory = join(sides, args.task, shutdown=True if args.shutdown_when_done else None, protocol=args.protocol)
             print(directory)
-            told_once(directory)
         else:
             options = args if args.command == 'start' else None
             if options and options.orchestrator and options.coder:
@@ -355,7 +318,6 @@ def main():
                     return 0
             directory, session = create(folder, chosen['orchestrator'], chosen['coder'], chosen['task'],
                                         shutdown=chosen['shutdown'], protocol=options.protocol if options else None)
-            told_once(directory)
             if options and options.detached:
                 print(directory)
             else:

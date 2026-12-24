@@ -151,7 +151,7 @@ class InheritedOverrides(unittest.TestCase):
         self.assertEqual([name for name, value in self.env.items() if str(self.elsewhere) in value], [])
 
     def test_the_relay_and_the_workspace_use_the_staged_homes_files(self):
-        # What a four-agent relay does as it starts (FourRoute3: four3('controls').write()), and where the Workspace
+        # The entry program can still load the shipped version 3 files (four3('controls').write()), and the Workspace
         # finds its dialog, run with the suite's environment.
         script = '''import json, runpy
 from pathlib import Path

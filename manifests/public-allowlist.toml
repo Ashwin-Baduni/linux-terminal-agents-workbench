@@ -77,3 +77,13 @@ path = "docs/views/arch/*.json"
 value = "Baduni"
 context = "github.com/Ashwin-Baduni/linux-terminal-agents-workbench"
 reason = "the public repository's own clone URL, which Archify records as the diagrams' source"
+
+[[allow]]
+path = "tests/agents/test_offline.py"
+value = "00000000-0000-7000-8000-000000000001"
+reason = "the same made-up id in the history of a test file that is gone"
+
+[[allow]]
+path = "tests/agents/test_offline.py"
+value = "00000000-0000-7000-8000-000000000002"
+reason = "the same made-up id in the history of a test file that is gone"

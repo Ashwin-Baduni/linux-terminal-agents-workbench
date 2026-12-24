@@ -475,18 +475,24 @@ class Reopen(unittest.TestCase):
 
     def test_a_pair_comes_back_paused_on_its_conversations(self):
         w = self.w
-        # A legacy pair (its rounds and reports), whatever the default for new sessions is.
-        result = subprocess.run([str(AGENT_PAIR), 'start', '--detached', '--protocol', 'legacy', '--folder', str(self.project),
+        # The plan sits in the project folder, which the stand-ins restored later read too. The orchestrator gives the same
+        # step every time (a stand-in answers its brief by itself); the coder's turn on it is long, so the close cuts it.
+        plan = {'orchestrator': ['PAIR-REQUEST coder\nDo the next step.'], 'coder': 'Done: {first_line}',
+                'work': {'coder': {'2': {'seconds': 600, 'spinner': True}}}}
+        (self.project / 'fake-plan.json').write_text(json.dumps(plan))
+        result = subprocess.run([str(AGENT_PAIR), 'start', '--detached', '--folder', str(self.project),
                                  '--orchestrator', 'codex:gpt-6-astra', '--coder', 'claude:claude-opus-5-5',
-                                 '--task', 'Build the thing.'],
-                                env=dict(os.environ, FAKE_PLAN=json.dumps({'orchestrator': ['Do step one.'],
-                                                                           'coder': 'Done: {first_line}'})),
-                                capture_output=True, text=True, timeout=30)
+                                 '--task', 'Build the thing.'], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         pair = Path(result.stdout.strip())
         status = lambda: json.loads((pair / 'status.json').read_text()) if (pair / 'status.json').exists() else {}
-        wait_for(lambda: status().get('reports', 0) >= 1 and len(status().get('sessions', {})) == 2,
-                 timeout=40, what='a round trip')
+
+        def heard(role, kind):
+            log = pair / f'fake-{role}.jsonl'
+            rows = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+            return [row['text'] for row in rows if row['kind'] == kind]
+        wait_for(lambda: len(heard('coder', 'prompt')) >= 2 and len(status().get('sessions', {})) == 2,
+                 timeout=40, what='the coder in its turn on the step')
         config = json.loads((pair / 'config.json').read_text())
         session = config['session']
         w.tmux('set-option', '-t', session, '@workspace_key', 'a' * 32)  # As the monitor gives a pair window one.
@@ -513,12 +519,20 @@ class Reopen(unittest.TestCase):
         log = (pair / 'relay.log').read_text()
         wait_for(lambda: 'Back after the workspace closed' in (pair / 'relay.log').read_text(), what='the relay note')
         wait_for(lambda: (pair / 'relay.log').read_text().count('is back.') >= 1, what='an agent back')
-        reports = status()['reports']
+        self.assertEqual(status()['holds']['coder'], ['#2'])   # the step it was cut off in is still its own
+        prompts = lambda: (heard('orchestrator', 'prompt'), heard('coder', 'prompt'))
+        sent = prompts()
         time.sleep(2)
-        self.assertEqual(status()['reports'], reports)  # Paused: nothing goes out.
+        self.assertEqual(prompts(), sent)  # Paused: nothing goes out.
         subprocess.run([str(AGENT_PAIR), 'resume', str(pair)], check=True, timeout=10)
-        wait_for(lambda: status().get('reports', 0) > reports, timeout=40, what='the pair carrying on after Resume')
-        print('PASS: a pair comes back paused, both agents on their conversations; Resume carries on', flush=True)
+        wait_for(lambda: status().get('mode') == 'running', what='the pair running after Resume')
+        words = self.tmp / 'words.txt'
+        words.write_text('Carry on.')
+        subprocess.run([str(AGENT_PAIR), 'control', str(pair), 'answer', '--text-file', str(words)], check=True, timeout=10)
+        wait_for(lambda: heard('coder', 'reply')[-1].startswith('Done:'), timeout=40,
+                 what='the message reaching the orchestrator and its next step reaching the coder')
+        self.assertTrue(any('Carry on.' in prompt for prompt in heard('orchestrator', 'prompt')))
+        print('PASS: a pair comes back paused, both agents on their conversations; after Resume it delivers again', flush=True)
 
     # --- relays of four (2026-12-09, one relay for two or four agents) ---------------------------------------------
     FOUR = ('orchestrator', 'researcher', 'auditor', 'coder')

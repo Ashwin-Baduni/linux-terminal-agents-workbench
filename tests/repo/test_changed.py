@@ -237,7 +237,7 @@ class TheRealMap(unittest.TestCase):
         self.assertEqual(installer, ['installer'])
         relay = self.chosen(self.representative('relay'))
         self.assertLessEqual(
-            {'relay', 'four', 'safety', 'conformance', 'legacy-split', 'opencode', 'workspace', 'menu'}, set(relay))
+            {'relay', 'safety', 'conformance', 'legacy-split', 'opencode', 'workspace', 'menu'}, set(relay))
         self.assertTrue({'installer', 'memory', 'budget', 'palette'}.isdisjoint(relay), relay)
         # The views deck and the trial tools are built from the relay, so their suites run too.
         self.assertLessEqual({'views', 'qualification'}, set(relay))
@@ -294,7 +294,7 @@ class TwoSelections(unittest.TestCase):
 
     def test_every_direct_reader_runs_in_both_selections(self):
         cases = {
-            'docs/relay-texts.md': ['relay/legacy_golden/test_texts_doc.py'],
+            'docs/relay-texts.md': ['relay/conformance/test_texts_doc.py'],
             'scripts/build-relay-controls.py': ['agents/test_controls_projection.py',
                                                 'memory/starter/test_starter_privacy.py', 'agents/test_opencode.py'],
             'templates/memory/relay-controls/v4/pair/coder/2-your-words.md': [
@@ -327,7 +327,7 @@ class TwoSelections(unittest.TestCase):
         rule = set(self.narrow('payload/agents/lib/wb_relay/protocol/policy.py').suites)
         self.assertLessEqual({'protocol', 'relay-runtime', 'conformance', 'selection', 'legacy-split', 'safety',
                               'projection'}, rule)
-        self.assertTrue({'qualification', 'relay', 'four', 'menu', 'workspace', 'installer'}.isdisjoint(rule), rule)
+        self.assertTrue({'qualification', 'relay', 'menu', 'workspace', 'installer'}.isdisjoint(rule), rule)
         self.assertIn('views', rule)   # the deck is built from the protocol: a direct reader
 
     def test_a_changed_suite_script_selects_its_own_suite(self):
@@ -599,8 +599,7 @@ class TheKnownHoles(unittest.TestCase):
     HOLES = {
         'payload/workspace/menu.py': ('relay/runtime/test_box.py', 'relay/runtime/test_banner.py',
                                       'relay/runtime/test_revision4.py'),
-        'payload/workspace/listbox.py': ('relay/selection/test_views.py', 'relay/selection/test_selection.py',
-                                         'relay/legacy_split/test_legacy_fixes.py'),
+        'payload/workspace/listbox.py': ('relay/selection/test_views.py', 'relay/selection/test_selection.py'),
         'payload/agents/lib/wb_relay/protocol/topology.py': ('workspace/test_menu.py',),
         'payload/workspace/workspace.py': ('installer/test_relay_pins.py',),
         'payload/workspace/lib/wb_workspace/hooks.py': ('installer/test_relay_pins.py',),

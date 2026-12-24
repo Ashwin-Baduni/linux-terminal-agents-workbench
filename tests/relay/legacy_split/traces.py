@@ -7,11 +7,12 @@ code from agent-pair into the wb_relay package is shown to change nothing (round
 
 The traces (one file each, in traces/):
   cli-help.txt     agent-pair --help and every subcommand's --help: text and exit code, run as a program
-  cli-runs.txt     the commands that print or write without a screen or tmux: status (pair, four v2, four v3, --json),
-                   view log/conversation, models, shutdown, is-public, public-data, control, human-context, colours,
-                   and the hook for each shape: what it prints and the event files it leaves; an error's message
-  setup-texts.txt  the briefs: setup_text for a pair (joined, launched, OpenCode), four v2 and four v3, again after a
-                   compaction; launch_brief; the policy chosen per shape and protocol
+  cli-runs.txt     the commands that print or write without a screen or tmux: status (version 4, and relays from
+                   before it, --json), view log/conversation, models, shutdown, is-public, public-data, control,
+                   human-context, colours, and the hook for each: what it prints and the event files it leaves; an
+                   error's message
+  setup-texts.txt  the briefs: setup_text for every shape (a member that joined, one the relay started) and its
+                   launch_brief, with an OpenCode member too; the refusal of every relay from before version 4
   names.txt        every name agent-pair had in one file, through tests/relay/legacy_split/relay_loader.py: the source of
                    each function and class (a hash), the value of each constant, after the palette override
 
@@ -44,7 +45,9 @@ FOLDER = '/home/you/project'
 RELAY_ID = '20260101-000000-sample'
 TASK = 'Build the loader: read data/input.csv and write data/output.json.'
 PAIR = ('orchestrator', 'coder')
+THREE = ('orchestrator', 'researcher', 'coder')
 FOUR = ('orchestrator', 'researcher', 'auditor', 'coder')
+SHAPES = {'pair': PAIR, 'three': THREE, 'four': FOUR}
 CLOCK = re.compile(r'(?<!\d)\d\d:\d\d(?::\d\d)?(?!\d)')
 NS = re.compile(r'(?<!\d)\d{16,20}(?!\d)')
 ESCAPE = re.compile(r'\x1b\[[0-9;]*m')
@@ -109,10 +112,12 @@ def roles_config(shape, roles, protocol=None, task=TASK):
 
 
 def fixtures(root, home):
-    """Relay folders the commands read: a pair, four v2 and four v3, each with a log and a conversation."""
+    """Relay folders the commands read: one of version 4 and four from before it (a pair and three fours), each with a
+    log and a conversation."""
     made = {}
-    for name, config in (('pair', roles_config('pair', PAIR)), ('four2', roles_config('four', FOUR, 2)),
-                         ('four3', roles_config('four', FOUR, 3)), ('four9', roles_config('four', FOUR, 9))):
+    for name, config in (('now', roles_config('pair', PAIR, 4)), ('pair', roles_config('pair', PAIR)),
+                         ('four2', roles_config('four', FOUR, 2)), ('four3', roles_config('four', FOUR, 3)),
+                         ('four9', roles_config('four', FOUR, 9))):
         folder = root / 'pairs' / name
         (folder / 'events').mkdir(parents=True)
         config['folder'] = str(home / 'project')
@@ -120,6 +125,9 @@ def fixtures(root, home):
         status = {'mode': 'running', 'rules': 2, 'round': 2, 'sides': {}, 'crons': {}, 'shape': config['shape'],
                   'phase': 'execution', 'ball': 'coder', 'open_round': 2,
                   **{f'{role}_ready': True for role in config['order']}}
+        if name == 'now':   # as version 4 writes it
+            status = {'shape': 'pair', 'protocol': 4, 'mode': 'running', 'phase': 'running', 'life': 'running',
+                      'order': list(PAIR), 'open': [{'kind': 'request'}], 'holds': {'coder': ['request #2']}}
         (folder / 'status.json').write_text(json.dumps(status))
         (folder / 'relay.log').write_text('10:01  Coder is ready.\n10:02  Orchestrator → Coder · round 1 · 40 chars\n'
                                           '10:05  Note for you from the orchestrator · The tests pass.\n')
@@ -150,7 +158,8 @@ def events_of(folder, scrub):
 def cli_runs(program, env, scrub, home, folders):
     out = []
     for args in (['models'], ['colours'], ['shutdown'], ['public-data'], ['is-public', str(home / 'project')],
-                 ['status'], ['status', str(folders['pair'])], ['status', '--json', str(folders['pair'])],
+                 ['status'], ['status', str(folders['now'])], ['status', '--json', str(folders['now'])],
+                 ['status', str(folders['pair'])], ['status', '--json', str(folders['pair'])],
                  ['status', str(folders['four2'])], ['status', str(folders['four3'])], ['status', str(folders['four9'])],
                  ['view', str(folders['pair']), 'log'], ['view', str(folders['pair']), 'conversation'],
                  ['view', str(folders['four3']), 'log']):
@@ -159,8 +168,8 @@ def cli_runs(program, env, scrub, home, folders):
     out.append(run(program, ['control', str(folders['pair']), 'pause'], env, scrub))
     out += ['  control ' + json.dumps(json.loads(p.read_text()), sort_keys=True) + '\n' for p in sorted(control.glob('*.json'))]
     shutil.rmtree(control, ignore_errors=True)
-    for name in ('pair', 'four2', 'four3', 'four9'):
-        for role in (PAIR if name == 'pair' else FOUR):
+    for name in ('now', 'pair', 'four2', 'four3', 'four9'):
+        for role in (PAIR if name in ('now', 'pair') else FOUR):
             out.append(run(program, ['human-context', str(folders[name]), role], env, scrub, stdin='How is it going?'))
             hooked = dict(env, AGENT_PAIR_DIR=str(folders[name]), AGENT_PAIR_ROLE=role)
             for event in ({'hook_event_name': 'UserPromptSubmit', 'prompt': 'How is it going?', 'session_id': 's-1'},
@@ -177,34 +186,35 @@ def cli_runs(program, env, scrub, home, folders):
     return ''.join(out)
 
 
+def version_4(shape, task=TASK, attached=True, opencode=()):
+    config = roles_config(shape, SHAPES[shape], 4, task)
+    config.update(folder=FOLDER, controls='/home/you/controls')
+    for role, spec in config['roles'].items():
+        spec['attached'] = attached
+        if role in opencode:
+            spec.update(agent='opencode', label='OpenCode · GLM')
+    return config
+
+
 def setup_texts(pair, scrub):
     rows = []
-    for task in (TASK, ''):
-        config = roles_config('pair', PAIR, task=task)
-        for role in PAIR:
-            rows.append((f'pair joined · {role} · task={bool(task)}', pair.setup_text(config, role, task)))
-            rows.append((f'pair joined · {role} · again', pair.setup_text(config, role, extra='(held)', again=True)))
-    for own, other in (('claude', 'Codex · GPT'), ('opencode', 'Claude · Opus'), ('claude', 'OpenCode · DeepSeek'),
-                       ('opencode', 'OpenCode · GLM')):
-        for role in PAIR:
-            rows.append((f'role_brief · {role} · {own} with {other}', pair.role_brief(role, own, FOLDER, other)))
-    for protocol in (2, 3, 9, None):   # 9: rules this program does not run (4 is version 4 since v3.0.6)
-        config = roles_config('four', FOUR, protocol)
+    cases = [(shape, ()) for shape in SHAPES] + [('pair', ('coder',)), ('pair', PAIR), ('four', ('researcher',))]
+    for shape, opencode in cases:
+        for role in SHAPES[shape]:
+            title = f'{shape} · {role}' + (f' · OpenCode: {", ".join(opencode)}' if opencode else '')
+            joined, started = version_4(shape, opencode=opencode), version_4(shape, attached=False, opencode=opencode)
+            rows.append((f'{title} · joined', pair.setup_text(joined, role)))
+            rows.append((f'{title} · started', pair.setup_text(started, role)))
+            rows.append((f'{title} · launch_brief', pair.policy_for(started).launch_brief(started, role)))
+    older = [('pair', roles_config('pair', PAIR)), ('no shape', {})]
+    older += [(f'four protocol={protocol}', roles_config('four', FOUR, protocol)) for protocol in (2, 3, 9, None)]
+    for title, config in older:
         try:
-            policy = pair.policy_for(config)
-        except ValueError as refused:   # rules this program does not run
-            rows.append((f'policy_for four protocol={protocol}', f'refused: {refused}'))
-            continue
-        rows.append((f'policy_for four protocol={protocol}', policy.__name__))
-        for role in FOUR:
-            rows.append((f'four protocol={protocol} · {role}', pair.setup_text(config, role)))
-            rows.append((f'four protocol={protocol} · {role} · again', pair.setup_text(config, role, extra='', again=True)))
-            rows.append((f'four protocol={protocol} · {role} · launch_brief', str(policy.launch_brief(config, role))))
-    pair_config = roles_config('pair', PAIR)
-    rows.append(('policy_for pair', pair.policy_for(pair_config).__name__))
-    rows.append(('policy_for no shape', pair.policy_for({}).__name__))
-    for role in PAIR:
-        rows.append((f'pair launch_brief · {role}', str(pair.policy_for(pair_config).launch_brief(pair_config, role))))
+            rows.append((f'policy_for {title}', pair.policy_for(config).__name__))
+        except ValueError as refused:
+            rows.append((f'policy_for {title}', f'refused: {refused}'))
+    for shape in SHAPES:
+        rows.append((f'policy_for {shape} version 4', pair.policy_for(version_4(shape)).__name__))
     return ''.join(f'### {title}\n{scrub(text)}\n\n' for title, text in rows)
 
 

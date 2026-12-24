@@ -31,11 +31,12 @@ import support  # noqa: E402
 support.home()
 sys.path.insert(0, str(HERE))
 import starter_checks as checks  # noqa: E402
+from relay.legacy_split import relay_loader  # noqa: E402
 
 REPO = support.REPO
 RENDERED = checks.render()
 RULE = 'templates/memory/rules/visible-agents.md'
-GENERATED = 'templates/memory/relay-controls/v3/four/coder/2-your-words.md'
+GENERATED = 'templates/memory/relay-controls/v4/four/coder/2-your-words.md'
 
 
 class Repository(unittest.TestCase):
@@ -49,7 +50,7 @@ class Repository(unittest.TestCase):
         self.assertEqual(sorted(listed), files)
         generated = sorted(path for path, entry in listed.items() if entry['origin'] == 'generated')
         self.assertEqual(generated, sorted(RENDERED))
-        self.assertEqual(len(generated), 60)  # v3 four 17, legacy pair 3, v4: README, pair 9, three 13, four 17
+        self.assertEqual(len(generated), 40)  # the index, then pair 9, three 13, four 17
 
     def test_flagged_words_are_shown_for_review_only(self):
         for path in checks.walk(REPO)[0]:
@@ -198,13 +199,13 @@ def answered(listing, folder, answer):
 
 class VisibilityRule(unittest.TestCase):
     """The rule's decision for each answer, run through the relay's own reader of the public list (public_entries in
-    agent-pair, loaded from this checkout)."""
+    agent-pair, loaded from the home staged from this checkout)."""
 
     SEED = (REPO / 'templates/memory/repo-visibility.md').read_text()
 
     @classmethod
     def setUpClass(cls):
-        cls.pair = checks.load_build().load_pair()
+        cls.pair = relay_loader.load(support.home() / '.local/bin/agent-pair', 'agent_pair_starter')
 
     def setUp(self):
         folder = Path(tempfile.mkdtemp(prefix='starter-visibility-'))

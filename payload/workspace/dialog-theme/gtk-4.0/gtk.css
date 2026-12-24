@@ -31,7 +31,8 @@ window.messagedialog {
   font-weight: bold;
 }
 window.messagedialog .message-area { padding-top: 22px; }
-window.messagedialog .message-area > .heading-bin label { font-size: 1.15em; font-weight: 800; color: #e4e4e4; }
+/* One white for every heading: the words listbox.py leaves unpainted are as white as the ones it paints. */
+window.messagedialog .message-area > .heading-bin label { font-size: 1.15em; font-weight: 800; color: #ffffff; }
 /* Body text: the main sentence (beside a dialog's icon) in white, explanations above lists and forms in grey;
    form field names in white. */
 window.messagedialog .message-area label { color: #e4e4e4; }

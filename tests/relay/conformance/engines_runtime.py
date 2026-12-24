@@ -16,27 +16,15 @@ import conformance_format as fmt
 AUTOMATIC_NOTICE = ce.AUTOMATIC_NOTICE
 
 
-def runtime_modules():
-    """The staged agent-pair (shared with the legacy engines) with ('pair', 4) and ('four', 4) mapped to Route4 in this
-    process, as the shipped dispatch table maps them once integrated."""
-    ap, _ = ce.legacy_modules()
-    dispatch = sys.modules['wb_relay.dispatch']
-    from wb_relay.runtime.adapter import Route4
-    dispatch.POLICIES[('pair', 4)] = dispatch.POLICIES[('four', 4)] = Route4
-    return ap
-
-
 class RuntimeEngine(ce.Engine):
     """Route4 over the shared runtime, for one shape."""
-    legacy = False
 
     def __init__(self, shape):
-        self.shape, self.name = shape, f'v4-runtime-{shape}'
-        self.reads = {shape: ('addressed',)}
+        self.shape, self.name, self.shapes = shape, f'v4-runtime-{shape}', (shape,)
 
     # --- building the relay --------------------------------------------------------------------------------------------
     def start(self, scenario):
-        ap = self.ap = runtime_modules()
+        ap = self.ap = ce.relay_program()
         self.clock = ce.FakeClock()
         roles = ce.DEFAULT_NAMES[self.shape]
         relay_id = '20260101-000000-' + uuid.uuid4().hex[:6]

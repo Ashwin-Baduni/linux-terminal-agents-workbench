@@ -99,8 +99,6 @@ def relay_action(ws, facts, what):
         _system.run_tool([tool, parts[0], directory])
     elif parts[0] in ('paste-once', 'discarded') and len(parts) == 3 and not legacy:
         _system.run_tool([_system.PAIR_BIN, 'control', directory, parts[0], '--role', parts[1], '--bound', parts[2]])
-    elif parts[0] == 'skip':
-        _system.run_tool([_system.PAIR_BIN, 'skip', directory])
     elif parts[0] == 'answer':
         answer_question(ws, relay, parts)
     elif parts[0] == 'read' and parts[1] == 'notes':

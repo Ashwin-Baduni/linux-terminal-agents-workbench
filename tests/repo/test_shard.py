@@ -88,17 +88,9 @@ class Shardable(unittest.TestCase):
 
     def test_the_scripts_that_split_are_those_shown_to_give_an_unsplit_runs_results(self):
         self.assertEqual(set(run.SPLITS), {
-            'qualification/test_harness.py', 'agents/test_offline.py', 'agents/test_four_fake.py',
-            'agents/v3/test_four3_fake.py', 'repo/test_changed.py', 'relay/selection/test_v4_sessions.py',
+            'qualification/test_harness.py', 'repo/test_changed.py', 'relay/selection/test_v4_sessions.py',
             'workspace/test_listbox.py', 'agents/test_agent_budget_walls.py', 'agents/test_agent_budget_pool.py',
-            'agents/test_budget_contract.py'})
-
-    def test_the_version_3_fake_suite_is_split_only_once_its_main_takes_the_names_it_is_given(self):
-        # Its main runs the whole class Four3WithFakes whatever names follow, so each shard would run all 7 tests
-        # (35 found for 7: the runner's own count check caught it). When its main takes the names, add it.
-        text = (TESTS / 'agents/v3/test_four3_fake.py').read_text()
-        forced = "unittest.main(argv=[sys.argv[0], 'Four3WithFakes'] + sys.argv[1:])" in text
-        self.assertEqual('agents/v3/test_four3_fake.py' in run.SPLITS, not forced)
+            'agents/test_budget_contract.py', 'agents/test_joined.py'})
 
     def test_every_split_script_is_in_a_suite_and_lists_its_tests(self):
         suites = {script for scripts in run.SUITES.values() for script in scripts}
@@ -283,7 +275,7 @@ class Sharded(unittest.TestCase):
         self.assertNotEqual(suite['exit'], 0)
 
     def test_a_script_whose_main_ignores_the_tests_it_is_given_fails_the_suite_and_says_how(self):
-        # What agents/v3/test_four3_fake.py does: its main always runs one whole class, so every shard runs all of it.
+        # A main that always runs one whole class, whatever names follow: every shard would run all of it.
         forced = HEAD + ('import sys, unittest\nclass Forced(unittest.TestCase):\n    def test_a(self):\n        pass\n'
                          '    def test_b(self):\n        pass\n    def test_c(self):\n        pass\n'
                          "unittest.main(argv=[sys.argv[0], 'Forced'] + sys.argv[1:])\n")

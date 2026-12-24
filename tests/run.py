@@ -18,7 +18,7 @@
   tests/run.py --jobs 8         run at most 8 units at once in the pool (see Pool below)
   tests/run.py --serial         no pool: one script at a time, unsplit, in this process
   tests/run.py --shards 4       split every script of SPLITS into 4 parts instead of its own number
-  tests/run.py --scripts agents/test_offline.py
+  tests/run.py --scripts agents/test_joined.py
                                 run exactly these scripts, each named as SUITES lists it (to rerun one alone)
   tests/run.py --keep           leave the scratch folder for inspection
   tests/run.py --require-all    release mode: a skipped check fails the run unless OPTIONAL_SKIPS declares it
@@ -131,15 +131,11 @@ SUITES = {
              'workspace/wb_menu/test_package.py'],
     'palette': ['workspace/test_palette.py', 'workspace/test_role_paint.py', 'workspace/test_listbox.py'],
     'menu-live': ['workspace/test_menu_live.py'],
-    'four': ['agents/test_four_policy.py', 'agents/test_four_fake.py',
-             'agents/v3/test_words.py', 'agents/v3/test_policy.py', 'agents/v3/test_controls.py',
-             'agents/v3/test_four3_fake.py'],
-    # The relay's reference files rendered from the code (scripts/build-relay-controls.py, both generations) and the
-    # installer that ships them: a suite of its own, so neither protocol nor four carries it.
+    # The relay's reference files rendered from the code (scripts/build-relay-controls.py) and the installer that ships
+    # them: a suite of its own, so the protocol suite does not carry it.
     'projection': ['agents/test_controls_projection.py'],
-    # The relay's independent oracle (hand-written expected outcomes, both shapes) and its exact texts, in process.
-    'conformance': ['relay/conformance/test_conformance.py', 'relay/legacy_golden/test_legacy_golden.py',
-                    'relay/legacy_golden/test_texts_doc.py'],
+    # The relay's independent oracle (hand-written expected outcomes) and the page of its exact texts, in process.
+    'conformance': ['relay/conformance/test_conformance.py', 'relay/conformance/test_texts_doc.py'],
     # Choosing version 4 for a new relay (wb_relay.selection): the precedence, the configs, the session's own reference
     # files, the views, and whole v4 sessions through the installed entry points.
     'selection': ['relay/selection/test_selection.py', 'relay/selection/test_configs.py',
@@ -162,10 +158,10 @@ SUITES = {
                  'relay/protocol/test_state_io.py', 'relay/protocol/test_comeback.py', 'relay/protocol/test_three.py',
                  'relay/protocol/test_paused.py', 'relay/protocol/test_revisions.py',
                  'relay/protocol/test_revision5.py', 'relay/protocol/test_revision6.py', 'relay/protocol/test_revision7.py'],
-    # agent-pair as a thin launcher over its wb_relay package: the same help, output, files, briefs and names as the
-    # one file had (differential traces), its entry points, version 3 under a qualified name, and the legacy fixes.
+    # agent-pair as a thin launcher over its wb_relay package: the same help, output, files, briefs and names
+    # (differential traces), its entry points, and what it does with a relay from before version 4.
     'legacy-split': ['relay/legacy_split/test_traces.py', 'relay/legacy_split/test_entry_points.py',
-                     'relay/legacy_split/test_v3_loader.py', 'relay/legacy_split/test_legacy_fixes.py'],
+                     'relay/legacy_split/test_older_relays.py'],
     'safety': ['agents/test_safety_gaps.py'],
     'opencode': ['agents/test_opencode.py'],
     'budget': ['agents/test_agent_budget.py', 'agents/test_agent_budget_pool.py', 'agents/test_agent_budget_walls.py',
@@ -176,7 +172,7 @@ SUITES = {
     # drill, all with stand-in agents on private sockets; no real model is called.
     'qualification': ['qualification/test_check.py', 'qualification/test_harness.py', 'qualification/test_preflight.py',
                       'qualification/test_restore_drill.py'],
-    'relay': ['agents/test_offline.py', 'agents/test_joined.py'],
+    'relay': ['agents/test_joined.py'],
 }
 SLOW = {'relay'}
 # Scripts that need pyte (a terminal emulator) to read a real tmux client's screen.
@@ -302,10 +298,9 @@ BOOTSTRAP = '; '.join(BOOT)
 LISTING = '; '.join(BOOT[:8] + [f'sys.path.insert(0, {str(HERE.parent / "tools/ci")!r})', 'import shard',
                                 'shard.list_instead_of_run()'] + BOOT[8:])
 # Scripts whose tests are independent of each other, and the parts the pool splits each into. Each test makes its own
-# folders and sockets (tests/agents/test_offline.py: PairTest.setUp and the like); a script is added only once a split
+# folders and sockets (tests/agents/pair_harness.py: PairTest.setUp and the like); a script is added only once a split
 # run of it gave the same test ids and outcomes as an unsplit one (tools/ci/pool.py compare).
-SPLITS = {'qualification/test_harness.py': 8, 'agents/test_offline.py': 16, 'agents/test_four_fake.py': 9,
-          'agents/v3/test_four3_fake.py': 7, 'repo/test_changed.py': 4, 'relay/selection/test_v4_sessions.py': 8,
+SPLITS = {'qualification/test_harness.py': 8, 'repo/test_changed.py': 4, 'relay/selection/test_v4_sessions.py': 8,
           'workspace/test_listbox.py': 4, 'agents/test_agent_budget_walls.py': 4, 'agents/test_agent_budget_pool.py': 3,
           'agents/test_budget_contract.py': 2, 'agents/test_joined.py': 8}
 # The plain scripts, counted from the PASS, FAIL and SKIP lines they print by design. Every other script is a unittest
@@ -313,7 +308,7 @@ SPLITS = {'qualification/test_harness.py': 8, 'agents/test_offline.py': 16, 'age
 COUNTED_FROM_OUTPUT = ('workspace/check_workspace.py', 'agents/test_agent_budget.py')
 # The pool (decision: a-pool-of-test-runners). The units that take longest start first, so that none is left to run on
 # its own at the end; the order is advice and nothing depends on it.
-LONG_FIRST = ('qualification/test_harness.py', 'agents/test_offline.py', 'agents/test_joined.py', 'repo/test_changed.py',
+LONG_FIRST = ('qualification/test_harness.py', 'agents/test_joined.py', 'repo/test_changed.py',
               'qualification/test_restore_drill.py', 'relay/selection/test_v4_sessions.py',
               'workspace/test_listbox.py', 'agents/test_agent_budget_walls.py', 'qualification/test_preflight.py',
               'agents/test_budget_contract.py', 'agents/test_agent_budget_pool.py')

@@ -141,10 +141,6 @@ class Observation:
     drafts: list = None
     life: str = ''
     refused: str = None                              # why the engine refused to open the relay
-    # Whether the engine selects mail for an agent before it is typed (today's runtime queues it ahead); then
-    # selected holds, after each event, what was selected and not yet typed: dicts label, role, text.
-    selects_ahead: bool = False
-    selected: list = field(default_factory=list)
     # Every rung of the quiet ladder as typed or raised: dicts label, item (number), to (a role or 'human'), text.
     rungs: list = field(default_factory=list)
 
@@ -486,14 +482,6 @@ def _has_marker(text, marker):
 
 
 @dataclass(frozen=True)
-class NoDraftState:
-    """The engine keeps no state for held replies (today's engines): nothing names a held draft or resolves it."""
-
-    def check(self, obs):
-        return [] if obs.drafts is None else [f'{self}: the engine keeps {obs.drafts!r}']
-
-
-@dataclass(frozen=True)
 class Count:
     """The marker reaches `to` in exactly `times` deliveries that started a turn (no loss, no duplicate)."""
     to: str
@@ -536,20 +524,16 @@ class Life:
 
 
 @dataclass(frozen=True)
-class Selected:
-    """Just after event `at`, the message holding the marker was waiting for `to` and had not been typed to it; on an
-    engine that selects mail ahead of typing, it had also been selected (the window a withdrawal must cover)."""
+class NotTyped:
+    """Just after event `at`, the message holding the marker had not been typed to `to`: the window a withdrawal must
+    cover."""
     to: str
     marker: str
     at: str
 
     def check(self, obs):
-        problems = [f'{self}: it was typed in delivery {d.seq}' for d in obs.deliveries
-                    if d.to == self.to and obs.resolve(self.marker) in d.text and obs.index(d.label) <= obs.index(self.at)]
-        if obs.selects_ahead and not any(s['label'] == self.at and s['role'] == self.to and obs.resolve(self.marker) in s['text']
-                                         for s in obs.selected):
-            problems.append(f'{self}: the engine selects ahead, and it had not selected it')
-        return problems
+        return [f'{self}: it was typed in delivery {d.seq}' for d in obs.deliveries
+                if d.to == self.to and obs.resolve(self.marker) in d.text and obs.index(d.label) <= obs.index(self.at)]
 
 
 @dataclass(frozen=True)
@@ -601,47 +585,27 @@ class Rungs:
         return problems
 
 
-CHECKS = (Got, NeverGot, FirstOf, NoDelivery, Count, Deliveries, Exactly, Selected, Settled, NotSettledBy, Outcome,
-          NoOutcome, Work, Hidden, Refused, QuestionAnswer, Escalated, ReminderHolds, Rungs, Drafts, NoDraftState, Life)
+CHECKS = (Got, NeverGot, FirstOf, NoDelivery, Count, Deliveries, Exactly, NotTyped, Settled, NotSettledBy, Outcome,
+          NoOutcome, Work, Hidden, Refused, QuestionAnswer, Escalated, ReminderHolds, Rungs, Drafts, Life)
 
 
 # --- a scenario -----------------------------------------------------------------------------------------------------
 
-# The words agents write in a scenario's texts. An engine runs only the vocabularies it reads.
-VOCABULARIES = {
-    'plain': "today's pair: plain text goes to the other agent; PAIR-SEND:, PAIR-WAIT, PAIR-ASK, PAIR-NOW, PAIR-STUCK, "
-             'PAIR-DONE on the last line',
-    'addressed': "today's four (and the next engine for both shapes): one part per receiver under PAIR-REQUEST, "
-                 'PAIR-REPLY, PAIR-FYI, PAIR-NOTE ... headers, --- between parts',
-}
-
-
 @dataclass(frozen=True)
 class Scenario:
-    """One case. expected: the correct outcome, written by hand from the audit (never from the code under test).
-    legacy_observed: what today's code does, recorded by running it, when that differs; then known_fault says why
-    and the expected checks run as an expected failure against today's engines. history: a sequence today's engines
-    were seen to produce, kept as a regression fixture for them only; it is not a contract for any engine."""
+    """One case. expected: the correct outcome, written by hand from the audit (never from the code under test)."""
     name: str
     shape: str                    # a topology name: 'pair', 'four', or a synthetic one
     title: str
     events: tuple
     expected: tuple
     finding: str = ''             # 'audit 1', 'small: question id', 'fault: repairs behind mail', 'basic'
-    legacy_observed: tuple = None
-    known_fault: str = ''
-    history: tuple = None
     task: str = 'Build the loader.'
     names: tuple = None           # ((role, pane name), ...) when not the default Agent 1..n in order
     models: tuple = None          # ((role, model), ...)
-    protocol: int = None          # four agents: the protocol number saved in the relay's config
+    protocol: int = None          # the protocol number saved in the relay's config, when not this program's
     ready: bool = True            # every member answers its brief with READY before the events
     agents: tuple = ()            # ((role, mode), ...) starting behaviours, as Behave
-    words: str = None             # the vocabulary of the agents' texts, see VOCABULARIES; None: the shape's own today
-
-    @property
-    def vocabulary(self):
-        return self.words or ('plain' if self.shape == 'pair' else 'addressed')
 
     def label_of(self, index):
         return self.events[index].label or f'#{index}'

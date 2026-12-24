@@ -429,10 +429,9 @@ BWRAP_PROBLEM = bwrap_problem()
 
 
 class Rehearsal(unittest.TestCase):
-    """Both scripts through the harness, stand-in agents behind the trial's launch line, the legacy relay and
-    version 4 (the real trials run with --relay v4)."""
+    """The scripts through the harness, stand-in agents behind the trial's launch line."""
 
-    def rehearse(self, script, relay='legacy', public=False, isolation='strict', beside=None):
+    def rehearse(self, script, public=False, isolation='strict', beside=None):
         """beside(home): started before the run, a stand-in for the owner's working relay (sealed runs)."""
         root = Path(tempfile.mkdtemp(prefix='q'))
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
@@ -440,7 +439,7 @@ class Rehearsal(unittest.TestCase):
         if beside:
             beside(home)
         runs = home / '.local/state/workbench/trials'   # the private trial root, in the made-up owner's home
-        result = subprocess.run([sys.executable, str(RUN), '--script', script, '--relay', relay, '--runs-root', str(runs),
+        result = subprocess.run([sys.executable, str(RUN), '--script', script, '--runs-root', str(runs),
                                  '--run', 'r', '--owner-home', str(home), '--desktop-tmux', str(desktop),
                                  '--quiet-minutes', '2', '--max-minutes', '6', '--isolation', isolation],
                                 capture_output=True, text=True, timeout=600)
@@ -467,16 +466,21 @@ class Rehearsal(unittest.TestCase):
         run_dir, facts, _ = self.rehearse('pair')
         self.assertEqual(facts['stop'], {'reason': 'done', 'detail': ''})
         notes = json.loads((run_dir / 'evidence/notes.json').read_text())
-        self.assertEqual([n['by'] for n in notes], ['coder'])
+        self.assertEqual([n['by'] for n in notes], ['coder', 'orchestrator'])   # the latter: its closing sentence
+        self.assertIn('QUILLFEATHER', notes[0]['text'])
         orchestrator = (run_dir / 'evidence/received/orchestrator.jsonl').read_text()
         self.assertIn('17 doubled is 34.', orchestrator)
         self.assertNotIn('QUILLFEATHER', orchestrator)   # the note's code word went to the human only
         self.assertIn('relay off', (run_dir / 'evidence/received/coder.jsonl').read_text())   # the farewell arrived
+        self.assertEqual(facts['relay'], 'v4')
+        self.assertEqual(json.loads((run_dir / 'evidence/relay/config.json').read_text()).get('protocol'), 4)
+        journal = json.loads((run_dir / 'evidence/journal.json').read_text())
+        self.assertEqual((journal['kind'], journal.get('limits')), ('v4', []))
 
     def test_the_open_end_script_runs_with_the_shutdown_stand_in_and_passes(self):
         """pair-open-end on version 4 (decision: relay-finish-v4-0-6): a blank start, the run's own shutdown on and off
         again, the hint under the coder's reply, PAIR-DONE after it; the run's power-off trap is never reached."""
-        run_dir, facts, printed = self.rehearse('pair-open-end', 'v4')
+        run_dir, facts, printed = self.rehearse('pair-open-end')
         self.assertEqual(facts['stop'], {'reason': 'done', 'detail': ''})
         self.assertIn('agent-pair shutdown on: exit 0', printed)
         self.assertIn('agent-pair shutdown off: exit 0', printed)
@@ -510,31 +514,18 @@ class Rehearsal(unittest.TestCase):
         for run_dir in root.glob('v4-*/*'):
             self.addCleanup(sandbox.stop_leftovers, run_dir)
         self.assertEqual(result.returncode, 0, result.stdout[-4000:] + result.stderr[-2000:])
-        summary = result.stdout.split('Rehearsal (legacy relay):', 1)[1].split()
+        summary = result.stdout.split('Rehearsal (v4 relay):', 1)[1].split()
         self.assertEqual(summary, ['PASS', 'pre-flight', 'PASS', 'rehearsal', 'pair'])
         self.assertEqual(sorted(p.name.rsplit('-', 1)[0] for p in root.glob('v4-*/*')),
-                         ['preflight-pair-legacy', 'rehearsal-pair-legacy'])
+                         ['preflight-pair-v4', 'rehearsal-pair-v4'])
 
     def test_the_four_script_passes_with_stand_ins(self):
         run_dir, facts, _ = self.rehearse('four')
-        self.assertEqual([s['role'] for s in facts['scripted']], ['orchestrator', 'orchestrator'])
-        self.assertIn(scripts.MARKER, facts['scripted'][0]['text'])
-        journal = json.loads((run_dir / 'evidence/journal.json').read_text())
-        self.assertEqual((journal['kind'], journal['activations']), ('four-v3', 1))
-        for role in ('researcher', 'auditor', 'coder'):
-            self.assertNotIn(scripts.MARKER, (run_dir / f'evidence/received/{role}.jsonl').read_text())
-
-    def test_the_pair_script_passes_on_version_4(self):
-        """The real trials run with --relay v4: the same script end to end, judged with version 4's journal."""
-        run_dir, facts, _ = self.rehearse('pair', relay='v4')
-        self.assertEqual(facts['relay'], 'v4')
-        self.assertEqual(json.loads((run_dir / 'evidence/relay/config.json').read_text()).get('protocol'), 4)
-        journal = json.loads((run_dir / 'evidence/journal.json').read_text())
-        self.assertEqual((journal['kind'], journal.get('limits')), ('v4', []))
-        self.assertNotIn('QUILLFEATHER', (run_dir / 'evidence/received/orchestrator.jsonl').read_text())
-
-    def test_the_four_script_passes_on_version_4(self):
-        run_dir, facts, _ = self.rehearse('four', relay='v4')
+        typed = [(s['role'], s['text']) for s in facts['scripted'] if 'text' in s]
+        self.assertEqual([role for role, _ in typed], ['coder', 'orchestrator', 'orchestrator'])
+        self.assertEqual(typed[0][1], '/compact')   # typed while the relay is paused
+        self.assertEqual([s['control'] for s in facts['scripted'] if 'control' in s], ['pause', 'resume'])
+        self.assertIn(scripts.MARKER, typed[1][1])   # the private question
         self.assertEqual(json.loads((run_dir / 'evidence/relay/config.json').read_text()).get('protocol'), 4)
         journal = json.loads((run_dir / 'evidence/journal.json').read_text())
         self.assertEqual((journal['kind'], journal['activations']), ('v4', 1))
@@ -544,7 +535,7 @@ class Rehearsal(unittest.TestCase):
     def test_the_three_script_passes_on_version_4(self):
         """decision: relay-of-three: the private question stays with the orchestrator, the researcher's number comes
         back as a numbered reply, the coder's plan result carries the product, and PAIR-DONE names 42."""
-        run_dir, facts, _ = self.rehearse('three', relay='v4')
+        run_dir, facts, _ = self.rehearse('three')
         self.assertEqual(facts['stop'], {'reason': 'done', 'detail': ''})
         config = json.loads((run_dir / 'evidence/relay/config.json').read_text())
         self.assertEqual((config.get('protocol'), config.get('shape'), config.get('v4_rules')), (4, 'three', 7))
@@ -568,7 +559,7 @@ class Rehearsal(unittest.TestCase):
     def test_a_sealed_run_passes_beside_a_working_relay_that_keeps_changing(self):
         """decision: trial-isolation: the sealed mode's second stage with stand-ins: the run passes, the working relay's
         changes are counted apart (unattributed), and nothing of the trial reaches its folder."""
-        run_dir, facts, _ = self.rehearse('pair', relay='v4', isolation='sealed', beside=self.working_relay)
+        run_dir, facts, _ = self.rehearse('pair', isolation='sealed', beside=self.working_relay)
         self.assertEqual(facts['isolation'], 'sealed')
         verdict = json.loads((run_dir / 'evidence/verdict.json').read_text())
         noted = next(f for f in verdict['findings'] if f['check'] == 'isolation')

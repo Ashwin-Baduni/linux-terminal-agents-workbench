@@ -42,7 +42,7 @@ Close a workspace and it is saved. Open it again and everything is where you lef
 
 **Workspace.** Panes, a file browser and a right-click menu, all driven by the mouse.
 
-**Agent relays.** Two, three or four visible agents that hand work to each other, each in its own pane. Click through the menus, the dialogs and the pairing walks in [the views deck](docs/views/index.html) (open the file locally). New relays run version 4, one engine and one set of words for every shape, with `PAIR-NOTHING`, `PAIR-FYI`, `PAIR-ACCEPT` and the rest in the pair too. `--protocol legacy` keeps the old rules for one relay, `agent-pair protocol legacy` for every new one on the PC.
+**Agent relays.** Two, three or four visible agents that hand work to each other, each in its own pane. Click through the menus, the dialogs and the pairing walks in [the views deck](docs/views/index.html) (open the file locally). New relays run version 4, one engine and one set of words for every shape, with `PAIR-NOTHING`, `PAIR-FYI`, `PAIR-ACCEPT` and the rest in the pair too.
 
 **OpenCode, if you want it.** A third kind of agent for pairs. It stays in a sandbox and works only in folders you mark as public.
 
@@ -65,7 +65,7 @@ cd linux-terminal-agents-workbench
 
 The first line shows what would change. The second installs it and keeps a backup, so `./install.sh --rollback last` can undo it. Log out and back in once, then sign in to your agents.
 
-**Updating.** In the clone, `git pull`, then `./install.sh --check` and `./install.sh --install`. Relays started under v4.1.1 or later keep running on their release while you update; new relays start on the newest. End running relays first only for the update to v4.1.1 itself, a relay on the older (legacy) rules, or a release whose notes say it changes what relays share. More in [install.md](docs/install.md#updating-a-machine-installed-from-a-clone).
+**Updating.** In the clone, `git pull`, then `./install.sh --check` and `./install.sh --install`. Relays started under v4.1.1 or later keep running on their release while you update; new relays start on the newest. End running relays first only for the update to v4.1.1 itself, a relay started before version 4, or a release whose notes say it changes what relays share. More in [install.md](docs/install.md#updating-a-machine-installed-from-a-clone).
 
 ## Just the clipboard
 

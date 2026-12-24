@@ -1,5 +1,16 @@
 # Verification record
 
+## Version 4 only — 2026-12-24, "Official release v4.3.8"
+
+All on one machine, with no display.
+- **The gate:** `tests/run.py --changed=<v4.3.7> --wide`, 12 threads, through `agent-budget run`: **passed**. Every suite was chosen: 97 scripts; 2,249 tests passed, none failed, 4 skipped (two of them need the network), in 3 min 26 s.
+- **Before the gate,** the 81 scripts not yet run were run once: 71 passed and 10 did not (18 failed tests and 6 errors). Most expected the removed rules. Two were real faults of this change and were fixed before anything else ran; one was an earlier commit's, which made a rule edit select the slow real-pane suite.
+- **Restore drill from v4.3.5,** with stand-in agents: three relays under the older rules and one version 4 pair were saved, upgraded, reopened, rolled back and reopened: **passed**. The older three came back as plain chats with the reason said once and their folders unchanged; the version 4 pair came back paused.
+- **One sealed small Haiku trial per shape,** Claude Haiku at low effort with no tools: the pair, the three and the four each passed on the first run (7, 14 and 19 responses).
+- **Before and after:** Python under `payload/` went from 31,514 lines to 27,770. A change to the shared run loop selected 51 scripts and now selects 45; their test work went from 2,260 s to 729 s, summed over the parallel workers (the first figure comes from the v4.3.7 gate, so the two were under different loads).
+- **Not shown live:** no saved relay of the older rules has been reopened on the real desktop.
+- **Left on installed machines:** the older reference files under `~/ai-memory/relay-controls/` are not removed by the install. Nothing new reads them.
+
 ## One set of boxes — 2026-12-24, "Official release v4.3.7"
 
 All on one machine, with no display.

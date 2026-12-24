@@ -1,18 +1,12 @@
 #!/usr/bin/env python3
 """How each way of starting a relay writes its config.json, in process: the relay's own code from the staged home
 (relay_loader), with tmux, pane lookups and agent naming answered by stand-ins, so nothing reaches tmux, a screen or
-the PC. A legacy start must keep writing the bytes it wrote before version 4 could be chosen; legacy-configs.json
-holds them, recorded from the code before that change.
-
-  python3 tests/relay/selection/config_harness.py --record   record the legacy configs (a deliberate change only)
+the PC.
 """
 import contextlib
-import json
 import os
 from pathlib import Path
-import shutil
 import sys
-import tempfile
 
 HERE = Path(__file__).resolve().parent
 TESTS = HERE.parents[1]
@@ -24,13 +18,11 @@ import relay_loader  # noqa: E402
 
 HOME = support.home()   # the staged home, never the real one
 PAIR = HOME / '.local/bin/agent-pair'
-GOLDEN = HERE / 'legacy-configs.json'
 TASK = 'Build the loader: read data/input.csv and write data/output.json.'
 FOUR = ('orchestrator', 'researcher', 'auditor', 'coder')
 THREE = ('orchestrator', 'researcher', 'coder')
 # The environment a start reads: every override of a choice cleared, so the code's own defaults decide.
-CLEARED = ('AGENT_PAIR_PROTOCOL', 'AGENT_PAIR_CONTROLS', 'AGENT_PAIR_CONTROLS_ROOT', 'AGENT_PAIR_FOUR_PROTOCOL',
-           'AGENT_PAIR_V3', 'TMUX', 'TMUX_PANE', 'AGENT_PAIR_DIR', 'AGENT_PAIR_ROLE')
+CLEARED = ('AGENT_PAIR_CONTROLS', 'AGENT_PAIR_CONTROLS_ROOT', 'TMUX', 'TMUX_PANE', 'AGENT_PAIR_DIR', 'AGENT_PAIR_ROLE')
 
 
 class Done:
@@ -130,19 +122,6 @@ def wire(pair, machine):
     pair.WORKSPACE = machine   # the Workspace's agent names (wb_relay.system.workspace() returns it)
 
 
-# The legacy starts recorded in legacy-configs.json: (name, what to start).
-CASES = (
-    ('four, with a task', ('join_four', TASK)),
-    ('four, no task', ('join_four', '')),
-    ('pair joined, with a task', ('join', {'orchestrator': 'codex', 'coder': 'claude'}, TASK)),
-    ('pair joined, no task', ('join', {'orchestrator': 'claude', 'coder': 'codex'}, '')),
-    ('pair, a new coder started, with a task', ('join', {'orchestrator': 'codex', 'coder': 'claude:claude-haiku-5-5:low'}, TASK)),
-    ('pair, a new orchestrator started, no task', ('join', {'orchestrator': 'codex', 'coder': 'claude'}, '', 'orchestrator')),
-    ('pair window, with a task', ('create', 'codex:gpt-6-astra', 'claude:claude-opus-5-5', TASK)),
-    ('pair window, no task', ('create', 'claude', 'codex:gpt-6-astra:high', '')),
-)
-
-
 def start(pair, scratch, case, seen=None, unnamed=(), shells=(), fail_on=(), **options):
     """Run one start; returns (relay folder, the Machine it saw). seen: a list the Machine is added to before the start
     runs (for a start that raises). unnamed: running agents' panes without a name yet. shells: idle shell panes already
@@ -182,33 +161,3 @@ def start(pair, scratch, case, seen=None, unnamed=(), shells=(), fail_on=(), **o
         return Path(pair.join_locked(sides, case[2], **options)), machine
     directory, _ = pair.create(scratch / 'project', pair.parse_spec(case[1]), pair.parse_spec(case[2]), case[3], **options)
     return Path(directory), machine
-
-
-def scrubbed(text, directory, scratch):
-    """The config's text with what differs from run to run written as placeholders."""
-    config = json.loads(text)
-    for value, name in ((config['id'], '<id>'), (str(scratch), '<scratch>'), (str(HOME), '$HOME'),
-                        (sys.executable, '<python>')):
-        text = text.replace(value, name)
-    return text
-
-
-def record():
-    found = {}
-    for name, case in CASES:
-        scratch = Path(tempfile.mkdtemp(prefix='relay-selection-'))
-        try:
-            pair, restore = load(None, scratch)
-            try:
-                directory, _ = start(pair, scratch, case)
-                found[name] = scrubbed((directory / 'config.json').read_text(), directory, scratch)
-            finally:
-                restore()
-        finally:
-            shutil.rmtree(scratch, ignore_errors=True)
-    GOLDEN.write_text(json.dumps(found, indent=1, ensure_ascii=False) + '\n')
-    print(f'recorded {len(found)} legacy configs in {GOLDEN.relative_to(support.REPO)}')
-
-
-if __name__ == '__main__' and sys.argv[1:] == ['--record']:
-    record()

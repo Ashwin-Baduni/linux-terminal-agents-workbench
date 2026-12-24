@@ -16,14 +16,11 @@ from . import panes
 from . import selection
 from . import shutdown
 from . import system
-from .dispatch import policy_for, setup_text
-from .legacy.four3_route import NEW_CONTROLS
-from .legacy.grammar import header
-from .legacy.pair_policy import PairPolicy
-from .legacy.pair_text import AWAY_NOTE, HANDSHAKE, NEW_ORCHESTRATOR
+from .dispatch import BeforeVersion4, policy_for
+from .legacy.pair_text import AWAY_NOTE
 from .legacy.settings import LEAD, ROLES, SHAPE_ORDER, relay_members, relay_shape
 from .models import agent_command, describe, opencode_command, publicly_listed
-from .panes import free_number, label_pair, name_agent, new_agent_pane, on_screen_question, place_relay, relay_position, release, send_control
+from .panes import free_number, label_pair, name_agent, on_screen_question, place_relay, relay_position, release, send_control
 from .selection import V4, V4_RULES
 from .system import BIN, CONFIG, Late, SOCKET, STATE, atomic_json, conversation, read_json, write_event
 
@@ -38,9 +35,10 @@ time = Late(system, 'time')
 tmux = Late(system, 'tmux')
 window_panes = Late(panes, 'window_panes')
 
-# What a member the relay starts runs until it has its Agent N name: under version 4 its brief (its system prompt)
-# names every member by pane name, so the agent starts only once the name is known.
+# What a member the relay starts runs until it has its Agent N name: its brief (its system prompt) names every member
+# by pane name, so the agent starts only once the name is known.
 WAITING = 'sleep infinity'
+OTHER = {'orchestrator': 'coder', 'coder': 'orchestrator'}   # a pair's two members, each the other's partner
 
 
 def check_launchable(spec, folder):
@@ -89,78 +87,19 @@ class Unwind:
 # --- starting a pair -------------------------------------------------------
 
 def create(folder, orchestrator, coder, task='', session=None, shutdown=None, protocol=None):
-    """Write the pair folder and open its window; returns (pair folder, session id). shutdown: True or False sets the
-    PC-wide shutdown for every pair, None leaves it as it is. protocol: '4' or 'legacy' from --protocol (None: the
-    environment, the PC-wide setting, the default; see selection)."""
-    folder = str(Path(folder).resolve(strict=True))
-    if not Path(folder).is_dir() or any(c in folder for c in '\n\r\x1f'):
-        raise ValueError('Choose a folder with a single-line path.')
-    if selection.new_protocol('pair', protocol) == V4:
-        return create_v4(folder, orchestrator, coder, task, session, shutdown)
-    identifier = time.strftime('%Y%m%d-%H%M%S-') + uuid.uuid4().hex[:6]
-    directory = STATE / 'pairs' / identifier
-    (directory / 'events').mkdir(parents=True)
-    specs = {'orchestrator': orchestrator, 'coder': coder}
-    task = task.strip()
-    prompts = {'orchestrator': header('relay', 'orchestrator', 'task from the human') + '\n\n' + task if task else '',
-               'coder': HANDSHAKE}
-    if shutdown is not None:
-        set_shutdown(shutdown, by=identifier, reason='chosen when starting a pair')
-    # shape and order: the relay's members come from its config; a config without them is a pair too.
-    config = {'id': identifier, 'shape': 'pair', 'order': list(ROLES), 'folder': folder, 'task': task, 'roles': {},
-              'shutdown': shutdown_plan()['on']}
-    for role in ROLES:
-        other = PairPolicy.partner(role)
-        config['roles'][role] = {**specs[role], 'label': describe(specs[role]),
-                                 'command': agent_command(specs[role], role, folder, describe(specs[other]), prompts[role])}
-    atomic_json(directory / 'config.json', config)
-    if task:
-        conversation(directory, 'You → Orchestrator (task)', task)
-
-    def command(*args):
-        return shlex.join([sys.executable, str(BIN), *args, str(directory)])
-
-    if session:
-        orchestrator_pane = tmux('new-window', '-P', '-F', '#{pane_id}', '-t', session + ':', '-n', 'Pair',
-                                 '-c', folder, command('run-agent', '--role', 'orchestrator')).stdout.strip()
-    else:
-        name = 'pair-' + identifier
-        orchestrator_pane = tmux('-f', CONFIG, 'new-session', '-d', '-P', '-F', '#{pane_id}', '-s', name, '-n', 'Pair',
-                                 '-c', folder, '-x', '200', '-y', '50', command('run-agent', '--role', 'orchestrator')).stdout.strip()
-        session = tmux('display-message', '-p', '-t', orchestrator_pane, '#{session_id}').stdout.strip()
-        tmux('set-option', '-t', session, '@workspace_path', folder)
-        tmux('set-option', '-t', session, '@workspace_label', 'Pair ' + str(free_number()))
-    coder_pane = tmux('split-window', '-h', '-P', '-F', '#{pane_id}', '-t', orchestrator_pane, '-c', folder,
-                      command('run-agent', '--role', 'coder')).stdout.strip()
-    config['panes'] = {'orchestrator': orchestrator_pane, 'coder': coder_pane}
-    config['session'] = session
-    atomic_json(directory / 'config.json', config)
-    window = tmux('display-message', '-p', '-t', orchestrator_pane, '#{window_id}').stdout.strip()
-    config['relay_position'] = relay_position()
-    relay_pane = place_relay(window, orchestrator_pane, folder, command('relay'), config['relay_position'])
-    for role, identifier_ in config['panes'].items():
-        name_agent(identifier_)
-        option(identifier_, '@role_label', role.title())  # The pane label shows the role in its colour.
-        option(identifier_, 'allow-passthrough', 'on')
-    option(relay_pane, '@name', 'Relay')
-    for identifier_ in (orchestrator_pane, coder_pane, relay_pane):
-        option(identifier_, '@pair_dir', directory)
-    config['relay_pane'] = relay_pane
-    atomic_json(directory / 'config.json', config)
-    label_pair(directory, config)
-    tmux('select-pane', '-t', orchestrator_pane)
-    return directory, session
-
-
-def create_v4(folder, orchestrator, coder, task, session, shutdown):
-    """A new pair window under version 4. Both members are agents the relay starts: each pane waits until it has its
-    Agent N name, then runs its agent with the version 4 brief as system prompt and no prompt of its own; the relay
-    types each its handshake, and the task (or, without one, the activation) goes to the orchestrator once both
-    replied READY. The members start before the relay pane, as in every pair.
+    """A new pair window. Both members are agents the relay starts: each pane waits until it has its Agent N name,
+    then runs its agent with the brief as system prompt and no prompt of its own; the relay types each its handshake,
+    and the task (or, without one, the activation) goes to the orchestrator once both replied READY. The members start
+    before the relay pane, as in every pair. Returns (pair folder, session id). shutdown: True or False sets the
+    PC-wide shutdown for every pair, None leaves it as it is. protocol: '4' from --protocol, or None.
 
     Everything that can refuse the start is checked before anything changes; a step that fails later undoes what the
     start had done (Unwind), so a pair that could not start leaves no window, pane, folder or shutdown choice."""
-    policy_for({'shape': 'pair', 'protocol': V4})  # A new relay runs only rules this program has; nothing is written yet.
+    folder = str(Path(folder).resolve(strict=True))
+    if not Path(folder).is_dir() or any(c in folder for c in '\n\r\x1f'):
+        raise ValueError('Choose a folder with a single-line path.')
+    selection.new_protocol('pair', protocol)   # a word that names no rules is refused before anything is written
+    policy_for({'shape': 'pair', 'protocol': V4})  # A new relay runs only rules this program has.
     specs = {'orchestrator': orchestrator, 'coder': coder}
     for spec in specs.values():
         check_launchable(spec, folder)
@@ -176,7 +115,7 @@ def create_v4(folder, orchestrator, coder, task, session, shutdown):
 
 
 def start_pair_window(directory, folder, specs, task, session, shutdown, undo):
-    """create_v4 once its start was checked: the folder written, the panes opened, named and started, the relay
+    """create once its start was checked: the folder written, the panes opened, named and started, the relay
     placed. undo records each change it makes."""
     identifier = directory.name
     config = {'id': identifier, 'shape': 'pair', 'protocol': V4, 'v4_rules': V4_RULES, 'order': list(ROLES),
@@ -214,9 +153,7 @@ def start_pair_window(directory, folder, specs, task, session, shutdown, undo):
         option(pane, 'allow-passthrough', 'on')
         option(pane, '@pair_dir', directory)
     for role in ROLES:
-        other = PairPolicy.partner(role)
-        config['roles'][role]['command'] = agent_command(specs[role], role, folder, config['roles'][other]['label'], '',
-                                                         brief=selection.v4_launch_brief(config, role))
+        config['roles'][role]['command'] = agent_command(specs[role], folder, selection.v4_launch_brief(config, role))
         config['setup'][role] = selection.v4_setup_text(config, role)
     atomic_json(directory / 'config.json', config)
     selection.project_controls(directory, 'pair')  # Before any member starts (an OpenCode sandbox mounts it).
@@ -259,20 +196,15 @@ def join_four(panes, task, shutdown=None, protocol=None, shape='four'):
 
 def join_four_locked(panes, task, shutdown=None, protocol=None, shape='four'):
     """A relay of running agents: one window, its agents (Claude or Codex) carried over; each gets the relay brief as
-    its first message and the task goes to the orchestrator once all replied READY. shape: 'four' (orchestrator,
-    researcher, auditor, coder) or 'three' (orchestrator, researcher, coder; version 4 only, decision: relay-of-three).
+    its first message and the task, if there is one, goes to the orchestrator once all replied READY. shape: 'four'
+    (orchestrator, researcher, auditor, coder) or 'three' (orchestrator, researcher, coder; decision: relay-of-three).
     panes: {role: pane id} for every role. Returns the relay folder (STATE/pairs/<id>, config shape as given)."""
     order, count = SHAPE_ORDER[shape], {'three': 'Three', 'four': 'Four'}[shape]
     task = (task or '').strip()
-    chosen = V4 if shape == 'three' else selection.new_protocol('four', protocol)   # FOUR_PROTOCOL unless 4 is chosen
-    if shape == 'three' and protocol == 'legacy':
-        raise ValueError('Three agents run only under version 4: start them with --protocol 4 (or leave it out). '
-                         'Nothing was changed.')
-    policy_for({'shape': shape, 'protocol': chosen})  # A new relay runs only rules this program has.
+    selection.new_protocol(shape, protocol)
+    policy_for({'shape': shape, 'protocol': V4})  # A new relay runs only rules this program has.
     if set(panes) != set(order) or not all(panes.values()):
         raise ValueError(f'{count} agents need one running pane each: ' + ', '.join(order[:-1]) + f' and {order[-1]}.')
-    if not task and chosen == 2:
-        raise ValueError('Four agents need a task (--task).')  # Version 3 may start without one (the owner's request).
     if len(set(panes.values())) != len(order):
         raise ValueError(f'Choose {count.lower()} different agents.')
     infos = {role: pane_info(panes[role]) for role in order}
@@ -301,39 +233,31 @@ def join_four_locked(panes, task, shutdown=None, protocol=None, shape='four'):
     (directory / 'events').mkdir(parents=True)
     undo = Unwind(directory)
     try:
-        config = {'id': identifier, 'shape': shape, 'protocol': chosen, 'order': list(order), 'folder': folder,
-                  'task': task, 'joined': True, 'shutdown': shutdown_plan()['on'] if shutdown is None else bool(shutdown),
-                  'session': session, 'roles': {}, 'setup': {}}
-        if chosen == 3:
-            config['controls'] = str(NEW_CONTROLS)  # The folder its briefs name, for the life of the relay.
-        elif chosen == V4:
-            config['controls'] = str(selection.v4_controls(shape))
-            config['v4_rules'] = V4_RULES
+        config = {'id': identifier, 'shape': shape, 'protocol': V4, 'v4_rules': V4_RULES, 'order': list(order),
+                  'folder': folder, 'task': task, 'joined': True,
+                  'shutdown': shutdown_plan()['on'] if shutdown is None else bool(shutdown),
+                  'session': session, 'roles': {}, 'setup': {}, 'controls': str(selection.v4_controls(shape))}
         for role in order:
             agent, name = running_agent(infos[role]), infos[role]['@name'] or infos[role]['pane_id']
-            if chosen == V4 and not infos[role]['@name']:
-                name = undo.name(panes[role])  # Version 4 briefs name every member by pane name: an unnamed one first.
+            if not infos[role]['@name']:
+                name = undo.name(panes[role])  # Briefs name every member by pane name: an unnamed one gets its name first.
             config['roles'][role] = {'agent': agent, 'model': '', 'effort': '', 'label': agent.title() + ' · ' + name,
                                      'name': name, 'attached': True, 'token': identifier + ':' + role,
                                      'old_name': infos[role]['@name'], 'handshake': False,
                                      'hooked': bool(tmux('show-option', '-p', '-v', '-t', panes[role], '@pair_launched',
                                                          check=False).stdout.strip())}
-        if chosen == V4:
-            selection.freeze(directory, config, shape)   # its release and reference files, before anything runs
+        selection.freeze(directory, config, shape)   # its release and reference files, before anything runs
         for role in order:
-            config['setup'][role] = selection.v4_setup_text(config, role) if chosen == V4 else setup_text(config, role)
+            config['setup'][role] = selection.v4_setup_text(config, role)
         config['panes'] = dict(panes)
         atomic_json(directory / 'config.json', config)
-        if chosen == V4:
-            selection.project_controls(directory, shape)  # The session's reference files, before the relay starts.
+        selection.project_controls(directory, shape)  # The session's reference files, before the relay starts.
         # Options go on before the relay starts, so Claude's workspace hook already forwards the first turn.
         undo.config = config   # from here a failure gives the four agents back their names and options
         for role in order:
             option(panes[role], '@pair_dir', directory)
             option(panes[role], '@pair_role', role)
             option(panes[role], '@role_label', role.title())  # The pane label shows the role in its colour.
-            if not infos[role]['@name'] and chosen != V4:
-                undo.name(panes[role])
         if shutdown is not None:
             undo.choose_shutdown(shutdown, by=identifier, reason=f'chosen when starting {count.lower()} agents')
         config['relay_position'] = relay_position()
@@ -357,13 +281,17 @@ def join_four_locked(panes, task, shutdown=None, protocol=None, shape='four'):
 
 def join_locked(sides, task='', shutdown=None, protocol=None):
     """Pair agents already running in one window; their conversations carry over. shutdown and protocol as for
-    create().
+    create(). Every member gets its first message from the relay: a running one its whole brief, one the relay starts
+    (which waits for its Agent N name, then runs its agent with the brief as system prompt and no prompt of its own)
+    the short handshake. The task, or without one the activation, goes to the orchestrator once both replied READY.
 
     sides maps each role to {'pane': id} for a running agent or {'spec': spec} to start a new one.
-    """
-    chosen = selection.new_protocol('pair', protocol)
-    if chosen is not None:
-        policy_for({'shape': 'pair', 'protocol': chosen})  # A new relay runs only rules this program has.
+
+    A member the relay would start that cannot start here is refused before anything changes; a step that fails later
+    undoes what the pairing had done (Unwind): its new pane closed, the running agents given back, the shutdown choice
+    put back, its folder removed."""
+    selection.new_protocol('pair', protocol)
+    policy_for({'shape': 'pair', 'protocol': V4})  # A new relay runs only rules this program has.
     attached = {role: side['pane'] for role, side in sides.items() if 'pane' in side}
     if not attached:
         raise ValueError('Choose at least one running agent.')
@@ -379,86 +307,6 @@ def join_locked(sides, task='', shutdown=None, protocol=None):
         if question:
             raise ValueError(f'{info["@name"] or info["pane_id"]} is showing a question ("{question}"). Answer it in '
                              'that pane first: the brief would be typed into it.')
-    if chosen == V4:
-        return join_v4(sides, task, shutdown, attached, infos)
-    first = next(iter(infos.values()))
-    folder, window, session = first['pane_current_path'], first['window_id'], first['session_id']
-    identifier = time.strftime('%Y%m%d-%H%M%S-') + uuid.uuid4().hex[:6]
-    directory = STATE / 'pairs' / identifier
-    (directory / 'events').mkdir(parents=True)
-    task = task.strip()
-    labels = {role: running_agent(infos[role]).title() + ' · ' + (infos[role]['@name'] or infos[role]['pane_id'])
-              if role in infos else describe(sides[role]['spec']) for role in ROLES}
-    if shutdown is not None:
-        set_shutdown(shutdown, by=identifier, reason='chosen when pairing')
-    config = {'id': identifier, 'shape': 'pair', 'order': list(ROLES), 'folder': folder, 'task': task, 'joined': True,
-              'shutdown': shutdown_plan()['on'], 'session': session, 'roles': {}, 'setup': {}}
-    for role in ROLES:
-        other = PairPolicy.partner(role)
-        if role in infos:
-            config['roles'][role] = {'agent': running_agent(infos[role]), 'model': '', 'effort': '', 'label': labels[role],
-                                     'attached': True, 'token': identifier + ':' + role, 'old_name': infos[role]['@name'],
-                                     'handshake': role == 'orchestrator' and not task,
-                                     # One a pair launched before reports through agent-pair's own hook.
-                                     'hooked': bool(tmux('show-option', '-p', '-v', '-t', attached[role],
-                                                         '@pair_launched', check=False).stdout.strip())}
-        else:
-            spec = sides[role]['spec']
-            if role == 'coder':
-                prompt = HANDSHAKE
-            elif task:
-                prompt = header('relay', 'orchestrator', 'setup') + ' The task: ' + task
-            else:
-                prompt = NEW_ORCHESTRATOR
-            config['roles'][role] = {**spec, 'label': labels[role], 'attached': False,
-                                     'handshake': role == 'orchestrator' and not task,
-                                     'command': agent_command(spec, role, folder, labels[other], prompt)}
-    for role in infos:
-        config['setup'][role] = setup_text(config, role, task)
-    atomic_json(directory / 'config.json', config)
-
-    def command(*args):
-        return shlex.join([sys.executable, str(BIN), *args, str(directory)])
-
-    panes = dict(attached)
-    for role in ROLES:
-        if role not in panes:
-            panes[role] = new_agent_pane(window, next(iter(attached.values())), folder, command('run-agent', '--role', role))
-    config['panes'] = panes
-    atomic_json(directory / 'config.json', config)
-    # Options go on before the relay starts, so Claude's workspace hook already forwards the first turn.
-    for role, pane in panes.items():
-        option(pane, '@pair_dir', directory)
-        option(pane, '@role_label', role.title())  # The pane label shows the role in its colour.
-        if config['roles'][role]['attached']:
-            option(pane, '@pair_role', role)
-            if not config['roles'][role]['old_name']:
-                name_agent(pane)
-        else:
-            name_agent(pane)
-            option(pane, 'allow-passthrough', 'on')
-    config['relay_position'] = relay_position()
-    relay_pane = place_relay(window, panes['orchestrator'], folder, command('relay'), config['relay_position'])
-    option(relay_pane, '@name', 'Relay')
-    option(relay_pane, '@pair_dir', directory)
-    config['relay_pane'] = relay_pane
-    atomic_json(directory / 'config.json', config)
-    label_pair(directory, config)
-    if task:
-        conversation(directory, 'You → Orchestrator (task)', task)
-    tmux('select-pane', '-t', panes['orchestrator'])
-    return directory
-
-
-def join_v4(sides, task, shutdown, attached, infos):
-    """A pair under version 4, its running members checked by join_locked. Every member gets its first message from
-    the relay: a running one its whole brief, one the relay starts (which waits for its Agent N name, then runs its
-    agent with the brief as system prompt and no prompt of its own) the short handshake. The task, or without one the
-    activation, goes to the orchestrator once both replied READY.
-
-    A member the relay would start that cannot start here is refused before anything changes; a step that fails
-    later undoes what the pairing had done (Unwind): its new pane closed, the running agents given back, the shutdown
-    choice put back, its folder removed."""
     first = next(iter(infos.values()))
     folder = first['pane_current_path']
     for side in sides.values():
@@ -476,7 +324,7 @@ def join_v4(sides, task, shutdown, attached, infos):
 
 
 def pair_v4(directory, sides, task, shutdown, attached, infos, undo):
-    """join_v4 once its pairing was checked: the folder written, a new member's pane opened, named and started, the
+    """join_locked once its pairing was checked: the folder written, a new member's pane opened, named and started, the
     running agents given their options, the relay placed. undo records each change it makes."""
     first = next(iter(infos.values()))
     folder, window, session = first['pane_current_path'], first['window_id'], first['session_id']
@@ -511,17 +359,15 @@ def pair_v4(directory, sides, task, shutdown, attached, infos, undo):
         if role not in panes:
             # Always a pane split for it, never an idle shell already in the window: the owner may start something in
             # that shell while this start runs, and a later respawn or undo would kill it (review round 3, blocker 5).
-            # Only this pane is closed if the start fails. The legacy pair join still takes an idle shell.
+            # Only this pane is closed if the start fails.
             panes[role] = undo.pane(tmux('split-window', '-h', '-P', '-F', '#{pane_id}', '-t',
                                          next(iter(attached.values())), '-c', folder, WAITING).stdout.strip())
             config['roles'][role]['name'] = name_agent(panes[role])
     config['panes'] = panes
     for role in ROLES:
         if not config['roles'][role]['attached']:
-            other = PairPolicy.partner(role)
-            config['roles'][role]['command'] = agent_command(sides[role]['spec'], role, folder,
-                                                             config['roles'][other]['label'], '',
-                                                             brief=selection.v4_launch_brief(config, role))
+            config['roles'][role]['command'] = agent_command(sides[role]['spec'], folder,
+                                                             selection.v4_launch_brief(config, role))
         config['setup'][role] = selection.v4_setup_text(config, role)
     atomic_json(directory / 'config.json', config)
     selection.project_controls(directory, 'pair')  # Before any member starts (an OpenCode sandbox mounts it).
@@ -592,13 +438,15 @@ def revive(directory, panes, relay, sessions=None):
         raise ValueError('Not a pair folder: ' + str(directory))
     if status.get('mode') == 'stopped':
         raise ValueError('That pair has finished.')
-    policy_for(config)  # Rules this program does not run: refused here, before anything is moved or restarted.
+    try:
+        policy_for(config)  # Rules this program does not run: refused here, before anything is moved or restarted.
+    except BeforeVersion4 as older:   # the Workspace says it once, and brings the agents back as ordinary chats
+        raise ValueError(f'{older} To read it: agent-pair view {directory} conversation') from None
     old = config.get('relay_pane')
     if old and tmux('display-message', '-p', '-t', old, '#{@pair_dir}', check=False).stdout.strip() == str(directory):
         raise ValueError('That pair is still running in another window.')  # Never two relays on one pair.
-    if selection.is_v4(config):
-        # Its reference files again, before its members restart: a file already right is left, a stale one replaced.
-        selection.project_controls(directory, relay_shape(config))
+    # Its reference files again, before its members restart: a file already right is left, a stale one replaced.
+    selection.project_controls(directory, relay_shape(config))
     # What the closed window's agents and relay wrote as they were stopped is not news to the new relay: it comes back
     # paused and every agent is told what it holds. But inputs the old relay never applied are not filed with the
     # applied ones any more: they are kept apart, and the new relay says how many, and which of your
@@ -667,11 +515,10 @@ def run_agent(directory, role, resume=None):
         # A restart after a crash: the same conversation, with the pair's hooks and brief. A joined agent's own
         # launch options are unknown, so it gets its default model.
         policy = policy_for(config)
-        spec, other = config['roles'][role], policy.partner(role)
+        spec = config['roles'][role]
         if spec.get('attached'):
             spec = {'agent': spec['agent'], 'model': '', 'effort': ''}
-        command = agent_command(spec, role, config['folder'], config['roles'][other]['label'], '', resume=resume,
-                                brief=policy.launch_brief(config, role))
+        command = agent_command(spec, config['folder'], policy.launch_brief(config, role), resume=resume)
     # A pair started from inside another agent's shell must not inherit that session's identity or effort.
     inherited = {key: value for key, value in os.environ.items()
                  if not (key.startswith(('CLAUDE_CODE_', 'CODEX_')) and key != 'CODEX_HOME')

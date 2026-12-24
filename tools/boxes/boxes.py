@@ -317,7 +317,7 @@ BOXES = {
     'paste-path': ('directory', 'The panes a path can be pasted into, the path above them.', [('ok', 'send', [])]),
     'rename-pane': ('rename_pane', 'The new name, the old one in the field.', []),
     'new-branch': ('new_branch', 'The name of a new branch in a folder of its own.', []),
-    'find-file': ('find_file', '"Find file by name", then the files found, under what was typed.',
+    'find-file': ('find_file', '"Find a file", then the files found, under what was typed.',
                   [('ok', 'export', [])]),
     'search-output': ('search_output', '"Search this pane’s output", then the matching lines, under what was typed.',
                       [('ok', 'export', [])]),

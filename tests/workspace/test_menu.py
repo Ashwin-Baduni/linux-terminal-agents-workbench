@@ -275,13 +275,6 @@ class Relays(unittest.TestCase):
                          ["Answer the orchestrator's question", 'Status', 'Pause relay'])
         self.assertEqual(list(menu.build('relay/end', legacy).facts), ['All four chats stay.'])
 
-    def test_skip_is_only_for_a_pair_report(self):
-        status = {'mode': 'running', 'ball': 'coder', 'open_round': 3}
-        for shape, expected in (('pair', True), ('four', False)):
-            f = facts(4, relay={'shape': shape, 'legacy': False, 'number': 1, 'dir': '/x', 'status': status,
-                                'config': {}, 'joined': True, 'position': 'bottom', 'notes': False})
-            self.assertEqual('Skip coder report' in labels(menu.build('relay', f)), expected, shape)
-
     def test_resume_only_when_the_relay_can_resume(self):
         for shape in ('pair', 'four'):
             for mode, expected in (('paused', True), ('waiting', True), ('stopped', False)):

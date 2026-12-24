@@ -19,10 +19,9 @@ Every view is made from THIS checkout's code, never drawn by hand:
   - dialogs: the Workspace's own dialog (listbox.py) and zenity on a virtual X display of this build's own (Xvfb from
     :100 up), at GDK_SCALE=2, each opened by the real command, photographed, and closed with Escape. A picture of a
     button under the pointer is accepted only when the button shows the palette's rose.
-  - relay texts: the golden renderer (tests/relay/legacy_golden/golden_render.py) and a version-3 relay journal
-    driven by a synthetic chain; strip lines from the relay's own strip_lines() with a fixed sample clock.
-  - relays of version 4, every shape, through the real runtime (deck_v4.py, --inside v4): every text the relay types,
-    its strip lines and the folder it leaves, with synthetic replies on a clock that moves only when told.
+  - relays of every shape through the real runtime (deck_v4.py, --inside v4): every text the relay types, its strip
+    lines, its conversation and the folder it leaves, with synthetic replies on a clock that moves only when told. The
+    captured pair and four show the strip lines and the conversation of those runs.
   - the menu explorer (deck_explorer.py, --inside menu): every step of the right-click menu from six places, each step
     the spec menu.dialogs() gives the Workspace's own dialog (recorded, answered Cancel), each final row what menu.do()
     would do on a stand-in that records changes and makes none; laid out as a clickable replica whose colours come
@@ -40,7 +39,7 @@ Every view is made from THIS checkout's code, never drawn by hand:
     and stylesheet.css; ~/ai-memory and the installed layout as the installer leaves them in a scratch target home.
   - colours from payload/workspace/palette.py; terminal colours from the Ghostty theme in payload/terminal.
 --check checks the page's digest and the digest of every view's input files against views.json, then rebuilds the
-fast part (tmux views, relay texts, the version 4 runs, the explorer's record, clipboard words, installed memory; no
+fast part (tmux views, the version 4 runs, the explorer's record, clipboard words, installed memory; no
 display) and compares labels, menu rows, button kinds, colours and texts, and each Archify source with the one its
 picture was rendered from: exit 1 on any difference, so the deck cannot drift silently from the code (decision:
 views-deck-generated).
@@ -97,7 +96,6 @@ CLIPBOARD = REPO / 'payload/clipboard/clipboard-list@linux-terminal-agents-workb
 SIZE_LIMIT = 1_000_000          # scripts/check-public.py rejects a larger tracked file
 SCREEN = (2400, 1600)           # the virtual display: room for a 2x dialog
 SAMPLE_DAY = '2026-01-01'       # a fixed sample date for clock-dependent words
-TASK = 'Add a CSV and a PDF export to the reports page.'
 
 # The deck's own look: the story-deck house style (paper and ink). These are a document's colours, not meanings of
 # the UI, so each line says so; the UI's colours below all come from palette.py.
@@ -1069,7 +1067,7 @@ def guard(task, spec):
         print(f'build.py --inside {task}: refusing: {why}', file=sys.stderr, flush=True)
         sys.exit(2)
 
-    if task not in ('texts', 'fixture', 'titles', 'menu', 'v4'):
+    if task not in ('fixture', 'titles', 'menu', 'v4'):
         refuse(f'unknown helper {task!r}')
     named, build = os.environ.get('VIEWS_BUILD_SCRATCH', ''), os.environ.get('VIEWS_BUILD_ID', '')
     if not named:
@@ -1144,9 +1142,7 @@ def inside(task):
     sys.path.insert(0, os.path.realpath(lib / 'current') if os.path.lexists(lib / 'current') else str(lib))
     share = home / '.local/share/workspace'
     sys.path.insert(0, str(share))
-    if task == 'texts':
-        print(json.dumps(relay_texts()))
-    elif task == 'fixture':
+    if task == 'fixture':
         print(json.dumps(relay_fixture(spec)))
     elif task == 'titles':
         workspace = load_staged('workspace', share / 'workspace.py')
@@ -1199,195 +1195,7 @@ def load_staged(name, path):
     return module
 
 
-class Clock:
-    """time, except strftime('%H:%M') answers the sample time (strip_lines stamps each line with the clock)."""
-
-    def __init__(self, hhmm):
-        self.hhmm = hhmm
-
-    def strftime(self, fmt, *rest):
-        return self.hhmm if fmt == '%H:%M' and not rest else time.strftime(fmt, *rest)
-
-    def __getattr__(self, name):
-        return getattr(time, name)
-
-
-def relay_texts():
-    """Every relay text the deck shows, from the relay's own code: the golden texts, a pair's trace and a four-agent
-    chain through a real version-3 journal, each delivery with its strip line."""
-    sys.path.insert(0, str(REPO / 'tests/relay/legacy_golden'))
-    sys.path.insert(0, str(REPO / 'tests/relay/legacy_split'))
-    import golden_render
-    import conformance_engines
-    import relay_loader
-    golden = golden_render.render()
-    ap, v3 = conformance_engines.legacy_modules()
-    views = relay_loader.owner(ap, 'strip_lines')
-
-    def strip(hhmm, text, tone='', detail='', message='', for_you=False):
-        saved, views.time = views.time, Clock(hhmm)
-        try:
-            return views.strip_lines(text, tone, detail, message, columns=10 ** 6, for_you=for_you)[0]
-        finally:
-            views.time = saved
-
-    # The two lines a relay of four adds when the auditor leaves a note and asks a question, in its own format.
-    extra = {'note': strip('21:40', 'Note for you from the auditor', '', '', 'The PDF header repeats on every page; I kept it.',
-                           for_you=True),
-             'question': strip('21:42', 'The auditor asks you a question', 'problem', '', FOUR_QUESTION.split('\n')[0],
-                               for_you=True)}
-    return {'golden': golden, 'pair': pair_trace(golden, strip), 'four': four_chain(v3['policy'], strip),
-            'four_extra': extra}
-
-
 FOUR = ('orchestrator', 'researcher', 'auditor', 'coder')
-
-
-def sections(text):
-    """A golden file of several texts ('### title' above each) as {title: text}."""
-    found, title = {}, None
-    for line in text.split('\n'):
-        if line.startswith('### '):
-            title = line[4:]
-            found[title] = []
-        elif title is not None:
-            found[title].append(line)
-    return {key: '\n'.join(value).strip('\n') for key, value in found.items()}
-
-
-def pair_trace(golden, strip):
-    """A pair at work: the relay's own framing of each message (golden pair-messages) and the strip line its
-    pair_policy writes for it (who → whom, what · size)."""
-    messages = sections(golden['pair-messages.txt'])
-    steps = [('20:02', None, None, 'Coder is ready.', '', ''),
-             ('20:03', None, None, 'You messaged the orchestrator.', '', ''),
-             ('20:05', 'orchestrator', 'coder', 'Orchestrator → Coder', 'round 2', messages['instruction']),
-             ('20:31', 'coder', 'orchestrator', 'Coder → Orchestrator', 'update', messages['update']),
-             ('20:40', 'coder', 'orchestrator', 'Coder → Orchestrator', 'round 2', messages['report']),
-             ('20:44', 'orchestrator', None, '✓ Finished: the orchestrator ended the relay with PAIR-DONE.', 'done', '')]
-    trace = []
-    for hhmm, sender, receiver, said, what, text in steps:
-        if receiver:
-            body = text.split('\n\n', 1)[-1]
-            line = strip(hhmm, said, '', f'{what} · {len(body):,} chars', body[:300])
-        else:
-            line = strip(hhmm, said, 'done' if what == 'done' else '')
-        trace.append({'at': hhmm, 'from': sender, 'to': receiver, 'text': text, 'strip': line,
-                      'word': 'PAIR-DONE' if what == 'done' else ''})
-    return trace
-
-
-CHAIN = [  # (minutes after 21:00, role, its reply). Modelled on a real night; every word here is synthetic.
-    # {held}: the request this agent holds; {issued}: the request it gave out (numbers come from the journal).
-    (4, 'orchestrator', 'PAIR-REQUEST researcher\nWhich PDF library fits what the reports page already uses? '
-                        'Compare the two the project could load.'),
-    (12, 'researcher', 'PAIR-FYI orchestrator #{held}\nOne library checked: it draws tables but no page breaks. Trying '
-                       'the second now.\n---\nPAIR-WAIT #{held} 10m'),
-    (13, 'orchestrator', 'Noted.\nPAIR-NOTHING'),
-    (24, 'researcher', 'PAIR-REPLY #{held}\nUse the library already in the project: it covers tables and page breaks, '
-                       'so nothing new is installed.'),
-    (31, 'orchestrator', 'PAIR-HANDOFF\nPlan: 1. CSV export with a test for each column. 2. PDF export with the '
-                         'library already in the project. Check each against the reports page.'),
-    (33, 'auditor', 'PAIR-REQUEST coder 40m\nStep 1: add the CSV export and a test for each column, then run the '
-                    'full suite.'),
-    (36, 'coder', 'PAIR-WAIT #{held} 40m'),
-    (78, 'coder', 'PAIR-FYI auditor #{held}\nThe CSV export is in and all six column tests pass.'),
-    (81, 'auditor', 'PAIR-ACCEPT #{issued}\nChecked: the CSV matches the reports page, column by column.\n---\n'
-                    'PAIR-RESULT\nStep 1 is done and checked; step 2 (PDF) is next in a new plan.'),
-    (82, 'auditor', 'PAIR-RESULT #{held}'),
-    (85, 'orchestrator', 'PAIR-DONE\nThe CSV export is in and checked.'),
-]
-
-
-def hhmm(minutes):
-    return f'{21 + minutes // 60:02d}:{minutes % 60:02d}'
-
-
-CHAIN_START = 1_800_000_000.0   # the journal's clock at 21:00 in the sample chain
-SENT_KIND = {'PAIR-REQUEST': 'request', 'PAIR-REPLY': 'reply', 'PAIR-FYI': 'fyi', 'PAIR-HANDOFF': 'plan',
-             'PAIR-RESULT': 'result'}
-
-
-def word_outcome(word, outcome):
-    """(where it went, in words; the journal's outcome kind) for one word of a turn, from the journal's outcomes."""
-    kinds = {o.get('what') for o in outcome}
-    if word in SENT_KIND:
-        sent = [o for o in outcome if o.get('what') == 'sent' and o.get('kind') == SENT_KIND[word]]
-        if sent:
-            return '; '.join(f'to the {o["to"]} as {o["kind"]} #{o["number"]}' + (f', closing #{o["closes"]}' if
-                                                                                  o.get('closes') else '') for o in sent), 'sent'
-        if 'held' in kinds:
-            return 'held: the relay lists the open work and asks to confirm', 'held'
-        return None
-    if word == 'PAIR-WAIT':
-        wait = next((o for o in outcome if o.get('what') == 'waiting'), None)
-        return (f'nobody; the relay wakes it at {hhmm(int((wait["due"] - CHAIN_START) // 60))}', 'waiting') if wait else None
-    if word == 'PAIR-NOTHING' and 'quiet' in kinds:
-        return 'nobody: nothing is sent', 'quiet'
-    if word == 'PAIR-ACCEPT':
-        accepted = [o for o in outcome if o.get('what') == 'accepted']
-        if accepted:
-            return 'nobody; ' + ', '.join(f'#{o["number"]}' for o in accepted) + ' closes as accepted', 'accepted'
-        return ('held with the result, then applied with it', 'held') if 'held' in kinds else None
-    if word == 'PAIR-DONE' and 'done' in kinds:
-        return 'nobody: the relay ends', 'done'
-    return None
-
-
-def four_chain(policy, strip):
-    """The four-agent sample chain through a real version-3 journal (the same Relay4 a relay of four runs): each
-    agent's turn is a synthetic reply; what the relay types to the receiver (bracket, words, relay line) and the strip
-    line are the journal's and the strip's own. A wake-up for a PAIR-WAIT comes from the journal's own clock."""
-    clock = [1_800_000_000.0]
-    journal = policy.Relay4(':memory:', {role: f'Agent {i}' for i, role in enumerate(FOUR, 1)}, now=lambda: clock[0])
-    journal.setup({}, task=TASK)
-    for role in FOUR:
-        journal.agent_ready(role)
-    events, start, seen = [], clock[0], 0
-
-    def deliveries(at):
-        """Messages the journal queued since the last look, as the relay types them."""
-        nonlocal seen
-        rows = journal.rows('SELECT id FROM messages WHERE id > ? ORDER BY id', (seen,))
-        for row in rows:
-            seen = row['id']
-            message = journal.message(row['id'])
-            if message['kind'] == 'setup' or message['state'] == 'dropped':
-                continue
-            events.append({'id': row['id'], 'at': hhmm(at), 'kind': message['kind'], 'from': message['sender'],
-                           'to': message['to_role'], 'what': message['what'], 'request': message['request']})
-
-    deliveries(0)
-    for minutes, role, template in CHAIN:
-        clock[0] = start + minutes * 60
-        journal.tick({})
-        deliveries(minutes)
-        held, issued = journal.held(role), journal.issued(role)
-        text = template.format(held=held[-1]['id'] if held else '', issued=issued[-1]['id'] if issued else '')
-        message = journal.in_flight(role) or journal.next_message(role)
-        if message:
-            journal.mark(message['id'], 'typed')
-            typed = journal.compose(message['id'])
-            line = journal.footer(message['id'], big=False)
-            if line:
-                typed += f'\n\n[relay → {role}] ' + line
-            journal.mark(message['id'], 'started')
-            event = next(e for e in events if e.get('id') == message['id'])
-            body = typed.split('\n\n', 1)[-1]
-            who = {'relay': 'Relay', 'human': 'You'}.get(event['from'], event['from'].title())
-            what = (event['what'] or event['kind']).split(' · ')[0]
-            event.update(typed=typed, footer=line, delivered=hhmm(minutes),
-                         strip=strip(hhmm(minutes), f'{who} → {role.title()}', '', f'{what} · {len(body):,} chars',
-                                     body[:300]))
-        outcome = journal.turn_ended(f'e{minutes}', role, 'relay', text, answering=message['id'] if message else None)
-        events.append({'turn': True, 'at': hhmm(minutes), 'role': role, 'reply': text,
-                       'words': re.findall(r'^(PAIR-[A-Z]+)', text, re.M),
-                       'outcome': [{k: v for k, v in o.items() if isinstance(v, (str, int, float, bool, type(None)))}
-                                   for o in (outcome if isinstance(outcome, list) else [])]})
-        deliveries(minutes)
-    life = journal.get('life')
-    journal.db.close()
-    return {'events': events, 'life': life}
 
 
 def relay_fixture(spec):
@@ -1425,8 +1233,7 @@ def write_relay_fixture(spec, directory, folder, relay_panes, views):
               'relay_pane': spec['relay_pane'], 'relay_position': 'bottom', 'folder': spec['folder'],
               'id': directory.name, 'roles': {role: {'name': spec['names'][role], 'label': spec['names'][role],
                                                      'agent': spec['agents'][role], 'attached': True} for role in members}}
-    if spec['shape'] == 'four':
-        config['protocol'] = 3
+    config['protocol'] = 4
     write_new(folder, 'config.json', json.dumps(config, indent=2))
     write_new(folder, 'status.json', json.dumps(status, indent=2))
     write_new(folder, 'relay.ansi', ''.join(line + '\n' for line in spec['strip']))
@@ -1480,8 +1287,8 @@ TAB_WINDOWS = (('tab-log', 'Relay log 1'), ('tab-conversation', 'Conversation 1'
 class Scenes:
     """The Workspace scenes on the private inner server, their outer clients, and the captures."""
 
-    def __init__(self, stage, texts):
-        self.s, self.texts = stage, texts
+    def __init__(self, stage, v4):
+        self.s, self.v4 = stage, v4
         self.conf = stage.home / '.config/tmux/workspace.conf'
         self.solo_conf = stage.home / '.config/tmux/agent-terminal.conf'
         self.outer_conf = stage.scratch / 'outer.conf'
@@ -1567,27 +1374,27 @@ class Scenes:
         panes = self.grid(name, label, kinds, states, screens)
         self.teams[name] = {role: self.agents[pane] for role, pane in zip(roles, panes)}
         four = len(roles) == 4
-        source = self.texts['four']['events'] if four else self.texts['pair']
-        strip = [e['strip'] for e in source if e.get('strip')]
-        if four:
-            strip += [self.texts['four_extra'][key] for key in ('note', 'question')]
-        talk = conversation(self.texts, four)
+        # The sample run of this shape, up to the moment the scene shows: the four's while its question waits for the
+        # human, the pair's before it ends.
+        run = self.v4['four' if four else 'pair']
+        strip = lines_until(run['log'], 'answer' if four else 'PAIR-DONE')
+        talk = run['files']['conversation.md']
         spec = {'shape': 'four' if four else 'pair', 'dir': str(self.s.home / '.local/state/agent-pair/pairs' /
                                                                 f'{name}-relay'),
                 'folder': str(self.s.demo), 'members': roles, 'panes': dict(zip(roles, panes)), 'relay_pane': 'pending',
                 'names': {role: f'Agent {i}' for i, role in enumerate(roles, 1)}, 'agents': dict(zip(roles, kinds)),
-                'strip': strip, 'conversation': talk,
+                'strip': strip, 'conversation': talk.split('relay off]')[0].rsplit('\n###', 1)[0] + '\n',
                 # 'release': the release a running relay keeps, said in its controls as information (a sample).
                 'status': ({'shape': 'four', 'mode': 'running', 'phase': 'build', 'life': 'running', 'notes': 2,
                             'release': 'v4.1.1',
                             # Mail that waits, counted (decision: mail-that-waits-is-shown; a sample).
                             'mail_waiting': {'orchestrator': {'queued': 1, 'paused': 0, 'attempted': 0,
                                                               'kinds': {'reply': 1}, 'why': 'your turn in progress'}},
-                            'open': [{'kind': 'plan'}], 'holds': {'auditor': ['plan #5']}, 'shutdown': True,
+                            'open': [{'kind': 'plan'}], 'holds': {'auditor': ['plan #3']}, 'shutdown': True,
                             'question': {'text': FOUR_QUESTION, 'by': 'auditor', 'id': 1},
                             'questions': [{'by': 'auditor', 'text': FOUR_QUESTION.split('\n')[0]}]} if four else
-                           {'mode': 'running', 'round': 2, 'ball': 'coder', 'open_round': 2,
-                            'orchestrator_ready': True, 'coder_ready': True}),
+                           {'shape': 'pair', 'protocol': 4, 'mode': 'running', 'phase': 'running', 'life': 'running',
+                            'open': [{'kind': 'request'}], 'holds': {'coder': ['request #2']}}),
                 'notes': [('21:12', 'Researcher', 'Two people asked for Excel; a CSV opens there, so no separate format.'),
                           ('21:40', 'Auditor', 'The PDF header repeats on every page; I kept it for now.')] if four else []}
         found = self.s.inside('fixture', spec)
@@ -1762,21 +1569,15 @@ FOUR_QUESTION = ('Should the PDF export keep the page header on every page?\n\n'
                  'Keeping it costs one line per page; dropping it makes long tables easier to read.')
 
 
-def conversation(texts, four):
-    """conversation.md as the relay writes it ('### HH:MM:SS · who → whom (what)' then the words)."""
-    out = []
-    if four:
-        for event in texts['four']['events']:
-            if event.get('typed'):
-                who = {'relay': 'Relay', 'human': 'You'}.get(event['from'], event['from'].title())
-                what = (event['what'] or event['kind']).split(' · ')[0]
-                out.append(f"### {event['delivered']}:00 · {who} → {event['to'].title()} ({what})\n\n"
-                           f"{event['typed'].split(chr(10) * 2, 1)[-1]}\n\n")
-    else:
-        for event in texts['pair']:
-            if event['to']:
-                out.append(f"### {event['at']}:00 · {event['from'].title()} → {event['to'].title()}\n\n{event['text']}\n\n")
-    return ''.join(out)
+def lines_until(log, end):
+    """The strip lines a run had written before the human's answer (end 'answer') or the reply that ends the relay."""
+    lines = []
+    for event in log:
+        if (event['kind'] == 'answer' and end == 'answer') or (event['kind'] == 'turn' and end in event['words']):
+            break
+        if event['kind'] == 'strip':
+            lines.append(event['line'])
+    return lines
 
 
 # --- dialogs on the build's own virtual display -------------------------------------------------------------------
@@ -2188,11 +1989,10 @@ ZOOM_ROWS, ZOOM_COLUMNS = 3, 14  # how much of the screen around a menu a croppe
 
 
 class Deck:
-    def __init__(self, texts, scenes, dialogs, tree, clipboard, memory, v4, explorer, arch, look):
-        self.texts, self.sc, self.dg, self.tree, self.clip, self.memory = texts, scenes, dialogs, tree, clipboard, memory
+    def __init__(self, scenes, dialogs, tree, clipboard, memory, v4, explorer, arch, look):
+        self.sc, self.dg, self.tree, self.clip, self.memory = scenes, dialogs, tree, clipboard, memory
         self.v4, self.explorer, self.arch, self.look = v4, explorer, arch, look
         self.slides, self.views, self.encoded, self.placed = [], {}, {}, set()
-        self.v4_default = v4['default']['word'] == '4'
 
     # ----- building blocks
     def screen(self, cid, label, small=False, cls='', zoom=False, live=None):
@@ -2490,20 +2290,14 @@ class Deck:
                    'The strip names who passed what to whom, its size, and the first words.',
                    self.screen('pair', 'a pair and its relay strip'),
                    'Captured: workspace.conf labels with the options agent-pair sets (relay_title(), relay_label()); the strip '
-                   'pane shows relay.ansi, the lines strip_lines() printed for the sample trace.', ['pair'])
+                   'pane shows relay.ansi, the strip lines of the version 4 sample run of a pair.', ['pair'])
         self.slide('four', 'Chapter 6 · The relay', 'Four agents share one strip; red says the relay needs you',
                    'Orchestrator, researcher, auditor and coder. The strip state Clarification requested is red; the PC-off '
                    'flag is amber with its time in blue. Tabs show once a workspace has more than one.',
                    self.screen('four', 'four agents in one relay'),
-                   'Captured the same way; the strip lines come from the sample chain run through the real version-3 journal.',
+                   'Captured the same way; the strip lines come from the version 4 sample run of four.',
                    ['four'])
-        self.default_slide()
-        if self.v4_default:
-            self.v4_slides()
-            self.legacy_slides()
-        else:
-            self.legacy_slides()
-            self.v4_slides()
+        self.v4_slides()
         self.folder_slides()
         self.tabs_slide()
 
@@ -2544,7 +2338,7 @@ class Deck:
                    rendered=[('relay-tabs', 'build.py tabs_slide(): the captured tabs behind a strip of their tmux window '
                               'names (TAB_WINDOWS)', ['workspace', 'relay'])])
 
-    # ----- the relay's diagrams (Archify) and which rules a new relay runs
+    # ----- the relay's diagrams (Archify)
     def arch_slides(self):
         steps = json.loads((REPO / deck_arch.STEPS).read_text())
         for sid, name, headline, lead in (
@@ -2574,111 +2368,6 @@ class Deck:
                        f'{deck_arch.STEPS}. The diagram is Archify\'s own SVG with the rules its SVG export keeps.',
                        rendered=[(sid, f'Archify finalize of {record["source"]} (deck_arch.py)', ['arch'])])
 
-    def default_slide(self):
-        v4 = self.v4['default']
-        word = v4['word']
-        lines = ''.join(f'{esc(line)}\n' for line in v4['example'])
-        if word == '4':
-            headline = 'New relays run version 4; a saved relay keeps the rules it started with'
-            lead = ('Every shape starts under relay protocol version 4. To start new relays under the rules they had before, '
-                    'run agent-pair protocol legacy; agent-pair protocol 4 switches back.')
-        else:
-            headline = 'New relays still run the legacy rules; version 4 is one command away'
-            lead = ('Version 4 is opt-in in this release: a new pair or relay of four runs the rules it had before, shown '
-                    'first below. After agent-pair protocol 4, new relays of every shape run version 4, shown after it; '
-                    'agent-pair protocol legacy switches back. A saved relay always keeps its rules.')
-        self.slide('default-protocol', 'Chapter 6 · The relay', headline, lead,
-                   f'<div class="cols2"><div class="card"><h3>What a person is shown once, when version 4 starts a pair</h3>'
-                   f'<pre class="quote">{lines}</pre></div><div class="card"><h3>Which rules a new relay runs</h3>'
-                   f'<p>The first of: <code>--protocol</code> on start or join; <code>AGENT_PAIR_PROTOCOL</code>; the '
-                   f'setting <code>agent-pair protocol 4</code> or <code>legacy</code> writes for this PC; the default, now '
-                   f'<code>{esc(word)}</code>.</p></div></div>',
-                   'Rendered from source: wb_relay.selection (DEFAULT_NEW, chosen(), PAIR_EXAMPLE), read when this deck '
-                   'was built.', rendered=[('default-protocol', 'wb_relay.selection DEFAULT_NEW and PAIR_EXAMPLE', ['relay'])])
-
-    def kicker(self, v4):
-        if v4:
-            return 'Chapter 6 · The relay · version 4' + (' (the default)' if self.v4_default else ' (opt-in)')
-        return 'Chapter 6 · The relay · legacy' + (' (agent-pair protocol legacy)' if self.v4_default else ' (the default)')
-
-    # ----- the legacy relay
-    def legacy_slides(self):
-        t, k = self.texts, self.kicker(False)
-        self.slide('pair-animated', k, 'In a legacy pair, the orchestrator instructs and the coder reports back',
-                   'The animation shows an instruction going to the coder, then the coder\'s update and its report going '
-                   'back to the orchestrator, until PAIR-DONE. Each is the relay\'s own framing, with the strip line it '
-                   'writes. What either agent answers you stays with you.',
-                   self.legend() + animation(t['pair'], ('orchestrator', 'coder'), pair=True),
-                   'Rendered from source: message texts from the golden renderer (pair-messages, PairPolicy.compose); strip '
-                   'lines from wb_relay.views.strip_lines() with a sample clock; the order is a synthetic trace.',
-                   rendered=[('pair-animated', 'golden_render.render() pair-messages; views.strip_lines()', ['relay'])])
-        delivered = [e for e in t['four']['events'] if e.get('typed')]
-        self.slide('four-animated', k, 'Four legacy agents pass work down and results up',
-                   'The orchestrator asks the researcher and hands the plan to the auditor; the auditor drives the coder. '
-                   'Each message carries its sender, receiver and number, and ends with the relay\'s line saying what '
-                   'closes it.',
-                   self.legend() + animation(delivered, FOUR, pair=False),
-                   'Rendered from source: a synthetic chain run through the real version-3 journal (Relay4: compose(), '
-                   'footer()); strip lines from views.strip_lines().', rendered=[('four-animated', 'v3 policy Relay4; views.strip_lines()', ['relay'])])
-        golden = t['golden']
-        boxes = ''.join(f'<div class="card"><div class="who">{role_word(r)}</div>'
-                        f'<pre class="quote scroll">{esc(golden[f"pair-{r}-brief-task.txt"])}</pre></div>'
-                        for r in ('orchestrator', 'coder'))
-        self.slide('briefs-pair', k, 'At the start each agent of a legacy pair gets its brief',
-                   'The brief is the first message: who it works with, where, and the words that end a turn. With a task, the '
-                   'task closes the orchestrator\'s brief. Scroll inside a box for the whole text.',
-                   f'<div class="cols2">{boxes}</div>',
-                   'Rendered from source: golden_render.render() (pair-*-brief-task), sample values /home/you/project and '
-                   'relay id 20260101-000000-sample; the same texts as docs/relay-texts.md.',
-                   rendered=[('briefs-pair', 'golden_render.render()', ['relay'])])
-        boxes = ''.join(f'<div class="card"><div class="who">{role_word(r)}</div>'
-                        f'<pre class="quote scroll">{esc(golden[f"four3-{r}-brief.txt"])}</pre></div>' for r in FOUR)
-        self.slide('briefs-four', k, 'Four legacy agents each get a brief for their role',
-                   'Each says who the agent answers to and who it may ask, then lists its words. They point to the reference '
-                   'files the relay keeps in ~/ai-memory/relay-controls.',
-                   f'<div class="cols4">{boxes}</div>',
-                   'Rendered from source: golden_render.render() (four3-*-brief), the same texts as docs/relay-texts.md.',
-                   rendered=[('briefs-four', 'golden_render.render()', ['relay'])])
-        self.chain_slides(k)
-
-    def chain_slides(self, k):
-        events = self.texts['four']['events']
-        rows = []
-        for e in events:
-            if e.get('turn'):
-                words = ', '.join(e['words']) or '(plain text)'
-                rows.append(f'<tr><td class="tm">{e["at"]}</td><td>{role_word(e["role"])} '
-                            f'writes</td><td><code>{esc(words)}</code></td><td class="small">{esc(e["reply"].split(chr(10))[1] if chr(10) in e["reply"] else "")}</td></tr>')
-            elif e.get('typed'):
-                head = e['typed'].split('\n', 1)[0]
-                rows.append(f'<tr class="del"><td class="tm">{e["delivered"]}</td><td>relay → {role_word(e["to"])}</td><td><code>{esc(head)}</code></td><td class="small">'
-                            f'{esc(("[relay → " + e["to"] + "] " + e["footer"]) if e.get("footer") else "")}</td></tr>')
-        self.slide('chain', k, 'A legacy night of four: research up, a plan down, the coder driven by the auditor',
-                   'Each agent\'s turn ends with a word; the relay turns it into a numbered message for the right agent and '
-                   'adds one line saying what closes it. A PAIR-WAIT sends nothing: the relay wakes the agent later.',
-                   f'<div class="card scrollbox"><table class="t chain">{"".join(rows)}</table></div>',
-                   'Rendered from source: the synthetic replies below, run turn by turn through the real version-3 journal '
-                   '(policy.Relay4 turn_ended(), compose(), footer(), tick()). Modelled on a real night; every word is synthetic.',
-                   rendered=[('chain', 'v3 policy Relay4 with CHAIN in docs/views/build.py', ['relay'])])
-        # Which word goes where: for each word, the first turn of the chain where it did its work, who wrote it and what
-        # the journal did with it (its own outcome for that turn).
-        found = {}
-        for e in events:
-            if not e.get('turn'):
-                continue
-            for word in e['words']:
-                result = word_outcome(word, e['outcome'])
-                if result and (word not in found or (found[word][2] == 'held' and result[1] != 'held')):
-                    found[word] = (e['role'], result[0], result[1])
-        rows = [f'<tr><td><code>{esc(word)}</code></td><td>{role_word(role)}</td>'
-                f'<td><span class="dk">{painted(goes)}</span></td></tr>' for word, (role, goes, _) in found.items()]
-        self.slide('words', k, 'Which word goes where, in the legacy relay of four',
-                   'From the same chain: the first time each word was used, who wrote it, and what the relay sent because of '
-                   'it. PAIR-NOTHING, PAIR-WAIT and PAIR-ACCEPT send nothing; PAIR-ACCEPT closes the request it names.',
-                   f'<div class="card"><table class="t">{"".join(rows)}</table></div>',
-                   'Rendered from source: the messages the real version-3 journal queued after each turn of the sample chain.',
-                   rendered=[('words', 'v3 policy Relay4 outcomes', ['relay'])])
-
     # ----- version 4, from relays run through the real runtime (deck_v4.py)
     V4_FOOT = ('Rendered from runs of the real runtime in the stage (deck_v4.py: the relay process\'s Relay with Route4 and '
                'its journal; tmux a stand-in that records what is typed; hook events written as hooks write them; a clock '
@@ -2686,7 +2375,7 @@ class Deck:
                'sample home /home/you (a sample, not a real home).')
 
     def v4_slides(self):
-        k, pair, four = self.kicker(True), self.v4['pair']['log'], self.v4['four']['log']
+        k, pair, four = 'Chapter 6 · The relay · version 4', self.v4['pair']['log'], self.v4['four']['log']
         self.slide('v4-pair-animated', k, 'In a pair of version 4 every message names its request, and a reply closes it',
                    'The coder gets request #2 with a line suggesting how to finish it; progress, a wait and the human\'s own '
                    'question come next; PAIR-REPLY #2 closes it, and PAIR-DONE ends the relay. Words that send nothing '
@@ -2901,8 +2590,7 @@ class Deck:
         count = len(self.slides)
         first['html'] = (f'<section class="slide first" id="title" data-kicker="Views deck"><p class="kicker">Views deck · '
                          f'linux-terminal-agents-workbench</p><h1>{esc(first["headline"])}</h1><p class="lead">The terminal, '
-                         f'the Workspace, every menu to click through, the dialogs, the relay itself under its legacy '
-                         f'rules and under version 4, its folders, the memory, the clipboard and the colours, in {count} '
+                         f'the Workspace, every menu to click through, the dialogs, the relay itself, its folders, the memory, the clipboard and the colours, in {count} '
                          f'slides. Click through pairing two or four agents. The four-agent walk includes photographs. '
                          f'See all three team sizes at work. Each slide is a capture or a rendering made by '
                          f'docs/views/build.py from this checkout.</p><p class="meta">Sample folders under ~/projects; '
@@ -3352,7 +3040,7 @@ INSTALLED = [
     ('.local/bin', 'The commands'),
     ('.config/tmux', "tmux's settings"),
     ('.local/share/workspace', "The Workspace's own files: workspace.py, menu.py, palette.py, the dialog and its theme"),
-    ('.local/share/agent-pair', "The relay's version 3 code, kept for relays of four started under it"),
+    ('.local/share/agent-pair', "Three files of the older relay rules, which nothing runs; a later release removes them"),
     ('.local/state/agent-pair', "The relay's state: made when the first relay starts, each relay's folder in pairs/<id>/"),
 ]
 
@@ -3414,8 +3102,7 @@ INVENTORY = [
     {'id': 'role-label', 'surface': 'Role label in a relay', 'slides': ['pair', 'four']},
     {'id': 'strip-title', 'surface': 'Relay strip title', 'slides': ['pair', 'four']},
     {'id': 'strip-state', 'surface': 'Relay strip state word and PC-off flag', 'slides': ['four']},
-    {'id': 'strip-lines', 'surface': 'Relay strip lines', 'slides': ['pair', 'four', 'pair-animated', 'four-animated',
-                                                                   'v4-pair-animated', 'v4-four-animated',
+    {'id': 'strip-lines', 'surface': 'Relay strip lines', 'slides': ['pair', 'four', 'v4-pair-animated', 'v4-four-animated',
                                                                    'v4-three-animated']},
     {'id': 'tab-strip', 'surface': 'Tab strip', 'slides': ['four', 'relay-tabs']},
     {'id': 'window-title', 'surface': 'Window title with coloured dots', 'slides': ['workspace-1']},
@@ -3449,7 +3136,7 @@ INVENTORY = [
     {'id': 'new-workspace', 'surface': 'New workspace', 'slides': ['workspaces']},
     {'id': 'folder-chooser', 'surface': 'Folder chooser (zenity --file-selection)',
      'excluded': "GNOME's own file chooser, not styled by the Workspace"},
-    {'id': 'typing-box', 'surface': 'Typing boxes (Rename, Find file, …)', 'slides': ['buttons']},
+    {'id': 'typing-box', 'surface': 'Typing boxes (Rename, Find a file, …)', 'slides': ['buttons']},
     {'id': 'message', 'surface': 'Message box with a lone OK', 'slides': ['needs-you']},
     {'id': 'status-box', 'surface': 'Relay status box', 'slides': ['needs-you']},
     {'id': 'question-box', 'surface': 'Question box', 'slides': ['needs-you', 'hover']},
@@ -3463,17 +3150,15 @@ INVENTORY = [
      'note': 'rendered from the extension\'s own CSS and functions, not captured'},
     {'id': 'notifications', 'surface': 'Desktop notifications and the dock icon',
      'excluded': "GNOME draws notifications, in plain text; the icon is a static picture"},
-    {'id': 'briefs', 'surface': 'What the agents get at the start', 'slides': ['briefs-pair', 'briefs-four', 'v4-briefs',
-                                                                                'v4-briefs-four', 'v4-start']},
+    {'id': 'briefs', 'surface': 'What the agents get at the start', 'slides': ['v4-briefs', 'v4-briefs-four', 'v4-start']},
     {'id': 'v4-texts', 'surface': 'Version 4: the relay line, the brief again, READY, the activation, the end notes',
      'slides': ['v4-relay-line', 'v4-again', 'v4-start', 'v4-end']},
     {'id': 'relay-architecture', 'surface': 'The relay\'s parts and one request through them (Archify)',
      'slides': ['relay-architecture', 'relay-sequence']},
-    {'id': 'default-protocol', 'surface': 'Which rules a new relay runs, and how to switch', 'slides': ['default-protocol']},
     {'id': 'relay-folder', 'surface': 'A relay\'s folder', 'slides': ['relay-folder']},
     {'id': 'installed', 'surface': 'The installed layout', 'slides': ['installed']},
     {'id': 'chain', 'surface': 'How the agents divide the work, and which word goes where',
-     'slides': ['chain', 'words', 'v4-chain-pair', 'v4-chain-four', 'v4-words']},
+     'slides': ['v4-chain-pair', 'v4-chain-four', 'v4-words']},
     {'id': 'memory', 'surface': 'The ~/ai-memory folder', 'slides': ['memory']},
     {'id': 'colours', 'surface': 'The colour scheme and its meanings', 'slides': ['colours', 'buttons']},
 ]
@@ -3629,8 +3314,7 @@ INPUT_GROUPS = {
     'dialogs': ['payload/workspace/listbox.py', 'payload/workspace/dialog-theme/gtk-4.0/gtk.css', 'tests/support.py'],
     'relay': ['payload/agents/bin/agent-pair', 'payload/agents/lib/wb_relay/*.py', 'payload/agents/lib/wb_relay/legacy/*.py',
               'payload/agents/lib/wb_relay/protocol/*.py', 'payload/agents/lib/wb_relay/runtime/*.py',
-              'payload/agents/v3/*.py', 'tests/relay/legacy_golden/golden_render.py',
-              'tests/relay/conformance/conformance_engines.py', 'tests/relay/runtime/runtime_harness.py'],
+              'tests/relay/runtime/runtime_harness.py'],
     'arch': ['docs/views/arch/*.json'],
     'tabs': ['payload/agents/bin/agent-budget', 'payload/agents/systemd/agentjobs.slice'],
     'clipboard': ['payload/clipboard/clipboard-list@linux-terminal-agents-workbench/extension.js',
@@ -3674,9 +3358,9 @@ def changed_inputs(stored, record):
     return lines
 
 
-def facts(scenes, texts, tree, clip, memory, v4, explorer, look):
+def facts(scenes, tree, clip, memory, v4, explorer, look):
     """What --check compares: per tmux view its words and colours (the usage and jobs tabs too: their readings are
-    fixtures); the relay texts; the menu tree; the menu explorer's steps, dialogs and outcomes as the page has them and
+    fixtures); the menu tree; the menu explorer's steps, dialogs and outcomes as the page has them and
     the colours of its replicas; the version 4 runs; the Archify sources; the palette; the clipboard list's words; the
     installed memory and layout."""
     views = {}
@@ -3684,20 +3368,15 @@ def facts(scenes, texts, tree, clip, memory, v4, explorer, look):
         lines = [line.rstrip() for line in plain(capture['text']).split('\n')]
         views[cid] = {'labels': [line.strip() for line in lines if '━' in line or '─' in line or '│' in line][:40],
                       'words': digest(lines), 'colours': colours_in(capture['text']), 'title': capture['title']}
-    chain = [{k: e.get(k) for k in ('at', 'kind', 'from', 'to', 'what', 'typed', 'footer', 'strip', 'words')}
-             for e in texts['four']['events']]
     page = explorer['page']
     return {'views': views,
-            'texts': {'golden': {name: digest(text) for name, text in texts['golden'].items()},
-                      'chain': digest(chain), 'pair': digest(texts['pair']), 'chain_end': texts['four']['life']},
             'menu': digest(tree), 'palette': digest(palette_entries()),
             'explorer': {'steps': digest(page['steps']), 'dialogs': digest(page['dialogs']),
                          'targets': digest(page['targets']), 'contexts': digest(page['contexts']),
                          'guides': digest(page['guides']), 'look': look, 'live': page['live'],
                          'forms': page['forms']},
             'solo_menu': solo_menus(),
-            'v4': {'default': v4['default']['word'],
-                   **{name: digest(v4[name]['log']) for name in ('pair', 'four', 'launched', 'activation')},
+            'v4': {**{name: digest(v4[name]['log']) for name in ('pair', 'four', 'launched', 'activation')},
                    'tree': digest(v4['four']['tree']), 'system_prompt': digest(v4['launched']['system_prompt'])},
             'arch': deck_arch.facts(REPO),
             'clipboard': {'labels': clip['labels'], 'rows': digest(clip['rows'])},
@@ -3967,11 +3646,10 @@ def main():
     timings, outcome = {}, None
     try:
         t = time.monotonic()
-        texts = stage.inside('texts')
         v4 = stage.inside('v4')
-        timings['texts'] = round(time.monotonic() - t, 1)
+        timings['relays'] = round(time.monotonic() - t, 1)
         t = time.monotonic()
-        scenes = Scenes(stage, texts)
+        scenes = Scenes(stage, v4)
         scenes.build()
         sample_workspaces(stage.home)
         scenes.shoot()
@@ -3981,7 +3659,7 @@ def main():
                                                         'forms': {'pane': scenes.panes['ws2'][0]}}), look, scenes)
         timings['tmux'] = round(time.monotonic() - t, 1)
         clip, memory = clipboard_model(stage), memory_model(stage)
-        fresh = facts(scenes, texts, tree, clip, memory, v4, explorer, look)
+        fresh = facts(scenes, tree, clip, memory, v4, explorer, look)
         if args.check:
             record = previous
             found = []
@@ -4007,7 +3685,7 @@ def main():
             dialogs = Dialogs(stage, scenes)
             dialogs.shoot(explorer['walks'])
             timings['dialogs'] = round(time.monotonic() - t, 1)
-            deck = Deck(texts, scenes, dialogs, tree, clipboard_view(clip), memory, v4, explorer, arch, look)
+            deck = Deck(scenes, dialogs, tree, clipboard_view(clip), memory, v4, explorer, arch, look)
             page = deck.build()
             size = len(page.encode())
             if size >= SIZE_LIMIT:
@@ -4051,7 +3729,7 @@ def main():
         for problem in problems:
             print('SAFETY:', problem, flush=True)
         print(f'views --check: {len(found)} difference(s) between docs/views and the code ({len(fresh["views"])} tmux '
-              'views, ' f'{len(fresh["texts"]["golden"])} golden texts, the chain, the menu, the palette, the clipboard, '
+              'views, the version 4 runs, the menu, the palette, the clipboard, '
               'the memory, the page digest and every view\'s inputs)' + (f'; {len(problems)} safety problem(s)' if problems else ''))
         return 1 if found or problems else 0
     _, page, record, count = outcome

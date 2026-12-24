@@ -337,7 +337,7 @@ class Commands(unittest.TestCase):
 
     def test_codex_command_is_valid_toml(self):
         spec = self.pair.parse_spec('codex:gpt-6-luna:high')
-        args = self.pair.agent_command(spec, 'coder', '/tmp/x "quoted"', 'Claude · Fable 5.1', 'go', brief='Work in /tmp/x "quoted".')
+        args = self.pair.agent_command(spec, '/tmp/x "quoted"', 'Work in /tmp/x "quoted".', 'go')
         overrides = [args[i + 1] for i, arg in enumerate(args) if arg == '-c']
         parsed = {}
         for override in overrides:
@@ -352,17 +352,16 @@ class Commands(unittest.TestCase):
         self.assertIs(parsed['check_for_update_on_startup'], False)  # The relay's Enter must never meet an update prompt.
 
     def test_a_restart_resumes_the_same_conversation(self):
-        codex = self.pair.agent_command(self.pair.parse_spec('codex:gpt-6-luna'), 'coder', '/tmp/x', 'Claude', '', resume='s-1', brief='A brief.')
+        codex = self.pair.agent_command(self.pair.parse_spec('codex:gpt-6-luna'), '/tmp/x', 'A brief.', resume='s-1')
         self.assertEqual((codex[1], codex[-1]), ('resume', 's-1'))
-        claude = self.pair.agent_command({'agent': 'claude', 'model': '', 'effort': ''}, 'coder', '/tmp/x', 'Codex', '',
-                                         resume='s-2', brief='A brief.')
+        claude = self.pair.agent_command({'agent': 'claude', 'model': '', 'effort': ''}, '/tmp/x', 'A brief.', resume='s-2')
         self.assertEqual(claude[-2:], ['--resume', 's-2'])
         self.assertNotIn('--model', claude)  # A joined agent's model is unknown: its default.
         self.assertIn('--settings', claude)
 
     def test_claude_command(self):
         spec = self.pair.parse_spec('claude:claude-opus-5-5:max')
-        args = self.pair.agent_command(spec, 'orchestrator', '/p', 'Codex · GPT-6-Luna', '', brief='A brief.')
+        args = self.pair.agent_command(spec, '/p', 'A brief.')
         settings = json.loads(args[args.index('--settings') + 1])
         self.assertEqual(sorted(settings['hooks']), sorted(self.pair.CLAUDE_HOOKS))
         self.assertIn('StopFailure', settings['hooks'])
@@ -375,13 +374,18 @@ class Hook(unittest.TestCase):
     def run_hook(self, env, payload):
         return subprocess.run([PAIR, 'hook'], input=payload, env=env, capture_output=True, text=True, timeout=10)
 
+    def relay_folder(self):
+        folder = tempfile.TemporaryDirectory()
+        Path(folder.name, 'config.json').write_text(json.dumps({'shape': 'pair', 'protocol': 4}))
+        return folder
+
     def test_silent_outside_a_relay(self):
         env = {k: v for k, v in os.environ.items() if not k.startswith('AGENT_PAIR')}
         result = self.run_hook(env, json.dumps({'hook_event_name': 'Stop', 'last_assistant_message': 'hi'}))
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
 
     def test_bad_input_never_blocks_the_agent(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with self.relay_folder() as directory:
             env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE')}  # Not inside any pane.
             env.update(AGENT_PAIR_DIR=directory, AGENT_PAIR_ROLE='coder')
             result = self.run_hook(env, 'not json')
@@ -396,7 +400,7 @@ class Hook(unittest.TestCase):
             self.assertEqual(len(list(Path(directory, 'events').glob('*.json'))), 1)  # A finished relay hears nothing.
 
     def test_a_helpers_own_turn_and_error_are_not_the_agents(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with self.relay_folder() as directory:
             env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE')}
             env.update(AGENT_PAIR_DIR=directory, AGENT_PAIR_ROLE='orchestrator')
             self.run_hook(env, json.dumps({'hook_event_name': 'StopFailure', 'error': 'rate_limit', 'agent_id': 'h1'}))
@@ -411,7 +415,7 @@ class Hook(unittest.TestCase):
                              ('subagent', 'check', 'p1'))
 
     def test_tool_calls_only_touch_the_heartbeat(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with self.relay_folder() as directory:
             env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE')}
             env.update(AGENT_PAIR_DIR=directory, AGENT_PAIR_ROLE='coder')
             for name in ('PostToolUse', 'PostToolUseFailure'):

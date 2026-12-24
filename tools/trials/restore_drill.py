@@ -9,17 +9,20 @@ private tmux socket. Nothing of the owner's is read or written; it needs no wind
 
 Steps, each a check:
   1. install the old version into <drill>/home (its own installer, --target-home);
-  2. start a legacy pair, four agents on version 2 and four on version 3, each in a Workspace session of its own, joined
-     by agent-pair join from running stand-ins, and let each reach a resting state with every member's conversation
-     known; save the Workspace (workspace-control snapshot), close the sessions (the window's X) and save again;
+  2. start a pair, four agents on version 2 and four on version 3 under the rules from before version 4 (and, when the
+     old version runs version 4, a version-4 pair), each in a Workspace session of its own, joined by agent-pair join
+     from running stand-ins, and let each reach a resting state with every member's conversation known; save the
+     Workspace (workspace-control snapshot), close the sessions (the window's X) and save again;
   3. upgrade: install the candidate (a candidate that installs the same files changes nothing, and has nothing to roll
      back);
   4. reopen each saved session (the Workspace's restore_workspace): each relay comes back paused, every member resumed
-     on its own conversation;
-  5. close, roll back the upgrade (--rollback last), check the old files are back, reopen again: the same;
-  6. (--with-v4) a version-4 pair whose relay is killed after its request's attempt is journalled and typed, and
-     before its receipt is seen (the coder's hook holds the prompt back); roll back: the older agent-pair refuses it in
-     its own words ("does not run (pair, protocol 4) ... Nothing was changed") and every file and folder of the relay,
+     on its own conversation. A candidate that no longer runs the old rules brings those members back as plain chats,
+     says so once, naming the reason, and leaves the relay folder as it was; a version-4 pair still comes back paused;
+  5. close, roll back the upgrade (--rollback last), check the old files are back, reopen again: the same, except that
+     a relay already given back as plain chats stays plain chats, with nothing more to say;
+  6. (--with-v4, from an old version without version 4) a version-4 pair whose relay is killed after its request's
+     attempt is journalled and typed, and before its receipt is seen (the coder's hook holds the prompt back); roll
+     back: the older agent-pair refuses it in its own words ("does not run (pair, protocol 4) ... Nothing was changed") and every file and folder of the relay,
      at every depth, stays as it was; reinstall the candidate, reopen, Resume, deliver unrelated work to the coder, and
      check the original request stays one attempt, visibly uncertain (journal view and strip), typed exactly once.
 Exit 0 when every check passes (a skipped step says why), 1 otherwise.
@@ -58,7 +61,7 @@ set -g history-limit 20000
 FOUR = ['orchestrator', 'researcher', 'auditor', 'coder']
 # Each saved relay: its shape, its four-agent protocol, the task, the stand-ins' plans (role -> kind, plan) and the
 # responses each role gives before the relay rests (the orchestrator waits on its own work, every conversation known).
-RELAYS = {
+RELAYS = {   # the rules from before version 4
     'pair': {'roles': ['orchestrator', 'coder'], 'protocol': None, 'task': 'Check the logs and report.',
              'plans': {'orchestrator': ('orchestrator', {'orchestrator': ['Step 1: check the logs.',
                                                                           'Thinking it over.\nPAIR-WAIT 30m']}),
@@ -77,6 +80,11 @@ RELAYS = {
                         'coder': ('coder', {'no_files': True})},
               'rest': {'orchestrator': 3, 'researcher': 2, 'auditor': 1, 'coder': 1}},
 }
+V4_PAIR = {'roles': ['orchestrator', 'coder'], 'protocol': None, 'task': 'Double 17.',
+           'plans': {'orchestrator': ('orchestrator', {'orchestrator': ['READY', 'PAIR-REQUEST coder\nDouble 17.',
+                                                                        'PAIR-NOTHING']}),
+                     'coder': ('coder', {'coder_script': ['34'], 'no_files': True})},
+           'rest': {'orchestrator': 2, 'coder': 1}}
 V4_NEEDS = ('payload/agents/lib/wb_relay/runtime/adapter.py', 'payload/agents/lib/wb_relay/selection.py')
 V4_REQUEST, V4_OTHER = 'Double 17.', 'Say hello.'
 # The older agent-pair's own refusal of a relay saved under rules it does not run (wb_relay/dispatch.py UnknownProtocol,
@@ -119,6 +127,16 @@ def v4_available(candidate):
     missing = [rel for rel in V4_NEEDS if not (Path(candidate) / rel).is_file()]
     return (not missing, '' if not missing else 'version 4 is not in the candidate yet (no ' + ', '.join(missing)
             + "): it needs package E's Route4 runtime and package F2's --protocol 4")
+
+
+def has_version_4(tree):
+    """Whether this version knows version 4, and so whether its join must be told which rules to use."""
+    return (Path(tree) / 'payload/agents/lib/wb_relay/selection.py').is_file()
+
+
+def drops_old_rules(tree):
+    """Whether this version no longer runs the rules from before version 4 (decision: version-4-only)."""
+    return 'BEFORE_VERSION_4' in _text(Path(tree) / 'payload/agents/lib/wb_relay/dispatch.py')
 
 
 def release_commit(repo, name):
@@ -187,12 +205,20 @@ class Drill:
 
     # --- the home ----------------------------------------------------------------------------------------------------
     def bin(self):
-        """Traps first on PATH; claude and codex are the stand-in, so the relay's restarts and plain chats start it."""
+        """Traps first on PATH; claude and codex are the stand-in, so the relay's restarts and plain chats start it. The
+        stand-in reports through the hooks on its command line; a plain chat has none there, so it only notes how it
+        was started and stays."""
         write_traps(self.layout)
         for name in ('claude', 'codex'):
             path = self.layout.bin / name
-            path.write_text(f'#!/bin/bash\nexec -a {name} {shlex.quote(sys.executable)} {shlex.quote(str(FAKE))} "$@"\n')
+            path.write_text(f'#!/bin/bash\ncase "$*" in *--settings*|*hooks.Stop=*)\n'
+                            f'  exec -a {name} {shlex.quote(sys.executable)} {shlex.quote(str(FAKE))} "$@" ;;\nesac\n'
+                            f'printf "%s\\n" "$*" >> {shlex.quote(str(self.plain_chats()))}\n'
+                            f'exec -a {name} {shlex.quote(sys.executable)} -c "import signal; signal.pause()" "$@"\n')
             path.chmod(0o755)
+
+    def plain_chats(self):
+        return self.layout.run / 'plain-chats.log'
 
     def install(self, tree, what):
         result = subprocess.run([str(Path(tree) / 'install.sh'), '--install', '--target-home', str(self.layout.home),
@@ -262,6 +288,12 @@ class Drill:
         time.sleep(2)
         status = read_json(folder / 'status.json', {}) or {}
         self.relays[name]['sessions'] = dict(status.get('sessions') or {})
+        # A real Claude keeps a transcript of its conversation, and a plain chat is resumed only where there is one (a
+        # relay's revive does not look): the stand-ins write none, so the drill does.
+        transcripts = self.layout.home / '.claude/projects/-drill'
+        transcripts.mkdir(parents=True, exist_ok=True)
+        for conversation in self.relays[name]['sessions'].values():
+            (transcripts / f'{conversation}.jsonl').write_text('{}\n')
         config = read_json(folder / 'config.json', {}) or {}
         return self.note(f'{name}-started', rested and status.get('mode') == 'running',
                          f"{config.get('shape', 'pair')} protocol {config.get('protocol')}, every conversation known, "
@@ -273,7 +305,10 @@ class Drill:
         return result.returncode == 0
 
     def record(self, name):
-        return read_json(self.layout.home / '.local/state/workspace/workspaces' / (self.relays[name]['key'] + '.json'), {}) or {}
+        return self.record_of(self.relays[name])
+
+    def record_of(self, relay):
+        return read_json(self.layout.home / '.local/state/workspace/workspaces' / (relay['key'] + '.json'), {}) or {}
 
     def save(self):
         ok = self.snapshot()
@@ -296,11 +331,16 @@ class Drill:
     def own_processes(self):
         return leftovers(self.layout.run)
 
-    def reopen(self, what):
-        code = ('import sys; sys.path.insert(0, sys.argv[1]); from wb_workspace.restore import restore_workspace; '
-                'print(restore_workspace(sys.argv[2]))')
+    def reopen(self, what, plain=()):
+        """Open every saved workspace again. A relay named in plain must come back as plain chats, the others paused."""
+        code = ('import sys; sys.path.insert(0, sys.argv[1]); from wb_workspace import restore; '
+                'restore.tell_relay_not_back = lambda lost: [print("NOT-BACK " + restore.relay_not_back(*item)) '
+                'for item in lost]; print(restore.restore_workspace(sys.argv[2]))')
         lib = str((self.layout.home / '.local/share/workbench/lib/current').resolve())
         for name, relay in self.relays.items():
+            if name in plain:
+                self.reopen_plain(f'{name}-{what}', relay, [sys.executable, '-c', code, lib, relay['key']])
+                continue
             before = {role: self.resumed(relay, role) for role in relay['roles']}
             result = subprocess.run([sys.executable, '-c', code, lib, relay['key']], env=self.env, capture_output=True,
                                     text=True, timeout=120)
@@ -316,6 +356,36 @@ class Drill:
             self.note(f'{name}-{what}', paused and resumed and back,
                       'back paused, every member resumed on its own conversation' if paused and resumed and back
                       else f'paused {paused}, resumed {resumed}, relay note {back}')
+
+    def reopen_plain(self, check, relay, command):
+        """A relay under rules the installed version no longer runs: every member back on its own conversation, none
+        paired, the reason said once (nothing is left to say when the saved workspace already holds plain chats), the
+        relay's folder as it was, and the workspace saved as plain chats from then on."""
+        folder = relay['folder']
+        holds_pair = lambda: any(item.get('pair') for window in self.record_of(relay).get('windows') or []
+                                 for item in window.get('panes') or [])
+
+        def resumed():
+            lines = _text(self.plain_chats()).splitlines()
+            return [sum(f"--resume {relay['sessions'].get(r)}" in line for line in lines) for r in relay['roles']]
+        before, files, paired = resumed(), file_tree(folder), holds_pair()
+        result = subprocess.run(command, env=self.env, capture_output=True, text=True, timeout=120)
+        if result.returncode:
+            return self.note(check, False, 'restore failed: ' + (result.stderr or result.stdout).strip()[-300:])
+        lines = result.stdout.strip().splitlines()
+        relay['session'] = lines[-1]
+        said = [line for line in lines if line.startswith('NOT-BACK ')]
+        back = self.wait(lambda: all(now > old for now, old in zip(resumed(), before)), 30)
+        roles = self.tmux('list-panes', '-s', '-t', relay['session'], '-F', '#{@pair_dir}').split() \
+            if back else ['unknown']
+        told = len(said) == 1 and 'before version 4' in said[0] if paired else not said
+        kept = not fingerprint_changes({'relay': files}, {'relay': file_tree(folder)})
+        saved = self.snapshot() and not holds_pair()   # as the Workspace's monitor saves an open workspace
+        ok = back and not roles and told and kept and saved
+        return self.note(check, ok, ('back as plain chats, every member resumed on its own conversation, '
+                                     + ('the reason said once' if paired else 'nothing more said')
+                                     + ', the relay folder as it was') if ok
+                         else f'resumed {back}, paired {bool(roles)}, said {said}, folder unchanged {kept}, saved plain {saved}')
 
     def resumed(self, relay, role):
         """How many times the stand-in of this role was started again on its own conversation."""
@@ -496,8 +566,12 @@ class Drill:
             (self.layout.run / 'tmux.conf').write_text(DRILL_CONF)
             self.tmux('-f', str(self.layout.run / 'tmux.conf'), 'new-session', '-d', '-s', 'drill', '-c',
                       str(self.layout.run), 'sleep 100000')
+            old_has_v4, drops = has_version_4(old_tree), drops_old_rules(candidate)
             for name, spec in RELAYS.items():
-                self.start_relay(name, spec)
+                self.start_relay(name, spec, ['--protocol', 'legacy'] if old_has_v4 else None)
+            if old_has_v4:
+                self.start_relay('v4pair', V4_PAIR, ['--protocol', '4'])
+            plain = tuple(RELAYS) if drops else ()
             if not all(c['ok'] for c in self.checks):
                 return self.finish()
             self.save()
@@ -505,17 +579,20 @@ class Drill:
             ok, changed = self.install(candidate, 'upgrade')
             if not ok:
                 return self.finish()
-            self.reopen('reopened')
+            self.reopen('reopened', plain)
             self.close('closed-again')
             if changed:
                 self.rollback(candidate, self.old_files)
             else:
                 self.note('rollback', True, 'nothing to roll back: the candidate installs the same files as the old version',
                           skipped=True)
-            self.reopen('reopened-old')
+            self.reopen('reopened-old', plain)
             self.close('closed-at-the-end')
             available, why = v4_available(candidate)
-            if self.args.with_v4 and available:
+            if self.args.with_v4 and old_has_v4:
+                self.note('v4', True, 'the old version runs version 4 itself; its saved version-4 pair was reopened above',
+                          skipped=True)
+            elif self.args.with_v4 and available:
                 self.install(candidate, 'v4-install')
                 self.v4_steps(old_tree, candidate)
             else:

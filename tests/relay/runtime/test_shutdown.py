@@ -28,26 +28,6 @@ h.stage_or_rerun()
 SHAPES = ('pair', 'four')
 
 
-class LegacyTeam(h.Team):
-    """A pair under the older rules in the same harness: its config names no protocol."""
-
-    def write_config(self, task):
-        super().write_config(task)
-        path = self.directory / 'config.json'
-        config = json.loads(path.read_text())
-        config.pop('protocol', None)
-        config['setup'] = {role: f'The pair brief for the {role}.' for role in self.roles}   # the older rules type it
-        path.write_text(json.dumps(config))
-
-    def open(self, revived=False):
-        try:
-            super().open(revived)
-        except AttributeError as error:   # the older rules keep no journal for the harness to close
-            if 'journal' not in str(error):
-                raise
-            self.seen = len(self.transport.pasted)
-
-
 class Done:
     def __init__(self, stdout='', stderr='', returncode=0):
         self.stdout, self.stderr, self.returncode = stdout, stderr, returncode
@@ -148,16 +128,6 @@ class OtherRelays(unittest.TestCase):
                     folder.rmdir()
 
 
-class LegacyStatus(unittest.TestCase):
-    def test_the_older_pairs_status_says_when_resume_has_something_to_do_each_time_it_is_saved(self):
-        team = LegacyTeam(self, 'pair')
-        for mode, resumable in (('running', False), ('paused', True), ('running', False), ('waiting', True)):
-            team.relay.status['mode'] = mode
-            team.relay.save()
-            self.assertEqual(team.status()['resumable'], resumable, mode)
-            self.assertNotIn('resumable', team.relay.status)   # the live status is never written into
-
-
 class SaveBeforePowerOff(unittest.TestCase):
     CASES = {
         'failed': lambda: Done(stderr='Unit workspace-save.service not found.', returncode=5),
@@ -193,8 +163,7 @@ class SaveBeforePowerOff(unittest.TestCase):
 
     def test_a_save_that_does_not_succeed_keeps_the_pc_on_under_every_kind_of_relay(self):
         poweroff = os.environ.get('AGENT_PAIR_POWEROFF', 'systemctl poweroff').split()
-        for kind, make in (('legacy pair', lambda: LegacyTeam(self, 'pair')), ('v4 pair', lambda: h.Team(self, 'pair')),
-                           ('v4 four', lambda: h.Team(self, 'four'))):
+        for kind, make in (('pair', lambda: h.Team(self, 'pair')), ('four', lambda: h.Team(self, 'four'))):
             for case in self.CASES:
                 with self.subTest((kind, case)):
                     team = make()

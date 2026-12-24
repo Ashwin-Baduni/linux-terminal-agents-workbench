@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-"""What each way of starting a relay writes, now that a new session may choose version 4: a legacy start writes the
-bytes it wrote before (legacy-configs.json, recorded from the code before the choice existed), and a version 4 start
-of either shape saves protocol 4, its shape's reference folder and the version 4 first messages, with every member
+"""What each way of starting a relay writes: a start of any shape saves protocol 4, its shape's reference folder and the version 4 first messages, with every member
 named in its brief. In process, through the relay's own code from the staged home, with tmux and the panes answered
 by stand-ins (config_harness.py); the protocol is driven directly to show that the config starts it as it should.
 Run: the selection suite (seconds)."""
@@ -23,7 +21,6 @@ HOME = harness.HOME
 class StandInRoute4:
     """What dispatch gives a version 4 relay where this program has no runtime adapter yet: the start only asks
     whether the rules are known."""
-    NUMBERED_QUESTIONS = True
 
 
 class Starts(unittest.TestCase):
@@ -50,53 +47,6 @@ class Starts(unittest.TestCase):
         finally:
             self.machine = seen[-1] if seen else None
         return json.loads((self.directory / 'config.json').read_text())
-
-    def setting(self, word):
-        path = self.scratch / 'state/protocol.json'
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({'new': word}))
-
-
-class LegacyStarts(Starts):
-    GOLDEN = json.loads(harness.GOLDEN.read_text())
-
-    def check(self, **options):
-        for name, case in harness.CASES:
-            with self.subTest(case=name, **{k: str(v) for k, v in options.items()}):
-                shutil.rmtree(self.scratch / 'state/pairs', ignore_errors=True)
-                self.start(case, **options)
-                text = (self.directory / 'config.json').read_text()
-                self.assertEqual(harness.scrubbed(text, self.directory, self.scratch), self.GOLDEN[name])
-
-    def test_every_legacy_start_writes_the_bytes_it_wrote_before(self):
-        self.assertEqual(list(self.GOLDEN), [name for name, _ in harness.CASES])
-        self.load()
-        self.check(protocol='legacy')
-        self.assertNotIn('wb_relay.protocol', sys.modules)        # a legacy start never loads version 4's modules
-
-    def test_a_start_with_nothing_chosen_runs_this_releases_default(self):
-        # Whichever DEFAULT_NEW says: legacy writes the bytes it wrote before, 4 a version 4 config.
-        self.load()
-        if self.selection.DEFAULT_NEW == 'legacy':
-            self.check()
-            return
-        for name, case in harness.CASES:
-            with self.subTest(case=name):
-                self.assertEqual(self.start(case)['protocol'], 4)
-
-    def test_legacy_chosen_on_the_command_line_beats_version_4_set_elsewhere(self):
-        self.load(env={'AGENT_PAIR_PROTOCOL': '4'})
-        self.setting('4')
-        self.check(protocol='legacy')
-
-    def test_legacy_set_for_the_pc_or_in_the_environment(self):
-        self.load()
-        self.setting('legacy')
-        self.check()
-        self.load(env={'AGENT_PAIR_PROTOCOL': 'legacy'})
-        self.setting('4')
-        self.check()
-
 
 class Version4Starts(Starts):
     FOUR = harness.FOUR
@@ -135,13 +85,7 @@ class Version4Starts(Starts):
                 config = self.start(('join_four', task), protocol='4')
                 self.assert_v4(config, 'four')
                 self.assertEqual(config['task'], task.strip())
-                legacy = json.loads(LegacyStarts.GOLDEN['four, with a task'])
-                v4_only = ('v4_rules', 'release', 'reference')
-                self.assertEqual([k for k in config if k not in v4_only], list(legacy))   # the same keys, in order;
-                # v4_rules: the revision of version 4's rules, saved by version 4 only (relay-finish-v4-0-6); release
-                # and reference: its pin and frozen reference files (relays-keep-their-release)
-                self.assertEqual(config['roles']['orchestrator'], {**legacy['roles']['orchestrator'],
-                                                                   'token': config['id'] + ':orchestrator'})
+                self.assertEqual(config['roles']['orchestrator']['token'], config['id'] + ':orchestrator')
 
     def test_three_agents(self):
         """decision: relay-of-three: a join of three running agents, version 4 with revision 3, the four's keys."""
@@ -155,12 +99,15 @@ class Version4Starts(Starts):
                 four = self.start(('join_four', task), protocol='4')
                 self.assertEqual(list(config), list(four))
 
-    def test_three_agents_refuse_the_legacy_relay_before_anything_changes(self):
+    def test_any_other_protocol_word_is_refused_before_anything_changes(self):
         self.load()
-        with self.assertRaisesRegex(Exception, '--protocol 4'):
-            self.start(('join_three', harness.TASK), protocol='legacy')
-        self.assertFalse(any('@pair_dir' in o for o in self.machine.options.values()))
-        self.assertEqual(self.machine.opened, [])
+        for case in (('join_three', harness.TASK), ('join_four', harness.TASK),
+                     ('join', {'orchestrator': 'codex', 'coder': 'claude'}, '')):
+            with self.subTest(case=case[0]):
+                with self.assertRaisesRegex(ValueError, 'not a relay protocol'):
+                    self.start(case, protocol='legacy')
+                self.assertFalse(any('@pair_dir' in o for o in self.machine.options.values()))
+                self.assertEqual(self.machine.opened, [])
 
     def test_a_pair_of_running_agents(self):
         self.load()
@@ -199,11 +146,9 @@ class Version4Starts(Starts):
         self.assertLess(last, relay)                                               # the members first, then the relay
         self.assertEqual((self.directory / 'conversation.md').read_text().count(harness.TASK), 1)
 
-    def test_version_4_set_for_the_pc_or_in_the_environment(self):
+    def test_a_start_that_names_no_protocol_runs_version_4(self):
         self.load()
-        self.setting('4')
         self.assert_v4(self.start(('join_four', harness.TASK)), 'four')
-        self.load(env={'AGENT_PAIR_PROTOCOL': '4'})
         self.assert_v4(self.start(('join', {'orchestrator': 'codex', 'coder': 'claude'}, '')), 'pair')
 
     def test_the_reference_folder_is_the_root_given_when_the_relay_starts(self):
@@ -340,7 +285,7 @@ class RejectedStarts(RecordsShutdown):
 
 
 class RejectedFours(RecordsShutdown):
-    """The same for four agents (S2: both shapes), version 4 and legacy: a later failure undoes only what this start
+    """The same for four agents (S2: both shapes): a later failure undoes only what this start
     did: the relay pane it opened, the four running agents' options and any name it gave them, the shutdown choice
     (made just before the relay pane), the new relay folder. None of the four agents is ever closed."""
     JOINED = ('%1', '%2', '%3', '%4')
@@ -372,21 +317,19 @@ class RejectedFours(RecordsShutdown):
         self.assertFalse(any('@pair_dir' in o for o in self.machine.options.values()))   # files before options
 
     def test_a_four_that_fails_after_the_shutdown_choice_puts_everything_back(self):
+        self.load()
         place = sys.modules['wb_relay.panes'].place_relay
-        for protocol in ('4', 'legacy'):
-            with self.subTest(protocol=protocol):
-                self.load()
 
-                def broken(*args, **kwargs):
-                    raise OSError('the relay pane could not open')
-                sys.modules['wb_relay.lifecycle'].place_relay = broken
-                self.addCleanup(setattr, sys.modules['wb_relay.lifecycle'], 'place_relay', place)
-                with self.assertRaisesRegex(OSError, 'relay pane'):
-                    self.start(('join_four', harness.TASK), protocol=protocol, shutdown=True)
-                self.assertEqual([on for on, _ in self.shutdowns], [True, False])       # chosen, then put back
-                self.assertFalse(self.pair.shutdown_plan()['on'])
-                self.assert_undone()
-                self.assertTrue(all((pane, '@pair_dir') in self.machine.unset() for pane in self.JOINED))
+        def broken(*args, **kwargs):
+            raise OSError('the relay pane could not open')
+        sys.modules['wb_relay.lifecycle'].place_relay = broken
+        self.addCleanup(setattr, sys.modules['wb_relay.lifecycle'], 'place_relay', place)
+        with self.assertRaisesRegex(OSError, 'relay pane'):
+            self.start(('join_four', harness.TASK), protocol='4', shutdown=True)
+        self.assertEqual([on for on, _ in self.shutdowns], [True, False])       # chosen, then put back
+        self.assertFalse(self.pair.shutdown_plan()['on'])
+        self.assert_undone()
+        self.assertTrue(all((pane, '@pair_dir') in self.machine.unset() for pane in self.JOINED))
 
     def test_a_running_agent_named_by_a_failed_version_4_pair_gets_its_name_back(self):
         self.load()
@@ -400,29 +343,22 @@ class RejectedFours(RecordsShutdown):
         self.assertIn(('%1', '@name'), self.machine.unset())
         self.assertNotIn('%1', self.machine.killed())
 
-    def test_a_legacy_four_still_writes_the_bytes_it_wrote_before(self):
+    def test_a_four_keeps_the_shutdown_choice_it_was_started_with(self):
         self.load()
-        golden = json.loads(harness.GOLDEN.read_text())
-        for name, case in harness.CASES:
-            if case[0] == 'join_four':
-                with self.subTest(case=name):
-                    self.start(case, protocol='legacy')
-                    text = (self.directory / 'config.json').read_text()
-                    self.assertEqual(harness.scrubbed(text, self.directory, self.scratch), golden[name])
-                    self.assertEqual(self.machine.killed(), [])
-        self.start(('join_four', harness.TASK), protocol='legacy', shutdown=True)   # chosen and kept on success
+        config = self.start(('join_four', harness.TASK), protocol='4', shutdown=True)
         self.assertEqual([on for on, _ in self.shutdowns], [True])
-        self.assertTrue(json.loads((self.directory / 'config.json').read_text())['shutdown'])
+        self.assertTrue(config['shutdown'])
+        self.assertEqual(self.machine.killed(), [])
 
 
 class FoursFinishInsideTheUnwind(RecordsShutdown):
     """Writing the task to the conversation and selecting the lead are the start's last steps, inside its unwind: when
-    either fails the start is reported failed and nothing of it keeps running (version 4 and legacy)."""
+    either fails the start is reported failed and nothing of it keeps running."""
 
     def test_a_four_whose_last_steps_fail_leaves_no_relay_running(self):
-        for protocol in ('4', 'legacy'):
+        for protocol in ('4',):
             for step in ('conversation', 'select-pane'):
-                with self.subTest(protocol=protocol, step=step):
+                with self.subTest(step=step):
                     self.load()
                     conversation = sys.modules['wb_relay.lifecycle'].conversation
                     fail_on = ('select-pane',) if step == 'select-pane' else ()
@@ -444,8 +380,7 @@ class FoursFinishInsideTheUnwind(RecordsShutdown):
 class IdleShellUntouched(RecordsShutdown):
     """A version 4 start never takes an idle shell already in the window: its new member gets a pane split for it, and
     only that pane is closed when the start fails. The owner may start an editor or a job in the shell at any moment
-    (here: while the reference files are written), and nothing of the start touches it (review round 3, blocker 5).
-    The legacy pair join keeps taking an idle shell, as before."""
+    (here: while the reference files are written), and nothing of the start touches it (review round 3, blocker 5)."""
     CASE = ('join', {'orchestrator': 'codex', 'coder': 'claude:claude-haiku-5-5'}, '')
     SHELL = {'%7': 'Agent 7'}
 
@@ -529,13 +464,6 @@ class ReferenceFilesFirst(Starts):
             with self.subTest(case=case[0]):
                 config = self.start(case, protocol='4')
                 self.assert_ready_before(self.machine.launched() + self.relay_pane_started(), config)
-
-    def test_a_legacy_start_writes_none(self):
-        self.load()
-        for name, case in harness.CASES:
-            with self.subTest(case=name):
-                self.start(case, protocol='legacy')
-                self.assertFalse((self.directory / 'controls').exists())
 
     def test_a_reopened_relay_gets_them_again_before_its_members_restart(self):
         self.load()

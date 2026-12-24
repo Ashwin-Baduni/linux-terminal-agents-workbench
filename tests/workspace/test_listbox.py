@@ -911,7 +911,7 @@ class BoxParts(unittest.TestCase):
         self.assertEqual(layout['heading'], 'Pair three agents and so on / Three agents / Researcher')
 
     def test_the_chosen_row_is_shown_in_full_where_a_row_is_cut(self):
-        proc = self.open({'heading': 'Find file by name', 'rows': [['0', 'short.md'], ['1', LONG_ROW]], 'detail': True,
+        proc = self.open({'heading': 'Find a file', 'rows': [['0', 'short.md'], ['1', LONG_ROW]], 'detail': True,
                           'ok': 'Open'})
         self.do('key', 'Down')
         self.press(0, 2)

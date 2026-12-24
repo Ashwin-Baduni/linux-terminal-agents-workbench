@@ -148,9 +148,9 @@ paths = ["payload/agents/bin/agent-pair", "payload/agents/lib/wb_relay/**", "pay
          "payload/agents/codex-config.json", "payload/agents/mime-defaults.json", "payload/agents/policy/**",
          "payload/agents/applications/**", "payload/opencode/plugin/agent-pair.js",
          "templates/memory/relay-controls/**"]   # rendered from the relay's code; shown with the memory it lands in
-tests = ["tests/agents/test_offline.py", "tests/agents/test_four_fake.py", "tests/agents/test_four_policy.py",
+tests = ["tests/agents/pair_harness.py", "tests/agents/four_harness.py",
          "tests/agents/test_safety_gaps.py", "tests/agents/fake_agent.py", "tests/agents/README.md",
-         "tests/agents/v3/**", "tests/agents/test_controls_projection.py", "tests/agents/test_joined.py", "tests/relay/**"]
+         "tests/agents/test_controls_projection.py", "tests/agents/test_joined.py", "tests/relay/**"]
 public = ["the agent-pair command and its subcommands",
           "the relay folder format (config.json, status.json, events/, urgent/<role>/, control/, notes.md, conversation.md, relay.log, journal.db)",
           "tmux pane options @pair_*, @role_label"]
@@ -230,7 +230,7 @@ from = "harness"
 to = "relay"
 kind = "import"
 where = "tests/"
-reason = "tests/agents/test_offline.py, test_safety_gaps.py and relay/legacy_split/test_legacy_fixes.py still rebind names on the agent-pair module they load by path, beside the declared seam (wb_relay.system, read through Late)"
+reason = "tests/agents/test_safety_gaps.py and relay/legacy_split/test_older_relays.py still rebind names on the agent-pair module they load by path, beside the declared seam (wb_relay.system, read through Late)"
 until = "those tests patch only wb_relay.system or pass fakes"
 record_only = true
 
@@ -257,7 +257,7 @@ paths = ["tests/run.py", "tests/support.py", "manifests/architecture.toml",
 always = ["repo", "standards"]
 
 [selection.readers]
-"docs/relay-texts.md" = ["tests/relay/legacy_golden/test_texts_doc.py"]
+"docs/relay-texts.md" = ["tests/relay/conformance/test_texts_doc.py"]
 "scripts/build-relay-controls.py" = ["tests/agents/test_controls_projection.py", "tests/memory/starter/test_starter_privacy.py",
                                      "tests/agents/test_opencode.py"]
 "templates/memory/relay-controls/**" = ["tests/agents/test_controls_projection.py",
@@ -275,17 +275,18 @@ always = ["repo", "standards"]
 "installer/fsops.py" = ["tests/repo/test_repo.py"]
 ".agent_log.md" = ["tests/installer/test_relay_pins.py"]                       # the label against the newest heading
 "payload/agents/lib/wb_relay/release.py" = ["tests/installer/test_relay_pins.py"]
+"payload/agents/lib/wb_relay/models.py" = ["tests/memory/starter/test_starter_privacy.py"]   # the public list's reader
 "payload/agents/lib/wb_relay/selection.py" = ["tests/qualification/test_harness.py"]   # which relay a trial starts
 "docs/media/workspace.svg" = ["tests/workspace/test_menu.py"]                  # the drawn pairing rows
 "manifests/standards-allowlist.toml" = ["tests/workspace/test_palette.py", "tests/workspace/test_listbox.py"]   # the chosen fill
-"docs/views/deck_v4.py" = ["tests/relay/legacy_golden/test_texts_doc.py"]     # the relay text generator imports it
+"docs/views/deck_v4.py" = ["tests/relay/conformance/test_texts_doc.py"]       # the relay text generator imports it
 # Loaded, run or only looked for by a test of a suite whose inputs do not name the file.
 "payload/workspace/menu.py" = ["tests/relay/runtime/test_box.py", "tests/relay/runtime/test_banner.py",
                                "tests/relay/runtime/test_revision4.py"]
 "payload/workspace/lib/wb_menu/**" = ["tests/relay/runtime/test_box.py", "tests/relay/runtime/test_banner.py",
                                       "tests/relay/runtime/test_revision4.py"]
-"payload/workspace/listbox.py" = ["tests/relay/selection/test_views.py", "tests/relay/selection/test_selection.py",
-                                  "tests/relay/legacy_split/test_legacy_fixes.py"]   # the pickers ask whether it is there
+"payload/workspace/listbox.py" = ["tests/relay/selection/test_views.py",
+                                  "tests/relay/selection/test_selection.py"]   # the pickers ask whether it is there
 "payload/agents/lib/wb_relay/protocol/topology.py" = ["tests/workspace/test_menu.py"]   # the menu offers its shapes
 "payload/workspace/workspace.py" = ["tests/installer/test_relay_pins.py"]                # runs a block of it
 "payload/workspace/lib/wb_workspace/hooks.py" = ["tests/installer/test_relay_pins.py"]   # reads it
@@ -345,28 +346,22 @@ relay-runtime = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/prot
                  "payload/agents/lib/wb_relay/system.py", "payload/agents/lib/wb_relay/panes.py",
                  "payload/agents/lib/wb_relay/dispatch.py", "payload/agents/lib/wb_relay/selection.py",
                  "payload/agents/lib/wb_relay/shutdown.py", "payload/agents/bin/agent-pair", "payload/opencode/plugin/**",
-                 "payload/workspace/lib/wb_workspace/hooks.py", "payload/workspace/tmux/**", "tests/agents/test_offline.py",
+                 "payload/workspace/lib/wb_workspace/hooks.py", "payload/workspace/tmux/**", "tests/agents/pair_harness.py",
                  "tests/agents/fake_agent.py", "tests/relay/runtime/**", "tests/relay/__init__.py"]
-conformance = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/**", "payload/agents/v3/**", "docs/relay-texts.md",
-               "scripts/build-relay-texts-doc.py", "tests/relay/conformance/**", "tests/relay/legacy_golden/**",
-               "tests/relay/__init__.py"]
+conformance = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/**", "docs/relay-texts.md",
+               "scripts/build-relay-texts-doc.py", "tests/relay/conformance/**", "tests/relay/__init__.py"]
 selection = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/**", "payload/agents/bin/agent-pair", "templates/memory/relay-controls/**",
              "payload/workspace/lib/wb_workspace/hooks.py", "payload/workspace/lib/wb_workspace/api.py",
-             "tests/agents/test_four_fake.py", "tests/agents/fake_agent.py", "tests/relay/selection/**",
+             "tests/agents/four_harness.py", "tests/agents/fake_agent.py", "tests/relay/selection/**",
              "tests/relay/__init__.py"]
 legacy-split = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/**", "payload/agents/bin/agent-pair", "payload/agents/v3/**",
                 "payload/workspace/menu.py", "payload/workspace/lib/wb_menu/**", "tests/relay/legacy_split/**", "tests/relay/__init__.py"]
 safety = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/**", "payload/agents/bin/agent-pair", "payload/agents/v3/**",
           "payload/workspace/menu.py", "payload/workspace/lib/wb_menu/**", "tests/relay/legacy_split/traces/**"]
 relay = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/*.py", "payload/agents/lib/wb_relay/legacy/**", "payload/agents/bin/agent-pair",
-         "payload/agents/lib/wb_relay/protocol/**", "payload/agents/lib/wb_relay/runtime/**",
          "payload/agents/*.json", "payload/agents/policy/**", "payload/workspace/lib/wb_workspace/hooks.py",
          "payload/workspace/lib/wb_workspace/api.py", "payload/workspace/tmux/**", "tests/agents/fake_agent.py"]
-four = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/*.py", "payload/agents/lib/wb_relay/legacy/**", "payload/agents/bin/agent-pair",
-        "payload/agents/*.json", "payload/agents/policy/**", "payload/workspace/lib/wb_workspace/hooks.py",
-        "payload/workspace/lib/wb_workspace/api.py", "payload/workspace/tmux/**", "tests/agents/fake_agent.py",
-        "payload/agents/v3/**", "tests/agents/test_offline.py", "tests/agents/v3/**"]
-projection = ["payload/agents/lib/wb_relay/protocol/**", "payload/agents/v3/**", "scripts/build-relay-controls.py",
+projection = ["payload/agents/lib/wb_relay/protocol/**", "scripts/build-relay-controls.py",
               "templates/memory/relay-controls/**", "installer/**"]
 workspace = ["payload/workspace/**", "payload/agents/lib/wb_relay/lifecycle.py", "payload/agents/lib/wb_relay/selection.py",
              "payload/agents/lib/wb_relay/session_files.py", "payload/agents/lib/wb_relay/system.py",

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The restore drill (tools/trials/restore_drill.py) in a staged scratch home with stand-in agents on a private socket:
-an older release installed, a legacy pair, four agents on version 2 and four on version 3 saved, the checkout installed
-over it, every session reopened paused on its conversations, the upgrade rolled back and every session reopened again.
+an older release installed, a pair, four agents on version 2 and four on version 3 saved, the checkout installed over
+it, every session reopened as plain chats on its conversations (the checkout no longer runs those rules), the upgrade
+rolled back and every session reopened again.
 The version-4 steps skip, saying why, until the candidate carries package E's runtime and F2's --protocol 4.
 
 Run: tests/run.py qualification (or this file directly). About a minute.
@@ -51,10 +52,13 @@ class Drill(unittest.TestCase):
         self.assertEqual([name for name, c in self.checks.items() if not c['ok']], [], self.output())
         self.assertEqual(sandbox.leftovers(self.run_dir), [])
 
-    def test_the_legacy_sessions_reopen_after_an_upgrade_and_a_rollback(self):
+    def test_the_old_sessions_reopen_after_an_upgrade_and_a_rollback(self):
         for name in ('pair', 'four2', 'four3'):
             for step in ('started', 'saved', 'reopened', 'reopened-old'):
                 self.assertTrue(self.checks[f'{name}-{step}']['ok'], f'{name}-{step}')
+        self.assertIn('plain chats', self.checks['pair-reopened']['detail'])
+        self.assertIn('the reason said once', self.checks['four3-reopened']['detail'])
+        self.assertIn('nothing more said', self.checks['four3-reopened-old']['detail'])
         self.assertFalse(self.checks['rollback']['skipped'], 'the upgrade from the older release changed nothing to roll back')
         self.assertEqual(self.checks['rollback']['detail'], 'the old files are back')
         if not V4:

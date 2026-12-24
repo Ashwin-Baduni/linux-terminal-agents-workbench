@@ -1,6 +1,6 @@
 # A new relay runs version 4 only when chosen; a saved relay keeps the rules it started with
 
-- Status: accepted
+- Status: accepted; what it says about the older rules is superseded by [version-4-only](version-4-only.md)
 - Date: 2026-12-13
 - Applies to: `payload/agents/lib/wb_relay/selection.py`, `dispatch.py`, `session_files.py`, `lifecycle.py` (`create`, `join`, `join_four` and the reopen), `cli.py` (`agent-pair protocol`, `--protocol` on `start` and `join`), `KNOWN_RELAYS` in `payload/workspace/lib/wb_workspace/processes.py`
 - Enforced by: `tests/run.py selection` (`test_selection.py`, `test_configs.py`, `test_session_files.py`, `test_views.py`, `test_v4_sessions.py`); `tests/workspace/v4/test_v4_workspace.py`; review

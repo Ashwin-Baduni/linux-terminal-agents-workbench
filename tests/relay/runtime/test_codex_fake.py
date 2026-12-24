@@ -21,7 +21,7 @@ for path in (TESTS, TESTS / 'agents'):
 import support  # noqa: E402
 
 HOME = support.home()   # the staged home, never the real one
-import test_offline as offline  # noqa: E402  (a module, so its own tests are not collected here)
+import pair_harness as harness  # noqa: E402
 
 
 def version_4_runs():
@@ -37,7 +37,7 @@ def version_4_runs():
 V4 = version_4_runs()
 
 
-class CodexCoder(offline.PairTest):
+class CodexCoder(harness.PairTest):
     def setUp(self):
         if not V4:
             self.skipTest("needs a staged agent-pair that runs version 4 (dispatch's ('pair', 4))")
@@ -46,7 +46,7 @@ class CodexCoder(offline.PairTest):
 
     def test_a_launched_codex_coder_takes_a_request_and_its_reply_ends_the_relay(self):
         plan = {'orchestrator': ['READY', 'PAIR-REQUEST coder\nCreate a.txt. MARK-STEP', 'Checked.\nPAIR-DONE\nAll verified.']}
-        result = subprocess.run([offline.PAIR, 'start', '--detached', '--protocol', '4', '--folder', self.project,
+        result = subprocess.run([harness.PAIR, 'start', '--detached', '--protocol', '4', '--folder', self.project,
                                  '--orchestrator', 'claude:claude-opus-5-5', '--coder', 'codex:gpt-6-luna',
                                  '--task', 'Build the thing.'], env=dict(self.env, FAKE_PLAN=json.dumps(plan)),
                                 capture_output=True, text=True, timeout=60)

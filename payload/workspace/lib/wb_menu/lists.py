@@ -188,7 +188,7 @@ def relay_menu(path, rest, facts):
     workspace = relay.get('workspace')   # which workspace, said first (gather reads it)
     title = ' · '.join(part for part in (workspace, relay_label(relay)) if part)
     above = [workspace] if workspace else []   # what stands before a question that itself names the relay
-    status, four = relay.get('status') or {}, relay.get('shape') in ('three', 'four')
+    status = relay.get('status') or {}
     every = COUNT_WORDS.get(relay.get('shape') or 'pair', 'all four')
     mode = status.get('mode', 'running')
     parts = rest.split('/') if rest else []
@@ -205,9 +205,6 @@ def relay_menu(path, rest, facts):
         rows += retry_rows(status)
         if mode != 'stopped':
             rows += typing_rows(status)
-        # Skip only for a pair's outstanding coder report (Codex's review: four agents have no rounds to skip).
-        if not four and status.get('ball') == 'coder' and status.get('open_round'):
-            rows.append(Row(more('Skip coder report'), go='relay/skip'))
         rows += [Row(more('Read'), go='relay/read'), Row(more('Strip'), go='relay/strip')]
         if mode == 'stopped':
             rows.append(Row('Close relay strip', do='relay/close-strip'))
@@ -232,10 +229,6 @@ def relay_menu(path, rest, facts):
         return Menu(title + ' · Position', [Row(side.title(), do='relay/strip/' + side)
                                             for side in ('top', 'bottom', 'left', 'right')], back='.', parents=[title],
                     step='Position', facts=[f'Now: {where}'])
-    if what == 'skip':
-        return Menu(title + ' · Skip', [Row('Skip report', do='relay/skip')], back='relay', ask=True, destructive=True,
-                    parents=[title], step="Skip the coder's report?",
-                    facts=[f'Round {status.get("open_round")}'])
     if what == 'end':
         if relay.get('joined'):
             label, step, about = 'Unpair', f'Unpair {relay_label(relay)}?', [f'{every.capitalize()} chats stay.']
@@ -283,7 +276,7 @@ def output_menu(path, rest, facts):
 def files_menu(path, rest, facts):
     if rest == 'git':
         return Menu('Git', [Row('Review changes', do='review'), Row('New working folder', do='worktree')], back='files')
-    return Menu('Files', [Row('Find file', do='find'), Row('Search inside files', do='search'),
+    return Menu('Files', [Row('Find a file', do='find'), Row('Search inside files', do='search'),
                           Row(more('Git'), go='files/git' if facts['git'] else None),
                           Row('Follow a log', do='follow-log'), Row('Open folder in Files', do='open-folder')], back='.')
 

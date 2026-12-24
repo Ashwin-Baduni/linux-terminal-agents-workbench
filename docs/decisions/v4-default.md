@@ -1,6 +1,6 @@
 # New relays run version 4 by default; the fixes the first trials asked for come with it
 
-- Status: accepted
+- Status: accepted; what it says about the older rules is superseded by [version-4-only](version-4-only.md)
 - Date: 2026-12-14
 - Applies to: `DEFAULT_NEW` in `payload/agents/lib/wb_relay/selection.py`; `protocol/controls.py` (`worked()`, the brief), `protocol/registry.py` (the HANDOFF summary), `protocol/requests.py` and `notes.py` (`done()`, `confirm_done()`); `tools/trials/` (`evidence.human_text`, `check.py`, `preflight.is_setup_brief`, the harness's join and its imports-dialog answer)
 - Enforced by: `test_the_shipped_default_is_version_4_and_a_saved_legacy_relay_keeps_its_rules` in `tests/relay/selection/test_selection.py`; `DraftsAtDone` and `PlannerExample` in `tests/relay/protocol/test_rules.py`; `test_6c`–`test_6e` in `tests/qualification/test_check.py`; `test_both_relays_setup_lines_are_found_and_nothing_else` in `test_preflight.py`; `test_an_enter_the_imports_dialog_lost_is_typed_again` in `test_harness.py`; the two live trials below

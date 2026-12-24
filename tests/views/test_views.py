@@ -241,15 +241,13 @@ class Deck(unittest.TestCase):
         slides = {slide['id'] for slide in self.record['slides']}
         for wanted in ('plain-terminal', 'workspace-1', 'workspace-2', 'workspace-3', 'workspace-4', 'right-click',
                        'explorer', 'pair-path', 'four-path', 'buttons', 'hover', 'select', 'relay-architecture',
-                       'relay-sequence', 'default-protocol', 'pair-animated', 'four-animated', 'briefs-pair',
-                       'briefs-four', 'chain', 'words', 'v4-pair-animated', 'v4-four-animated', 'v4-three-animated',
+                       'relay-sequence', 'v4-pair-animated', 'v4-four-animated', 'v4-three-animated',
                        'v4-briefs',
                        'v4-briefs-four', 'v4-relay-line', 'v4-again', 'v4-start', 'v4-end', 'v4-chain-pair',
                        'v4-chain-four', 'v4-words', 'relay-folder', 'installed', 'relay-tabs', 'memory', 'clipboard',
                        'colours'):
             self.assertIn(wanted, slides)
-        self.assertEqual(self.page.count('class="anim '), 5,
-                         'the relay of two and of four, legacy and version 4, and the three of version 4, animated')
+        self.assertEqual(self.page.count('class="anim '), 3, 'the relays of two, three and four, animated')
         for word in ('PAIR-REQUEST', 'PAIR-REPLY', 'PAIR-FYI', 'PAIR-WAIT', 'PAIR-NOTHING', 'PAIR-ACCEPT',
                      'PAIR-HANDOFF', 'PAIR-RESULT'):
             self.assertRegex(self.page, rf'<code>[^<]*{word}', f'{word} is not shown in use')
@@ -459,12 +457,6 @@ class Deck(unittest.TestCase):
         self.assertIn('global/', tree)
         self.assertNotIn('managed-block.md', ' '.join(tree))
 
-    def test_the_pair_slide_does_not_claim_every_reply_goes_to_the_other_agent(self):
-        slide = html.unescape(re.sub(r'<[^>]+>', ' ', slide_html(self.page, 'pair-animated')))
-        self.assertNotIn('every reply goes to the other agent', slide)
-        self.assertRegex(slide, r'(?i)instruction')
-        self.assertRegex(slide, r'(?i)report')
-
     def test_every_hovered_button_is_rose(self):
         """A picture captioned as a button under the pointer shows the palette's rose (all buttons are rose on hover)."""
         from PIL import Image
@@ -613,21 +605,6 @@ class Deck(unittest.TestCase):
         self.assertIn('answers you', pair)
         self.assertRegex(pair, r'request #2 · a reply is expected')
         self.assertRegex(pair, r'reply to your request #2')
-
-    def test_the_default_rules_are_read_from_the_code(self):
-        """The deck says which rules a new relay runs as selection.DEFAULT_NEW has it: version 4 opt-in while it is
-        legacy."""
-        source = (REPO / 'payload/agents/lib/wb_relay/selection.py').read_text()
-        default = re.search(r"^DEFAULT_NEW = '([^']+)'", source, re.M)[1]
-        self.assertEqual(self.record['facts']['v4']['default'], default)
-        slide = html.unescape(re.sub(r'<[^>]+>', ' ', slide_html(self.page, 'default-protocol')))
-        kicker = next(s['kicker'] for s in self.record['slides'] if s['id'] == 'v4-pair-animated')
-        if default == 'legacy':
-            self.assertIn('opt-in', slide)
-            self.assertIn('agent-pair protocol 4', slide)
-            self.assertIn('opt-in', kicker)
-        else:
-            self.assertIn('the default', kicker)
 
     def test_the_diagrams_are_archify_renderings_of_their_sources(self):
         """Each diagram in the page is Archify's own SVG, recorded with the digest of the source it was rendered from;
@@ -1021,7 +998,7 @@ class Deck(unittest.TestCase):
 
     def test_check_matches_the_code(self):
         """build.py --check: the page's digest, the inputs of every view, and the tmux views (labels, menu rows, colours),
-        relay texts, clipboard words and installed memory, rebuilt from this checkout, equal what views.json recorded."""
+        the sample relay runs, clipboard words and installed memory, rebuilt from this checkout, equal what views.json recorded."""
         code, said = run_build('--check')
         self.assertEqual(code, 0, said[-4000:])
         self.assertRegex(said, r'views --check: 0 difference')
@@ -1041,8 +1018,8 @@ class Deck(unittest.TestCase):
             edits = [('payload/workspace/lib/wb_menu/lists.py', "Row('Copy everything', do='copy-all')",
                       "Row('Copy all the output', do='copy-all')"),
                      ('payload/workspace/palette.py', f"TIME = '{time_colour}'", f"TIME = '{nudged}'"),
-                     ('payload/agents/lib/wb_relay/legacy/pair_text.py', 'Never message just to acknowledge',
-                      'Never write just to acknowledge'),
+                     ('payload/agents/lib/wb_relay/protocol/notes.py', 'and your reply was something else.',
+                      'and your reply was not that.'),
                      ('payload/clipboard/clipboard-list@linux-terminal-agents-workbench/extension.js',
                       "hint_text: 'Type to search…'", "hint_text: 'Search your copies…'"),
                      ('docs/views/arch/relay.architecture.json', '"label": "Relay strip"', '"label": "The strip"')]
@@ -1053,11 +1030,11 @@ class Deck(unittest.TestCase):
             (copy / 'templates/memory/rules/zz-sample-rule.md').write_text('# A sample rule\n\nOnly in this copy.\n')
             code, said = run_build('--check', repo=copy)
             self.assertEqual(code, 1, said[-4000:])
-            for fact in ('facts.menu', 'facts.views.menu-first', 'facts.palette', 'facts.texts.golden',
+            for fact in ('facts.menu', 'facts.views.menu-first', 'facts.palette', 'facts.v4',
                          'facts.clipboard', 'facts.memory', 'facts.explorer', 'facts.arch'):
                 self.assertIn(fact, said, f'{fact} not reported')
             self.assertRegex(said, r'arch: docs/views/arch/relay\.architecture\.json: changed since')
-            for path in ('payload/workspace/lib/wb_menu/lists.py', 'payload/workspace/palette.py', 'pair_text.py', 'extension.js',
+            for path in ('payload/workspace/lib/wb_menu/lists.py', 'payload/workspace/palette.py', 'protocol/notes.py', 'extension.js',
                          'zz-sample-rule.md', 'relay.architecture.json'):
                 self.assertRegex(said, r'input changed: [^\n]*' + re.escape(path), f'{path} not reported as an input')
             self.assertNotIn('SAFETY:', said)
@@ -1177,7 +1154,7 @@ class Plain(unittest.TestCase):
         self.assertIn(f'background:{palette.BACKGROUND}', self.rule('.rw'))
         self.assertIn(f'background:{palette.BACKGROUND}', self.rule('.dk'))
         captions = re.findall(r'<div class="who"[^>]*>(.*?)</div>', self.page)
-        self.assertGreaterEqual(len(captions), 20)
+        self.assertGreaterEqual(len(captions), 15)
         for caption in captions:
             with self.subTest(caption=caption[:60]):
                 self.assertNotIn('style=', caption)
@@ -1190,7 +1167,7 @@ class Plain(unittest.TestCase):
 
     def test_every_message_can_be_read_to_its_last_line(self):
         anims = re.findall(r'(<details class="readall">.*?</details>)(<div class="anim [^"]*"[^>]*>)', self.page)
-        self.assertEqual(len(anims), 5)
+        self.assertEqual(len(anims), 3)
         self.assertEqual(len(anims), self.page.count('<div class="anim '))
         for pre in re.findall(r'<div class="msg">.*?<pre>(.*?)</pre>', self.page, re.S):
             self.assertFalse(pre.endswith('…'), pre[-80:])

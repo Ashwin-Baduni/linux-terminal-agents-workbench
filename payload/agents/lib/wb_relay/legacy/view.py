@@ -1,5 +1,4 @@
-"""What a legacy routing policy sees of the runtime (RelayView), and the interface every policy gives the runtime: one
-runtime, one policy per shape and version."""
+"""What a routing policy sees of the runtime (RelayView), and the interface the runtime calls on it."""
 from __future__ import annotations
 
 
@@ -45,10 +44,8 @@ from __future__ import annotations
 #   restarted(role, was_working). The legacy prompt matching, retries, requeues, check-ins and quiet nudge never run for
 #   it. Every other policy keeps OWNS_DELIVERY false and is driven exactly as before.
 #
-# The pair's policy keeps every rule the pair had (ball, rounds, held and urgent messages, PAIR-SEND/NOW/WAIT/ASK/STUCK,
-# a leading WAIT rejected, a final quoted '> PAIR-DONE' accepted). The four-agent policy (FourRoute, below) is the
-# journal's decision core (FourPolicy) behind the same interface: its own words (HANDOFF, CONSULT, BLOCKED, PAUSE), turn
-# ownership by the message a reply answers, and one SQLite transaction per event (Codex's review, 2026-12-09).
+# Version 4 is the only policy left (decision: version-4-only); the calls above that only the older rules answered are
+# still made by the runtime for a policy that delivers nothing of its own, which none does.
 
 
 class RelayView:

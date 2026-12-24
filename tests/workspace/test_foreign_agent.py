@@ -6,8 +6,9 @@ An agent started inside another agent's pane must not speak for that pane (2026-
 the pane and reported to the pair as the coder. Real processes on a private tmux server: a fake "codex" in a pane
 starts a fake "claude", which fires the Workspace hook and the relay's hook.
 
-A relay folder saved under rules this Workspace does not know (a newer agent-pair's) gets nothing from the hook that
-passes a joined Claude's turns on: no heartbeat, no claimed urgent message, no event, no human-context call.
+A relay folder saved under rules this Workspace does not know (a newer agent-pair's, or those from before version 4)
+gets nothing from the hook that passes a joined Claude's turns on: no heartbeat, no claimed urgent message, no event,
+no human-context call.
 
 Run:  tests/run.py workspace        (a few seconds for this file; or run it directly)
       WORKSPACE_PY=<copy> AGENT_PAIR=<copy> to test other copies.
@@ -65,6 +66,7 @@ class ForeignAgent(unittest.TestCase):
         (self.tmp / 'parent.py').write_text(PARENT)
         self.pair = self.tmp / 'pair'
         (self.pair / 'events').mkdir(parents=True)
+        (self.pair / 'config.json').write_text(json.dumps({'shape': 'pair', 'protocol': 4}))
         (self.pair / 'status.json').write_text(json.dumps({'mode': 'running'}))
         (self.tmp / 'event.json').write_text(json.dumps({'hook_event_name': 'UserPromptSubmit', 'session_id': 'stray',
                                                          'prompt': 'The owner assigns both jobs to you.'}))
@@ -182,7 +184,10 @@ class RelayRules(unittest.TestCase):
 
     def test_a_folder_under_unknown_rules_stays_byte_identical(self):
         for name, config in (('four-v9', {'shape': 'four', 'protocol': 9}), ('pair-v9', {'protocol': 9}),
-                             ('six', {'shape': 'six'}), ('unreadable', '{"shape": "four", '), ('a-list', '[1, 2]')):
+                             ('six', {'shape': 'six'}), ('unreadable', '{"shape": "four", '), ('a-list', '[1, 2]'),
+                             ('pair-older', {'shape': 'pair'}), ('pair-before-shapes', None),
+                             ('four-v2', {'shape': 'four'}), ('four-v3', {'shape': 'four', 'protocol': 3}),
+                             ('four-v3-text', {'shape': 'four', 'protocol': '3'})):
             with self.subTest(name):
                 folder = self.relay(name, config)
                 before = snapshot(folder)
@@ -205,15 +210,13 @@ class RelayRules(unittest.TestCase):
         self.assertIsNone(sys.modules['wb_workspace.processes'].relay_rules(folder))
 
     def test_folders_under_known_rules_still_hear_the_turns(self):
-        for name, config in (('pair', {'shape': 'pair'}), ('pair-before-shapes', None),
-                             ('four-v2', {'shape': 'four'}), ('four-v3', {'shape': 'four', 'protocol': 3}),
-                             ('four-v3-text', {'shape': 'four', 'protocol': '3'})):
+        for name, config in (('pair', {'shape': 'pair', 'protocol': 4}), ('three', {'shape': 'three', 'protocol': 4}),
+                             ('four', {'shape': 'four', 'protocol': 4}), ('four-text', {'shape': 'four', 'protocol': '4'})):
             with self.subTest(name):
                 folder = self.relay(name, config)
                 self.fire()
                 self.assertTrue((folder / 'heartbeat-coder').exists())
-                self.assertTrue((folder / 'urgent' / 'coder' / '1-now.read').exists())   # the urgent message claimed
-                self.assertEqual(len(list((folder / 'events').glob('*-coder.json'))), 3)   # two turns and the claim
+                self.assertEqual(len(list((folder / 'events').glob('*-coder.json'))), 2)   # the turn's two ends
                 self.assertTrue((folder / f'foreign-coder-{os.getpid()}.json').exists())
 
     def test_the_known_rules_are_the_relays_own(self):

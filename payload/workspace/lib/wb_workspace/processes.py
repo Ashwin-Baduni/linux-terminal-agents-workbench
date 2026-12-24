@@ -20,7 +20,7 @@ PAIR_ROLES = ('orchestrator', 'coder', 'top', 'researcher', 'auditor')
 # them (wb_relay.dispatch.POLICIES; the Workspace cannot import the relay, and tests/workspace/test_foreign_agent.py
 # keeps the two equal). A folder saved under other rules, by a newer agent-pair, gets nothing from these hooks. Version 4
 # runs both shapes (a pair and four agents): a joined Claude in either reports its turns through these hooks.
-KNOWN_RELAYS = {('pair', None), ('four', 2), ('four', 3), ('pair', 4), ('three', 4), ('four', 4)}
+KNOWN_RELAYS = {('pair', 4), ('three', 4), ('four', 4)}   # as wb_relay.dispatch's table (decision: version-4-only)
 
 
 def relay_rules(directory):

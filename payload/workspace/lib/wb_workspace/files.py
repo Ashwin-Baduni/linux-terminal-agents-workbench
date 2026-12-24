@@ -302,7 +302,7 @@ def search_failed(result):
 def find_file(target, content=False, back=False):
     """Search the project and open what is chosen. back: the field is a later step; True when its Back was pressed."""
     root = Path(pane(target)['root'])
-    title = 'Search inside files' if content else 'Find file by name'
+    title = 'Search inside files' if content else 'Find a file'
     typed = ''
     while True:
         query = dialog('entry', title, title, '--ok-label=Search', *(['--entry-text=' + typed] if typed else []),
@@ -367,7 +367,7 @@ def search_once(root, query, content):
             notes.append(f'Only the first {FILES_SHOWN} files are shown.')
             del files[FILES_SHOWN:]
         selected = choose(f'“{query}”', [(str(i), file) for i, file in enumerate(files)], facts=notes,
-                          back=True, parents=['Find file by name']) if files else None
+                          back=True, parents=['Find a file']) if files else None
         if selected is BACK:
             return selected
         if selected is not None:

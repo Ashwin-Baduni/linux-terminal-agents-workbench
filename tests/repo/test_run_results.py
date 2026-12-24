@@ -172,8 +172,8 @@ class Runner(unittest.TestCase):
 
     def conformance(self, unsupported=None):
         """The conformance suite, copied into a scratch tests folder (its support.py a link to this checkout's), run in
-        release mode with the runner's own declarations. unsupported: a pair scenario given a vocabulary no engine
-        reads, as if it had lost its engine (version 4 reads addressed words for the pair, so those no longer do)."""
+        release mode with the runner's own declarations. unsupported: a pair scenario given a shape no engine runs,
+        as if it had lost its engine."""
         tests = scratch(self) / 'tests'
         shutil.copytree(TESTS / 'relay/conformance', tests / 'relay/conformance',
                         ignore=shutil.ignore_patterns('__pycache__'))
@@ -188,7 +188,7 @@ class Runner(unittest.TestCase):
             old = f"case(name='{unsupported}', shape='pair', finding='basic',"
             self.assertEqual(scenarios.read_text().count(old), 1, old)
             scenarios.write_text(scenarios.read_text().replace(
-                old, f"case(name='{unsupported}', shape='pair', words='unread', finding='basic',"))
+                old, f"case(name='{unsupported}', shape='unread', finding='basic',"))
         return self.main(tests.parent, {'conformance': [CONFORMANCE]}, ['--require-all'], True,
                          mock.patch.object(run, 'HERE', tests))
 
@@ -299,10 +299,10 @@ class Runner(unittest.TestCase):
         self.assertEqual(len(deferred), 0)
         # An ordinary scenario that loses its engine skips with the same words, and release mode fails on it. (The
         # suite's own check, that only DEFERRED cases may have no engine, fails it too; the runner must not need that.)
-        code, printed, report = self.conformance('pair_report_goes_back_and_done_ends')
+        code, printed, report = self.conformance('pair_addressed_reply_goes_back_and_done_ends')
         self.assertEqual(code, 1, printed)
         self.assertEqual([(skip['test'], skip['reason'].split(' (')[0]) for skip in report['required_skips']],
-                         [('Scenarios.test_pair_report_goes_back_and_done_ends__no_engine', 'no engine supports it yet')])
+                         [('Scenarios.test_pair_addressed_reply_goes_back_and_done_ends__no_engine', 'no engine supports it yet')])
 
     def test_the_callers_temporary_folder_stays_untouched(self):
         # The caller's TMPDIR names a second home of someone's; neither the runner's scratch home nor a suite's

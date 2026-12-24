@@ -16,6 +16,8 @@ sys.path[:0] = [str(HERE.parent), str(HERE), str(HERE.parents[1] / 'tools' / 'bo
 import support  # noqa: E402,F401  (the test environment: no screen, traps on PATH)
 import boxes  # noqa: E402
 import test_menu  # noqa: E402  (as a module: its own tests stay its own)
+sys.path.insert(0, str(HERE.parents[1] / 'payload' / 'workspace'))
+import palette  # noqa: E402
 
 menu = test_menu.menu
 
@@ -100,6 +102,23 @@ class Producers(unittest.TestCase):
                     self.assertIsNone(specs[0].get('back'), f'{box}: the first box has Cancel')
                     for number, spec in enumerate(specs[1:], 2):
                         self.assertEqual(spec.get('back'), 'Back', f'{box} {number}')
+
+    def test_every_heading_is_one_white(self):
+        """The heading's own words are the palette's white in every box, painted by the dialog or left to its
+        stylesheet; only a role word or a time takes another colour."""
+        css = (boxes.REPO / 'payload/workspace/dialog-theme/gtk-4.0/gtk.css').read_text()
+        rule = re.search(r'\.heading-bin label \{([^}]*)\}', css)
+        self.assertEqual(re.search(r'(?:^|;)\s*color:\s*([^;\s]+)', rule[1])[1], palette.READ,
+                         'the words the dialog does not paint')
+        seen = 0
+        for box in boxes.BOXES:
+            with self.subTest(box):
+                for spec in self.requests(box)[0]:
+                    heading = str(spec.get('heading') or spec.get('title') or '')
+                    painted = re.findall(r'foreground="(#[0-9a-fA-F]{6})"', heading)
+                    self.assertNotIn(palette.TEXT, painted, heading)
+                    seen += bool(heading)
+        self.assertGreater(seen, len(boxes.BOXES), 'the walk read the headings')
 
     def test_a_walk_keeps_what_was_typed(self):
         for box in ('task', 'new-pair-window'):

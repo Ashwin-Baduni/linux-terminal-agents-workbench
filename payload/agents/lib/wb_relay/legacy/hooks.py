@@ -14,8 +14,8 @@ from ..dispatch import policy_for
 from ..models import ACTIVITY
 from ..system import Late, SEP, heartbeat, read_json, saved_config, workspace, write_event
 from .grammar import AUTOMATIC, RELAYED
-from .pair_text import HUMAN_CONTEXT, RULES
-from .settings import HOOK_ROLES, MEMBER_ROLES, ROLES, relay_shape
+from .pair_text import RULES
+from .settings import HOOK_ROLES, MEMBER_ROLES
 
 print = Late(system, 'print')
 run = Late(system, 'run')
@@ -132,21 +132,11 @@ def human_context(directory, role, prompt):
     config = saved_config(directory)
     if config is None:
         return None  # A config that cannot be read: its rules are unknown.
-    shape = relay_shape(config)
     try:
         policy = policy_for(config)
     except ValueError:
         return None  # Rules this program does not run: no line rather than a wrong one.
-    if shape == 'four' or getattr(policy, 'OWNS_DELIVERY', False):
-        # Private, unless it asks for a pause (PAIR-PAUSE); in the words of the relay's own version (version 3 says
-        # how an addressed part still leaves; the version 2 line was used for both, audit finding 10). Version 4 has
-        # one line for both shapes.
-        return policy.human_line(role, text, status)
-    if shape != 'pair' or role not in ROLES:
-        return None  # Both shapes have a coder; these words are the pair's (Codex's review).
-    if role == 'orchestrator' and not status.get('round'):
-        return None
-    return HUMAN_CONTEXT[role]
+    return policy.human_line(role, text, status)   # one line for every shape
 
 
 EVENT_FIELDS = ('hook_event_name', 'session_id', 'turn_id', 'prompt', 'last_assistant_message', 'model', 'transcript_path',

@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Run one trial script on a private tmux socket, collect its evidence and judge it.
 
-  tools/trials/run.py --script pair                       a rehearsal: stand-in agents, the legacy relay
-  tools/trials/run.py --script four --relay v4            the same on version 4 (needs packages E and F2)
-  tools/trials/run.py --script questions-three --relay v4 a question that is answered, one that times out, a reply
-                                                          and a wait held (scripts.py; one per shape, version 4 only)
+  tools/trials/run.py --script pair                       a rehearsal: stand-in agents
+  tools/trials/run.py --script questions-three            a question that is answered, one that times out, a reply
+                                                          and a wait held (scripts.py; one per shape)
   tools/trials/run.py --script pair --agent claude --paid --ticket TICKET
                                                           a live trial: Claude Haiku 5.5 at low effort, every role; the
                                                           ticket from preflight.py --claude-sessionstart must hold for
@@ -230,8 +229,7 @@ class Session:
             command += [f'--{role}-pane', self.panes[role]]
         if task:
             command += ['--task', task]
-        # Named both ways: version 4 is the default since release v4, so a legacy run must ask for legacy.
-        command += ['--protocol', '4' if self.relay_kind == 'v4' else 'legacy']
+        command += ['--protocol', '4']
         result = subprocess.run(command, env=self.env, cwd=self.layout.home, capture_output=True, text=True, timeout=60)
         if result.returncode or not result.stdout.strip():
             return self.halt('join-refused', (result.stderr or result.stdout).strip()[-300:])
@@ -622,7 +620,7 @@ def _revision(candidate):
 
 def common_options(parser):
     """The options a trial and a pre-flight share."""
-    parser.add_argument('--relay', choices=('legacy', 'v4'), default='legacy')
+    parser.add_argument('--relay', choices=('v4',), default='v4', help='version 4, the only rules a new relay runs')
     parser.add_argument('--run', help="the run folder's name (default: what, script or shape, relay and the time)")
     parser.add_argument('--runs-root', type=Path, default=None, help='default: the private trial root '
                         '~/.local/state/workbench/trials, outside every folder OpenCode can bind')

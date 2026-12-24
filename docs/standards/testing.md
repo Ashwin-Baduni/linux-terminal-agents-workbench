@@ -31,9 +31,9 @@ The same care applies outside tests: an agent never runs a window-opening comman
 
 | Layer | Speed | What it covers | Example |
 |---|---|---|---|
-| Logic | milliseconds | Pure functions and policies with a fake clock | `tests/agents/v3/test_policy.py`, `tests/workspace/test_palette.py` (painters) |
+| Logic | milliseconds | Pure functions and policies with a fake clock | `tests/relay/protocol/test_rules.py`, `tests/workspace/test_palette.py` (painters) |
 | Component | seconds | One part through its real entry point with stand-ins | `tests/workspace/test_menu.py`, `tests/agents/test_safety_gaps.py` |
-| End to end | minutes | Real tmux, real relay process, stand-in agents | `tests/agents/test_offline.py`, `tests/workspace/test_menu_live.py` |
+| End to end | minutes | Real tmux, real relay process, stand-in agents | `tests/agents/test_joined.py`, `tests/workspace/test_menu_live.py` |
 | Live | tens of minutes, costs tokens | Real signed-in agents, smallest models, private socket and scratch folder | the relay's qualification trials, `tools/trials/run.py`: never in `tests/run.py`; run by the integration owner before switching on a new relay rule or default (see "Live tests") |
 | Desktop rehearsal | hours | A fresh virtual machine, real installation | `docs/verification.md` |
 
@@ -68,7 +68,7 @@ Most new tests belong in the logic layer. Add an end-to-end test only for what o
 |---|---|
 | Any change, while working | `tests/run.py --changed --dry-run`, then `tests/run.py --changed`; `scripts/check-colours.py`, `scripts/check-clock.py` |
 | Installer, manifests, configuration | `tests/run.py --quick` |
-| Relay behaviour | `tests/run.py --shards 4 relay four safety conformance legacy-split`, for every shape; for version 4 also `protocol relay-runtime selection` |
+| Relay behaviour | `tests/run.py --shards 4 relay safety conformance legacy-split protocol relay-runtime selection` |
 | The runner, `tools/ci/` | `tests/run.py tooling repo` |
 | Choosing the rules of a new relay, the Workspace's relay hooks | `tests/run.py selection workspace` |
 | The OpenCode sandbox | `tests/run.py opencode` |
@@ -99,8 +99,7 @@ Some files are written by a command from the code and checked by a test. When a 
 | Recorded file | Command | Checked by |
 |---|---|---|
 | The relay's role files, `templates/memory/relay-controls/` | `python3 scripts/build-relay-controls.py` | `tests/agents/test_controls_projection.py` (suite `projection`) |
-| The relay texts page, `docs/relay-texts.md` | `python3 scripts/build-relay-texts-doc.py` | `tests/relay/legacy_golden/test_texts_doc.py` (suite `conformance`) |
-| The golden texts of the older rules, `tests/relay/legacy_golden/golden/` | `python3 tests/relay/legacy_golden/golden_render.py --write` | `tests/relay/legacy_golden/test_legacy_golden.py` |
+| The relay texts page, `docs/relay-texts.md` | `python3 scripts/build-relay-texts-doc.py` | `tests/relay/conformance/test_texts_doc.py` (suite `conformance`) |
 | The recorded traces, `tests/relay/legacy_split/traces/` | `python3 tests/relay/legacy_split/traces.py --write` | `tests/relay/legacy_split/test_traces.py` (suite `legacy-split`) |
 | The views deck, `docs/views/index.html` and `views.json` | `python3 docs/views/build.py` (about a minute; through `agent-budget run` where it is installed), last, after the others | `docs/views/build.py --check` (suite `views`) |
 | The README demos, `docs/media/` | `python3 docs/media/make_demos.py` | review |

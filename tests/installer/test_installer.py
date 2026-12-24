@@ -228,7 +228,7 @@ class Staging(Scratch):
         self.assertTrue((self.home / '.local/bin/agent-pair').is_file())
         self.assertTrue((self.home / '.local/bin/workspace-control').is_file())    # workspace
         self.assertTrue((self.home / '.config/ghostty/config').is_file())         # terminal
-        self.assertTrue((self.home / 'ai-memory/relay-controls/v3/four/coder/2-your-words.md').is_file())  # memory
+        self.assertTrue((self.home / 'ai-memory/relay-controls/v4/four/coder/2-your-words.md').is_file())  # memory
         self.assertFalse((self.home / '.local/share/gnome-shell').exists())
         self.assertFalse((self.home / '.config/opencode-sandbox').exists())
 
@@ -459,8 +459,7 @@ class Preservation(Scratch):
         self.assertEqual([(p, memory_after[p][0]) for p in added if p.startswith('ai-memory/global')],
                          [('ai-memory/global', 'dir')])
         self.assertEqual([p for p in added if p.startswith('ai-memory/relay-controls/')
-                          and not p.startswith(('ai-memory/relay-controls/v3', 'ai-memory/relay-controls/legacy',
-                                                'ai-memory/relay-controls/v4'))], [])
+                          and not p.startswith('ai-memory/relay-controls/v4')], [])
         installed = snapshot(self.home)
         self.assertIn('nothing was changed', self.cli('--install').stdout)
         self.assertEqual(snapshot(self.home), installed)

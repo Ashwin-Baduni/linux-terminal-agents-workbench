@@ -63,10 +63,9 @@ class V4Turns(unittest.TestCase):
     def events(self, folder):
         return sorted(json.loads(p.read_text())['hook_event_name'] for p in (folder / 'events').glob('*-coder.json'))
 
-    def test_the_workspace_knows_both_version_4_shapes(self):
+    def test_the_workspace_knows_the_version_4_shapes_and_no_others(self):
         known = sys.modules['wb_workspace.processes'].KNOWN_RELAYS
-        self.assertLessEqual({('pair', 4), ('four', 4)}, known)
-        self.assertLessEqual({('pair', None), ('four', 2), ('four', 3)}, known)   # the legacy rules stay known
+        self.assertEqual(known, {('pair', 4), ('three', 4), ('four', 4)})
 
     def test_no_turn_of_a_version_4_relay_is_dropped(self):
         for name, config in (('pair-v4', {'shape': 'pair', 'protocol': 4}), ('four-v4', {'shape': 'four', 'protocol': 4}),

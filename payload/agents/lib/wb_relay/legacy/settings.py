@@ -9,7 +9,7 @@ ROLES = ('orchestrator', 'coder')  # A pair's members, the lead first.
 # One relay, two shapes (four agents are the same relay with a longer route, so updating the relay
 # updates both). A relay's members come from its config: 'shape' ('pair' when missing, as in every pair started before)
 # and 'order', its roles from the top of the hierarchy down. The lead is always the orchestrator; what a reply means
-# and where it goes is the shape's policy (PairPolicy, see policy_for); everything else is the one runtime, Relay.
+# and where it goes is the protocol's (see policy_for); everything else is the one runtime, Relay.
 LEAD = 'orchestrator'
 SHAPE_ORDER = {'pair': ROLES, 'three': ('orchestrator', 'researcher', 'coder'),
                'four': ('orchestrator', 'researcher', 'auditor', 'coder')}

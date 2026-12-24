@@ -292,7 +292,8 @@ def runs(repo, scratch):
     try:
         run.play(PAIR_SCRIPT)
         run.farewell()
-        out['pair'] = {'log': run.log, 'tree': run.tree(), 'files': run.files('notes.md', 'status.json', 'config.json'),
+        out['pair'] = {'log': run.log, 'tree': run.tree(),
+                       'files': run.files('notes.md', 'status.json', 'config.json', 'conversation.md'),
                        'controls': run.plain(run.controls)}
     finally:
         run.close()
@@ -301,7 +302,8 @@ def runs(repo, scratch):
     try:
         run.play(FOUR_SCRIPT)
         run.farewell()
-        out['four'] = {'log': run.log, 'tree': run.tree(), 'files': run.files('notes.md', 'status.json', 'config.json'),
+        out['four'] = {'log': run.log, 'tree': run.tree(),
+                       'files': run.files('notes.md', 'status.json', 'config.json', 'conversation.md'),
                        'controls': run.plain(run.controls)}
     finally:
         run.close()
@@ -345,6 +347,4 @@ def runs(repo, scratch):
         out['correction'] = {'log': run.log, 'files': run.files('notes.md')}
     finally:
         run.close()
-    from wb_relay import selection
-    out['default'] = {'word': selection.DEFAULT_NEW, 'example': list(selection.PAIR_EXAMPLE)}
     return out

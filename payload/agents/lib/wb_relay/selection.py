@@ -1,16 +1,7 @@
-"""Which rules a new relay runs, and what a version 4 start writes.
-
-A saved relay keeps the rules it was started with: dispatch reads them from its config, and nothing here changes
-that. Only a new session chooses, from the first of: --protocol on start and join; the environment variable
-AGENT_PAIR_PROTOCOL; the PC-wide setting `agent-pair protocol 4|legacy` writes (protocol.json in the relay's state
-folder); DEFAULT_NEW, version 4 since release v4. "legacy" is what a new relay of that shape ran before version 4: a
-pair names no protocol and four agents run FOUR_PROTOCOL, so a legacy config gains no key. decision: v4-selection,
-v4-default
-
-For a version 4 relay this module also gives what its start writes: the folder its briefs name (pinned in its
-config), each member's brief and first message, the read-only copy of the reference files its members see (written
-before any member starts), and the one-time example of a pair's new words. The protocol's modules are imported only
-by these, so a legacy start or hook never loads them."""
+"""What a relay's start writes: the folder its briefs name (pinned in its config), each member's brief and first
+message, the release and reference files it keeps, and the read-only copy of those files its members see (written before
+any member starts). A saved relay keeps the rules it was started with: dispatch reads them from its config, and nothing
+here changes that. Version 4 is the only rules a new relay runs (decision: version-4-only)."""
 from __future__ import annotations
 
 import os
@@ -18,97 +9,32 @@ from pathlib import Path
 
 from . import system
 from .dispatch import protocol_of
-from .legacy.four3_route import FOUR_PROTOCOL
 from .legacy.pair_text import STATUS_COMMAND
 from .session_files import write_session_files
-from .system import Late, atomic_json, read_json
-from .views import PALETTE
-
-print = Late(system, 'print')
 
 V4 = 4
 # The revision of version 4's rules a relay started now follows, saved in its config before setup as v4_rules (a
 # config with none ran revision 1; decision: relay-finish-v4-0-6).
 V4_RULES = 7   # revision 7 since v4.3.4 (decision: rules-revision-7)
 V4_SHAPES = ('pair', 'three', 'four')
-CHOICES = ('4', 'legacy')           # what --protocol, AGENT_PAIR_PROTOCOL and the setting take
-DEFAULT_NEW = '4'                   # the rules of a new session when nothing else chooses (decision: v4-default)
-PROTOCOL_ENV = 'AGENT_PAIR_PROTOCOL'
+CHOICES = ('4',)                    # what --protocol takes; kept so that a command which names it still runs
 CONTROLS_ROOT_ENV = 'AGENT_PAIR_CONTROLS_ROOT'
-SETTING_FILE = 'protocol.json'      # {"new": "4" or "legacy"}: written by `agent-pair protocol` only
-SHOWN_FILE = 'pair-words.shown'     # made once a person has seen the pair's new words (its own file: see tell_once)
 AGENT_NAMES = {'claude': 'Claude', 'codex': 'Codex', 'opencode': 'OpenCode'}
 # The first lines a running member gets: its token lets the relay find a joined Codex's conversation, as in every
 # relay's setup text.
 TOKEN_LINE = '(Relay {token}. If you had a relay brief before, this one replaces it.)\n\n'
 
 
-# --- which rules a new session runs ---------------------------------------------------------------------------------
-
-def setting_path():
-    return Path(system.STATE) / SETTING_FILE
-
-
-def _checked(word, where):
-    if word not in CHOICES:
-        raise ValueError(f'{where}: {word!r} is not a relay protocol; use 4 or legacy.')
-    return word
-
-
-def setting():
-    """The PC-wide choice for new sessions, '4' or 'legacy', or None when none was made: no protocol.json, or one that
-    names no choice. A file that is there but cannot be read as a choice (damaged, a link to a file that is gone, a
-    folder, a choice that is not a word) is refused: a choice once saved never silently becomes the default."""
-    path = setting_path()
-    try:
-        path.lstat()   # the entry itself, never followed: a link whose target is gone is there, and unreadable
-    except FileNotFoundError:
-        return None
-    except OSError:
-        data = None
-    else:
-        data = read_json(path)
-    if not isinstance(data, dict) or ('new' in data and not isinstance(data['new'], str)):
-        raise ValueError(f'{path} cannot be read. Set it again: agent-pair protocol 4 (or legacy).')
-    return _checked(data['new'], str(path)) if 'new' in data else None
-
-
-def set_setting(word):
-    """Save the PC-wide choice for new sessions (saved relays keep their rules), replacing whatever the file held. It
-    is this file's only writer, so no other update can put an older choice back."""
-    atomic_json(setting_path(), {'new': _checked(word, 'agent-pair protocol')})
-
-
-def chosen(requested=None):
-    """(word, where it came from) for a new session: requested (--protocol), then AGENT_PAIR_PROTOCOL (empty counts as
-    unset), then the PC-wide setting, then DEFAULT_NEW. A word that is not 4 or legacy is refused wherever it is."""
-    if requested is not None:
-        return _checked(requested, '--protocol'), '--protocol'
-    if os.environ.get(PROTOCOL_ENV):
-        return _checked(os.environ[PROTOCOL_ENV], PROTOCOL_ENV), PROTOCOL_ENV
-    saved = setting()
-    if saved is not None:
-        return saved, 'set for this PC'
-    return _checked(DEFAULT_NEW, 'DEFAULT_NEW'), 'the default'
-
+# --- the rules of a new session -------------------------------------------------------------------------------------
 
 def new_protocol(shape, requested=None):
-    """The protocol a new relay of this shape saves in its config: 4, or legacy (None for a pair, FOUR_PROTOCOL for
-    four agents)."""
-    if shape not in ('pair', 'four'):
+    """The protocol a new relay of this shape saves in its config: 4. requested (--protocol) may name it; any other
+    word is refused before anything is written."""
+    if shape not in V4_SHAPES:
         raise ValueError('Unknown relay shape: ' + str(shape))
-    word, _ = chosen(requested)
-    if word == '4':
-        return V4
-    return FOUR_PROTOCOL if shape == 'four' else None
-
-
-def choice_line():
-    """What `agent-pair protocol` prints: the word first (for scripts), then where it comes from."""
-    word, where = chosen()
-    rules = 'relay protocol version 4' if word == '4' else 'the rules they had before version 4'
-    where = {PROTOCOL_ENV: f'{PROTOCOL_ENV} in this environment'}.get(where, where)
-    return f'{word} ({where}): new pairs and four-agent relays start under {rules}; saved relays keep their rules'
+    if requested is not None and requested not in CHOICES:
+        raise ValueError(f'--protocol: {requested!r} is not a relay protocol this agent-pair runs; use 4 or leave it out.')
+    return V4
 
 
 def is_v4(config):
@@ -212,39 +138,3 @@ def v4_setup_text(config, role):
     if spec.get('attached'):
         return TOKEN_LINE.format(token=spec['token']) + v4_launch_brief(config, role)
     return v4_handshake(config, role)
-
-
-# --- the pair's new words, shown once ---------------------------------------------------------------------------
-
-PAIR_EXAMPLE = (
-    'New pairs run relay protocol version 4, and their words change. One exchange, before and now:',
-    "  Before: the orchestrator's reply went to the coder as it was:",
-    '      Add a test for the parser.',
-    '  Now: the orchestrator puts work for the coder under its header,',
-    '      PAIR-REQUEST coder',
-    '      Add a test for the parser.',
-    '  and the coder answers it by its number:',
-    '      PAIR-REPLY #41',
-    '      Added the test; it passes.',
-    '  PAIR-SEND is retired: a reply to you stays with you; to pass something on, put it under PAIR-FYI coder.',
-    'Saved pairs keep their words.')
-
-
-def tell_once(stream):
-    """The pair's before-and-after example, once per PC, to a person at a terminal, in the palette's colours. Nothing
-    goes to a pipe or a file, and that does not count as shown. Returns whether it was shown.
-
-    "Shown" is a file of its own, made before the example is printed and only if it was not there (O_EXCL): two
-    commands at once show it once, and the choice in protocol.json is never read or written here, so an
-    `agent-pair protocol` that lands meanwhile keeps its word."""
-    try:
-        if not stream.isatty():
-            return False
-        Path(system.STATE).mkdir(parents=True, exist_ok=True)
-        os.close(os.open(Path(system.STATE) / SHOWN_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644))
-    except (AttributeError, ValueError, OSError):   # not a terminal we can tell, already shown, or no state folder
-        return False
-    paint = PALETTE and PALETTE.wanted(stream)
-    for line in PAIR_EXAMPLE:
-        print(PALETTE.terminal(line) if paint else line, file=stream)
-    return True
