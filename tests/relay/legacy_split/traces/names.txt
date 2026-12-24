@@ -58,7 +58,7 @@ ROLES ('orchestrator', 'coder')
 ROLE_COLOURS {'orchestrator': (203, 166, 247), 'researcher': (108, 243, 220), 'auditor': (245, 196, 81), 'coder': (255, 168, 145), 'you': (255, 145, 200)}
 ROLE_HEX {'orchestrator': '#cba6f7', 'researcher': '#6cf3dc', 'auditor': '#f5c451', 'coder': '#ffa891', 'you': '#ff91c8'}
 RULES 2
-Relay class Relay(TypedBox) 5a01489d3806448e
+Relay class Relay(TypedBox) b3f0eb6cd27bf788
 RelayView class RelayView(object) c0e83edcc576079a
 SCREEN_QUESTION re.compile('Enter to confirm · Esc to cancel|enter continue · esc skip|Update available|Yes, I trust this folder|Do you trust the files', 34)
 SEP '\x1f'
@@ -130,7 +130,7 @@ minutes def c248581a8be7317e
 move_relay def d657d7c260927e24
 name_agent def eaa61e5567c31e1c
 new_agent_pane def 2d7959ffb04eccb6
-notify def 2ed9ec58dc054816
+notify def 0e61401df7ae39c6
 on_screen_question def 5490b4cf285820ab
 opencode_command def 23702f5602e3925b
 option def b3aaf7db4c0ce223

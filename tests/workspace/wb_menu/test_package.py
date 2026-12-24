@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import support  # noqa: E402
 
 PACKAGE = support.REPO / 'payload/workspace/lib/wb_menu'
-ORDER = ('system', 'rows', 'facts', 'boxes', 'questions', 'answer', 'relays', 'starting', 'lists', 'front')
+ORDER = ('system', 'rows', 'facts', 'marks', 'boxes', 'questions', 'answer', 'relays', 'starting', 'lists', 'front')
 # The names tests, the views deck and the box tool put their own in place of.
 REPLACED = {'run_tool', 'gather', 'form', 'task_box', 'answer_click', 'model_lists', 'PAIR_BIN', 'PALETTE',
             'FOUR_AGENTS_ON'}

@@ -128,7 +128,7 @@ SUITES = {
                   'workspace/test_open_path.py', 'workspace/test_foreign_agent.py', 'workspace/package_api/test_api.py',
                   'workspace/v4/test_v4_workspace.py'],
     'menu': ['workspace/test_menu.py', 'workspace/optional_task/test_optional_task.py', 'workspace/test_producers.py',
-             'workspace/wb_menu/test_package.py'],
+             'workspace/wb_menu/test_package.py', 'workspace/wb_menu/test_marks.py'],
     'palette': ['workspace/test_palette.py', 'workspace/test_role_paint.py', 'workspace/test_listbox.py'],
     'menu-live': ['workspace/test_menu_live.py'],
     # The relay's reference files rendered from the code (scripts/build-relay-controls.py) and the installer that ships

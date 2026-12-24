@@ -7,6 +7,7 @@ Run: python3 tests/relay/runtime/test_shared.py (a staged home is made for it), 
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import types
@@ -272,6 +273,22 @@ class WhatIsCarried(Shared):
                 team.reply(worker, 'PAIR-FYI orchestrator\nMARK-AFTER')
                 team.step(3)
                 self.assertFalse(any('MARK-AFTER' in text for text in team.typed()))
+
+
+class MarksOnTheStrip(Shared):
+    def test_the_strip_drops_bold_marks_and_the_files_keep_them(self):
+        for shape in ('pair', 'three', 'four'):
+            with self.subTest(shape):
+                team = h.Team(self, shape, pair=self.pair)
+                team.ready()
+                team.step()
+                team.take('orchestrator')
+                team.reply('orchestrator', 'PAIR-NOTE\nThe **export** is slow, f(**kwargs). MARK-N')
+                team.step()
+                shown = re.sub(r'\x1b\[[0-9;]*m', '', (team.directory / 'relay.ansi').read_text())
+                self.assertIn('The export is slow, f(**kwargs). MARK-N', shown)      # only the marks are dropped
+                self.assertIn('**export**', team.strip())                                     # relay.log as written
+                self.assertIn('**export**', (team.directory / 'notes.md').read_text())
 
 
 class TheRelaysState(Shared):

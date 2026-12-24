@@ -1,5 +1,22 @@
 # Verification record
 
+## Notes and questions without their marks — 2026-12-24, "Official release v4.4.1"
+
+All on one machine, with no display but virtual ones.
+- **The gate:** `tests/run.py --changed=<v4.4.0> --wide`, 6 threads, through `agent-budget run`: **passed**. 98 scripts;
+  2,267 tests passed, none failed, 4 skipped (two of them need the network), in 4 min 4 s.
+- **While working,** `--changed` first failed in five scripts: tests that still expected a dash where a bullet is now
+  shown, the menu's module-order list, a recorded function name, the views deck not yet rebuilt, and the dialog tests,
+  whose stand-in painter did not escape and so left the question box empty. The box now shows the question as written
+  when its marked-up reading cannot be shown, and a test holds that. All were put right before the gate.
+- **Pictures:** the notes box, the questions box and the answer box, before and after, with made-up text holding each
+  kind of mark. A heavier cut for bold words was tried and dropped: weight 900 gave the same pixels as the text around.
+- **Real notes,** counted only, none of their text kept: 49 files, 2,677 lines, 1,651 lines with a dash, 897 bold
+  pieces, 235 code pieces and 33 lines with a link were read; no line changed beyond its marks. Four lines keep their
+  asterisks, as their pair does not close on the same line.
+- **No small Haiku trials:** no relay rule and no text for agents changed.
+- **Not shown live:** the boxes, the strip and the notices have not been looked at on the real desktop.
+
 ## Check-in at Resume after a reopen — 2026-12-24, "Official release v4.4.0"
 
 One run covered this release and v4.3.9. All on one machine, with no display.

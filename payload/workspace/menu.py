@@ -12,8 +12,8 @@ moved with the layout and vanished when the mouse moved). PATH holds the choices
 kinds; safe tokens only); `workspace-control menu-do PANE CTX PATH` runs an action.
 
 This file is what every caller loads. The menu itself is the package wb_menu in the installed library,
-one module a subject, lowest first: system, rows, facts, boxes, questions, answer,
-relays, starting, lists, front. A module uses only those before it. The names are passed on here; to
+one module a subject, lowest first: system, rows, facts, marks, boxes, questions,
+answer, relays, starting, lists, front. A module uses only those before it. The names are passed on here; to
 replace one (a test, the deck), replace it in the module that holds it (decision: the-menu-in-parts).
 """
 # ruff: noqa: F401 - every name of the menu is passed on to its callers

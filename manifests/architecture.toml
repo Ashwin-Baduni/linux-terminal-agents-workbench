@@ -115,7 +115,7 @@ tests = ["tests/workspace/test_menu.py", "tests/workspace/test_menu_live.py", "t
          "tests/workspace/optional_task/**", "tests/workspace/test_producers.py",
          "tests/workspace/wb_menu/**"]
 public = ["workspace-control menu / menu-do"]
-modules = ["payload/workspace/menu.py"]
+modules = ["payload/workspace/menu.py", "payload/workspace/lib/wb_menu/marks.py"]   # marks: the relay reads them too
 uses = { palette = "import", workspace = "cli", relay = "cli+files", budget = "cli" }
 contracts = { relay = "tests/workspace/test_menu.py" }
 
@@ -156,7 +156,7 @@ public = ["the agent-pair command and its subcommands",
           "tmux pane options @pair_*, @role_label"]
 state = [".local/state/agent-pair", ".local/share/agent-pair/relay-controls", ".local/share/agent-pair/tests"]
 shipped_by = { "payload/opencode/plugin/agent-pair.js" = "opencode" }
-uses = { palette = "import", dialogs = "cli+files", workspace = "import+cli+files", budget = "files", opencode = "cli+files", memory = "files" }
+uses = { palette = "import", dialogs = "cli+files", workspace = "import+cli+files", budget = "files", opencode = "cli+files", memory = "files", menu = "import" }
 contracts = { workspace = "tests/workspace/test_foreign_agent.py", opencode = "tests/agents/test_opencode.py", budget = "tests/agents/test_budget_contract.py" }
 
 [component.clipboard]
@@ -339,7 +339,7 @@ repo = ["*.md", "**/*.md", "docs/**", "LICENSE", ".gitignore", "scripts/**", "ma
 standards = ["**/*.md", "docs/**", "scripts/**", "manifests/standards-allowlist.toml"]
 tooling = ["tools/ci/**"]
 protocol = ["payload/agents/lib/wb_relay/protocol/**", "tests/relay/protocol/**", "tests/relay/__init__.py"]
-relay-runtime = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/protocol/**", "payload/agents/lib/wb_relay/runtime/**",
+relay-runtime = ["tests/relay/fake_screen.py", "payload/workspace/lib/wb_menu/marks.py", "payload/agents/lib/wb_relay/protocol/**", "payload/agents/lib/wb_relay/runtime/**",
                  "payload/agents/lib/wb_relay/shared/runtime.py", "payload/agents/lib/wb_relay/shared/hooks.py",
                  "payload/agents/lib/wb_relay/shared/watch.py", "payload/agents/lib/wb_relay/shared/view.py",
                  "payload/agents/lib/wb_relay/shared/settings.py", "payload/agents/lib/wb_relay/shared/grammar.py",
@@ -359,7 +359,7 @@ legacy-split = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/**", 
                 "payload/workspace/menu.py", "payload/workspace/lib/wb_menu/**", "tests/relay/legacy_split/**", "tests/relay/__init__.py"]
 safety = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/**", "payload/agents/bin/agent-pair", "payload/agents/v3/**",
           "payload/workspace/menu.py", "payload/workspace/lib/wb_menu/**", "tests/relay/legacy_split/traces/**"]
-relay = ["tests/relay/fake_screen.py", "payload/agents/lib/wb_relay/*.py", "payload/agents/lib/wb_relay/legacy/**", "payload/agents/lib/wb_relay/shared/**", "payload/agents/bin/agent-pair",
+relay = ["tests/relay/fake_screen.py", "payload/workspace/lib/wb_menu/marks.py", "payload/agents/lib/wb_relay/*.py", "payload/agents/lib/wb_relay/legacy/**", "payload/agents/lib/wb_relay/shared/**", "payload/agents/bin/agent-pair",
          "payload/agents/*.json", "payload/agents/policy/**", "payload/workspace/lib/wb_workspace/hooks.py",
          "payload/workspace/lib/wb_workspace/api.py", "payload/workspace/tmux/**", "tests/agents/fake_agent.py"]
 projection = ["payload/agents/lib/wb_relay/protocol/**", "scripts/build-relay-controls.py",

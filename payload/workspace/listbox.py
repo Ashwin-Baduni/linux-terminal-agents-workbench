@@ -19,6 +19,9 @@ indentation kept and markup never read. The dialog is as tall as the question ne
 screen; only beyond that does the question scroll in a part of its own ("question_height" bounds that part instead).
 The heading and the buttons stay in view, and the focus and the printed value stay with the fields (decision:
 plain-and-true-views).
+"question_markup": Pango markup shown in place of "question", which stays the plain words: the Workspace's reading of
+the marks an agent wrote (decision: notes-without-marks). Here and in "read", a line that starts with "• " has its
+wrapped rows hung under its text.
 A message (zenity --info, --error, --question): neither "rows" nor "fields"; the main button exits 0, Cancel 1.
 "cancel": null leaves out the Cancel button (a message with only OK).
 "back": words of a button that stands where Cancel stood, on a later step: it answers as that button (exit 1, its words
@@ -340,9 +343,58 @@ def share_room(dialog, parts, width):
     return max(0, left)
 
 
+def hang(view, line):
+    """How far a bullet's wrapped rows stand in, so they line up under its text; 0 for any other line."""
+    words = line.lstrip()
+    if not words.startswith('• '):
+        return 0
+    return view.create_pango_layout(line[:len(line) - len(words)] + '• ').get_pixel_size()[0]
+
+
+def put_words(view, markup):
+    """Markup into a text view, each bullet's wrapped rows hung under its text."""
+    buffer = view.get_buffer()
+    buffer.insert_markup(buffer.get_start_iter(), markup, -1)
+    for number, line in enumerate(buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), True).split('\n')):
+        if hang(view, line):
+            start = buffer.get_iter_at_line(number)[1]
+            end = start.copy()
+            end.forward_to_line_end()
+            buffer.apply_tag(buffer.create_tag(None, indent=-hang(view, line)), start, end)
+
+
+def bulleted_height(view, markup, width):
+    """The height of markup wrapped to width with its bullets hung: line by line, as each has its own indent (no span
+    crosses a line in what the boxes are given)."""
+    layout = view.create_pango_layout('')
+    layout.set_width(max(1, width) * Pango.SCALE)
+    layout.set_wrap(Pango.WrapMode.WORD_CHAR)
+    tall = 0
+    for line in markup.split('\n'):
+        layout.set_markup(line)
+        layout.set_indent(-hang(view, layout.get_text()) * Pango.SCALE)
+        tall += layout.get_pixel_size()[1]
+    return tall
+
+
+def readable(markup):
+    """The markup if GTK can read it, else None, and the plain words are shown: an empty box must never stand for a
+    question."""
+    if not markup:
+        return None
+    try:
+        Pango.parse_markup(str(markup), -1, '\0')
+    except GLib.Error:
+        return None
+    return str(markup)
+
+
 def text_height(view, width, markup=None):
     """How tall a text view's words are once wrapped to this width (it does not know before it is on the screen).
     markup: what was put in as markup (bold words are wider, and can wrap a line earlier)."""
+    if markup is not None and '• ' in markup:
+        inner = width - view.get_left_margin() - view.get_right_margin()
+        return bulleted_height(view, markup, inner) + view.get_top_margin() + view.get_bottom_margin() + 2
     buffer = view.get_buffer()
     layout = view.create_pango_layout(buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), True))
     if markup is not None:
@@ -367,7 +419,7 @@ def read_part(markup, width, framed=False):
                         left_margin=10 if framed else 0, right_margin=10 if framed else 0)
     view.add_css_class('framed' if framed else 'question')
     buffer = view.get_buffer()
-    buffer.insert_markup(buffer.get_start_iter(), markup, -1)
+    put_words(view, markup)
     buffer.place_cursor(buffer.get_start_iter())   # keys start at the top, not where the words ended
     part = Part('read', view, text_height(view, width - QUESTION_SIDES, markup), TEXT_FLOOR)
     if framed:
@@ -505,27 +557,30 @@ def question_room(dialog, scroll, spec):
 QUESTION_SIDES = 58
 
 
-def fit_question(scroll, asked, words, room, width):
+def fit_question(scroll, asked, words, room, width, markup=None):
     """Make the question's part as tall as its words wrapped to this width, up to room. A text view does not know its
     wrapped height until it has a width, so left to itself the dialog stays a few lines tall under any question."""
     layout = asked.create_pango_layout(words)
+    if markup is not None:
+        layout.set_markup(markup)
     layout.set_width(width * Pango.SCALE)
     layout.set_wrap(Pango.WrapMode.WORD_CHAR)
+    height = bulleted_height(asked, markup, width) if markup and '• ' in markup else layout.get_pixel_size()[1]
     margins = asked.get_top_margin() + asked.get_bottom_margin()
-    tall = layout.get_pixel_size()[1] + margins + 2   # 2: the thin border
+    tall = height + margins + 2   # 2: the thin border
     # No scrollbar where all of it fits: an automatic one keeps room for itself, an empty band under a one-line
     # question. EXTERNAL still scrolls by wheel should the sum be a line short.
     scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.EXTERNAL if tall <= room else Gtk.PolicyType.AUTOMATIC)
     scroll.set_min_content_height(min(room, tall))
 
 
-def fit_again_when_shown(scroll, asked, words, room):
+def fit_again_when_shown(scroll, asked, words, room, markup=None):
     """The same once more with the width the words really got, at the first frame that has one."""
     def measure(*_args):
         width = asked.get_width()
         if width <= 0:
             return True   # not laid out yet: ask again at the next frame
-        fit_question(scroll, asked, words, room, width)
+        fit_question(scroll, asked, words, room, width, markup)
         return False
     asked.add_tick_callback(measure)
 
@@ -669,14 +724,20 @@ def run(spec):
             box.append(reading.scroll)
         if warning is not None:
             box.append(warning)   # under the words it speaks of, where there are some
-        asked = scroll = None
+        asked = scroll = marked = None
         if spec.get('question'):
             # The whole question an agent asked, never cut: a label cannot scroll, so a long one pushed the answer and
             # the buttons off the screen or had to be cut (decision: plain-and-true-views).
             asked = Gtk.TextView(editable=False, cursor_visible=False, focusable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR,
                                  top_margin=2, bottom_margin=2)
             asked.add_css_class('question')
-            asked.get_buffer().set_text(str(spec['question']))   # plain text: no markup is read
+            # "question_markup" is the Workspace's own reading of the words (wb_menu/marks.py), escaped there; the
+            # plain "question" is never read as markup.
+            marked = readable(spec.get('question_markup'))
+            if marked:
+                put_words(asked, marked)
+            else:
+                asked.get_buffer().set_text(str(spec['question']))
             # No overlay bar: where the question scrolls, its bar is drawn all the time and says there is more.
             scroll = Gtk.ScrolledWindow(child=asked, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                         propagate_natural_height=True, overlay_scrolling=False)
@@ -881,7 +942,8 @@ def run(spec):
             scroll.set_max_content_height(room)
             # Before the window is shown: it is placed by the size it has then, and one that grows afterwards may
             # hang off the bottom of the screen.
-            fit_question(scroll, asked, str(spec['question']), room, int(spec.get('width', 520)) - QUESTION_SIDES)
+            fit_question(scroll, asked, str(spec['question']), room, int(spec.get('width', 520)) - QUESTION_SIDES,
+                         marked)
         dialog.connect('response', lambda _d, response: finish(response))
         if view is not None:
             view.connect('activate', lambda _v, position: (selection.set_selected(position), dialog.response('ok')))
@@ -919,7 +981,7 @@ def run(spec):
                 view_.get_buffer().connect('changed', grow)
         dialog.present()
         if scroll is not None:
-            fit_again_when_shown(scroll, asked, str(spec['question']), room)
+            fit_again_when_shown(scroll, asked, str(spec['question']), room, marked)
         if opened:
             guard_keys(dialog, fields, composing)
         if spec.get('watch') and fields:

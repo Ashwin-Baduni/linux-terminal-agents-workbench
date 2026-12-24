@@ -5,7 +5,7 @@ import json
 import re
 import textwrap
 
-from . import system as _system
+from . import marks, system as _system
 from .system import PROBLEM_COLOUR, ROLE_COLOURS, TEXT_COLOUR, TIME_COLOUR, coloured
 from .facts import place_label
 
@@ -29,7 +29,8 @@ def form(ws, title, text, fields, ok, width=640, height=420, question=None, watc
         found = own({'title': heading or _system.PALETTE.pango(title), 'window_title': title, 'text': text, 'fields': shape,
                      'ok': ok, 'width': width, 'height': height, **({'question': question} if question else {}),
                      **({'watch': watch} if watch else {}),
-                     **({'opened': True} if opened else {})})
+                     **({'opened': True} if opened else {}),
+                     **({'question_markup': read_words(ws, question)} if question else {})})
         if found is not None:
             return found[1] if found[0] == 0 else None
     if opened:
@@ -37,6 +38,7 @@ def form(ws, title, text, fields, ok, width=640, height=420, question=None, watc
     if heading:                 # zenity shows the same words in the same order
         text = heading + '\n' + text
     if question:
+        question = marks.plain(question)   # zenity reads no markup for these: the words without their marks
         shown = wrapped(question)
         if len(question) <= LABEL_CHARS and shown.count('\n') < LABEL_LINES:
             text += '\n\n' + words(ws, shown)
@@ -71,6 +73,20 @@ def words(ws, text):
     photograph of the real box, 2026-12-10; the tests' stand-in markup had hidden it)."""
     return '\n'.join(coloured(ws.markup(line.expandtabs(4)), TEXT_COLOUR, bold=False) if line.strip() else ''
                      for line in text.split('\n'))
+
+
+def read_words(ws, text):
+    """words() for what an agent wrote to be read, its notes and questions: the marks it uses are shown as what they
+    mean (marks.py; decision: notes-without-marks). Never for the person's own words, which stay letter for letter.
+    Bold words lose their marks and no more: the boxes' text is bold already, and a heavier weight looks the same."""
+    shown = []
+    for lead, pieces in marks.lines(text):
+        line = ws.markup(lead.expandtabs(4)) if lead else ''
+        for said, _, code in pieces:
+            part = ws.markup(said.expandtabs(4))
+            line += f'<tt>{part}</tt>' if code else part
+        shown.append(coloured(line, TEXT_COLOUR, bold=False) if lead or line.strip() else '')
+    return '\n'.join(shown)
 
 
 def wrapped(text, width=88):

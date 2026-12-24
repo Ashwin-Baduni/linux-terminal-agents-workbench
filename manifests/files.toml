@@ -254,8 +254,8 @@ library = true
 component = "workspace"
 source = "payload/workspace/lib/wb_menu"
 target = ".local/share/workbench/lib/wb_menu"
-include = ["__init__.py", "answer.py", "boxes.py", "facts.py", "front.py", "lists.py", "questions.py", "relays.py",
-           "rows.py", "starting.py", "system.py"]
+include = ["__init__.py", "answer.py", "boxes.py", "facts.py", "front.py", "lists.py", "marks.py", "questions.py",
+           "relays.py", "rows.py", "starting.py", "system.py"]
 library = true
 
 [[file]]

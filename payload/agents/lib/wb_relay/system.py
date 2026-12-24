@@ -159,8 +159,15 @@ def idle_process(command):
                             stderr=subprocess.DEVNULL, start_new_session=True)
 
 
+def unmarked(text):
+    """Text for the strip or a notice without the bold marks agents write (wb_menu/marks.py, from the library
+    generation the launcher put on sys.path; decision: notes-without-marks). Files keep what was written."""
+    from wb_menu import marks
+    return marks.unbold(text)
+
+
 def notify(title, body=''):
-    spawn(['notify-send', '-a', 'Agent relay', '-i', 'utilities-terminal', '-t', '10000', title, body])
+    spawn(['notify-send', '-a', 'Agent relay', '-i', 'utilities-terminal', '-t', '10000', title, unmarked(body)])
 
 
 def binary(agent):

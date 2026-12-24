@@ -127,6 +127,7 @@ class Relay(TypedBox):
                     time.strftime('%H:%M:%S', moment) + '  ' + text + ''.join(' · ' + part for part in parts) + '\n')
         if day:   # a new day (decision: relay-comes-back-v4-0-9): grey on the strip and in the coloured copy
             print(paint(day, GREY), flush=True)
+        text, detail, message = (system.unmarked(part) for part in (text, detail, message))   # the log above keeps them
         for row in strip_lines(text, tone, detail, message, for_you=for_you, moment=moment):
             print(row, flush=True)
         with (self.dir / 'relay.ansi').open('a') as file:  # The same line in its colours: `agent-pair view … log`.

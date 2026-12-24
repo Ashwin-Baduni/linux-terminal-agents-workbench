@@ -8,7 +8,7 @@ from pathlib import Path
 from .system import DONE_COLOUR, PROBLEM_COLOUR, TEXT_COLOUR, coloured
 from .rows import role_name, Row
 from .facts import place_label
-from .boxes import headed, reader, words
+from .boxes import headed, read_words, reader
 
 
 def open_questions(status):
@@ -116,7 +116,7 @@ def notes_markup(ws, relay, notes):
             with contextlib.suppress(ValueError):
                 when = time.strftime('%d %b', time.strptime(note['day'], '%Y-%m-%d')) + ' ' + note['time']
         head = headed(ws, when, role, who)
-        blocks.append((head + '\n' if head else '') + words(ws, note['text']))
+        blocks.append((head + '\n' if head else '') + read_words(ws, note['text']))
     return '\n\n'.join(blocks)
 
 
@@ -130,7 +130,7 @@ def notes_box(ws, relay):
         text = path.read_text(errors='replace').rstrip()
     except OSError:
         text = 'The notes file cannot be read.'
-    reader(ws, place_label(ws, relay) + ' · Notes for you', words(ws, text))
+    reader(ws, place_label(ws, relay) + ' · Notes for you', read_words(ws, text))
 
 
 def record_capable(relay):
@@ -181,7 +181,7 @@ def questions_markup(ws, relay):
         if question.get('blocking'):
             state += coloured(ws.markup(' · it could not go on without you'),
                               PROBLEM_COLOUR if outcome == 'open' else TEXT_COLOUR)
-        blocks.append(head + '   ' + state + '\n' + words(ws, '\n\n'.join([text, *after])))
+        blocks.append(head + '   ' + state + '\n' + read_words(ws, '\n\n'.join([text, *after])))
     return '\n\n'.join(blocks)
 
 

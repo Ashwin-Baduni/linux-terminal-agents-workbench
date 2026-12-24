@@ -3,6 +3,7 @@
 virtual display (an Xvfb of its own from support.virtual_display(), never the live screen; needs xvfb and xdotool,
 and skips without them).
 Run: tests/run.py palette (or run this file directly)."""
+import html
 import importlib.util
 import json
 import os
@@ -435,6 +436,9 @@ LONG_QUESTION = ('Before I change the import, here is what I found.\n\n'
                  + 'Markup must stay as written: <b>not bold</b> & <i>not italic</i> <span weight="bold">x</span>\n'
                  + 'More context. ' * 60 + '\nLAST LINE: answer yes to keep the archived rows, or no to drop them?')
 
+# The same as the box shows it: its list line has a bullet for its dash (decision: notes-without-marks).
+LONG_QUESTION_SHOWN = LONG_QUESTION.replace('  - indented', '  • indented')
+
 
 def staged_modules():
     """The menu as the staged home has it."""
@@ -510,7 +514,7 @@ class WholeQuestion(unittest.TestCase):
         self.assertEqual(spec['question'], LONG_QUESTION)            # never cut, never escaped twice
         self.assertNotIn('…', json.dumps(spec))
         report, geometry = self.shown(spec)
-        self.assertEqual(report['text'], LONG_QUESTION)              # markup shown as written
+        self.assertEqual(report['text'], LONG_QUESTION_SHOWN)        # markup shown as written
         self.assertTrue(report['scrolls'])
         self.assertTrue(report['last_line_in_view'], 'the last line was not reached by scrolling')
         self.assertTrue(report['focus_on_answer'])
@@ -522,9 +526,14 @@ class WholeQuestion(unittest.TestCase):
                 spec = menu_spec(LONG_QUESTION, shape)
                 self.assertIn(asker.capitalize(), spec['title'] + spec['text'])   # the box names who asks
                 report, geometry = self.shown(spec)
-                self.assertEqual(report['text'], LONG_QUESTION)
+                self.assertEqual(report['text'], LONG_QUESTION_SHOWN)
                 self.assertTrue(report['last_line_in_view'] and report['focus_on_answer'], report)
                 self.assertLessEqual(int(geometry['HEIGHT']), SCREEN[1])
+
+    def test_a_reading_of_the_marks_that_cannot_be_shown_leaves_the_question_as_written(self):
+        spec = dict(menu_spec('Keep <both> rows?'), question_markup='<b>Keep <both> rows?')
+        report, _ = self.shown(spec)
+        self.assertEqual(report['text'], 'Keep <both> rows?')
 
     def reading(self, markup):
         """The box of the relay's notes and questions (decision: notes-and-questions-are-read-whole)."""
@@ -608,7 +617,7 @@ def menu_spec(question, shape='four'):
     menu = staged_modules()
     found = []
     ws = type('Ws', (), {'own_dialog': staticmethod(lambda spec: (found.append(spec), (1, ''))[1]),
-                         'markup': staticmethod(lambda text: text),
+                         'markup': staticmethod(lambda text: html.escape(text, quote=False)),
                          'dialog': staticmethod(lambda *args: None)})()
     folder = Path(tempfile.mkdtemp(prefix='spec-'))
     try:

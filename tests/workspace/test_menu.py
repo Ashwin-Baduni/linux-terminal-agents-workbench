@@ -525,7 +525,7 @@ class RelayFolders(unittest.TestCase):
         self.assertIn('The orchestrator asks', next(a for a in seen[0] if a.startswith('--title=')))
         plain = re.sub(r'<[^>]+>', '', body)
         self.assertLessEqual(max(len(line) for line in plain.splitlines()), 88)
-        self.assertIn('\n- Round 4: not delivered.', plain)  # A list keeps its lines.
+        self.assertIn('\n• Round 4: not delivered.', plain)  # A list keeps its lines, each with its bullet.
         # A question another member asked (the status names it in 'by') is headed with that member.
         relay['status']['question']['by'] = 'auditor'
         self.assertEqual(menu.question_from(relay)[:2], ('auditor', 'Agent 3'))
@@ -583,7 +583,7 @@ class RelayFolders(unittest.TestCase):
         self.assertIn('09 Dec 23:10', shown)
         self.assertIn('10 Dec 13:46', shown)
 
-        # Every note, however many and however long, its lines and indentation as written.
+        # Every note, however many and however long, its lines and indentation as written; a list's dash is a bullet.
         long = 'first line\n\n    four spaces in\n  - a list\n' + 'word ' * 500
         (directory / 'notes.md').write_text(''.join(
             f'- 2026-12-10 10:{n % 60:02d} · Coder: note {n}\n' for n in range(200))
@@ -593,7 +593,7 @@ class RelayFolders(unittest.TestCase):
         shown = html.unescape(re.sub(r'<[^>]*>', '', boxes[-1]['read']))
         self.assertIn('Notes for you (201)', boxes[-1]['window_title'])
         self.assertIn('note 0', shown.split('\n\n')[-1])
-        self.assertIn('first line\n\n    four spaces in\n  - a list\n' + 'word ' * 499 + 'word', shown)
+        self.assertIn('first line\n\n    four spaces in\n  • a list\n' + 'word ' * 499 + 'word', shown)
 
         # A file that is not a list of notes is shown as it is, in the same box; no editor is opened.
         (directory / 'notes.md').write_text('# By hand\n\nnothing & <nothing>\n')
