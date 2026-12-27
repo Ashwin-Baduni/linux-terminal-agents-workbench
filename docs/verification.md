@@ -1,5 +1,22 @@
 # Verification record
 
+## Small faults met in use, rules revision 9 — 2026-12-27, "Official release v4.4.2"
+
+All on one machine, with no display but virtual ones.
+- **The gate:** `tests/run.py --changed=<v4.4.1> --wide`, 10 threads, through `agent-budget run`: **passed**. 92 scripts;
+  2,020 tests passed, none failed, 4 skipped (two of them need the network), in 3 min 26 s.
+- **While working,** `--changed` first failed in three scripts: a grammar test that still expected the old rule for a
+  closing `PAIR-NOTHING`, the views deck not yet rebuilt, and a workspace check that passed its five-second limit
+  under load and passed alone. All were put right or rerun before the gate.
+- **New tests on the old code:** the rules tests failed 44 times in 14 tests, the failed-start tests in all 9 cases,
+  the shutdown line's and the refused control's for each of the pair, the three and the four.
+- **Saved relays:** 28 states of revisions 1 to 8, written by v4.4.1, were loaded by this release and saved again byte
+  for byte.
+- **Small Haiku trials** of the pair, the three and the four, sealed beside a working relay: each passed first time.
+  They reach none of the new behaviour: no brief fails in them and no note is sent about a closed item.
+- **Not shown live:** a sign-in failure and the brief sent again after it, a note on a closed item, the shutdown's
+  waiting line and the refused control.
+
 ## Notes and questions without their marks — 2026-12-24, "Official release v4.4.1"
 
 All on one machine, with no display but virtual ones.

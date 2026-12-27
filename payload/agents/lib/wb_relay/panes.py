@@ -242,6 +242,10 @@ def pair_of(pane_id):
 
 
 def send_control(directory, command, **fields):
+    """A control for the relay in this folder. A folder that holds none is refused and nothing is written: a relay's id
+    given for its folder once exited 0, reached no relay and left a stray folder."""
+    if not (directory / 'config.json').is_file():
+        raise ValueError(f"No relay is in {directory}: give the relay's folder.")
     atomic_json(directory / 'control' / f'{time.time_ns()}.json', {'command': command, **fields})
 
 

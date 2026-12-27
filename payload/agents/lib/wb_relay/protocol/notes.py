@@ -39,7 +39,8 @@ def what(kind, item=None, how=None, urgent=False):
             'retry': f'carry on with {n}', 'reconcile': f'about {n}', 'escalation': f'about {n}'}.get(kind, '')
     if kind == 'fyi':
         text = {'progress': f'progress on {n} · it stays open', 'update': f'update on {n} · it stays open',
-                'late': f'late report on {n} · it was already closed', 'correction': f'about {n}'}.get(how, 'FYI · no reply expected')
+                'late': f'late report on {n} · it was already closed', 'correction': f'about {n}',
+                'closed': f'about {n} · it is already closed, no reply expected'}.get(how, 'FYI · no reply expected')
     return ('urgent · ' if urgent else '') + text
 
 

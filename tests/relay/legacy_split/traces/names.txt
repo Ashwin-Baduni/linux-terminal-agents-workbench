@@ -58,7 +58,7 @@ ROLES ('orchestrator', 'coder')
 ROLE_COLOURS {'orchestrator': (203, 166, 247), 'researcher': (108, 243, 220), 'auditor': (245, 196, 81), 'coder': (255, 168, 145), 'you': (255, 145, 200)}
 ROLE_HEX {'orchestrator': '#cba6f7', 'researcher': '#6cf3dc', 'auditor': '#f5c451', 'coder': '#ffa891', 'you': '#ff91c8'}
 RULES 2
-Relay class Relay(TypedBox) b3f0eb6cd27bf788
+Relay class Relay(TypedBox) 45031e2d39718271
 RelayView class RelayView(object) c0e83edcc576079a
 SCREEN_QUESTION re.compile('Enter to confirm · Esc to cancel|enter continue · esc skip|Update available|Yes, I trust this folder|Do you trust the files', 34)
 SEP '\x1f'
@@ -140,7 +140,7 @@ pane_info def 1547dc364d57b077
 parse_spec def 73342cb5f62ec979
 place_relay def 0d156eb93f491ce0
 plain_title def f8a05d454f913f1b
-policy_for def de0bef66881e6c6b
+policy_for def 0349856a49765a28
 process_table def d340c9cd64c653bb
 public_data_folders def 12218a247af3fe25
 public_entries def b80a6662b1b5929f
@@ -165,7 +165,7 @@ running_chains def 4ed429c327d87017
 screen_busy def fa889400cbcf04c4
 screen_error def f648f1b952e0a7a5
 screen_print def e661191e2ff3953d
-send_control def fcd3ee83071d9c73
+send_control def 4ff4f8ac2b1024d5
 set_shutdown def a680524c6cd76e01
 set_shutdown_due def 33c8f960c018858a
 setup_text def df82cd28fe76fbb5

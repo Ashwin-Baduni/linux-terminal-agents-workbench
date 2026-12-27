@@ -166,7 +166,7 @@ class Relay(Moves):
         the strip in words that quote nothing; nothing of it is held or repaired."""
         st = self.state
         if st.life != 'running':
-            return [Effect('ignored', role, f'the relay is {st.life}')]
+            return comeback.talked(self, role, now, settle) or [Effect('ignored', role, f'the relay is {st.life}')]
         reading = grammar.read(text, self.topo, role, st.members, st.rules)
         turn = requests.Turn(role, 'you', now)
         faults, todo = requests.decide(st, self.topo, turn, reading, human=True, settle=settle)

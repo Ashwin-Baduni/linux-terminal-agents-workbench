@@ -178,6 +178,35 @@ class SaveBeforePowerOff(unittest.TestCase):
                         self.assertTrue(any('the PC stays on' in title for title, _ in team.notified), team.notified)
 
 
+class TheWaitingLine(unittest.TestCase):
+    """The strip's line while the PC waits is written when the relays, chains or jobs waited for change, or when only
+    working agents are left; an agent's turn starting or ending beside them writes nothing."""
+
+    def test_only_a_real_change_writes_it_and_what_is_waited_for_does_not_change(self):
+        pair, job, other = 'the pair in /work/a', 'the job "train" (PID 5)', 'the job "score" (PID 6)'
+        claude, codex = 'Claude working in Agent 1', 'Codex working in Agent 2'
+        checks = [[pair, claude], [pair], [pair, codex], [pair, job, other], [pair, other, job, claude], [job, claude],
+                  [claude], [claude], [codex]]
+        written = [checks[0], checks[3], checks[5], checks[6], checks[8]]
+        for shape in ('pair', 'three', 'four'):
+            with self.subTest(shape):
+                team = h.Team(self, shape)
+                switchable(team)
+                calls, left = [], [list(found) for found in checks]
+                team.pair.run = lambda args, **kwargs: calls.append(list(args)) or Done()
+                team.relay.other_activity = lambda: left.pop(0) if left else []
+                team.clock.sleep = team.clock.advance
+                notice = mock.Mock()
+                notice.poll.return_value, notice.stdout.read.return_value = 0, ''
+                with mock.patch.object(subprocess, 'Popen', return_value=notice):
+                    team.relay.power_off()
+                line = 'The PC shuts down once the other work is done · '
+                said = [row.split(line, 1)[1] for row in team.strip().splitlines() if line in row]
+                self.assertEqual(said, ['; '.join(found) for found in written])
+                self.assertEqual(left, [])                    # every finding was waited for, the countdown after them
+                self.assertIn(os.environ.get('AGENT_PAIR_POWEROFF', 'systemctl poweroff').split(), calls)
+
+
 class IdleJobMeasure(unittest.TestCase):
     """The idle-job check every relay shape runs (legacy Relay.working_jobs, under the pair, the three and the four): a
     job agent-budget placed in the pool is measured by its scope's processor counter, which keeps what exited children

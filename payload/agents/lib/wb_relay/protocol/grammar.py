@@ -11,7 +11,8 @@ are never headers. The tolerance rules, as the audit changed them:
   R4  a receiver may be left out only by an author with exactly one partner;
   R5  late reports keep their number (the requests module);
   R6  nothing is forwarded or held for its length (the leaf rule ignores length; see requests).
-From revision 7 a header written wrong, where a part can start, is no longer prose (unreadable).
+From revision 7 a header written wrong, where a part can start, is no longer prose (unreadable). From revision 9 a
+bare PAIR-NOTHING as the last line under a part is dropped (closing_nothing).
 A pane name resolves only through the relay's own members: "Agent 2" is a receiver only when a member has that name."""
 import re
 
@@ -188,6 +189,13 @@ def receiver(part, rest, number, topology, author, names):
     return after
 
 
+def closing_nothing(head, parts, below):
+    """Whether head is a bare PAIR-NOTHING that ends a reply of real parts: it says nothing more than they do (revision
+    9, decision: rules-revision-9). With anything under it, or with no part above it, it is read as before."""
+    return (isinstance(head, Part) and head.word == 'NOTHING' and not head.body and not any(line.strip() for line in below)
+            and any(part.word != 'NOTHING' for part in parts))
+
+
 def read(text, topology, author, members, rules=RULES):
     """One reply as its preamble, parts and faults. members: {role: pane name}; rules: the relay's revision."""
     names = {fold(name): role for role, name in members.items()}
@@ -216,6 +224,8 @@ def read(text, topology, author, members, rules=RULES):
             if head is None and rules >= 7 and (after_rule or first or bodiless and not current.body):
                 head = unreadable(line, index, topology, author, names)
         if head is not None:
+            if rules >= 9 and closing_nothing(head, reading.parts, lines[index:]):
+                break
             ends = current is not None and WORDS.get(current.word) is not None and WORDS[current.word].body == 'none'
             r1 = isinstance(head, Part) and head.word == 'WAIT' and index == last
             if current is not None and not after_rule and not ends and not r1:

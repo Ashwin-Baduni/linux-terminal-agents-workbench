@@ -308,6 +308,30 @@ class TheRelaysState(Shared):
                 self.assertEqual(json.loads(raw.stdout)['mode'], 'running')
 
 
+class ControlsNeedARelay(Shared):
+    def test_a_folder_that_holds_no_relay_is_refused_and_nothing_is_written(self):
+        program = str(h.stage_or_rerun() / '.local/bin/agent-pair')
+        env = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE', 'AGENT_PAIR_DIR', 'AGENT_PAIR_ROLE')}
+        for shape in ('pair', 'three', 'four'):
+            with self.subTest(shape):
+                team = h.Team(self, shape, pair=self.pair)
+                relay_id = json.loads((team.directory / 'config.json').read_text())['id']
+                (team.base / 'words.txt').write_text('March.')
+                here = team.base / 'elsewhere'
+                here.mkdir()
+                for args in (['pause', relay_id], ['resume', relay_id], ['stop', relay_id], ['end', relay_id],
+                             ['cancel-shutdown', relay_id], ['control', relay_id, 'resume'],
+                             ['control', relay_id, 'answer', '--text-file', str(team.base / 'words.txt')]):
+                    done = subprocess.run([program, *args], cwd=here, env=env, capture_output=True, text=True, timeout=20)
+                    self.assertEqual((done.returncode, done.stderr),
+                                     (1, f"agent-pair: No relay is in {relay_id}: give the relay's folder.\n"), args)
+                    self.assertEqual(list(here.iterdir()), [], args)
+                done = subprocess.run([program, 'pause', str(team.directory)], cwd=here, env=env, capture_output=True,
+                                      text=True, timeout=20)
+                self.assertEqual((done.returncode, done.stderr), (0, ''))
+                self.assertEqual(len(list((team.directory / 'control').glob('*.json'))), 1)
+
+
 class KeepThePcOn(Shared):
     def countdown(self, team, press):
         """The relay's countdown with stand-ins for the switch, the notification and the power-off; press(notice) is the

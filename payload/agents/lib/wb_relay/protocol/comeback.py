@@ -60,6 +60,18 @@ def lost_briefs(st, topo):
             and any(d.to == r and d.state in ('interrupted', 'uncertain') for d in st.deliveries.values())]
 
 
+def talked(relay, role, now, seen):
+    """Before the relay runs, the end of the human's own turn with a member whose brief was lost sends that brief again,
+    once (revision 9, decision: rules-revision-9). Only a turn whose start the relay saw as theirs (seen): one of unknown
+    start may be the brief's own. Nothing else of the turn moves, and READY still joins only as the brief's own end."""
+    st = relay.state
+    if not seen or st.rules < 9 or st.life != 'setup' or role not in lost_briefs(st, relay.topo):
+        return []
+    st.failures.pop(role, None)
+    relay.brief_again(role, now, human=True)
+    return [Effect('private', role, 'its brief had not reached it, so it is sent again')]
+
+
 def recover_all(relay, now, mid=()):
     """Resume and Try again: every member's recovery, a lost brief sent again once (Moves.brief_again, human=True).
     mid: members in the human's own turn now; theirs waits for its end. Returns (queued for, waiting for, items)."""

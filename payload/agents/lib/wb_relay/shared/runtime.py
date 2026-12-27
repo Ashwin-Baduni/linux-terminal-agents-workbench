@@ -567,8 +567,11 @@ class Relay(TypedBox):
                 if time.monotonic() - checked >= 15 or (due and time.time() >= due):
                     checked = time.monotonic()
                     found = self.other_activity()
-                    if found != blockers:
-                        blockers = found
+                    # The line is written again when the relays, chains or jobs waited for change, or when only working
+                    # agents are left: beside them an agent's turn starting or ending says nothing new.
+                    waited = sorted(line for line in found if line.startswith('the ')) or sorted(found)
+                    if waited != blockers:
+                        blockers = waited
                         if found:
                             self.say('The PC shuts down once the other work is done', 'shutdown', detail='; '.join(found))
                     if found and due:

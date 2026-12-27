@@ -104,6 +104,8 @@ def fyi(st, topo, turn, part):
             send.update(about=item.number, how='progress' if item.state == 'open' else 'late')
         elif item and item.issuer == turn.role and item.holder == part.to and item.state == 'open':
             send.update(about=item.number, how='correction')  # the issuer writes to the holder about its item
+        elif item and item.issuer == turn.role and item.holder == part.to and st.rules >= 9:
+            send.update(about=item.number, how='closed')  # answered meanwhile: it is news, and reopens nothing
         else:
             return Fault('fyi-target', part.line, f'PAIR-{part.word} {part.to} #{part.number}: #{part.number} is not an item '
                                                   f'you hold from the {part.to} or gave it'), None

@@ -220,5 +220,67 @@ class ReopenCheckIn(Base):
                 self.assertIsNone(team.route.rec.get('reopened'))
 
 
+class FailedStart(Base):
+    """Revision 9 (decision: rules-revision-9): the briefs stopped on a sign-in error; the person signs in and talks to
+    the members, and each brief comes again at the end of that turn."""
+
+    def signed_out(self, shape, rules=9):
+        team = self.team(shape, rules=rules)
+        team.step()
+        for role in team.roles:
+            team.take(role)
+            team.hook(role, 'StopFailure', error='oauth_org_not_allowed')
+            team.step()
+        self.assertEqual(team.status()['retry'], list(team.roles))
+        team.new()
+        return team
+
+    def test_talking_to_each_member_starts_the_relay(self):
+        for shape in ('pair', 'three', 'four'):
+            with self.subTest(shape):
+                team = self.signed_out(shape)
+                for role in team.roles:
+                    team.take(role, text='say ready')
+                    team.reply(role, 'READY')
+                    team.step(2)
+                    [brief] = team.new(role)
+                    self.assertIn('setup', brief.splitlines()[0])
+                    self.assertEqual(team.state.life, 'setup')
+                    team.take(role)
+                    team.reply(role, 'READY')
+                    team.step()
+                self.assertEqual((team.state.life, team.status()['retry']), ('running', []))
+
+    def test_try_again_pressed_during_your_turn_sends_the_brief_when_it_ends(self):
+        for shape in ('pair', 'three', 'four'):
+            with self.subTest(shape):
+                team = self.signed_out(shape)
+                role = team.roles[0]
+                team.take(role, text='say ready')
+                self.control(team, 'resume', 'retry')
+                self.assertIn(f'waits for the end of your turn with the {role}', team.strip())
+                self.assertEqual(team.new(role), [])
+                team.reply(role, 'Signed in.')
+                team.step(2)
+                self.assertEqual(len(team.new(role)), 1)
+
+    def test_still_signed_out_it_needs_you_again_and_nothing_loops(self):
+        for shape in ('pair', 'three', 'four'):
+            with self.subTest(shape):
+                team = self.signed_out(shape)
+                role = team.roles[-1]
+                team.take(role, text='say ready')
+                team.reply(role, 'Signed in?')
+                team.step(2)
+                self.assertEqual(len(team.new(role)), 1)
+                team.take(role)
+                team.hook(role, 'StopFailure', error='oauth_org_not_allowed')
+                team.step()
+                team.later(3600, steps=3)
+                self.assertEqual(team.new(role), [])
+                self.assertIn(role, team.status()['retry'])
+                self.assertEqual(team.strip().count(f'The {role} needs you'), 2)
+
+
 if __name__ == '__main__':
     unittest.main()

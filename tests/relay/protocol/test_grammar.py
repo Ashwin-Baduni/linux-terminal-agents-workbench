@@ -60,9 +60,15 @@ class Boundaries(unittest.TestCase):
     def test_r1_only_a_wait_on_the_last_line_needs_no_rule(self):
         reading = read('PAIR-FYI auditor #3\nHalf done.\nPAIR-WAIT #3 30m', author='coder')
         self.assertEqual((codes(reading), [p.word for p in reading.parts]), ([], ['FYI', 'WAIT']))
-        for tail in ('PAIR-DONE', 'PAIR-NOTHING', 'PAIR-WAIT 30m\nthe import runs'):
+        for tail in ('PAIR-DONE', 'PAIR-NOTHING\nbut one thing', 'PAIR-WAIT 30m\nthe import runs'):
             reading = read(f'PAIR-FYI auditor #3\nHalf done.\n{tail}', author='coder')
             self.assertEqual(codes(reading)[:1], ['header-inside-part'], tail)
+        # A bare PAIR-NOTHING that closes the reply is dropped since revision 9 (test_revision9); before it, a fault.
+        closing = 'PAIR-FYI auditor #3\nHalf done.\nPAIR-NOTHING'
+        reading = read(closing, author='coder')
+        self.assertEqual((codes(reading), [p.word for p in reading.parts]), ([], ['FYI']))
+        older = h.grammar.read(closing, FOUR, 'coder', MEMBERS, rules=8)
+        self.assertEqual(codes(older)[:1], ['header-inside-part'])
 
     def test_r2_a_note_line_inside_someone_elses_part_is_a_fault(self):
         reading = read('PAIR-REQUEST coder\nStep one.\nPAIR-NOTE: I chose the sample.')
