@@ -6,15 +6,17 @@ questions.json holds every question the relay was asked, with its outcome, proje
 the end, so it is right after a restart without being kept anywhere else. The Workspace's Questions row reads it, also
 after the relay has stopped, through the strip's read-only link to this folder (decision: rules-revision-4).
 
-The lines owed to notes.md (a settlement's reason, a blocking question never answered when the relay stopped as stuck)
+From revision 10 the same check covers all journalled notes, numbered by position. Lines owed to notes.md
 are reconciled by a stable key (and, from revision 7,
 every question left when the relay ends): a key the runtime record does not list is written unless notes.md already holds its
 line (a crash after the write and before the record), then listed. A crash between the state's commit and the write
 therefore neither loses a line nor writes one twice."""
 from __future__ import annotations
 
+from collections import Counter
 import json
 import os
+import re
 
 from .. import system
 from ..protocol import ledger, questions
@@ -66,15 +68,30 @@ class Record:
 
     def reconcile_notes(self):
         done = set(self.rec.get('question_notes') or ())
-        owed = [entry for entry in ledger.owed_notes(self.v4.state, self.closing_relay) if entry[0] not in done]
-        if not owed:
+        st = self.v4.state
+        entries = ledger.owed_notes(st, self.closing_relay)
+        if st.rules >= 10:
+            # The log is append-only. Two genuine notes may have the same role, time and words.
+            # The ledger already includes 'question' entries by question number.
+            entries += [(f'note:{i}', role, text) for i, (_, role, kind, text) in enumerate(st.notes)
+                        if kind != 'question']
+            self.status['notes'] = len(done)  # status.json may lag a committed write after a crash
+        if all(key in done for key, _, _ in entries):
             return
         try:
             written = (self.dir / 'notes.md').read_text()
-        except OSError:
+        except FileNotFoundError:
             written = ''
-        for key, role, text in owed:
-            if f" · {role.title()}: {text.replace(chr(10), chr(10) + '  ')}\n" not in written:
+        # Count whole entries (continuation lines are indented). A crash after the write but before the
+        # next commit must not double an entry, nor should a previous note with the same words hide a new one.
+        copies = Counter(re.split(r'(?m)^- \d{4}-\d\d-\d\d \d\d:\d\d · ', written)[1:])
+        for key, role, text in entries:
+            entry = f"{role.title()}: {text.replace(chr(10), chr(10) + '  ')}\n"
+            if copies[entry]:
+                copies[entry] -= 1
+            elif key not in done:
                 self.note(role, [text])
             done.add(key)
+        if st.rules >= 10:
+            self.status['notes'] = len(done)   # also includes files written before the last commit
         self.rec['question_notes'] = sorted(done)   # saved with the next commit; notes.md guards until then

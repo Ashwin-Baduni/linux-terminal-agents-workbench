@@ -88,7 +88,8 @@ WORDS = {w.name: w for w in (
          (('any', 'PAIR-NOTHING\nnothing more from me', 'nothing-with-text'),
           ('any', 'PAIR-NOTHING\n---\nPAIR-NOTE\nAll is well.', 'nothing-with-parts'))),
     Word('NOTE', '', 'any', 'note', 'required', False,
-         'something the human should read later; no agent gets it. To settle your own open question, put PAIR-NOTE '
+         'a note for the human, including in a turn they started while the relay is running. No agent gets it. '
+         'To settle your own open question, put PAIR-NOTE '
          'and its number alone on a line, like PAIR-NOTE Q2, with a short reason below: your choice, or what you left '
          'pending. Only the asker settles its question, and only while it is open.',
          (('any', 'PAIR-NOTE\nI chose the December data.'), ('any', 'PAIR-NOTE: I chose the December data.')),
@@ -104,7 +105,9 @@ WORDS = {w.name: w for w in (
          (('top', 'PAIR-STUCK\nThe access key is missing; nothing can go on without it.'),),
          (('not-top', 'PAIR-STUCK\nI cannot go on.', 'not-your-word'), ('top', 'PAIR-STUCK', 'empty-part'))),
     Word('WAIT', 'wait', 'any', 'wait', 'optional', False,
-         'a job you started yourself is still running: give the item and the time the job needs, PAIR-WAIT #41 40m. '
+         'a job you started yourself is still running: give the item and a duration, PAIR-WAIT #41 40m, '
+         'or a local clock time within four hours, PAIR-WAIT #41 16:20. A time missed by up to ten minutes '
+         'gets a one-minute wait. '
          'A wait by itself sends no progress message. It leaves the item you hold open and sets your next check. New '
          'mail can arrive sooner. A wait lasts 1 to 240 minutes. Without a time, the relay uses the item estimate or 30 minutes. Waiting for '
          'another agent needs no timer: end your turn once your request is sent; its answer arrives at once.',
@@ -176,6 +179,7 @@ FAULTS = {
     'result-with-request': 'Send the request first, and the result once that work is back.',
     'plan-open-work': 'Accept, answer or cancel the open work below the plan first.',
     'done-with-work': 'PAIR-DONE ends the relay: it cannot come with new work.',
+    'wait-time': 'Give a length or a local clock time within four hours.',
     'wait-target': 'Name an item you hold, or leave the number out for a job of your own.',
     'draft-target': 'Name a draft of yours the relay still holds.',
     'draft-with-text': 'Keep the draft ID on its own line. Put --- and the corrected header on the next two lines.',

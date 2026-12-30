@@ -1,6 +1,7 @@
 # Rules revision 6: only received work can be closed without naming it
 
 - Status: accepted
+- Amended by: [rules-revision-10](rules-revision-10.md) for an explicit note in a turn the person started
 - Date: 2026-12-23
 - Amends: [rules-revision-3](rules-revision-3.md) (what an unnumbered answer is about), [rules-revision-4](rules-revision-4.md) (a wait), [explicit-answers-v4](explicit-answers-v4.md)
 - Applies to: `payload/agents/lib/wb_relay/protocol/` (`receipt.py`, new; `types.py`, `RULES = 6`; `state_io.py`, format 6; `requests.py`, `answers.py`, `mail.py`, `moves.py`, `effects.py`, `recovery.py`, `footer.py`, `policy.py`, `notes.py`, `grammar.py`, `registry.py`), `legacy/hooks.py`, `guard.py`, `selection.py` (`V4_RULES = 6`), `dispatch.py`; the pair, the three and the four

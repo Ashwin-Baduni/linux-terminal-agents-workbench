@@ -1,6 +1,7 @@
 # Rules revision 9: a lost brief comes back after your turn, a note on a closed item arrives, and a bare closing PAIR-NOTHING is dropped
 
 - Status: accepted
+- Amended by: [rules-revision-10](rules-revision-10.md) for queued headings and a sign-off after a wait
 - Date: 2026-12-27
 - Amends: [rules-revision-6](rules-revision-6.md) (what a number on a note may name)
 - Applies to: `payload/agents/lib/wb_relay/protocol/` (`types.py`, `RULES = 9`; `state_io.py`, format 9; `comeback.py`, `policy.py`, `requests.py`, `notes.py`, `grammar.py`), `selection.py` (`V4_RULES = 9`), `dispatch.py`; the pair, the three and the four

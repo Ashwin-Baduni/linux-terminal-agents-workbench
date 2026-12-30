@@ -6,7 +6,7 @@ which Relay mixes in; the turns, the human's controls and time are here."""
 import re
 
 from . import (answers, comeback, effects, finish, grammar, mail, notes, questions, receipt, recovery, requests, state_io,
-               topology, unattended)
+               topology, unattended, waits)
 from .moves import Moves
 from .types import KNOWN_PROTOCOLS, KNOWN_RULES, PROTOCOL, RULES, Effect, ProtocolError, State
 
@@ -25,6 +25,7 @@ HUMAN_TURN_EFFECTS = requests.HUMAN_EFFECTS  # what may leave a turn the human s
 
 
 class Relay(Moves):
+    clock = staticmethod(waits.utc)   # the runtime supplies its local clock on start and reload
     def __init__(self, shape='four', members=None, protocol=PROTOCOL, folder='', rules=RULES):
         """shape: a topology name; members: {role: pane name}; folder: where the role's reference files are (named in
         reminders); rules: the revision of version 4's rules (a new relay: the newest). An unknown protocol or revision,
@@ -83,7 +84,6 @@ class Relay(Moves):
             mail.queue(st, top, 'relay', 'notice', notes.ACTIVATION, now, what='the relay is ready')
         return [Effect('ready', role, 'every member is ready')]
 
-    # --- deliveries and members: moves.Moves (typing, failures, interruptions, urgent mail, clear, compaction) -------
 
     # --- turns ------------------------------------------------------------------------------------------------------------------
     def turn_ended(self, role, text, now, origin='relay', delivery=None, settle=True):
@@ -120,7 +120,7 @@ class Relay(Moves):
         confirm = 'done' if 'confirm-done' in kinds else 'handoff' if 'confirm-handoff' in kinds else None
         wakes = tuple((m.id, m.about) for m in mail.messages(st, found) if m.kind == 'wake') if found else ()
         turn = requests.Turn(role, origin, now, mail.bound(st, found), kinds, confirm, wakes,
-                             tuple(found.messages) if found else ())
+                             tuple(found.messages) if found else (), self.clock)
         reading = grammar.read(text, self.topo, role, st.members, st.rules)
         faults, todo = requests.decide(st, self.topo, turn, reading)
         if faults:

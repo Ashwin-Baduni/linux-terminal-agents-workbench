@@ -9,6 +9,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import sys
+import tempfile
 
 from .. import panes
 from .. import shutdown
@@ -188,10 +189,14 @@ class Relay(TypedBox):
             self.status['footnotes'].append(text)
 
     def note(self, role, notes):
-        with (self.dir / 'notes.md').open('a') as file:
+        path = self.dir / 'notes.md'
+        existing = path.read_bytes() if path.exists() else b''
+        with tempfile.NamedTemporaryFile(dir=self.dir, prefix='.notes.', delete=False) as file:
+            file.write(existing)
             for text in notes:
                 body = text.replace('\n', '\n  ')  # A note with a list under it stays one entry.
-                file.write(f'- {time.strftime("%Y-%m-%d %H:%M")} · {role.title()}: {body}\n')
+                file.write(f'- {time.strftime("%Y-%m-%d %H:%M")} · {role.title()}: {body}\n'.encode())
+        os.replace(file.name, path)
         self.status['notes'] = self.status.get('notes', 0) + len(notes)
         for text in notes:
             self.say(f'Note for you from the {role}', message=text[:300], for_you=True)

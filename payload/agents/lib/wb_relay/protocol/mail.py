@@ -1,14 +1,6 @@
-"""Mail: queueing a message, opening and closing work items, and choosing what is typed to an agent next.
-
-Dispatch decides at typing time, from the state as it is then (round 1, finding 4): a request withdrawn or closed
-before it was typed is dropped, never typed. A held reply's repair note goes first, then the relay's notes about work
-in hand (a reconcile, a retry, a withdrawal), then ordinary mail by age. Mail that waits for a busy agent goes as one
-bounded, ordered batch, each message under its own bracket, with at most one message that expects a reply, so no
-message replaces or hides another (round 1, Fix 3). The reminder owed after a compaction and the relay's remarks are
-rendered at dispatch from the state then, and are consumed only once a turn starts with the delivery (finding 8).
-
-A delivery is attempted when typed, started when a turn begins with it, answered when that turn ends. A turn
-settles only the delivery that started it."""
+"""Mail and work items. Dispatch takes one bounded batch, including at most one request for a reply. It drops
+withdrawn work, refreshes headings, and consumes reminders only once the turn starts. A turn settles only the
+delivery that started it."""
 from . import footer, notes, receipt, requests
 from .types import EXPECTS_REPLY, PRIORITY, Delivery, Item, Message
 
@@ -119,10 +111,8 @@ def eligible_paused(st, role, message):
 
 
 def waiting(st, role, now):
-    """The mail from a member or the human that waits for this one, counted for the person (decision:
-    mail-that-waits-is-shown), read only: never through select, which drops what is withdrawn. 'queued' is mail not
-    typed yet that could be typed, a pause aside (closed work and a remark not yet due are left out); 'paused' says
-    how much of it waits for Resume; 'attempted' is mail typed whose turn has not started. A message counts once."""
+    """Count queued and attempted mail once, without calling select (which can drop mail). Decision:
+    mail-that-waits-is-shown."""
     real = lambda m: (m.sender in st.members or m.sender == 'human') and m.kind != 'brief'
     queued = []
     for message in st.messages.values():
@@ -143,9 +133,19 @@ def waiting(st, role, now):
     return {'queued': len(queued), 'paused': len(held or ()), 'attempted': len(attempted), 'kinds': kinds}
 
 
+def render(st, batch):
+    """Freeze each queued heading at dispatch, also for the conversation written from message.what."""
+    for m in batch:
+        item = st.items.get(m.about)
+        if st.rules >= 10 and m.kind == 'fyi' and item and item.state != 'open' and m.what != notes.what(
+                'fyi', m.about, 'late', m.urgent):
+            why = 'withdrawn' if item.state == 'withdrawn' else 'already closed'
+            m.what = ('urgent · ' if m.urgent else '') + f'about #{item.number} · {why}, no reply expected'
+    return '\n\n'.join(notes.bracket(st, m) + '\n\n' + m.body for m in batch)
+
+
 def dispatch(st, topo, role, now, big, folder, behind=None):
-    """The Delivery to type to this agent now, or None (one at a time; nothing after the end; nothing while its
-    typing is paused because its brief started no turn after the one repeat)."""
+    """One delivery at a time, none after the end or while typing is paused for a lost brief."""
     if st.life == 'stopped' or in_flight(st, role) or role in st.brief_paused:
         return None
     from .finish import stale_reminders   # here: finish reaches this module
@@ -153,7 +153,7 @@ def dispatch(st, topo, role, now, big, folder, behind=None):
     batch = select(st, role, now)
     if not batch:
         return None
-    text = '\n\n'.join(notes.bracket(st, m) + '\n\n' + m.body for m in batch)
+    text = render(st, batch)
     prefaces, holds = tuple(st.prefaces.get(role, ())), None
     if batch[0].kind == 'checkpoint':
         # Bare: its bracket and body only. Prefaces, a resume remark, a compaction reminder, the count of waiting mail
@@ -209,7 +209,7 @@ def urgent(st, role, now):
              if m.to == role and m.state == 'queued' and m.urgent][:BATCH]
     if not batch:
         return None
-    text = '\n\n'.join(notes.bracket(st, m) + '\n\n' + m.body for m in batch) + f'\n\n[relay → {role}] {notes.URGENT}'
+    text = render(st, batch) + f'\n\n[relay → {role}] {notes.URGENT}'
     for message in batch:
         message.state = 'typed'
     delivery = Delivery(st.next('delivery'), role, tuple(m.id for m in batch), text, now, within=flight[0].id)

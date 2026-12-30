@@ -88,6 +88,9 @@ def v4_section(runs, human):
            'A saved relay keeps the rules it started with. Every shape runs one engine with one set of words; the '
            'texts below were typed by the real runtime in two sample runs, a pair and four agents (the replies in them '
            'are samples), and the three\'s briefs are rendered from the protocol with the same sample values. Their tasks: "' + deck_v4.PAIR_TASK + '" and "' + deck_v4.FOUR_TASK + '"\n\n',
+           'The two sample runs keep their original rules. From revision 10 a wake for an item names its '
+           'number, a queued update says if the item has since closed, and an unreadable wait time is held with '
+           'a length to send. The lines for a turn the human starts use the current rules.\n\n',
            '### At the start\n\n',
            'An agent already running when it is paired gets its whole brief typed into its chat, under its relay token. '
            'An agent the relay starts has the brief as its system prompt, and only a short handshake is typed. Each '
@@ -127,7 +130,7 @@ def v4_section(runs, human):
             'relays started before v4.3.4); a pause does not count. Then it times out and its asker hears it once. The asker can settle its own question with '
             'PAIR-NOTE and its number alone on a line, and the reason below; the reason goes to the notes for the '
             'human. A reply and a wait on the same item are held, with what to send instead. From a third sample run, '
-            'a pair under the newest rules (its replies are samples too). Its task: "' + deck_v4.QUESTIONS_TASK + '"\n\n',
+            'a pair under revision 4 (its replies are samples too). Its task: "' + deck_v4.QUESTIONS_TASK + '"\n\n',
             folded('An answer to the coder\'s question', pastes(questions['log'], 'coder', 'answer to your question]')[0]),
             folded('The coder\'s other question timed out', pastes(questions['log'], 'coder', 'your question Q')[0]),
             folded('A reply and a wait on the same request, held', pastes(questions['log'], 'coder', 'your reply was held]')[0]),

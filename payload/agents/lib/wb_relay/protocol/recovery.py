@@ -194,8 +194,9 @@ def timers_due(st, now, busy):
         else:
             reason = timer.reason or 'your job'
             end = '' if reason.rstrip().endswith(('.', '?', '!')) else '.'   # one full stop, never two
+            tag = f'your PAIR-WAIT is over for #{item.number}' if item and st.rules >= 10 else None
             mail.queue(st, timer.role, 'relay', 'wake', f'Your PAIR-WAIT is over: {reason}{end}', now,
-                       about=item.number if item else None)
+                       about=item.number if item else None, what=tag)
         out.append(Effect('wake' if timer.kind == 'wait' else 'retry', timer.role, item=timer.item or None))
     return out
 

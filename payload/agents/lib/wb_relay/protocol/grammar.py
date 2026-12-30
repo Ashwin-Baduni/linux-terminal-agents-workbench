@@ -16,7 +16,7 @@ bare PAIR-NOTHING as the last line under a part is dropped (closing_nothing).
 A pane name resolves only through the relay's own members: "Agent 2" is a receiver only when a member has that name."""
 import re
 
-from . import questions
+from . import questions, waits
 from .registry import RETIRED, WORDS
 from .topology import ROLE_WORDS
 from .types import RULES, Fault, Part, Reading
@@ -82,9 +82,12 @@ def header(line, number, topology, author, names, rules=RULES):
         found = ITEM.match(rest)
         if found:
             part.number, rest = int(found[1]), rest[found.end():].strip()
-        found = SPAN.match(rest)
-        if found:
-            part.span, rest = found[1].strip(), rest[found.end():].strip()
+        if rules >= 10:
+            rest = waits.parse(part, rest, SPAN)
+        else:
+            found = SPAN.match(rest)
+            if found:
+                part.span, rest = found[1].strip(), rest[found.end():].strip()
         if rest and not rest.startswith(':'):
             rest = ': ' + rest.lstrip('.,;-–— ')  # "PAIR-WAIT 20m the tests run": the rest is its reason
     elif takes == 'drafts':
@@ -206,6 +209,12 @@ def read(text, topology, author, members, rules=RULES):
             fenced = not fenced
         elif line.strip() and not fenced:
             last = index
+    # A closing sign-off is invisible to R1 too. Count only a truly bare last line outside a fence.
+    if rules >= 10 and last and not any(line.strip() for line in lines[last:]):
+        end = header(lines[last - 1], last, topology, author, names, rules)
+        if isinstance(end, Part) and end.word == 'NOTHING' and not end.body:
+            last = next((i for i in range(last - 1, 0, -1)
+                         if lines[i - 1].strip() and not RULE.fullmatch(lines[i - 1].strip())), None)
     reading, preamble, current, after_rule, fenced = Reading(), [], None, False, False
     for index, line in enumerate(lines, 1):
         bare, head = line.strip(), None

@@ -116,7 +116,11 @@ def wait(st, topo, turn, effect, parent):
     key = (turn.role, effect['item'])
     renewals = st.timers[key].renewals + 1 if key in st.timers else 0
     st.timers[key] = Timer(turn.role, effect['item'], turn.now + effect['seconds'], effect['reason'], renewals=renewals)
-    return ([Effect('waiting', turn.role, f"{int(effect['seconds'] // 60)} minutes", item=effect['item'] or None)]
+    detail = f"{int(effect['seconds'] // 60)} minutes"
+    if st.rules >= 10:
+        item = f"#{effect['item']} " if effect['item'] else ''
+        detail = f'{item}until {turn.clock(st.timers[key].due)}'
+    return ([Effect('waiting', turn.role, detail, item=effect['item'] or None)]
             + unattended.renewed(st, topo, turn.role, turn.wakes, effect['item'], turn.now))
 
 

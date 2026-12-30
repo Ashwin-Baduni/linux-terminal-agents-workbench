@@ -20,7 +20,8 @@ KNOWN_PROTOCOLS = (4,)
 # since v4.4.2: a lost brief comes again when the human's own turn with its member ends, a note on a closed item is
 # delivered, and a closing PAIR-NOTHING is dropped (decision: rules-revision-9). One engine runs them all (finish.py,
 # answers.py, questions.py, recovery.py, receipt.py, mail.py).
-RULES, KNOWN_RULES = 9, (1, 2, 3, 4, 5, 6, 7, 8, 9)
+# Revision 10 reads local clocks, refreshes headings and saves explicit notes (decision: rules-revision-10).
+RULES, KNOWN_RULES = 10, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 MINUTE = 60.0
 
 # Message kinds. A reply-expecting kind binds the turn its delivery starts to its work item.
@@ -77,6 +78,7 @@ class Part:
     line: int = 0
     inferred: bool = False  # the receiver was left out and the author has exactly one partner
     question: int = None    # PAIR-NOTE Q1, revision 4: the question it settles (questions.py)
+    clock: str = None     # WAIT only: a local HH:MM, or an invalid time to refuse at binding
     named: str = None       # revision 7: a member named on a word that takes none; right only if it goes there
 
 

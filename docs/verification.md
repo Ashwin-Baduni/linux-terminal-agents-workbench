@@ -1,5 +1,36 @@
 # Verification record
 
+## Waits, queued news and saved notes — 2026-12-30, "Official release v4.4.3"
+
+- **Final parser correction** — keep a spaced dash before a count as the start of the reason, and recognise
+  a length after a leading spaced dash or a word such as `about`. The new cases first failed in 52 subtests across
+  the pair, three, four and a synthetic topology. After the fix all 847 tests in the five affected suites passed.
+- **Final gate** — `tests/run.py --changed=<v4.4.2> --wide` ran once on the corrected parser with 7 threads.
+  In 224.3 seconds 100 of 101 scripts passed. Of 2,308 tests, 2,303 passed, one failed and four were skipped
+  for the same reasons as below. The views test still expected the earlier digest of `protocol/waits.py` in
+  `docs/views/views.json`. The deck was regenerated on a virtual display. Its recorded facts were unchanged.
+  All 58 tests in `tests/run.py views` then passed, leaving 2,304 distinct passes and four skips.
+- **Before the final parser correction** — `tests/run.py --changed=<v4.4.2> --wide` ran with 7 threads. All 101 scripts in 22 suites
+  passed in 224.5 seconds. Of 2,307 tests, 2,303 passed and 4 were skipped. None failed. The installer and
+  proxy network checks require `WORKBENCH_ONLINE=1` and would count against `--require-all`. The other two
+  skips were for an absent OpenCode binary in the test home and an already enabled menu option.
+- **While working** — the new cases failed first. A focused run caught a module size check and a changed
+  question-record contract. After fixes, 738 tests passed. The narrow run passed 1,976 tests and skipped three.
+  One assertion still expected rules revision 9 in a newly started relay of three. With the expected revision
+  updated, that case passed alone and again at the gate.
+- **Saved relays** — 32 synthetic states saved on v4.4.2 under revisions 1 to 9 loaded and saved byte for byte.
+- **Offline checks** — new protocol and runtime tests cover the pair, the three and the four. They exercise a
+  supplied clock across midnight and seasonal changes, private turns, delivery and a restart on each side of a
+  note write. The tests use a stand-in transport.
+- **Small Haiku trials** — one sealed run per shape on revision 10, all passed on the first attempt. They ran
+  before the final wait-parser correction, which changed no agent-facing text. The pair,
+  three and four recorded 7, 14 and 18 responses respectively, without a harness repair. Each role used Haiku
+  5.5 at low effort. The pair's coder saved the requested note. Its orchestrator also saved an unnecessary note.
+  The three and four exercised a private turn and compaction while paused. Each run passed its fingerprint check.
+  Changes in working relay folders are counted separately in sealed mode and cannot be attributed.
+- **Limits** — the live scripts did not request a clock wait, queue an update across closure, save a note in a
+  human-started turn, trigger a wait alarm, lose a brief or interrupt a note write. These cases were tested offline.
+
 ## Small faults met in use, rules revision 9 — 2026-12-27, "Official release v4.4.2"
 
 All on one machine, with no display but virtual ones.

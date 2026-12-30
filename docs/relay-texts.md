@@ -15,6 +15,8 @@ Request numbers such as `#41` are examples. Long texts are folded: click a line 
 
 A saved relay keeps the rules it started with. Every shape runs one engine with one set of words; the texts below were typed by the real runtime in two sample runs, a pair and four agents (the replies in them are samples), and the three's briefs are rendered from the protocol with the same sample values. Their tasks: "Add a CSV export to the reports page, with a test for each column." and "Add a CSV and a PDF export to the reports page."
 
+The two sample runs keep their original rules. From revision 10 a wake for an item names its number, a queued update says if the item has since closed, and an unreadable wait time is held with a length to send. The lines for a turn the human starts use the current rules.
+
 ### At the start
 
 An agent already running when it is paired gets its whole brief typed into its chat, under its relay token. An agent the relay starts has the brief as its system prompt, and only a short handshake is typed. Each answers READY; an agent that answers anything else is asked again. Once all are READY the orchestrator gets the task, or, started without one, hears that the relay is ready.
@@ -609,81 +611,81 @@ Your PAIR-WAIT is over: The export is written; the full suite takes a while.
 When the human types into a ready agent's pane between relay turns, its hook adds this line, unseen by the human:
 
 <details>
-<summary>Pair: to the orchestrator (26 words)</summary>
+<summary>Pair: to the orchestrator (27 words)</summary>
 
 ````text
-(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI coder.)
+(Relay: the human wrote this. Answer and ask them here. PAIR-NOTE saves a note for them. This turn sets no wait. To share news, use PAIR-FYI coder.)
 ````
 
 </details>
 <details>
-<summary>Pair: to the coder (26 words)</summary>
+<summary>Pair: to the coder (27 words)</summary>
 
 ````text
-(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI orchestrator.)
+(Relay: the human wrote this. Answer and ask them here. PAIR-NOTE saves a note for them. This turn sets no wait. To share news, use PAIR-FYI orchestrator.)
 ````
 
 </details>
 <details>
-<summary>Three: to the orchestrator (26 words)</summary>
+<summary>Three: to the orchestrator (27 words)</summary>
 
 ````text
-(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI researcher.)
+(Relay: the human wrote this. Answer and ask them here. PAIR-NOTE saves a note for them. This turn sets no wait. To share news, use PAIR-FYI researcher.)
 ````
 
 </details>
 <details>
-<summary>Three: to the researcher (26 words)</summary>
+<summary>Three: to the researcher (27 words)</summary>
 
 ````text
-(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI orchestrator.)
+(Relay: the human wrote this. Answer and ask them here. PAIR-NOTE saves a note for them. This turn sets no wait. To share news, use PAIR-FYI orchestrator.)
 ````
 
 </details>
 <details>
-<summary>Three: to the coder (26 words)</summary>
+<summary>Three: to the coder (27 words)</summary>
 
 ````text
-(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI orchestrator.)
+(Relay: the human wrote this. Answer and ask them here. PAIR-NOTE saves a note for them. This turn sets no wait. To share news, use PAIR-FYI orchestrator.)
 ````
 
 </details>
 <details>
-<summary>Four: to the orchestrator (26 words)</summary>
+<summary>Four: to the orchestrator (27 words)</summary>
 
 ````text
-(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI researcher.)
+(Relay: the human wrote this. Answer and ask them here. PAIR-NOTE saves a note for them. This turn sets no wait. To share news, use PAIR-FYI researcher.)
 ````
 
 </details>
 <details>
-<summary>Four: to the researcher (26 words)</summary>
+<summary>Four: to the researcher (27 words)</summary>
 
 ````text
-(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI orchestrator.)
+(Relay: the human wrote this. Answer and ask them here. PAIR-NOTE saves a note for them. This turn sets no wait. To share news, use PAIR-FYI orchestrator.)
 ````
 
 </details>
 <details>
-<summary>Four: to the auditor (26 words)</summary>
+<summary>Four: to the auditor (27 words)</summary>
 
 ````text
-(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI orchestrator.)
+(Relay: the human wrote this. Answer and ask them here. PAIR-NOTE saves a note for them. This turn sets no wait. To share news, use PAIR-FYI orchestrator.)
 ````
 
 </details>
 <details>
-<summary>Four: to the coder (26 words)</summary>
+<summary>Four: to the coder (27 words)</summary>
 
 ````text
-(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note. To share news, use PAIR-FYI auditor.)
+(Relay: the human wrote this. Answer and ask them here. PAIR-NOTE saves a note for them. This turn sets no wait. To share news, use PAIR-FYI auditor.)
 ````
 
 </details>
 
 ### Questions (revision 4: relays started from v4.2.2)
 
-An ordinary question (PAIR-ASK) waits 10 minutes of the relay's running time for an answer (15 under relays started before v4.3.4); a pause does not count. Then it times out and its asker hears it once. The asker can settle its own question with PAIR-NOTE and its number alone on a line, and the reason below; the reason goes to the notes for the human. A reply and a wait on the same item are held, with what to send instead. From a third sample run, a pair under the newest rules (its replies are samples too). Its task: "Compare the row counts of the two exports."
+An ordinary question (PAIR-ASK) waits 10 minutes of the relay's running time for an answer (15 under relays started before v4.3.4); a pause does not count. Then it times out and its asker hears it once. The asker can settle its own question with PAIR-NOTE and its number alone on a line, and the reason below; the reason goes to the notes for the human. A reply and a wait on the same item are held, with what to send instead. From a third sample run, a pair under revision 4 (its replies are samples too). Its task: "Compare the row counts of the two exports."
 
 <details>
 <summary>An answer to the coder's question (34 words)</summary>

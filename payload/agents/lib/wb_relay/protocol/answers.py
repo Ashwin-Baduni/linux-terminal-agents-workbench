@@ -182,7 +182,7 @@ def correction(ids, conflict):
 def bind_waits(st, turn, effects):
     """A wait belongs to one item: the one it names, else the one this turn is about, else the only one left once
     this reply's own closures are counted, else the agent's own job (0). (faults, effects) for requests.decide."""
-    from . import grammar, receipt   # here, both: they reach this module
+    from . import grammar, receipt, waits
     from .requests import WAIT_DEFAULT, WAIT_MAX, WAIT_MIN, held
     faults, closing = [], {e.get('closes') for e in effects}
     left = [i.number for i in held(st, turn.role) if i.number not in closing]
@@ -210,7 +210,18 @@ def bind_waits(st, turn, effects):
         if part.number is None and number and receipt.unreceived(st, st.items[number]):
             number = 0   # revision 6: an implied wait needs received work, else it is for the member's own job
         estimate = st.items[number].estimate if number else None
-        seconds = grammar.seconds(part.span) or (min(estimate, WAIT_MAX) if estimate else WAIT_DEFAULT)
+        if part.clock is not None:
+            seconds = waits.delay(turn.now, turn.clock, part.clock, WAIT_MIN, WAIT_MAX)
+            if seconds is None:
+                faults.append(waits.fault(part, number))
+                continue
+            effect.update(item=number, seconds=seconds, reason=part.body)
+            continue
+        seconds = grammar.seconds(part.span)
+        if st.rules >= 10 and part.span and not seconds:
+            faults.append(waits.fault(part, number))
+            continue
+        seconds = seconds or (min(estimate, WAIT_MAX) if estimate else WAIT_DEFAULT)
         effect.update(item=number, seconds=min(max(seconds, WAIT_MIN), WAIT_MAX), reason=part.body)
     return faults, effects
 

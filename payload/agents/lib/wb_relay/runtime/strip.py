@@ -120,7 +120,9 @@ def line(effect):
                 (f'Agent relay — the {role} has not taken its brief',
                  'Nothing more is typed to it. Look at its pane, then Resume.'))
     if what == 'brief resumed':
-        return f'The {role} answered READY; it is typed to again', '', '', '', False, None
+        if 'READY' in detail:
+            return f'The {role} answered READY; it is typed to again', '', '', '', False, None
+        return f'The {role} gets its brief again', '', detail, '', False, None
     if what == 'late':
         return f'A message to the {role} arrived after all', '', 'it was not typed again', '', False, None
     if what == 'withdrawn':

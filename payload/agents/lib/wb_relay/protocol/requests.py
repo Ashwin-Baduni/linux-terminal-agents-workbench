@@ -24,6 +24,7 @@ class Turn:
     confirm: str = None     # a confirmation that delivery asked for: 'done', 'handoff'
     wakes: tuple = ()       # (message id, item) of the wake messages in that delivery (unattended.renewed)
     messages: tuple = ()    # the ids of that delivery's messages (a confirmation counts only on its own: finish.judge)
+    clock: object = None    # converts a supplied timestamp to local HH:MM
 
 
 # --- items ------------------------------------------------------------------------------------------------------------
@@ -211,13 +212,13 @@ HANDLERS = {'request': request, 'reply': reply, 'fyi': fyi, 'accept': accept, 'c
 # What may leave a turn the human started (one list for decide and the policy): the parts the agent addressed on purpose,
 # the top's PAIR-DONE with the confirmation it may need, and under revision 4 a settlement of the agent's own question.
 HUMAN_WORDS = registry.SENDING + ('ACCEPT', 'CANCEL', 'DRAFT', 'DONE')
-HUMAN_EFFECTS = ('send', 'accept', 'cancel', 'draft', 'done', 'confirm', 'settle')
+HUMAN_EFFECTS = ('send', 'accept', 'cancel', 'draft', 'done', 'confirm', 'settle', 'note')
 
 
-def from_human_turn(part, settle):
+def from_human_turn(st, part, settle):
     """Whether this part of a turn the human started is acted on. settle: the turn may settle a question (a human turn
     whose start the relay saw; never an unseen or unknown one)."""
-    return part.word in HUMAN_WORDS or (settle and part.word == 'NOTE' and part.question is not None)
+    return part.word in HUMAN_WORDS or (settle and part.word == 'NOTE' and (part.question is not None or st.rules >= 10))
 
 
 def human_said(st, reading, faults, settle):
@@ -228,7 +229,7 @@ def human_said(st, reading, faults, settle):
     if not receipt.applies(st):
         return ''
     ignored = dict.fromkeys(f'PAIR-{p.word}' for p in reading.parts
-                            if p.word != 'NOTHING' and not from_human_turn(p, settle))
+                            if p.word != 'NOTHING' and not from_human_turn(st, p, settle))
     return 'not acted on in a turn you started: ' + ', '.join(ignored) if ignored else ''
 
 
@@ -254,7 +255,7 @@ def decide(st, topo, turn, reading, human=False, settle=True):
     answers.fill_loose_drafts(st, turn, parts)
     faults += answers.draft_lines(topo, turn, reading)
     from .finish import refusals   # here: finish reaches mail, which reaches this module
-    acted = Reading(parts=[p for p in parts if from_human_turn(p, settle)]) if spare else reading
+    acted = Reading(parts=[p for p in parts if from_human_turn(st, p, settle)]) if spare else reading
     faults += refusals(st, acted) + answers.repair_faults(st, turn, reading, turn.role in topo.leaves)
     if not human or settle:
         faults += questions.twice(parts)
@@ -267,7 +268,7 @@ def decide(st, topo, turn, reading, human=False, settle=True):
         elif word.body == 'none' and part.body.strip():
             code = 'draft-with-text' if part.word == 'DRAFT' else 'nothing-with-text'
             faults.append(Fault(code, part.line, f'PAIR-{part.word} takes no text under it'))
-        elif not human or from_human_turn(part, settle):
+        elif not human or from_human_turn(st, part, settle):
             fault, effect = HANDLERS[word.effect](st, topo, turn, part)
             if part.named and not fault:
                 fault = answers.wrong_name(topo, part, effect)

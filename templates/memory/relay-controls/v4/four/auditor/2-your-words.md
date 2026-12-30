@@ -174,7 +174,7 @@ Use PAIR-NOTHING alone, or leave it out and send the parts.
 
 ## PAIR-NOTE
 
-something the human should read later; no agent gets it. To settle your own open question, put PAIR-NOTE and its number alone on a line, like PAIR-NOTE Q2, with a short reason below: your choice, or what you left pending. Only the asker settles its question, and only while it is open.
+a note for the human, including in a turn they started while the relay is running. No agent gets it. To settle your own open question, put PAIR-NOTE and its number alone on a line, like PAIR-NOTE Q2, with a short reason below: your choice, or what you left pending. Only the asker settles its question, and only while it is open.
 
 ```
 PAIR-NOTE
@@ -215,7 +215,7 @@ Put the text under the header.
 
 ## PAIR-WAIT
 
-a job you started yourself is still running: give the item and the time the job needs, PAIR-WAIT #41 40m. A wait by itself sends no progress message. It leaves the item you hold open and sets your next check. New mail can arrive sooner. A wait lasts 1 to 240 minutes. Without a time, the relay uses the item estimate or 30 minutes. Waiting for another agent needs no timer: end your turn once your request is sent; its answer arrives at once.
+a job you started yourself is still running: give the item and a duration, PAIR-WAIT #41 40m, or a local clock time within four hours, PAIR-WAIT #41 16:20. A time missed by up to ten minutes gets a one-minute wait. A wait by itself sends no progress message. It leaves the item you hold open and sets your next check. New mail can arrive sooner. A wait lasts 1 to 240 minutes. Without a time, the relay uses the item estimate or 30 minutes. Waiting for another agent needs no timer: end your turn once your request is sent; its answer arrives at once.
 
 ```
 PAIR-WAIT #41 40m

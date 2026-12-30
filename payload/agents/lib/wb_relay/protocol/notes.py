@@ -1,7 +1,5 @@
-"""Every text the relay writes into a message: the bracket over each message, the reminder after a compaction, and the
-relay's notes; the relay line under a delivery is footer.py's. Built from the topology and
-the registry; no role is named here except through them. Notes state facts and the next legal action; they quote an
-agent only where D4 allows (see recovery.escalation)."""
+"""Message brackets, reminders and notes, from the topology and registry. The action hint lives in footer.py.
+Notes state facts and the next legal action, quoting an agent only where D4 allows (see recovery.escalation)."""
 from . import answers, registry
 from .types import stranded
 
@@ -82,6 +80,9 @@ def reminder(topo, role, holds, folder, small):
 def human_line(topo, role, rules=1, paused=False):
     """Added to what the human types to an agent: their talk stays private, and how an agent passes something on."""
     partners = topo.partners(role)
+    if rules >= 10 and not paused:
+        return (f'(Relay: the human wrote this. Answer and ask them here. PAIR-NOTE saves a note for them. '
+                f'This turn sets no wait. To share news, use PAIR-FYI {partners[0]}.)')
     if rules >= 6:   # decision: rules-revision-6: what such a turn can do, and nothing it cannot
         share = '' if paused else f' To share news, use PAIR-FYI {partners[0]}.'
         return f'(Relay: the human wrote this. Answer and ask them here; this turn sets no wait and saves no ordinary note.{share})'

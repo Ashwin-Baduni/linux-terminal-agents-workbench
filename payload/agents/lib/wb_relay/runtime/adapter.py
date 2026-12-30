@@ -11,6 +11,7 @@ from pathlib import Path
 import uuid
 
 from .. import release, selection, system
+from ..shared.grammar import clock
 from ..shared.pair_text import FOUR_FAREWELL
 from ..shared.view import RelayView
 from ..protocol import comeback, controls as reference, notes as protocol_notes, topology
@@ -99,6 +100,7 @@ class Route4(Inbox, Deliveries, Timers, Status, Record, Banners, RelayView):
                         'restored': 0.0, 'held': '', 'noted': 0}
             self.attempts = {}
         self.attempts = {int(key): value for key, value in self.attempts.items()}
+        self.v4.clock = clock
         self.last_state = self.encoded()
         self.dirty = set()
 
@@ -124,7 +126,9 @@ class Route4(Inbox, Deliveries, Timers, Status, Record, Banners, RelayView):
         except BaseException:
             self.reload()
             raise
-        strip.show(self.relay, outcome, banner=self.question_covered())
+        # Revision 10 writes every journalled note through Record, including ordinary notes and the final summary.
+        shown = [e for e in outcome if e['what'] != 'note'] if self.v4.state.rules >= 10 else outcome
+        strip.show(self.relay, shown, banner=self.question_covered())
         self.sync()
         self.mark_steady()
         self.publish_questions()
@@ -173,7 +177,7 @@ class Route4(Inbox, Deliveries, Timers, Status, Record, Banners, RelayView):
             # A blocking question never answered (kind 'question') reaches notes.md under revision 4 only, through
             # record.py, which writes each line once even across a crash (decision: rules-revision-4).
             for _, role, kind, text in st.notes[self.rec.get('noted', 0):]:
-                if kind in ('summary', 'left open'):
+                if st.rules < 10 and kind in ('summary', 'left open'):
                     self.note(role, [text])
             self.rec['noted'] = len(st.notes)
         elif st.life == 'paused' and status['mode'] == 'running':
