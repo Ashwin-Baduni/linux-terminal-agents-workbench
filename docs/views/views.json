@@ -5,9 +5,8 @@
  "seconds": {
   "relays": 0.4,
   "tmux": 16.8,
-  "arch": 3.0,
-  "dialogs": 48.0,
-  "total": 69.7
+  "dialogs": 48.5,
+  "total": 67.2
  },
  "slides": [
   {
@@ -1265,7 +1264,7 @@
    "payload/agents/lib/wb_relay/models.py": "bc555cb7ff96f25c",
    "payload/agents/lib/wb_relay/panes.py": "315427c9fb803674",
    "payload/agents/lib/wb_relay/pickers.py": "be315cb16ff14793",
-   "payload/agents/lib/wb_relay/release.py": "5a971db7e057c047",
+   "payload/agents/lib/wb_relay/release.py": "79aca3f0d11725e1",
    "payload/agents/lib/wb_relay/selection.py": "2a514ae98ba20d45",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
    "payload/agents/lib/wb_relay/shutdown.py": "7b58161c1b3952d4",
@@ -5084,6 +5083,6 @@
    ]
   }
  },
- "bytes": 862934,
- "html_sha256": "bdcd2d83de9a0099e58a9a0c00925e156f9324b955dd165ad4427bf368c4a441"
+ "bytes": 862802,
+ "html_sha256": "ad3ea88a508617e288fe359150ea647f40a145709b6e03b52fe2a437b8a5ec16"
 }

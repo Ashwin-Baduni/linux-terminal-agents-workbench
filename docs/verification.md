@@ -1,5 +1,13 @@
 # Verification record
 
+## The README rewritten — 2026-12-30, "Official release v4.4.5"
+
+- **The gate** — `tests/run.py --changed --wide` ran once: 21 scripts, 647 tests passed, none failed and 1 was skipped,
+  in 108.6 seconds. After a line wrap in the README and these records, `repo` and `standards` ran again and passed.
+- **The page** was rendered as GitHub does it and looked at. Every relative link and heading link resolves. What it
+  says about colours, buttons and the memory folder was checked against the code.
+- The publication scan passed apart from the three documented findings on old merge `3b113f3`.
+
 ## A new name — 2026-12-30, "Official release v4.4.4"
 
 - **The gate** — `tests/run.py --changed --wide` ran once: 22 scripts in 7 suites, 672 tests passed, none failed and

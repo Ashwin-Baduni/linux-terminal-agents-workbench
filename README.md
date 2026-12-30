@@ -1,39 +1,85 @@
 # MARI
 
-**The Multi-Agent Relay Interface.** Claude Code and Codex work as one visible team in your Linux terminal. Each agent has its own pane, a relay carries the work between them, and you can talk to any of them at any time.
+**Multi-Agent Relay Interface**
+
+Run multiple AI agents side by side in a single Linux terminal. Give them a goal and watch them work together. Each agent has its own role while an advanced relay carries the work between them and keeps track of every request. You can jump in and talk to any of them whenever you like.
+
+Around them is a workspace built for running many agents at once. Colours tell you what is happening before you read a word. Your agents share one memory. Everything you need is a right-click away.
 
 ![Four agents in one relay: orchestrator, researcher, auditor and coder, with the relay strip below](docs/media/relay.svg)
 
-You give the team one task. The agents plan it, build it and check each other's work while you watch. Nothing runs hidden, and everything is a right-click away.
+## A team that passes work along
 
-## Pick the size of your team
+Open as many agents as your screen has room for. When a job needs teamwork you can connect up to four of them in a relay.
 
-Use the smallest team that helps.
+| Team | How they work |
+|---|---|
+| **Two agents** | One plans the work and the other builds and tests it. |
+| **Three agents** | A researcher joins to give the planner an independent view. |
+| **Four agents** | An auditor joins to split up bigger jobs and check the results. |
 
-- **One agent** is enough for a straightforward job.
-- **Two agents:** you work out the plan with one while the other builds and tests it.
-- **Three agents:** a researcher gives the orchestrator an independent view before it settles an open choice, and one coder builds and checks the whole plan.
-- **Four agents:** an auditor also divides a long build, checks it and works through fixes with the coder, so the orchestrator hears only what needs its judgement.
+You never have to copy messages from one agent to another. The relay delivers them and gives every request a number that stays open until it is answered. If an agent goes quiet the relay checks in on it. If an agent needs a decision its question comes to you.
 
-Each agent keeps its own conversation and runs on the model that suits its work. The relay numbers every request and keeps it open until it is answered. When an agent needs you, its question waits where you can see it.
+You can read the whole conversation between your agents at any time. You can also pause the relay and carry on later.
 
-## The interface
-
-![The workspace: right-click for the first list, then one choice per step in a dialog](docs/media/workspace.svg)
-
-It runs on tmux, and you drive it with the mouse. Right-click for a short list of where to go. After that, every step asks one thing in a dialog, with a way back.
-
-![The Workspaces list: open workspaces, then the last seven closed, a gold star on each pinned one, each age in one colour](docs/media/workspaces.svg)
-
-Close a workspace and it is saved. Open it again and the panes, conversations and relay come back, with the relay paused until you resume it. Pin one and it stays in the list.
+## Colours that tell you what is happening
 
 ![The colour key: one meaning for each colour](docs/media/colours.svg)
 
-Every colour has one meaning, so you can read the state of everything at a glance.
+When several agents work at once you should not have to read every pane to know what is going on. MARI uses semantic colour coding, which means that every colour stands for something.
+
+| Colour | Role | | Colour | State |
+|---|---|---|---|---|
+| Purple | Orchestrator | | Blue | Working |
+| Teal | Researcher | | Green | Finished |
+| Gold | Auditor | | Amber | Paused |
+| Coral | Coder | | Red | Needs you |
+| Rose | You | | White | Worth reading |
+
+The same colours follow you through the panes and menus and into the relay and the clipboard. Learn them once and you can read the whole screen at a glance. It all sits on pure black so the colours stand out.
+
+## One memory for all your agents
+
+Tell one agent how you like things done and the others know it too. MARI creates a folder called `ai-memory` in your home folder and your agents read from it and write to it as they work.
+
+```text
+~/ai-memory/
+  MEMORY.md         the index that loads into every session
+  global/           what your agents know about you and how you work
+  projects/         what they learn about each project
+  rules/            how they should work
+  relay-controls/   how they talk to each other in a relay
+```
+
+A decision you make with one agent today can guide another one next week. You don't have to explain it twice.
+
+The notes are plain Markdown files that you can open and edit yourself. They stay on your computer and a local history saves changes every 15 minutes, so you can bring back an earlier version. Your memory starts empty and grows with you.
+
+## A workspace you drive with the mouse
+
+![The workspace: right-click for the first list, then one choice per step in a dialog](docs/media/workspace.svg)
+
+Right-click any pane to start an agent or open a file. Split the screen and drag the borders until it looks right. There are no tmux shortcuts to learn. Each menu asks one thing at a time and always gives you a way back.
+
+![The Workspaces list: open workspaces, then the last seven closed, a gold star on each pinned one, each age in one colour](docs/media/workspaces.svg)
+
+Close a workspace when you are done for the day. Open it again and your agents are back in their places with their conversations. A relay comes back paused and waits for you to resume it. Pin the projects you return to most and they stay in the list.
+
+## A clipboard that remembers
+
+![Clipboard list: recent copies on the left, a preview of the chosen copy on the right](docs/media/clipboard.svg)
+
+Working with agents means copying a lot of text. Press **Super+V** to see everything you copied recently with a full preview beside it. Type to search and click a copy to use it again.
+
+It keeps text only and holds it in memory. When you log out it is gone.
+
+## Leave them to it
+
+Give your agents a long job and walk away. They leave notes for you as they go. A built-in resource budget gives each heavy job its own memory limit, so a runaway job is stopped without ending the others. You can even have the PC shut itself down once every relay has finished.
 
 ## Install
 
-Made for and tested on **Ubuntu 26.04 with GNOME 50 on Wayland**, on an amd64 computer. You need your own Claude or Codex account. The installer adds both command-line tools if they are missing.
+You need **Ubuntu 26.04** with GNOME 50 on Wayland and an amd64 computer. MARI works with Claude Code and Codex and installs them if they are missing. You sign in with your own accounts.
 
 ```bash
 git clone https://github.com/Ashwin-Baduni/multi-agent-relay-interface.git
@@ -42,55 +88,57 @@ cd multi-agent-relay-interface
 ./install.sh --install    # install it
 ```
 
-The first line of the installer only shows its plan. The second applies it and keeps a backup, so `./install.sh --rollback last` can undo the file and settings changes. Log out and back in once, then run `claude` and `codex` to sign in.
+The first run only shows you the plan. The second one installs everything and backs up the files and settings it changes. Log out and back in once, then run `claude` and `codex` to sign in.
 
-It sets up a whole desktop terminal, not only the relay. To choose the parts you want, see [the options](docs/install.md#options).
+You can also [install only the parts you want](docs/install.md#options). To undo the file and settings changes run `./install.sh --rollback last`.
 
-## Your first relay
+## Start your first relay
 
-1. Open **Workspace** from the applications menu, click **New** and pick a project folder.
+1. Open **Workspace** from your applications menu. Click **New** and pick a project folder.
 2. Right-click a pane and choose **Pairing agents**, then **New pair window**.
-3. Pick Claude or Codex for the orchestrator, then for the coder.
-4. Type a small task, such as "Read this project and suggest one improvement", and click **Start**.
+3. Pick an agent for the orchestrator and one for the coder.
+4. Type a small task and click **Start**.
 
-The strip under the agents shows who has the work. Type into either pane whenever you want to ask something or change direction. [Using the workspace](docs/workspace.md) covers the rest.
+Try something like this:
 
-## Another system? Ask your agent
+> Look through this project and suggest one improvement. Explain it to me before you change anything.
 
-This is a personal project, made the way I like it and shared as it is. I don't plan to support other systems. On anything but the system above, the installer stops before it changes anything.
+The strip below your agents shows who has the work. Right-click it to read their conversation or pause the relay. There is more in [using the workspace](docs/workspace.md).
 
-You already have an agent, though, so let it do the work. Give it this:
+## Make it yours
+
+MARI is open source under the MIT licence, so fork it and shape it the way you like.
+
+On another Linux system the installer stops before it changes anything. Your own agent can help you adapt it. Start with this:
 
 ```text
-Clone https://github.com/Ashwin-Baduni/multi-agent-relay-interface and read README.md, AGENTS.md and docs/install.md.
-Compare what it needs with my system, then show me your plan for adapting it before you change anything.
+Clone https://github.com/Ashwin-Baduni/multi-agent-relay-interface
+Read README.md, AGENTS.md and docs/install.md.
+Compare what it needs with my system.
+Show me your plan for adapting it before you change anything.
 ```
 
-If you like the result, fork it and make it yours. The licence is MIT. I'm not taking code changes into this version.
+## Update
 
-## What else comes with it
+```bash
+git pull
+./install.sh --check
+./install.sh --install
+```
 
-- **Terminal:** Ghostty in pure black, with the same colours in every tool.
-- **Shared memory:** one memory for all your agents, with the working rules they follow. It starts with no notes.
-- **Clipboard history:** Super+V opens your recent copies, with search and a preview. It keeps text only, in memory, and forgets it at logout.
-- **GNOME look:** dark Yaru blue and a dock that hides itself.
-- **OpenCode, if you want it:** a third kind of agent for pairs. It stays in a sandbox and works only in folders you mark as public.
-
-![Clipboard list: recent copies on the left, a preview of the chosen copy on the right](docs/media/clipboard.svg)
-
-## Updating
-
-Run `git pull` in the clone, then `./install.sh --check` and `./install.sh --install`. Running relays normally stay on the release they started with. The [update notes](docs/install.md#updating-a-machine-installed-from-a-clone) name the exceptions.
+Running relays normally stay on the version they started with. The [update notes](docs/install.md#updating-a-machine-installed-from-a-clone) list the exceptions.
 
 ## Documentation
 
-- [Every view, in one deck](docs/views/index.html): the menus, dialogs and relays, to click through. Download it and open it in a browser.
-- [Installing](docs/install.md): every option, what happens to your existing files and what a rollback covers.
-- [Using the workspace](docs/workspace.md): menus, relays and saved workspaces.
-- [Shared memory](docs/memory.md): one place for your agents, and the rules it starts with.
-- [What the relay types](docs/relay-texts.md): every text an agent gets from the relay, word for word.
-- [Fonts and colours](docs/appearance.md): the exact values and where they live.
-- [Maintaining it](docs/maintenance.md): imports, tests and publication checks.
-- [Verification record](docs/verification.md): what was tested and how.
+| | |
+|---|---|
+| [Interactive tour](docs/views/index.html) | Click through the menus and dialogs. Download it and open it in a browser. |
+| [Installing](docs/install.md) | Every option and what happens to your existing files |
+| [Using the workspace](docs/workspace.md) | Menus, relays and saved workspaces |
+| [Shared memory](docs/memory.md) | How your agents store and share what they know |
+| [Fonts and colours](docs/appearance.md) | The exact values and where they live |
+| [Relay messages](docs/relay-texts.md) | Every text an agent gets from the relay |
+| [Maintenance](docs/maintenance.md) | How the project is organised and tested |
+| [Verification](docs/verification.md) | What was tested and how |
 
-The project's own code is MIT licensed. Bundled upstream material keeps its own licence, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Bundled third-party software keeps its own licence. See the [third-party notices](THIRD_PARTY_NOTICES.md).
