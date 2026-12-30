@@ -35,20 +35,38 @@ reason = "made-up personal address the scan must catch"
 [[allow]]
 path = "*.md"
 value = "Ashwin-Baduni"
+context = "github.com/Ashwin-Baduni/multi-agent-relay-interface"
+reason = "the public repository's own clone URL"
+
+[[allow]]
+path = "*.md"
+value = "Ashwin-Baduni"
 context = "github.com/Ashwin-Baduni/linux-terminal-agents-workbench"
+reason = "the public repository's clone URL before its rename (decision: project-name)"
+
+[[allow]]
+path = "*.md"
+value = "Ashwin"
+context = "github.com/Ashwin-Baduni/multi-agent-relay-interface"
 reason = "the public repository's own clone URL"
 
 [[allow]]
 path = "*.md"
 value = "Ashwin"
 context = "github.com/Ashwin-Baduni/linux-terminal-agents-workbench"
+reason = "the public repository's clone URL before its rename (decision: project-name)"
+
+[[allow]]
+path = "*.md"
+value = "Baduni"
+context = "github.com/Ashwin-Baduni/multi-agent-relay-interface"
 reason = "the public repository's own clone URL"
 
 [[allow]]
 path = "*.md"
 value = "Baduni"
 context = "github.com/Ashwin-Baduni/linux-terminal-agents-workbench"
-reason = "the public repository's own clone URL"
+reason = "the public repository's clone URL before its rename (decision: project-name)"
 
 [[allow]]
 path = "tests/relay/runtime/test_parts.py"
@@ -63,20 +81,38 @@ reason = "made-up Codex conversation id for the session-file test (a helper agen
 [[allow]]
 path = "docs/views/arch/*.json"
 value = "Ashwin-Baduni"
+context = "github.com/Ashwin-Baduni/multi-agent-relay-interface"
+reason = "the public repository's own clone URL, which Archify records as the diagrams' source"
+
+[[allow]]
+path = "docs/views/arch/*.json"
+value = "Ashwin-Baduni"
 context = "github.com/Ashwin-Baduni/linux-terminal-agents-workbench"
+reason = "the public repository's clone URL before its rename (decision: project-name), which Archify records as the diagrams' source"
+
+[[allow]]
+path = "docs/views/arch/*.json"
+value = "Ashwin"
+context = "github.com/Ashwin-Baduni/multi-agent-relay-interface"
 reason = "the public repository's own clone URL, which Archify records as the diagrams' source"
 
 [[allow]]
 path = "docs/views/arch/*.json"
 value = "Ashwin"
 context = "github.com/Ashwin-Baduni/linux-terminal-agents-workbench"
+reason = "the public repository's clone URL before its rename (decision: project-name), which Archify records as the diagrams' source"
+
+[[allow]]
+path = "docs/views/arch/*.json"
+value = "Baduni"
+context = "github.com/Ashwin-Baduni/multi-agent-relay-interface"
 reason = "the public repository's own clone URL, which Archify records as the diagrams' source"
 
 [[allow]]
 path = "docs/views/arch/*.json"
 value = "Baduni"
 context = "github.com/Ashwin-Baduni/linux-terminal-agents-workbench"
-reason = "the public repository's own clone URL, which Archify records as the diagrams' source"
+reason = "the public repository's clone URL before its rename (decision: project-name), which Archify records as the diagrams' source"
 
 [[allow]]
 path = "tests/agents/test_offline.py"

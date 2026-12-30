@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 
 LOCAL_HOSTS = ('127.0.0.1', 'localhost')
-USER_AGENT = 'linux-terminal-agents-workbench-installer/1'
+USER_AGENT = 'multi-agent-relay-interface-installer/1'
 
 
 @dataclass

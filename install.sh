@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the Linux Terminal Agents Workbench. Start with ./install.sh to see the plan,
+# Install MARI, the Multi-Agent Relay Interface. Start with ./install.sh to see the plan,
 # then ./install.sh --install. Run ./install.sh --help for every option.
 set -e
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

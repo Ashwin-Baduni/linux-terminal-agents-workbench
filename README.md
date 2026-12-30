@@ -1,105 +1,96 @@
-# Linux Terminal Agents Workbench
+# MARI
 
-A pure black desktop terminal for coding. It works well with multiple agents too. Every colour has one meaning, so the state of everything reads at a glance.
-
-## The workspace
-
-![The workspace: right-click for the first list, then one choice per step in a dialog](docs/media/workspace.svg)
-
-Everything is a right-click away. A short first list says where each row leads, and every step after it asks one thing in a dialog in the middle of the screen, with a way back.
-
-## Multiple agents via relay
+**The Multi-Agent Relay Interface.** Claude Code and Codex work as one visible team in your Linux terminal. Each agent has its own pane, a relay carries the work between them, and you can talk to any of them at any time.
 
 ![Four agents in one relay: orchestrator, researcher, auditor and coder, with the relay strip below](docs/media/relay.svg)
 
-The relay carries the work between your agents. Use the smallest team that helps.
+You give the team one task. The agents plan it, build it and check each other's work while you watch. Nothing runs hidden, and everything is a right-click away.
 
-- With two, you work out the plan with one agent while the other builds and tests it.
-- With three, a researcher gives the orchestrator an independent view before it settles an open choice, and one coder takes the whole plan, builds and checks it, and returns one result.
-- With four, an auditor also divides a long build, checks it and works through fixes with the coder, so the orchestrator hears only what needs its judgement.
+## Pick the size of your team
 
-Each agent stays separate, on the model that suits its work, and you can ask any of them anything at any time.
+Use the smallest team that helps.
 
-## Clipboard history
+- **One agent** is enough for a straightforward job.
+- **Two agents:** you work out the plan with one while the other builds and tests it.
+- **Three agents:** a researcher gives the orchestrator an independent view before it settles an open choice, and one coder builds and checks the whole plan.
+- **Four agents:** an auditor also divides a long build, checks it and works through fixes with the coder, so the orchestrator hears only what needs its judgement.
 
-![Clipboard list: recent copies on the left, a preview of the chosen copy on the right](docs/media/clipboard.svg)
+Each agent keeps its own conversation and runs on the model that suits its work. The relay numbers every request and keeps it open until it is answered. When an agent needs you, its question waits where you can see it.
 
-Super+V opens your clipboard history: your copies on the left, newest first, and a preview of the chosen copy on the right. Type to search, then click a copy or press Enter to copy it again. It keeps text only, in memory, and forgets it at logout.
+## The interface
 
-## Workspaces that come back
+![The workspace: right-click for the first list, then one choice per step in a dialog](docs/media/workspace.svg)
+
+It runs on tmux, and you drive it with the mouse. Right-click for a short list of where to go. After that, every step asks one thing in a dialog, with a way back.
 
 ![The Workspaces list: open workspaces, then the last seven closed, a gold star on each pinned one, each age in one colour](docs/media/workspaces.svg)
 
-Close a workspace and it is saved. Open it again and everything is where you left it. Pin one and it stays in the list until you unpin it.
-
-## One meaning per colour
+Close a workspace and it is saved. Open it again and the panes, conversations and relay come back, with the relay paused until you resume it. Pin one and it stays in the list.
 
 ![The colour key: one meaning for each colour](docs/media/colours.svg)
 
-## What's inside
+Every colour has one meaning, so you can read the state of everything at a glance.
 
-**Terminal.** Ghostty in pure black, with the same colours in every tool.
+## Install
 
-**Workspace.** Panes, a file browser and a right-click menu, all driven by the mouse.
-
-**Agent relays.** Two, three or four visible agents that hand work to each other, each in its own pane. Click through the menus, the dialogs and the pairing walks in [the views deck](docs/views/index.html) (open the file locally). New relays run version 4, one engine and one set of words for every shape, with `PAIR-NOTHING`, `PAIR-FYI`, `PAIR-ACCEPT` and the rest in the pair too.
-
-**OpenCode, if you want it.** A third kind of agent for pairs. It stays in a sandbox and works only in folders you mark as public.
-
-**Shared memory.** One memory your agents share, with the working rules they follow and each relay role's rules.
-
-**Clipboard history.** Super+V, kept in RAM.
-
-**GNOME look.** Dark Yaru blue and a dock that hides itself.
-
-## Install everything
-
-Made for Ubuntu 26.04 with GNOME 50 on Wayland.
+Made for and tested on **Ubuntu 26.04 with GNOME 50 on Wayland**, on an amd64 computer. You need your own Claude or Codex account. The installer adds both command-line tools if they are missing.
 
 ```bash
-git clone https://github.com/Ashwin-Baduni/linux-terminal-agents-workbench.git
-cd linux-terminal-agents-workbench
+git clone https://github.com/Ashwin-Baduni/multi-agent-relay-interface.git
+cd multi-agent-relay-interface
 ./install.sh              # see what would change
 ./install.sh --install    # install it
 ```
 
-The first line shows what would change. The second installs it and keeps a backup, so `./install.sh --rollback last` can undo it. Log out and back in once, then sign in to your agents.
+The first line of the installer only shows its plan. The second applies it and keeps a backup, so `./install.sh --rollback last` can undo the file and settings changes. Log out and back in once, then run `claude` and `codex` to sign in.
 
-**Updating.** In the clone, `git pull`, then `./install.sh --check` and `./install.sh --install`. Relays started under v4.1.1 or later keep running on their release while you update; new relays start on the newest. End running relays first only for the update to v4.1.1 itself, a relay started before version 4, or a release whose notes say it changes what relays share. More in [install.md](docs/install.md#updating-a-machine-installed-from-a-clone).
+It sets up a whole desktop terminal, not only the relay. To choose the parts you want, see [the options](docs/install.md#options).
 
-## Just the clipboard
+## Your first relay
 
-Works with GNOME 50 on Wayland, on any distribution: its metadata declares GNOME Shell 50 only, so another release refuses it until the list names that release.
+1. Open **Workspace** from the applications menu, click **New** and pick a project folder.
+2. Right-click a pane and choose **Pairing agents**, then **New pair window**.
+3. Pick Claude or Codex for the orchestrator, then for the coder.
+4. Type a small task, such as "Read this project and suggest one improvement", and click **Start**.
 
-```bash
-git clone https://github.com/Ashwin-Baduni/linux-terminal-agents-workbench.git
-cd linux-terminal-agents-workbench
-uuid=clipboard-list@linux-terminal-agents-workbench
-mkdir -p ~/.local/share/gnome-shell/extensions
-cp -r payload/clipboard/$uuid ~/.local/share/gnome-shell/extensions/
-glib-compile-schemas ~/.local/share/gnome-shell/extensions/$uuid/schemas
-gsettings set org.gnome.shell.keybindings toggle-message-tray "['<Super>m']"
+The strip under the agents shows who has the work. Type into either pane whenever you want to ask something or change direction. [Using the workspace](docs/workspace.md) covers the rest.
+
+## Another system? Ask your agent
+
+This is a personal project, made the way I like it and shared as it is. I don't plan to support other systems. On anything but the system above, the installer stops before it changes anything.
+
+You already have an agent, though, so let it do the work. Give it this:
+
+```text
+Clone https://github.com/Ashwin-Baduni/multi-agent-relay-interface and read README.md, AGENTS.md and docs/install.md.
+Compare what it needs with my system, then show me your plan for adapting it before you change anything.
 ```
 
-The last line moves GNOME's notification list to Super+M. Log out and back in, then switch the clipboard on in the Extensions app.
+If you like the result, fork it and make it yours. The licence is MIT. I'm not taking code changes into this version.
 
-## More
+## What else comes with it
 
-- [Every view, in one deck](docs/views/index.html): the terminal, the Workspace with one to four agents, every menu and dialog, the relay of two, of three and of four, the memory folder, the clipboard and the colours, each captured or rendered from this code; its menus, dialogs and tabs answer a click (download it and open it in a browser).
+- **Terminal:** Ghostty in pure black, with the same colours in every tool.
+- **Shared memory:** one memory for all your agents, with the working rules they follow. It starts with no notes.
+- **Clipboard history:** Super+V opens your recent copies, with search and a preview. It keeps text only, in memory, and forgets it at logout.
+- **GNOME look:** dark Yaru blue and a dock that hides itself.
+- **OpenCode, if you want it:** a third kind of agent for pairs. It stays in a sandbox and works only in folders you mark as public.
+
+![Clipboard list: recent copies on the left, a preview of the chosen copy on the right](docs/media/clipboard.svg)
+
+## Updating
+
+Run `git pull` in the clone, then `./install.sh --check` and `./install.sh --install`. Running relays normally stay on the release they started with. The [update notes](docs/install.md#updating-a-machine-installed-from-a-clone) name the exceptions.
+
+## Documentation
+
+- [Every view, in one deck](docs/views/index.html): the menus, dialogs and relays, to click through. Download it and open it in a browser.
 - [Installing](docs/install.md): every option, what happens to your existing files and what a rollback covers.
-- [Using the workspace](docs/workspace.md): menus, agent pairs and saved workspaces.
-- [Shared memory](docs/memory.md): one place for both agents, and the rules it starts with.
+- [Using the workspace](docs/workspace.md): menus, relays and saved workspaces.
+- [Shared memory](docs/memory.md): one place for your agents, and the rules it starts with.
 - [What the relay types](docs/relay-texts.md): every text an agent gets from the relay, word for word.
 - [Fonts and colours](docs/appearance.md): the exact values and where they live.
-- [Maintaining the setup](docs/maintenance.md): imports, tests and publication checks.
+- [Maintaining it](docs/maintenance.md): imports, tests and publication checks.
 - [Verification record](docs/verification.md): what was tested and how.
 
-The memory starts with no notes of its own: only the shared working rules and each relay role's rules. This repository holds the setup and none of anyone's notes, accounts or conversations.
-
-```bash
-tests/run.py --quick     # install into a scratch home and test it
-tests/run.py             # the same, plus the slower relay suite
-tests/run.py --changed   # only the suites your change needs
-```
-
-The project's own code is MIT licensed. Bundled upstream material keeps its own licence, listed in `THIRD_PARTY_NOTICES.md`.
+The project's own code is MIT licensed. Bundled upstream material keeps its own licence, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

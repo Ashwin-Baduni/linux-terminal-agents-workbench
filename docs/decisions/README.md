@@ -25,6 +25,7 @@ There is no need for one when only one option is reasonable, or for a bug fix th
 | Record | Decision | Status |
 |---|---|---|
 | [single-source](single-source.md) | This repository is the only source; machines are installed from it. | accepted |
+| [project-name](project-name.md) | The project is MARI, the Multi-Agent Relay Interface; identifiers on installed machines keep the old name; it is shared as it is, to fork and adapt. | accepted |
 | [batch-of-four-releases](batch-of-four-releases.md) | v4.0.8, v4.0.9, v4.1 and v4.1.1 were built in order, one local commit each, and tested, tried live and installed once at the end, on the owner's word. | accepted |
 
 ### The installer and the memory

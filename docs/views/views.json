@@ -4,9 +4,10 @@
  "html": "docs/views/index.html",
  "seconds": {
   "relays": 0.4,
-  "tmux": 16.6,
-  "dialogs": 49.7,
-  "total": 68.3
+  "tmux": 16.8,
+  "arch": 3.0,
+  "dialogs": 48.0,
+  "total": 69.7
  },
  "slides": [
   {
@@ -1196,7 +1197,7 @@
  },
  "inputs": {
   "builder": {
-   "docs/views/build.py": "78a8aec65f82530a",
+   "docs/views/build.py": "6eed846f4bd612d4",
    "docs/views/deck_arch.py": "a5d90c4dd1d8848c",
    "docs/views/deck_explorer.py": "4e54a1bfd07dffd9",
    "docs/views/deck_v4.py": "54ceab47fe4b1e54"
@@ -1264,7 +1265,7 @@
    "payload/agents/lib/wb_relay/models.py": "bc555cb7ff96f25c",
    "payload/agents/lib/wb_relay/panes.py": "315427c9fb803674",
    "payload/agents/lib/wb_relay/pickers.py": "be315cb16ff14793",
-   "payload/agents/lib/wb_relay/release.py": "92bd885a8efcc652",
+   "payload/agents/lib/wb_relay/release.py": "5a971db7e057c047",
    "payload/agents/lib/wb_relay/selection.py": "2a514ae98ba20d45",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
    "payload/agents/lib/wb_relay/shutdown.py": "7b58161c1b3952d4",
@@ -1321,8 +1322,8 @@
    "tests/relay/runtime/runtime_harness.py": "c9d55f414dcdd365"
   },
   "arch": {
-   "docs/views/arch/relay.architecture.json": "112b1a67f47290dc",
-   "docs/views/arch/request.sequence.json": "d005aefd2ccd0ca4",
+   "docs/views/arch/relay.architecture.json": "417e8837b6a8f4ec",
+   "docs/views/arch/request.sequence.json": "2480c0e4a767cdf6",
    "docs/views/arch/steps.json": "5e1cfa88702d3693"
   },
   "tabs": {
@@ -1404,7 +1405,7 @@
    "manifests/components.toml": "5915faa76e0410f6",
    "installer/__init__.py": "e3b0c44298fc1c14",
    "installer/__main__.py": "13a1a5b340cdcfc1",
-   "installer/cli.py": "f9ef293b1dd26126",
+   "installer/cli.py": "fa2efc77b4d87179",
    "installer/desktop.py": "6dc5b073ef40cc1c",
    "installer/engine.py": "94062b4e8bf05847",
    "installer/fsops.py": "226c8691a3091a4c",
@@ -1412,7 +1413,7 @@
    "installer/manifest.py": "4e6bb2eba14624fb",
    "installer/memory_rules.py": "278cd3ae3666c0b8",
    "installer/merges.py": "8618fa595f36efb2",
-   "installer/packages.py": "ce34846bfe991b19",
+   "installer/packages.py": "ec1b9c84a9e132d8",
    "installer/plan.py": "1f641ddc90d19d56",
    "installer/preflight.py": "c2001319c570d8cb",
    "installer/relays.py": "3df1cd83848d541f",
@@ -4839,8 +4840,8 @@
    "system_prompt": "c8ec3adb0c639df0"
   },
   "arch": {
-   "relay-architecture": "112b1a67f47290dcb81171991d1685339fbf999da0fe3432fac9f9a1e65d6773",
-   "request-sequence": "d005aefd2ccd0ca4d0a99739a485d72eef70b54dba35dd4843cc6f1c83465dce",
+   "relay-architecture": "417e8837b6a8f4eca27d7e83d907b31012a2702bb2a722e37914608d7fec02e4",
+   "request-sequence": "2480c0e4a767cdf631a55a7d8550002722562089fc7e8dc776d4509877361f16",
    "steps": "5e1cfa88702d36931d314975ee7496a577cefc285b4744bda935754c23f0c03f"
   },
   "clipboard": {
@@ -4944,7 +4945,7 @@
  "arch": {
   "relay-architecture": {
    "source": "docs/views/arch/relay.architecture.json",
-   "source_sha256": "112b1a67f47290dcb81171991d1685339fbf999da0fe3432fac9f9a1e65d6773",
+   "source_sha256": "417e8837b6a8f4eca27d7e83d907b31012a2702bb2a722e37914608d7fec02e4",
    "archify": "3.2.0",
    "kind": "architecture",
    "gates": {
@@ -4958,7 +4959,7 @@
   },
   "request-sequence": {
    "source": "docs/views/arch/request.sequence.json",
-   "source_sha256": "d005aefd2ccd0ca4d0a99739a485d72eef70b54dba35dd4843cc6f1c83465dce",
+   "source_sha256": "2480c0e4a767cdf631a55a7d8550002722562089fc7e8dc776d4509877361f16",
    "archify": "3.2.0",
    "kind": "sequence",
    "gates": {
@@ -5083,6 +5084,6 @@
    ]
   }
  },
- "bytes": 862659,
- "html_sha256": "76dfd6fc7e8ab4d58fba2e0bea8a8815cb93f9b147b3d29eb0095a45ef0b91f7"
+ "bytes": 862934,
+ "html_sha256": "bdcd2d83de9a0099e58a9a0c00925e156f9324b955dd165ad4427bf368c4a441"
 }

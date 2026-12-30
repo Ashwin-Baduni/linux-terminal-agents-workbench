@@ -1,5 +1,15 @@
 # Verification record
 
+## A new name — 2026-12-30, "Official release v4.4.4"
+
+- **The gate** — `tests/run.py --changed --wide` ran once: 22 scripts in 7 suites, 672 tests passed, none failed and
+  1 was skipped, in 109.7 seconds. The relay suites were not selected, because only the release label changed there.
+- **The rename** — `git ls-remote` gave the same commit from the old address, the new address and the clone's remote.
+- **The deck** was rebuilt with its two diagrams, which Archify checks against the clone's remote.
+- **The README** — every relative link and heading link resolves. Its request to an agent on another system was not
+  tried on one.
+- The publication scan passed apart from the three documented findings on old merge `3b113f3`.
+
 ## Waits, queued news and saved notes — 2026-12-30, "Official release v4.4.3"
 
 - **Final parser correction** — keep a spaced dash before a count as the start of the reason, and recognise

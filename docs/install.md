@@ -7,8 +7,8 @@ The installer is tested on Ubuntu 26.04 with GNOME 50 in a Wayland session on an
 ## Install
 
 ```bash
-git clone https://github.com/Ashwin-Baduni/linux-terminal-agents-workbench.git
-cd linux-terminal-agents-workbench
+git clone https://github.com/Ashwin-Baduni/multi-agent-relay-interface.git
+cd multi-agent-relay-interface
 ./install.sh              # read the plan; nothing changes
 ./install.sh --install    # apply it
 ```
@@ -180,7 +180,7 @@ It enables and starts the selected user services: `workspace-monitor.service`, `
 ## Updating a machine installed from a clone
 
 ```bash
-cd linux-terminal-agents-workbench
+cd multi-agent-relay-interface
 git pull
 ./install.sh --check      # what would change, and which relays it would meet
 ./install.sh --install

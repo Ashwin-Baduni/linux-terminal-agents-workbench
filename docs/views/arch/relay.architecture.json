@@ -7,7 +7,7 @@
     "quality_profile": "showcase",
     "locale": "en",
     "repository": {
-      "url": "https://github.com/Ashwin-Baduni/linux-terminal-agents-workbench.git",
+      "url": "https://github.com/Ashwin-Baduni/multi-agent-relay-interface.git",
       "link_mode": "local-only",
       "revision": "0350ef7c6c23d71844cabb6b47ffecf1c1bedcea"
     }

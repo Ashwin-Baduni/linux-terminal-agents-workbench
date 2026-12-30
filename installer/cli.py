@@ -1,4 +1,4 @@
-"""./install.sh: install the Linux Terminal Agents Workbench for this account.
+"""./install.sh: install MARI, the Multi-Agent Relay Interface, for this account.
 
   ./install.sh                       show what an installation would change (same as --check)
   ./install.sh --install             install everything
