@@ -73,7 +73,10 @@ if match is None:
 print(match)
 ''')
         (self.bin / 'agent-chain').write_text('#!/usr/bin/env python3\n' + record)
-        (self.bin / 'agent-pair').write_text('#!/usr/bin/env python3\n' + record +
+        # The task comes in a file that is gone after the call: the record keeps its words in the path's place.
+        (self.bin / 'agent-pair').write_text('#!/usr/bin/env python3\nimport sys\nif "--task-file" in sys.argv:\n'
+                                             '    at = sys.argv.index("--task-file") + 1\n'
+                                             '    sys.argv[at] = open(sys.argv[at]).read()\n' + record +
                                              f'import os\nif sys.argv[1] != "join":\n'
                                              f'    os.execv(sys.executable, [sys.executable, {str(PAIR)!r}] + sys.argv[1:])\n')
         for tool in ('zenity', 'agent-chain', 'agent-pair'):
@@ -202,7 +205,7 @@ print(match)
         self.client.click_label('Pairing agents')
         call = [c for c in self.wait_call('agent-pair', command='join') if c[0] == 'join'][0]
         p = self.panes
-        self.assertEqual(call, ['join', '--task', 'Do the thing', '--orchestrator-pane', p[3], '--researcher-pane', p[1],
+        self.assertEqual(call, ['join', '--task-file', 'Do the thing', '--orchestrator-pane', p[3], '--researcher-pane', p[1],
                                 '--auditor-pane', p[0], '--coder-pane', p[2]])
         dialogs = self.lists()
         # The breadcrumb's role word is in its colour since 2026-12-12; the words are the same.
@@ -279,7 +282,7 @@ print(match)
         self.right_click()
         self.client.click_label('Pairing agents')
         joins = [c for c in self.wait_call('agent-pair', command='join') if c[0] == 'join']
-        self.assertEqual(joins[0], ['join', '--task', 'Do the thing', '--orchestrator-pane', self.panes[2],
+        self.assertEqual(joins[0], ['join', '--task-file', 'Do the thing', '--orchestrator-pane', self.panes[2],
                                     '--coder-pane', self.panes[0]])
 
     def test_pair_with_a_new_agent_asks_only_claude_or_codex(self):
@@ -289,7 +292,7 @@ print(match)
         self.right_click()
         self.client.click_label('Pairing agents')
         joins = [c for c in self.wait_call('agent-pair', command='join') if c[0] == 'join']
-        self.assertEqual(joins[0], ['join', '--task', 'Do the thing', '--orchestrator-pane', self.panes[0],
+        self.assertEqual(joins[0], ['join', '--task-file', 'Do the thing', '--orchestrator-pane', self.panes[0],
                                     '--coder', 'codex'])
         # The relay's model lists come from its own command, not from loading its file.
         self.assertIn(['models', '--json'], self.calls_of('agent-pair'))

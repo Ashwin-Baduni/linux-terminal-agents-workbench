@@ -6,6 +6,7 @@
   - Cancel in the start form makes no session;
   - a blank task gives one activation after every READY, and neither a READY again nor a reopen gives another;
   - a task given is the one numbered root;
+  - a task too long for one command argument arrives whole from a file, in every shape;
   - a version 4 pair's status has no rounds, and its questions have numbers an answer names.
 
 The sessions need a staged agent-pair that runs version 4 (dispatch's runtime adapter); where it has none, those tests
@@ -32,6 +33,7 @@ import four_harness as base  # noqa: E402
 HOME = support.home()   # the staged home, never the real one
 PAIR = base.PAIR
 PAIR_ROLES = ('orchestrator', 'coder')
+THREE_ROLES = ('orchestrator', 'researcher', 'coder')
 FOUR_ROLES = base.ORDER
 TASK = 'Count the rows of data/input.csv.'
 ACTIVATION = 'The relay is ready.'
@@ -111,20 +113,23 @@ class Sessions(unittest.TestCase):
         self.setUp_base()
         self.env['AGENT_PAIR_CONTROLS_ROOT'] = str(self.tmp / 'controls')
 
-    def join(self, roles, task, plans=None):
+    def join(self, roles, task, plans=None, task_file=None):
         """Stand-ins in one window, joined under version 4. Each answers READY to its brief, then follows its plan
         (default: PAIR-NOTHING)."""
         plans = plans or {}
         commands = [self.agent('orchestrator', FAKES[role], {'orchestrator': plans.get(role, ['READY', 'PAIR-NOTHING'])})
                     for role in roles]
         panes = self.window(*commands)
-        args = ['join', '--protocol', '4', '--task', task]
+        args = ['join', '--protocol', '4', *(['--task-file', task_file] if task_file else ['--task', task])]
+        shape = {2: 'pair', 3: 'three', 4: 'four'}[len(roles)]
+        if shape == 'three':
+            args += ['--shape', 'three']
         for role, pane in zip(roles, panes):
             args += ['--' + role + '-pane', pane]
         self.relay = Path(self.cli(*args).stdout.strip())
         config = json.loads((self.relay / 'config.json').read_text())
         self.assertEqual((config['protocol'], config['controls']),
-                         (4, str((self.tmp / 'controls').resolve() / 'v4' / ('pair' if len(roles) == 2 else 'four'))))
+                         (4, str((self.tmp / 'controls').resolve() / 'v4' / shape)))
         return dict(zip(roles, panes))
 
     def top_heard(self):
@@ -223,6 +228,28 @@ class Sessions(unittest.TestCase):
 
     def test_four_with_a_task_have_one_numbered_root(self):
         self.tasked(FOUR_ROLES)
+
+    # --- a task longer than one command argument may be (131,072 bytes) -------------------------------------------
+    def long_task(self, roles):
+        brief = 'Build the simulator · step by step.\n' * 5000 + 'Begin.'
+        self.assertGreater(len(brief.encode()), 131072)
+        file = self.tmp / 'brief.txt'
+        file.write_text(brief, encoding='utf-8')
+        self.join(roles, None, task_file=file)
+        self.wait_for(lambda s: s.get('open'), 60, 'the open task')
+        self.wait_until(lambda: any('· the task #1]' in prompt for prompt in self.top_heard()), 'the task')
+        saved = [path.read_text(encoding='utf-8') for path in (self.relay / 'messages').glob('delivery-*.md')]
+        self.assertEqual(sum(brief in text for text in saved), 1)                # whole, in the file it is told to read
+        self.assertIn(brief, (self.relay / 'conversation.md').read_text(encoding='utf-8'))
+
+    def test_a_pair_gets_a_long_task_whole(self):
+        self.long_task(PAIR_ROLES)
+
+    def test_three_get_a_long_task_whole(self):
+        self.long_task(THREE_ROLES)
+
+    def test_four_get_a_long_task_whole(self):
+        self.long_task(FOUR_ROLES)
 
     # --- questions ---------------------------------------------------------------------------------------------------
     def test_a_pairs_question_has_a_number_the_answer_names(self):

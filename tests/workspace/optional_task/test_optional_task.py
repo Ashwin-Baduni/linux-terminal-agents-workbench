@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The task is optional for four agents, as it is for two: Pairing agents → Pair four agents asks for the task in a
 box whose one field says "Optional" while empty and "Task (optional)" to a screen reader. Cancel starts nothing; a blank or whitespace-only task joins the four with an empty
-task (the relay then sends its single activation once all four are READY); a task typed in is passed on as before.
+task (the relay then sends its single activation once all four are READY); a task typed in is passed on in a file, so
+its length has no limit.
 
 Runs the menu's own form and join code (menu.py from the staged home) with a stand-in dialog and a stand-in
 agent-pair that records what it was asked; nothing real starts.
@@ -10,6 +11,7 @@ Run: tests/run.py menu (instant; or run this file directly).
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -53,8 +55,16 @@ class OptionalTask(unittest.TestCase):
         """Run Start for four agents (or a pair) with this answer in the task box; returns the joins agent-pair got."""
         joins = []
         ws = Dialog(typed)
-        tokens = ['%4', '%2', '%1', '%3'] if kind == 'four' else ['%1', '%2']
-        with mock.patch.object(menu.system, 'run_tool', lambda args, **kw: joins.append([str(a) for a in args])):
+        tokens = {'four': ['%4', '%2', '%1', '%3'], 'three': ['%2', '%3', '%1'], 'pair': ['%1', '%2']}[kind]
+
+        def run_tool(args, **kw):
+            args = [str(a) for a in args]
+            subprocess.run(['/bin/true', *args[1:]], check=True)   # the system takes a command this long
+            if '--task-file' in args:   # the file is gone after the call: the record keeps its words
+                at = args.index('--task-file') + 1
+                args[at] = Path(args[at]).read_text(encoding='utf-8')
+            joins.append(args)
+        with mock.patch.object(menu.system, 'run_tool', run_tool):
             menu.start_relay(ws, {'free': FREE}, kind, tokens)
         self.ws = ws
         return joins
@@ -69,10 +79,18 @@ class OptionalTask(unittest.TestCase):
             self.assertEqual(joins, [[str(menu.PAIR_BIN), 'join', '--task', '', '--orchestrator-pane', '%4',
                                       '--researcher-pane', '%2', '--auditor-pane', '%1', '--coder-pane', '%3']], repr(typed))
 
-    def test_a_typed_task_is_passed_on_as_before(self):
+    def test_a_typed_task_is_passed_on(self):
         joins = self.start('  Count the files in docs/.  ')
-        self.assertEqual(joins[0][2:4], ['--task', 'Count the files in docs/.'])
+        self.assertEqual(joins[0][2:4], ['--task-file', 'Count the files in docs/.'])
         self.assertEqual(len(joins), 1)
+
+    def test_a_task_longer_than_one_argument_may_be_starts_every_shape(self):
+        """A pasted brief of 152,000 bytes stopped the start with "Argument list too long" (failure row W35)."""
+        brief = 'Build the simulator · step by step.\n' * 5000 + 'Begin.'
+        self.assertGreater(len(brief.encode()), 131072)
+        for kind in ('pair', 'three', 'four'):
+            (join,) = self.start(brief, kind)
+            self.assertEqual(join[2:4], ['--task-file', brief], kind)
 
     def test_the_box_says_the_task_is_optional_and_names_every_role(self):
         self.start('')

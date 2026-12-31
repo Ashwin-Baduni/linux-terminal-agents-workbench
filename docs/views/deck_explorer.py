@@ -110,6 +110,8 @@ def record(ws, menu, contexts, plain, status_tool):
 
     def run_tool(args, **kwargs):
         args = [str(a) for a in args]
+        if '--task-file' in args:   # a temporary file with a random name: one fixed name, so two builds are the same
+            args[args.index('--task-file') + 1] = 'task.txt'
         commands.append(args)
         if len(args) == 3 and args[1] == 'status':   # the one command that only reads: run it for its words
             return status_tool(args)

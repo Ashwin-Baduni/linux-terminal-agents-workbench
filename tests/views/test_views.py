@@ -561,7 +561,7 @@ class Deck(unittest.TestCase):
         quit_ = data['targets'][agent['targets']['quit']]
         self.assertTrue(any('close_session' in call for call in quit_['w']), quit_)
         join = [data['targets'][i] for action, i in agent['targets'].items() if action.startswith('four-start/')]
-        self.assertTrue(join and all(any(' join --task ' in c for c in t['c']) for t in join))
+        self.assertTrue(join and all(any(' join --task-file task.txt ' in c for c in t['c']) for t in join))
         self.assertTrue(any(action.startswith('pair-start/n~') for action in agent['targets']), 'no fresh agent')
         self.assertTrue(any(re.fullmatch(r'pair-start/%\d+/%\d+', action) for action in agent['targets']),
                         'no joining of running agents')

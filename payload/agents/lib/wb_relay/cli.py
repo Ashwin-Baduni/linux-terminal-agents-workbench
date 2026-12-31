@@ -85,6 +85,13 @@ def status_text(directory, me=None):
 
 PROTOCOL_HELP = 'The rules this new relay runs: 4 (relay protocol version 4), the only ones.'
 
+TASK_FILE_HELP = 'A file with the task, instead of --task: a command takes no single argument of 128 KiB or more'
+
+
+def given_task(args):
+    """The task of a start or a join: the file's text when one was given, else --task."""
+    return Path(args.task_file).read_text(encoding='utf-8') if args.task_file else args.task
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -94,7 +101,7 @@ def main():
     starting.add_argument('--orchestrator', help='codex:gpt-6-astra[:effort], claude:claude-fable-5-2[:effort] or opencode:opencode/deepseek-v4.1-flash-free')
     starting.add_argument('--coder', help='Same format as --orchestrator')
     starting.add_argument('--task', default='')
-    starting.add_argument('--task-file')
+    starting.add_argument('--task-file', help=TASK_FILE_HELP)
     starting.add_argument('--detached', action='store_true', help='Print the pair folder instead of attaching')
     starting.add_argument('--shutdown-when-done', action='store_true', help='Shut the PC down 15 minutes after PAIR-DONE')
     starting.add_argument('--protocol', choices=CHOICES, help=PROTOCOL_HELP)
@@ -110,6 +117,7 @@ def main():
     joining.add_argument('--orchestrator', help='Start a new orchestrator instead (agent:model[:effort])')
     joining.add_argument('--coder', help='Start a new coder instead (agent:model[:effort])')
     joining.add_argument('--task', default='')
+    joining.add_argument('--task-file', help=TASK_FILE_HELP)
     joining.add_argument('--shutdown-when-done', action='store_true', help='Shut the PC down 15 minutes after PAIR-DONE')
     joining.add_argument('--protocol', choices=CHOICES, help=PROTOCOL_HELP)
     for name in ('pause', 'resume', 'stop', 'end', 'cancel-shutdown'):
@@ -285,7 +293,7 @@ def main():
                 raise ValueError('Three agents join as three running panes: give --orchestrator-pane, --researcher-pane '
                                  'and --coder-pane (no auditor, and no new agent: starting one is not built yet).')
             panes = {role: getattr(args, role + '_pane') for role in SHAPE_ORDER['three']}
-            print(join_four(panes, args.task, shutdown=True if args.shutdown_when_done else None, protocol=args.protocol,
+            print(join_four(panes, given_task(args), shutdown=True if args.shutdown_when_done else None, protocol=args.protocol,
                             shape='three'))
         elif args.command == 'join' and (args.shape == 'four' or args.researcher_pane or args.auditor_pane):
             # Four agents: the same relay with a longer route; they always join as running panes.
@@ -293,7 +301,7 @@ def main():
                 raise ValueError('Four agents join as four running panes: give --orchestrator-pane, --researcher-pane, '
                                  '--auditor-pane and --coder-pane, not a new agent.')
             panes = {role: getattr(args, role + '_pane') for role in SHAPE_ORDER['four']}
-            print(join_four(panes, args.task, shutdown=True if args.shutdown_when_done else None, protocol=args.protocol))
+            print(join_four(panes, given_task(args), shutdown=True if args.shutdown_when_done else None, protocol=args.protocol))
         elif args.command == 'join':
             sides = {}
             for role in ROLES:
@@ -301,14 +309,13 @@ def main():
                 if bool(pane) == bool(spec):
                     raise ValueError(f'Give either --{role}-pane or --{role}.')
                 sides[role] = {'pane': pane} if pane else {'spec': parse_spec(spec)}
-            directory = join(sides, args.task, shutdown=True if args.shutdown_when_done else None, protocol=args.protocol)
+            directory = join(sides, given_task(args), shutdown=True if args.shutdown_when_done else None, protocol=args.protocol)
             print(directory)
         else:
             options = args if args.command == 'start' else None
             if options and options.orchestrator and options.coder:
-                task = Path(options.task_file).read_text() if options.task_file else options.task
                 chosen = {'orchestrator': parse_spec(options.orchestrator), 'coder': parse_spec(options.coder),
-                          'task': task, 'shutdown': True if options.shutdown_when_done else None}
+                          'task': given_task(options), 'shutdown': True if options.shutdown_when_done else None}
                 folder = options.folder
             else:
                 folder = options.folder if options else os.getcwd()

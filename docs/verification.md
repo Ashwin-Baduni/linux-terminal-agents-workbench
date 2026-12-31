@@ -1,5 +1,19 @@
 # Verification record
 
+## A long task starts a relay — 2026-12-31, "Official release v4.4.6"
+
+- **The fault** — Linux ran a command with one argument of 131,071 bytes and refused 131,072 with "Argument list too
+  long". The start box passed the task that way.
+- **The gate** — `tests/run.py --changed --wide` ran once: 98 scripts, 2,161 tests passed, 3 failed and 4 were skipped,
+  in 205.9 seconds. The failures were one test of the recorded help text and two of the views deck, which still
+  expected `join --task`. After both were recorded again their two scripts passed all 60 tests, so 2,164 distinct tests
+  passed. `repo` and `standards` ran again after these records.
+- **A long task, end to end** — more than 131,072 bytes through `agent-pair join --task-file`, with stand-in agents on a
+  private tmux server: whole in the file the orchestrator is told to read, in the pair, the three and the four.
+- **Not seen live** — a long task typed into the real start box. No relay trial ran, because no relay rule or agent
+  text changed.
+- The publication scan passed apart from the three documented findings on old merge `3b113f3`.
+
 ## The README rewritten — 2026-12-30, "Official release v4.4.5"
 
 - **The gate** — `tests/run.py --changed --wide` ran once: 21 scripts, 647 tests passed, none failed and 1 was skipped,

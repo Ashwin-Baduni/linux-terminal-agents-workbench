@@ -68,6 +68,8 @@ options:
   --coder CODER         Same format as --orchestrator
   --task TASK
   --task-file TASK_FILE
+                        A file with the task, instead of --task: a command
+                        takes no single argument of 128 KiB or more
   --detached            Print the pair folder instead of attaching
   --shutdown-when-done  Shut the PC down 15 minutes after PAIR-DONE
   --protocol {4}        The rules this new relay runs: 4 (relay protocol
@@ -81,7 +83,8 @@ usage: agent-pair join [-h] [--shape {pair,three,four}]
                        [--researcher-pane RESEARCHER_PANE]
                        [--auditor-pane AUDITOR_PANE] [--coder-pane CODER_PANE]
                        [--orchestrator ORCHESTRATOR] [--coder CODER]
-                       [--task TASK] [--shutdown-when-done] [--protocol {4}]
+                       [--task TASK] [--task-file TASK_FILE]
+                       [--shutdown-when-done] [--protocol {4}]
 
 options:
   -h, --help            show this help message and exit
@@ -101,6 +104,9 @@ options:
                         (agent:model[:effort])
   --coder CODER         Start a new coder instead (agent:model[:effort])
   --task TASK
+  --task-file TASK_FILE
+                        A file with the task, instead of --task: a command
+                        takes no single argument of 128 KiB or more
   --shutdown-when-done  Shut the PC down 15 minutes after PAIR-DONE
   --protocol {4}        The rules this new relay runs: 4 (relay protocol
                         version 4), the only ones.

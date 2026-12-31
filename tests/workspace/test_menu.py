@@ -628,22 +628,29 @@ class RelayFolders(unittest.TestCase):
     def test_starting_four_or_three_agents_joins_them_through_agent_pair(self):
         made = []
         f = facts(4)
-        with mock.patch.object(menu.system, 'run_tool', lambda args, **kw: made.append([str(a) for a in args])), \
+        files = []
+
+        def run_tool(args, **kw):   # the task's file is there while agent-pair runs; the record keeps its words
+            args = [str(a) for a in args]
+            at = args.index('--task-file') + 1
+            files.append(Path(args[at]))
+            made.append([*args[:at], files[-1].read_text(), *args[at + 1:]])
+        with mock.patch.object(menu.system, 'run_tool', run_tool), \
                 mock.patch.object(menu.starting, 'task_box', lambda ws, name, lines, draft='', back=False: made.append([name])
                                   or ('start', 'Do the thing')):
             menu.start_relay(None, f, 'four', ['%4', '%2', '%1', '%3'])
             menu.start_relay(None, f, 'pair', ['%1', 'n~codex~gpt-5.6-luna~low'])
             menu.start_relay(None, f, 'three', ['%2', '%3', '%1'])
         self.assertEqual(made[0], ['Four agents'])
-        self.assertEqual(made[1], [str(menu.PAIR_BIN), 'join', '--task', 'Do the thing', '--orchestrator-pane', '%4',
+        self.assertEqual(made[1], [str(menu.PAIR_BIN), 'join', '--task-file', 'Do the thing', '--orchestrator-pane', '%4',
                                    '--researcher-pane', '%2', '--auditor-pane', '%1', '--coder-pane', '%3'])
         self.assertEqual(made[2], ['Pair'])
-        self.assertEqual(made[3], [str(menu.PAIR_BIN), 'join', '--task', 'Do the thing', '--orchestrator-pane', '%1',
+        self.assertEqual(made[3], [str(menu.PAIR_BIN), 'join', '--task-file', 'Do the thing', '--orchestrator-pane', '%1',
                                    '--coder', 'codex:gpt-5.6-luna:low'])
         self.assertEqual(made[4], ['Three agents'])
-        self.assertEqual(made[5], [str(menu.PAIR_BIN), 'join', '--task', 'Do the thing', '--shape', 'three',
+        self.assertEqual(made[5], [str(menu.PAIR_BIN), 'join', '--task-file', 'Do the thing', '--shape', 'three',
                                    '--orchestrator-pane', '%2', '--researcher-pane', '%3', '--coder-pane', '%1'])
-
+        self.assertEqual([file for file in files if file.exists()], [])   # nothing of the task is left behind
 
     def test_the_task_box_is_its_heading_its_roles_and_one_field_for_every_shape(self):
         """decision: every-box-follows-the-answer-box: no sentence, no label over the one field; "Optional" sits in the

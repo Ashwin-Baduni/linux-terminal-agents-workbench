@@ -1,6 +1,8 @@
 """Starting and placing: who takes which role, the task, the start, a split. Part of the right-click menu; menu.py
 beside the Workspace loads it (decision: the-menu-in-parts)."""
+import os
 import shlex
+import tempfile
 
 from . import system as _system
 from . import facts as _facts
@@ -143,12 +145,13 @@ def arrange(ws, facts, how):
 
 def start_relay(ws, facts, kind, tokens, walk=None):
     """agent-pair join for every shape, one --ROLE-pane (or --ROLE agent:model:effort) per role:
-        agent-pair join --task T --orchestrator-pane P --coder-pane P
-        agent-pair join --task T --shape three --orchestrator-pane P --researcher-pane P --coder-pane P
-        agent-pair join --task T --orchestrator-pane P --researcher-pane P --auditor-pane P --coder-pane P
+        agent-pair join --task-file F --orchestrator-pane P --coder-pane P
+        agent-pair join --task-file F --shape three --orchestrator-pane P --researcher-pane P --coder-pane P
+        agent-pair join --task-file F --orchestrator-pane P --researcher-pane P --auditor-pane P --coder-pane P
     Three and four agents are always running panes (the steps offer no new agent). The task is optional for both shapes:
     Cancel starts nothing, a blank task joins with --task '' (the relay activates the lead once every member is
-    READY), and a typed task is passed on. walk: the steps that led here; then the box has Back (returns True), and a
+    READY), and a typed task is passed on in a file: Linux refuses a command with one argument of 128 KiB or more, and
+    a pasted brief can be longer. walk: the steps that led here; then the box has Back (returns True), and a
     chosen agent that is no longer free returns the path to choose again from. None once there is nothing more to show."""
     roles, name = SHAPES[kind]
     path = f'pairing/{kind}/' + '/'.join(tokens)
@@ -167,7 +170,7 @@ def start_relay(ws, facts, kind, tokens, walk=None):
         if held != path:
             return held
     task = text.strip()
-    args = [_system.PAIR_BIN, 'join', '--task', task] + (['--shape', 'three'] if kind == 'three' else [])
+    args = ['--shape', 'three'] if kind == 'three' else []
     for (role, _), token in zip(roles, tokens):
         if token.startswith('%'):
             args += ['--' + role + '-pane', token]
@@ -177,4 +180,13 @@ def start_relay(ws, facts, kind, tokens, walk=None):
                 args += ['--' + role, agent]  # Its own default model (agent-pair accepts 'claude' / 'codex' alone).
             else:
                 args += ['--' + role, f'{agent}:{model}' + ('' if effort == 'default' else ':' + effort)]
-    _system.run_tool(args)
+    if not task:
+        _system.run_tool([_system.PAIR_BIN, 'join', '--task', '', *args])
+        return None
+    with tempfile.NamedTemporaryFile('w', suffix='.txt', encoding='utf-8', delete=False) as file:
+        file.write(task)
+    try:
+        _system.run_tool([_system.PAIR_BIN, 'join', '--task-file', file.name, *args])
+    finally:
+        os.unlink(file.name)
+    return None
