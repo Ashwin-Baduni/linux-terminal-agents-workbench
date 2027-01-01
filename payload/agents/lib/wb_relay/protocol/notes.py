@@ -11,12 +11,12 @@ ACTIVATION = ('The relay is ready. Continue the task already agreed in this conv
 CLEARED = ('Your conversation was cleared, so this is the brief again. What you hold comes next, with the words you '
            'were given. A reply of only READY is not passed on.')
 CLEARED_WHY = 'your conversation was cleared'
+UNCONFIRMED = 'the relay could not confirm that it reached the running turn. It is not sent again.'   # urgent mail's words
 URGENT = ('Sent while you work, to read now: change course if it asks you to, then carry on. What you are working on '
           'stays yours; answer it as usual.')
 # The third note in a row on the same fault says it is the last (recovery.MAX_REPAIRS).
 LAST_REPAIR = 'This is the last note on this fault: a reply with the same fault is held without another note.'
-NOT_READY = ('The relay starts once every agent has replied READY to its brief, and your reply was something else. '
-             'Reply READY.')
+NOT_READY = 'The relay starts once every agent has replied READY to its brief, and your reply was something else. Reply READY.'
 
 
 def is_big(model):
@@ -155,10 +155,10 @@ def alert(item, holder, minutes, why):
     return f'{label(item).capitalize()} is with the {holder} and has not moved for {minutes} minutes: {why}.'
 
 
-def uncertain(st, message, item):
+def uncertain(st, message, item, urgent=False):
     on = f' ({what(message.kind, message.about, None).split(" · ")[0]} from the {message.sender})' if item else ''
-    return (f'A message for the {message.to} ({st.members[message.to]}){on} may not have arrived: it started no turn. It '
-            'is not typed again. Ask the ' + message.to + ' about it, or send it again.')
+    return (f'A message for the {message.to} ({st.members[message.to]}){on} may not have arrived: '
+            f'{UNCONFIRMED if urgent else "it started no turn. It is not typed again."} Ask the {message.to} about it, or send it again.')
 
 
 def reconcile(item, why):

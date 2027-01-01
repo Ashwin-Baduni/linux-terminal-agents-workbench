@@ -7,7 +7,8 @@ reach, the one rule for writing a reply, one worked request and reply, how to st
 private, and the path of the file with every word. The files hold the full vocabulary with legal and illegal
 examples. Pure: rendering returns text; writing files is the runtime's."""
 from . import notes, questions, registry, unattended
-from .teaching import CHECKED, CHECKING, GIVING, NOTED, beside, duty, purpose, two_parts, worked  # noqa: F401
+from .teaching import CHECKED, CHECKING, FORWARDS, GIVING, NOTED, beside, duty, noted_for, purpose, two_parts, \
+    worked  # noqa: F401
 from .types import MINUTE
 
 FILES = ('1-who-you-are.md', '2-your-words.md', '3-examples.md', '4-when-the-relay-writes-to-you.md')
@@ -114,15 +115,18 @@ def brief(topo, role, members, folder, status_command, controls, agents=None, sa
     controls: the shape's reference folder, as the relay pinned it at start (<root>/v4/<shape>, the folder files()
     renders); the role's own files are in <controls>/<role>/. sandboxed: the roles whose agent runs in a sandbox
     (OpenCode); for them and the roles linked to them the brief adds sandbox_note(), and with none it adds nothing.
-    top_agent: the top's configured agent; codex alone changes a text, that role's duty line."""
+    top_agent: the top's configured agent; codex alone changes a text: in that role's brief, its duty line and the
+    sentence on what the relay forwards."""
     team = '\n'.join(f'  - {members[r]}' + (f' ({agents[r]})' if agents else '') + f': {r}' + (' ← you' if r == role else '')
                      for r in topo.order)
     partners = topo.partners(role)
     reach = ' and the '.join(partners)
     words = ', '.join(f'PAIR-{w.name}' for w in registry.usable(topo, role))
     note = sandbox_note(topo, role, members, folder, sandboxed)
-    return (f'A relay connects {topo.count_word} agents working on one job in {folder}. It copies the parts of your final '
-            f'reply to the agents they are addressed to, so you never call another agent yourself.\n{team}\n\n'
+    forwards = FORWARDS if top_agent == 'codex' and role == topo.top else (
+        'It copies the parts of your final reply to the agents they are addressed to, so you never call another agent '
+        'yourself.')
+    return (f'A relay connects {topo.count_word} agents working on one job in {folder}. {forwards}\n{team}\n\n'
             f'You are the {role.upper()}. {duty(topo, role, top_agent)} You can reach the {reach}.\n\n'
             f'{how(topo, role)}\n{worked(topo, role)}\n{two_parts(topo, role)}\n'
             f'Nothing to send: PAIR-NOTHING alone, no text under it. Your words: {words}.\n\n'
@@ -279,8 +283,9 @@ def relay_writes(topo, role):
     return '\n'.join(lines) + '\n'
 
 
-def files(topo):
-    """{path under v4/<shape>/: text} for every role of this topology, and its README."""
+def files(topo, top_agent=''):
+    """{path under v4/<shape>/: text} for every role of this topology, and its README. top_agent: as in brief(); a
+    Codex top's first file says its own words on notes. The shared folder is written without them."""
     why = purpose(topo)
     out = {'README.md': f'# {STAMP}: the {topo.name} relay\n\n' + (f'{why}\n\n' if why else '') + 'One folder per role: '
                         + ', '.join(topo.order) + '. Read your own folder; the files are written from the relay\'s rules '
@@ -288,4 +293,5 @@ def files(topo):
     for role in topo.order:
         for name, render in zip(FILES, (who_you_are, your_words, examples, relay_writes)):
             out[f'{role}/{name}'] = render(topo, role)
+    out[f'{topo.top}/{FILES[0]}'] = noted_for(out[f'{topo.top}/{FILES[0]}'], top_agent)
     return out

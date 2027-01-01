@@ -4,6 +4,7 @@ detail."""
 from __future__ import annotations
 
 from .. import system
+from ..protocol.notes import UNCONFIRMED
 from ..shared.grammar import question_line
 from ..system import Late
 
@@ -58,8 +59,10 @@ def line(effect):
     if what == 'resolved':
         return f"The {role}'s draft is settled", 'quiet', detail, '', False, None
     if what == 'uncertain':
-        return (f'A message to the {role} may not have arrived', 'problem', 'it is not typed again', '', False,
-                (f'Agent relay — a message to the {role} may not have arrived', 'It is not typed again. ' + detail))
+        urgent = detail == UNCONFIRMED
+        return (f'A message to the {role} may not have arrived', 'problem', detail if urgent else 'it is not typed again',
+                '', False, (f'Agent relay — a message to the {role} may not have arrived',
+                            detail[:1].upper() + detail[1:] if urgent else 'It is not typed again. ' + detail))
     if what == 'alert':
         return f'The {role} needs you', 'problem', '', detail[:300], True, (f'Agent relay — the {role} needs you', detail[:300])
     if what == 'error':

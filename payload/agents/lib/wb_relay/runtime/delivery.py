@@ -8,8 +8,9 @@ after it leaves the delivery uncertain, shown to the receiver's lead or the huma
 
 PAIR-NOW: an urgent message is handed into a running turn only when that turn is positively the relay's (its prompt
 carried the delivery that started it, typed once). A joined Codex gets it through its own steer, for that exact turn;
-any other agent through a file its hook claims at its next tool call. A file taken back unread puts the message first
-in line for the next delivery; one claimed with no read mark (the hook stopped between) leaves it uncertain."""
+any other agent through a file its hook claims at its next tool call. A file taken back unread, or a steer Codex
+proves it refused, puts the message first in line for the next delivery; a file claimed with no read mark (the hook
+stopped between), or a steer with no clear answer, leaves it uncertain."""
 from __future__ import annotations
 
 import json
@@ -330,7 +331,8 @@ class Deliveries:
             return
         for role in self.order:
             turn = self.rec['turns'].get(role)
-            if role in self.rec['offers'] or not turn or turn['origin'] != 'relay' or not api.urgent_waiting(st, role):
+            if role in self.rec['offers'] or not turn or turn['origin'] != 'relay' or turn.get('refused') \
+                    or not api.urgent_waiting(st, role):
                 continue
             watcher = self.relay.watching.get(role)
             if watcher:
@@ -363,11 +365,17 @@ class Deliveries:
         if delivery is None:
             return
         if watcher:
-            # Codex's own steer, for that exact turn. Not taken: it stays claimed and unread, and the protocol makes it
+            # Codex's own steer, for that exact turn. Unknown: it stays claimed and unread, and the protocol makes it
             # uncertain when the turn ends.
-            taken = watcher.steer(made['text'])
-            self.apply(f'steered:{delivery}', 'steered', role, {'taken': taken},
-                       lambda: self.taken(role, delivery) if taken else self.touch(delivery, state='offered') or [])
+            outcome, why = watcher.steer(made['text'])
+
+            def answered():
+                if outcome == 'taken':
+                    return self.taken(role, delivery)
+                if outcome == 'refused':
+                    return self.refused(role, delivery)
+                return self.touch(delivery, state='offered') or []
+            self.apply(f'steered:{delivery}', 'steered', role, {'outcome': outcome, 'why': why}, answered)
             return
         # The offer is bound to its turn: beside the text, the session, turn and prompt ids a tool hook must carry to claim
         # it, so a tool call of the next (private) turn, or a heartbeat that hands nothing over, can never claim it.
@@ -384,6 +392,14 @@ class Deliveries:
     def taken(self, role, delivery):
         self.rec['offers'].pop(role, None)
         return self.v4.urgent_taken(delivery, time.time())
+
+    def refused(self, role, delivery):
+        """Codex does not have the text: it waits again, as an unclaimed hook offer does. Nothing more is steered into
+        this turn; the mark is kept on the turn's saved record, so a restarted relay keeps to it and the next turn
+        starts without it (decision: a-refused-urgent-message-is-sent-again)."""
+        self.rec['turns'][role]['refused'] = True
+        self.touch(delivery, state='withdrawn')
+        return self.withdrawn(role, delivery)
 
     def unclaimed(self, role, delivery):
         """Take an offered urgent file back; True when the hook had not claimed it (the transport proves it unread)."""

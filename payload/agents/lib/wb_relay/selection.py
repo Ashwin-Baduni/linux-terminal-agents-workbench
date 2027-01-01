@@ -77,9 +77,16 @@ def v4_brief(config, role):
     sandboxed = frozenset(r for r in topo.order if str(roles[r]['agent']).split(':')[0] == 'opencode')
     # A relay's own frozen copy, when it has one (freeze); else the folder its start pinned (relays-keep-their-release)
     folder = config.get('reference') or config['controls']
-    # The top's configured agent, fixed at the relay's start; a relay under older rules keeps its texts
-    top_agent = str(roles[topo.top]['agent']) if (config.get('v4_rules') or 1) >= 11 else ''
-    return controls.brief(topo, role, members, config['folder'], STATUS_COMMAND, folder, agents, sandboxed, top_agent)
+    return controls.brief(topo, role, members, config['folder'], STATUS_COMMAND, folder, agents, sandboxed,
+                          top_agent(config, topo))
+
+
+def top_agent(config, topo):
+    """The top's configured agent, fixed at the relay's start, for the texts that differ by it; '' for a relay under
+    older rules, which keeps its texts."""
+    if (config.get('v4_rules') or 1) < 11:
+        return ''
+    return str(((config.get('roles') or {}).get(topo.top) or {}).get('agent') or '')
 
 
 def v4_launch_brief(config, role):
@@ -106,13 +113,16 @@ def freeze(directory, config, shape):
     if not release.keep_reference(config):
         return config
     controls, topology = _protocol()
+    topo = topology.get(shape)
     shared, texts = Path(config['controls']), {}
-    for name, text in controls.files(topology.get(shape)).items():
+    for name, text in controls.files(topo).items():
         source = shared / name
         try:
             texts[name] = source.read_text() if source.is_file() and not source.is_symlink() else text
         except (OSError, UnicodeDecodeError):
             texts[name] = text
+    first = f'{topo.top}/{controls.FILES[0]}'   # the shared file serves any lead; this copy is this relay's lead's own
+    texts[first] = controls.noted_for(texts[first], top_agent(config, topo))
     folder = Path(directory) / 'reference'
     write_session_files(texts, folder)
     config['reference'] = str(folder)

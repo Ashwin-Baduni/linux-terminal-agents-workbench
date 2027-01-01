@@ -860,7 +860,7 @@ Plan #3 is still open, and a new PAIR-HANDOFF replaces it. To change the plan, s
 
 ### Revision 11: relays started from v4.4.7
 
-An orchestrator whose configured agent is Codex gets its own duty line in its brief, in place of the one the other agents get, and one more line under the reminder after a compaction. The examples below are from a pair whose orchestrator is a Codex; nothing else differs by agent.
+An orchestrator whose configured agent is Codex gets its own duty line in its brief, in place of the one the other agents get, and one more line under the reminder after a compaction. From v4.4.9 its brief also says in words of its own what the relay forwards, and the first file its relay keeps for it has its own words on notes; a relay with an OpenCode member keeps the shared files, without them. The examples below are from a pair whose orchestrator is a Codex; nothing else differs by agent.
 
 <details>
 <summary>For a pair: a Codex orchestrator's duty line (40 words)</summary>
@@ -883,6 +883,22 @@ Consult the researcher on open choices. Give the coder the build, tests and foll
 
 ````text
 Consult the researcher on open choices. Delegate builds, tests and follow-up fixes through the auditor via PAIR-HANDOFF. Tell the human immediately if instructions conflict or block their goal. Delegate the most useful work still allowed. Check the whole task before PAIR-DONE.
+````
+
+</details>
+<details>
+<summary>From v4.4.9: what a Codex orchestrator's brief says the relay forwards (22 words)</summary>
+
+````text
+It forwards only addressed parts of your final reply. Put important warnings and decisions there under PAIR-NOTE. Never call another agent yourself.
+````
+
+</details>
+<details>
+<summary>From v4.4.9: the paragraph in a Codex orchestrator's first file (34 words)</summary>
+
+````text
+Use plain progress updates. The human may miss a direct alert. Save important warnings and decisions once under `PAIR-NOTE` in your next final reply, even if you sent an alert. Leave sensitive details out.
 ````
 
 </details>

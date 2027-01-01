@@ -15,7 +15,7 @@ CLAUDE_HOOKS ('UserPromptSubmit', 'Stop', 'StopFailure', 'SessionStart', 'Sessio
 CLAUDE_MODELS [('claude-fable-5-2', 'Fable 5.2'), ('claude-opus-5-5', 'Opus 5.5'), ('claude-sonnet-5-5', 'Sonnet 5.5'), ('claude-haiku-5-5', 'Haiku 5.5')]
 CODEX_HOOKS ('UserPromptSubmit', 'Stop', 'Interrupt', 'SessionStart', 'SessionEnd', 'PostToolUse')
 CONFIG Path($HOME/.config/tmux/workspace.conf)
-CodexWatch class CodexWatch(object) 512a2a202ad4b666
+CodexWatch class CodexWatch(object) 418825db502b47ba
 DIM (108, 112, 134)
 EFFORTS ('low', 'medium', 'high', 'xhigh', 'max')
 ENDED_SECONDS 300

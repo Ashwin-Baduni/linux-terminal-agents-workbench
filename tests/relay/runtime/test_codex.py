@@ -35,6 +35,7 @@ class Api:
 
     def __init__(self, clock):
         self.clock, self.turns, self.counter, self.steered = clock, [], 0, []
+        self.answer = {'result': {}}   # what a steer is answered with; an exception: the connection gives no answer
 
     def request(self, method, params):
         if method == 'thread/list':
@@ -45,7 +46,9 @@ class Api:
         self.steered.append(message)
 
     def receive(self):
-        return {'id': self.counter, 'result': {}}
+        if isinstance(self.answer, BaseException):
+            raise self.answer
+        return {'id': self.counter, **self.answer}
 
     def close(self):
         pass
@@ -203,6 +206,274 @@ class CodexMember(unittest.TestCase):
                 urgent = [a for a in team.attempts(worker) if a['kind'] == 'urgent']
                 self.assertEqual(urgent[-1]['state'], 'answered')
                 self.assertFalse(any('MARK-NOW' in t for t in self.queued + team.typed(worker)))
+
+
+def declined(message, code=-32600):
+    return {'error': {'code': code, 'message': message}}
+
+
+# Codex 0.180.0's replies to turn/steer when its core declines the input before queueing it.
+GONE = declined('no active turn to steer')
+UNCONFIRMED = 'could not confirm that it reached the running turn. It is not sent again.'
+
+
+class SteerAnswers(unittest.TestCase):
+    """What steer() says about each reply: refused only where it is proven that Codex does not have the text
+    (decision: a-refused-urgent-message-is-sent-again)."""
+
+    def setUp(self):
+        self.pair = h.load()
+
+    def test_only_a_proven_refusal_is_one_and_only_it_forgets_the_echo(self):
+        team = h.Team(self, 'pair', agents={'coder': 'codex'}, pair=self.pair, rules=selection.V4_RULES)
+        api, _ = stand_ins(self, team)
+        team.step()
+        watcher = team.route.relay.watching['coder']
+        watcher.api, watcher.thread = api, THREAD
+        cases = (
+            ({'result': {'turnId': 't2'}}, ('taken', ''), True),
+            (GONE, ('refused', 'no-active-turn'), False),
+            (declined('expected active turn id `t2` but found `t3`'), ('refused', 'turn-changed'), False),
+            (declined('cannot steer a review turn'), ('refused', 'review-turn'), False),
+            (declined('cannot steer a compact turn'), ('refused', 'compact-turn'), False),
+            # The same code after Codex queued the input, another code, and words that only start alike: unknown.
+            (declined('failed to apply the thread settings'), ('unknown', 'other-error'), True),
+            (declined('no active turn to steer', -32603), ('unknown', 'other-error'), True),
+            (declined('no active turn to steer, but the input was kept'), ('unknown', 'other-error'), True),
+            ({'error': None}, ('unknown', 'other-error'), True),
+            ({}, ('unknown', 'blank-reply'), True),
+            (TimeoutError('timed out'), ('unknown', 'lost-connection'), True),
+            (OSError('Codex disconnected.'), ('unknown', 'lost-connection'), True),
+        )
+        for answer, expected, echo_kept in cases:
+            with self.subTest(expected=expected, answer=str(answer)):
+                api.answer, watcher.active, watcher.steered = answer, 't2', {}
+                self.assertEqual(watcher.steer('MARK-NOW'), expected)
+                self.assertEqual(watcher.steered['t2'], ['MARK-NOW'] if echo_kept else [])
+        before = len(api.steered)
+        watcher.active = None
+        self.assertEqual(watcher.steer('MARK-NOW'), ('refused', 'not-sent'))
+        self.assertEqual(len(api.steered), before)
+
+
+class RefusedUrgent(unittest.TestCase):
+    """An urgent message Codex provably refused waits again and goes once in the next ordinary delivery; one with no
+    clear answer is never sent again. A watched Codex in every role (decision: a-refused-urgent-message-is-sent-again)."""
+
+    MEMBERS = (('pair', 'orchestrator'), ('pair', 'coder'), ('three', 'orchestrator'), ('three', 'researcher'),
+               ('three', 'coder'), ('four', 'orchestrator'), ('four', 'researcher'), ('four', 'auditor'))
+
+    def setUp(self):
+        self.pair = h.load()
+
+    def working(self, shape, codex):
+        """The Codex member in a running turn of the relay's: (team, its turn, the member that will write to it)."""
+        team = h.Team(self, shape, agents={codex: 'codex'}, pair=self.pair, rules=selection.V4_RULES)
+        self.api, self.queued = stand_ins(self, team)
+        team.step()
+        for role in team.roles:
+            if role != codex:
+                team.take(role)
+                team.reply(role, 'READY')
+        setup = self.api.turn('t1', team.last(codex))
+        team.later(2, steps=2)
+        setup.update(status='completed', items=setup['items'] + [agent('READY')])
+        team.later(2, steps=2)
+        team.step()
+        topo = team.route.v4.topo
+        if codex != topo.top:
+            team.take(topo.top)
+            word = 'PAIR-HANDOFF' if codex == topo.plan_holder else f'PAIR-REQUEST {codex}'
+            team.reply(topo.top, f'{word}\nCount the rows. MARK-REQ')
+            team.step()
+            turn = self.running(team, 't2')
+            return team, turn, topo.top
+        # A lead's turn: its task hands work out, and the member's progress report starts the lead's next turn.
+        child = 'coder' if shape == 'pair' else 'researcher'
+        first = self.running(team, 't2')
+        self.end(team, first, f'PAIR-REQUEST {child}\nCount the rows. MARK-REQ')
+        team.later(2, steps=2)
+        team.take(child)
+        team.reply(child, f'PAIR-FYI {codex} #{team.item("MARK-REQ").number}\nStarted.')
+        team.later(2, steps=2)
+        return team, self.running(team, 't3'), child
+
+    def running(self, team, name):
+        turn = self.api.turn(name, self.queued[-1])
+        team.later(2, steps=2)
+        return turn
+
+    def end(self, team, turn, reply):
+        turn.update(status='completed', items=turn['items'] + [agent(reply)])
+        team.later(2, steps=2)
+        team.step()
+
+    def urge(self, team, sender, codex, answer=GONE, mark='MARK-NOW'):
+        """The sender writes PAIR-NOW to the Codex, whose server answers the steer with answer."""
+        self.api.answer = answer
+        team.take(sender, text=NOTICE)
+        team.reply(sender, f'PAIR-NOW {codex}\nStop the import. {mark}')
+
+    def steers(self):
+        return [m for m in self.api.steered if m.get('method') == 'turn/steer']
+
+    def queued_with(self, mark='MARK-NOW'):
+        return sum(mark in text for text in self.queued)
+
+    def reasons(self, team):
+        rows = team.route.journal.db.execute("SELECT payload FROM inputs WHERE kind = 'steered' ORDER BY seq")
+        return [json.loads(row['payload']) for row in rows]
+
+    def message(self, team, mark='MARK-NOW'):
+        return next(m for m in team.state.messages.values() if mark in m.body)
+
+    def assert_no_alarm(self, team):
+        self.assertNotIn('may not have arrived', team.strip())
+        self.assertFalse([t for t, _ in team.notified if 'may not have arrived' in t], team.notified)
+        self.assertFalse([m for m in team.state.messages.values() if m.state == 'uncertain'])
+
+    def test_refused_just_as_the_turn_ends_it_goes_once_in_the_next_delivery_and_raises_no_alarm(self):
+        for shape, codex in self.MEMBERS:
+            with self.subTest(shape, codex=codex):
+                team, turn, sender = self.working(shape, codex)
+                self.urge(team, sender, codex)
+                # Codex has ended the turn and the watcher has not read it yet: offered once, refused, not offered again.
+                team.step(4)
+                self.assertEqual(len(self.steers()), 1)
+                self.assertEqual(self.reasons(team), [{'outcome': 'refused', 'why': 'no-active-turn'}])
+                self.assertEqual(self.message(team).state, 'queued')
+                self.assertEqual(self.queued_with(), 0)
+                self.assertNotIn(codex, team.route.rec['offers'])
+                self.end(team, turn, 'PAIR-NOTE\nDone for now.')
+                team.later(60, steps=4)
+                self.assertEqual(self.queued_with(), 1)
+                self.assertEqual([a['state'] for a in team.attempts(codex) if a['kind'] == 'urgent'], ['withdrawn'])
+                self.running(team, 'next')
+                self.assertEqual(self.message(team).state, 'received')
+                self.assertEqual(self.queued_with(), 1)
+                self.assert_no_alarm(team)
+                # The next turn can be joined again.
+                self.urge(team, sender, codex, {'result': {}}, 'MARK-LATER')
+                team.step()
+                self.assertEqual(len(self.steers()), 2)
+                self.assertEqual(self.message(team, 'MARK-LATER').state, 'received')
+
+    def test_taken_there_is_one_receipt_and_no_second_delivery(self):
+        for shape, codex in self.MEMBERS:
+            with self.subTest(shape, codex=codex):
+                team, turn, sender = self.working(shape, codex)
+                self.urge(team, sender, codex, {'result': {}})
+                team.step()
+                self.assertEqual(self.reasons(team), [{'outcome': 'taken', 'why': ''}])
+                self.end(team, turn, 'PAIR-NOTE\nDone for now.')
+                team.later(600, steps=4)
+                self.assertEqual((len(self.steers()), self.queued_with()), (1, 0))
+                self.assertEqual(self.message(team).state, 'received')
+                self.assert_no_alarm(team)
+
+    def test_unknown_it_is_never_sent_again_and_its_late_echo_is_still_the_relays(self):
+        for shape, codex in self.MEMBERS:
+            with self.subTest(shape, codex=codex):
+                team, turn, sender = self.working(shape, codex)
+                self.urge(team, sender, codex, TimeoutError('timed out'))
+                team.step()
+                self.assertEqual(self.reasons(team), [{'outcome': 'unknown', 'why': 'lost-connection'}])
+                # The server had taken it: it lists the steer as an input of the turn only now.
+                self.api.answer = {'result': {}}
+                turn['items'] = turn['items'] + [user(self.steers()[0]['params']['input'][0]['text'])]
+                team.later(2, steps=2)
+                self.assertNotIn('added a message', team.strip())
+                self.assertEqual(team.route.rec['turns'][codex]['origin'], 'relay')
+                self.end(team, turn, 'PAIR-NOTE\nDone for now.')
+                team.later(600, steps=6)
+                self.assertEqual((len(self.steers()), self.queued_with()), (1, 0))
+                self.assertEqual(self.message(team).state, 'uncertain')
+                self.assertIn(UNCONFIRMED, team.strip())
+                self.assertNotIn('started no turn', team.strip())
+                told = ' '.join([m.body for m in team.state.messages.values() if m.kind == 'escalation']
+                                + [f'{title} {body}' for title, body in team.notified if codex in title])
+                self.assertIn(UNCONFIRMED, told)
+                self.assertNotIn('started no turn', told)
+
+    def test_a_restart_of_the_relay_between_the_refusal_and_the_next_delivery(self):
+        for shape, codex in self.MEMBERS:
+            with self.subTest(shape, codex=codex):
+                team, turn, sender = self.working(shape, codex)
+                self.urge(team, sender, codex)
+                team.close()
+                team.open()
+                self.api.answer = {'result': {}}   # a second offer into this turn would now be taken, and seen
+                team.later(2, steps=4)
+                self.assertEqual((len(self.steers()), self.queued_with()), (1, 0))
+                self.end(team, turn, 'PAIR-NOTE\nDone for now.')
+                team.later(60, steps=4)
+                self.assertEqual((len(self.steers()), self.queued_with()), (1, 1))
+                self.assert_no_alarm(team)
+
+    def test_refused_and_then_paused_it_waits_for_resume_and_goes_once(self):
+        for shape, codex in self.MEMBERS:
+            with self.subTest(shape, codex=codex):
+                team, turn, sender = self.working(shape, codex)
+                self.urge(team, sender, codex)
+                team.relay.event_id = 'control:pause.json'
+                team.relay.apply_control('pause', {})
+                team.step()
+                self.end(team, turn, 'PAIR-NOTE\nStopped at a clean point.')
+                if 'MARK' not in self.queued[-1] and 'The human paused the work' in self.queued[-1]:   # its checkpoint
+                    self.end(team, self.running(team, 'checkpoint'), 'Stopped at a clean point.')
+                team.later(600, steps=4)
+                self.assertEqual(self.queued_with(), 0)   # the message waits
+                team.relay.event_id = 'control:resume.json'
+                team.relay.apply_control('resume', {})
+                team.later(2, steps=4)
+                self.assertEqual(self.queued_with(), 1)
+                self.assert_no_alarm(team)
+
+    def test_the_persons_own_turn_starting_in_between_is_left_alone(self):
+        for shape, codex in self.MEMBERS:
+            with self.subTest(shape, codex=codex):
+                team, turn, sender = self.working(shape, codex)
+                self.urge(team, sender, codex)
+                turn.update(status='completed', items=turn['items'] + [agent('PAIR-NOTE\nDone for now.')])
+                own = self.api.turn('mine', 'Look at the chart for me.')
+                team.later(2, steps=4)
+                team.later(600, steps=4)
+                self.assertEqual(team.route.rec['turns'][codex]['origin'], 'you')
+                self.assertEqual((len(self.steers()), self.queued_with()), (1, 0))
+                self.end(team, own, 'The chart is fine.')
+                team.later(60, steps=4)
+                self.assertEqual((len(self.steers()), self.queued_with()), (1, 1))
+                self.assert_no_alarm(team)
+
+    def test_after_a_refusal_the_relay_still_ends_cleanly(self):
+        for shape, codex in self.MEMBERS:
+            with self.subTest(shape, codex=codex):
+                team, turn, sender = self.working(shape, codex)
+                topo = team.route.v4.topo
+                self.urge(team, sender, codex)
+                team.step()
+                number = team.item('MARK-REQ').number
+                if codex == topo.top:
+                    child = sender
+                    self.end(team, turn, 'PAIR-NOTE\nWaiting.')
+                    team.later(60, steps=4)
+                    self.end(team, self.running(team, 'next'), 'PAIR-NOTE\nRead it.')
+                    team.later(60, steps=4)
+                    team.take(child, text=NOTICE)
+                    team.reply(child, f'PAIR-REPLY #{number}\nForty.')
+                    team.later(60, steps=4)
+                    self.end(team, self.running(team, 'last'), 'PAIR-DONE\nCounted: forty.')
+                else:
+                    word = 'PAIR-RESULT' if codex == topo.plan_holder else 'PAIR-REPLY'
+                    self.end(team, turn, f'{word} #{number}\nForty.')
+                    team.take(topo.top)   # the reply is typed to the lead and the message queued to the Codex
+                    team.later(2, steps=2)
+                    self.end(team, self.running(team, 'next'), 'PAIR-NOTHING')
+                    team.reply(topo.top, 'PAIR-DONE\nCounted: forty.')
+                team.later(60, steps=4)
+                self.assertEqual((team.state.life, team.state.end_reason), ('stopped', 'done'), team.strip()[-600:])
+                self.assertEqual(self.queued_with(), 1)
+                self.assert_no_alarm(team)
 
 
 class LateFirstInput(unittest.TestCase):

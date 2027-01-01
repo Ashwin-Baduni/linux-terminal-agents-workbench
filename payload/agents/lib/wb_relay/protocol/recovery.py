@@ -6,10 +6,9 @@ names the draft, what was held and the exact fix. It stays unresolved until it i
 that carries its words, or PAIR-DRAFT D3 above a fixed reply) or dropped (PAIR-DRAFT D3 drop); another success, and an
 ID with nothing under it, resolve nothing.
 
-Deliveries (finding 1): a typed message whose turn never started is uncertain; one whose turn stopped on an error is
-interrupted. Neither is typed again, and neither blocks the inbox. Its item stays open and visible: after a retry,
-or once the human's own turn with that agent is over, the agent is asked about the identified item. A later turn
-settles only the delivery that started it.
+Deliveries (finding 1): a typed message whose turn never started is uncertain; one whose turn stopped on an error is interrupted.
+Neither is typed again, and neither blocks the inbox. Its item stays open and visible: after a retry, or once the human's own
+turn with that agent is over, the agent is asked about the identified item. A later turn settles only the delivery that started it.
 
 The ladder (findings 2 and 5, round 2 D4): an open item is covered while its holder works, a delivery to it is in
 flight, a wait or a retry on it is pending, work below it is open, or its holder waits for the human (a blocking
@@ -101,10 +100,11 @@ def resolve(st, ids, state):
 
 # --- deliveries that went wrong --------------------------------------------------------------------------------------------
 def uncertain(st, topo, delivery, now):
-    """The delivery started no turn: it is not typed again; the inbox is free; for an agent's mail the receiver's
-    lead is told once (the human, for the top)."""
+    """The delivery started no turn, or is urgent mail never confirmed read: it is not typed again; the inbox is free;
+    for an agent's mail the receiver's lead is told once (the human, for the top)."""
     delivery.state = 'uncertain'
-    out = [Effect('uncertain', delivery.to, f'a message to the {delivery.to} started no turn', tone='problem')]
+    out = [Effect('uncertain', delivery.to, notes.UNCONFIRMED if delivery.within is not None else
+                  f'a message to the {delivery.to} started no turn', tone='problem')]
     for message in mail.messages(st, delivery):
         message.state = 'uncertain'
         if message.sender not in st.members or ('uncertain', message.id) in st.told:
@@ -113,10 +113,10 @@ def uncertain(st, topo, delivery, now):
         item = st.items.get(message.about) if message.about else None
         lead = topo.lead(message.to)
         if lead:  # about no item: the note is about the receiver, not about the item's holder
-            mail.queue(st, lead, 'relay', 'escalation', notes.uncertain(st, message, item), now,
+            mail.queue(st, lead, 'relay', 'escalation', notes.uncertain(st, message, item, delivery.within), now,
                        what=f'about the {message.to}')
         else:
-            out.append(Effect('alert', message.to, notes.uncertain(st, message, item), item=message.about, tone='problem'))
+            out.append(Effect('alert', message.to, notes.uncertain(st, message, item, delivery.within), item=message.about, tone='problem'))
     return out
 
 

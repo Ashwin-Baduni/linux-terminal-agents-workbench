@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 """Revision 11's texts for the orchestrator (decision: rules-revision-11), in the pair, the three and the four: only one
-whose configured agent is exactly codex gets its own duty line and, after a compaction, one more line under its
-reminder. Every other text is the same whatever agents fill the relay, but for their names in the list of members."""
+whose configured agent is exactly codex gets its own duty line, its own sentence on what the relay forwards, its own
+words on notes in its first reference file and, after a compaction, one more line under its reminder. Every other text is the
+same whatever agents fill the relay, but for their names in the list of members."""
 import hashlib
 import itertools
+from pathlib import Path
 import re
+import shutil
+import tempfile
 import unittest
 from unittest import mock
 
 import runtime_harness as h
 
 h.stage_or_rerun()
-from wb_relay import selection  # noqa: E402
-from wb_relay.protocol import teaching  # noqa: E402
+from wb_relay import release, selection  # noqa: E402
+from wb_relay.protocol import controls, teaching, topology  # noqa: E402
 
 # The orchestrator's duty line of v4.4.6, which every agent but Codex keeps byte for byte.
 KEPT = {'pair': 'You own the job: you plan it, give work to the coder, check what comes back, and end the relay with PAIR-DONE '
@@ -24,6 +28,9 @@ KEPT = {'pair': 'You own the job: you plan it, give work to the coder, check wha
                 'the auditor the whole plan and checks together under PAIR-HANDOFF. Check the result against the task. When '
                 'complete, end with PAIR-DONE.'}
 AGENTS = ('claude', 'codex', 'opencode', 'gemini')
+# The brief's sentence on what the relay forwards, which every agent but a Codex lead keeps byte for byte.
+COPIES = ('It copies the parts of your final reply to the agents they are addressed to, so you never call another agent '
+          'yourself.')
 AGAIN = 'Delegate substantial follow-ups. Flag conflicts and blocked goals to the human immediately.'
 
 
@@ -52,7 +59,13 @@ class Lead:
 
     def team(self, lead, rules=selection.V4_RULES):
         top = h.ROLES[self.SHAPE][0]
-        return h.Team(self, self.SHAPE, agents={top: lead}, rules=rules), top
+        team = h.Team(self, self.SHAPE, agents={top: lead}, rules=rules)
+        team.pair.codex_server = self.refuse   # never this machine's own Codex server
+        return team, top
+
+    @staticmethod
+    def refuse():
+        raise OSError('no Codex server in this test')
 
     def take(self, team, role):
         team.take(role, latest(team, role))
@@ -69,9 +82,12 @@ class Lead:
             agents = {**dict.fromkeys(roles, 'claude'), roles[0]: agent}
             with self.subTest(agent), mock.patch.object(selection, 'STATUS_COMMAND', 'agent-pair status'):
                 text = selection.v4_brief(self.config(agents), roles[0])
+                if agent == 'codex':   # since v4.4.9 one sentence differs, and nothing else
+                    self.assertEqual((text.count(teaching.FORWARDS), text.count(COPIES)), (1, 0))
+                    text = text.replace(teaching.FORWARDS, COPIES)
                 self.assertEqual(hashlib.sha256(text.encode()).hexdigest()[:16], recorded)
 
-    def test_only_a_codex_leads_duty_line_differs_whatever_fills_the_relay(self):
+    def test_only_a_codex_leads_duty_line_and_forwarding_sentence_differ_whatever_fills_the_relay(self):
         roles = h.ROLES[self.SHAPE]
         top, codex = roles[0], teaching.CODEX_TOP[self.SHAPE]
 
@@ -90,9 +106,9 @@ class Lead:
             for role in roles:
                 expected = plain[sandboxed][role]
                 if role == top:
-                    self.assertEqual(expected.count(KEPT[self.SHAPE]), 1, chosen)
+                    self.assertEqual((expected.count(KEPT[self.SHAPE]), expected.count(COPIES)), (1, 1), chosen)
                     if agents[top] == 'codex':
-                        expected = expected.replace(KEPT[self.SHAPE], codex)
+                        expected = expected.replace(KEPT[self.SHAPE], codex).replace(COPIES, teaching.FORWARDS)
                 self.assertEqual(found[role], expected, (chosen, role))
                 self.assertLessEqual(len(found[role].split()), 554 if sandboxed else 394, (chosen, role))
 
@@ -150,6 +166,46 @@ class Lead:
         self.assertIn(KEPT[self.SHAPE], team.state.briefs[top])
         self.assertIn(KEPT[self.SHAPE], team.route.launch_brief(team.relay.config, top))
         self.assertNotIn(teaching.CODEX_TOP[self.SHAPE], team.state.briefs[top])
+        self.assertIn(COPIES, team.state.briefs[top])
+
+    def frozen(self, lead, rules=11, own=None):
+        """The reference files a relay with this lead keeps; own: what the owner's shared first file of the lead says."""
+        folder = Path(tempfile.mkdtemp(prefix='v4-frozen-'))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        top = h.ROLES[self.SHAPE][0]
+        config = {**self.config({r: lead if r == top else 'claude' for r in h.ROLES[self.SHAPE]}, rules),
+                  'controls': str(folder / 'shared')}
+        if own is not None:
+            (folder / 'shared' / top).mkdir(parents=True)
+            (folder / 'shared' / top / controls.FILES[0]).write_text(own)
+        (folder / 'relay').mkdir()
+        with mock.patch.object(release, 'pin', lambda: None):
+            selection.freeze(folder / 'relay', config, self.SHAPE)
+        found = Path(config['reference'])
+        return {str(p.relative_to(found)): p.read_text() for p in found.rglob('*.md')}, top
+
+    def test_a_codex_leads_first_file_has_its_own_words_on_notes_and_every_other_file_is_unchanged(self):
+        """decision: a-codex-lead-is-told-where-notes-are-read"""
+        topo = topology.get(self.SHAPE)
+        shared = controls.files(topo)
+        for lead, rules, said in (('claude', 11, False), ('codex', 11, True), ('codex', 10, False)):
+            with self.subTest(lead, rules=rules):
+                found, top = self.frozen(lead, rules)
+                first = f'{top}/{controls.FILES[0]}'
+                expected = dict(shared)
+                if said:
+                    self.assertEqual(shared[first].count(teaching.NOTED), 1)
+                    expected[first] = shared[first].replace(teaching.NOTED, teaching.CODEX_NOTED)
+                self.assertEqual(found, expected)
+        self.assertEqual(controls.files(topo, 'claude'), shared)
+        self.assertNotIn(teaching.CODEX_NOTED, ''.join(shared.values()))
+
+    def test_the_owners_own_first_file_is_kept_and_a_codex_lead_gets_its_words_on_notes_after_it(self):
+        for lead, expected in (('codex', f'# Mine\n\nKeep it short.\n\n{teaching.CODEX_NOTED}\n'),
+                               ('claude', '# Mine\n\nKeep it short.\n')):
+            with self.subTest(lead):
+                found, top = self.frozen(lead, own='# Mine\n\nKeep it short.\n')
+                self.assertEqual(found[f'{top}/{controls.FILES[0]}'], expected)
 
 
 class PairLead(Lead, unittest.TestCase):

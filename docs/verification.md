@@ -1,5 +1,31 @@
 # Verification record
 
+## A refused urgent message, and where a Codex lead's notes are read — 2027-01-01, "Official release v4.4.9"
+
+- **Urgent messages.** For a watched Codex in every role of the pair, the three and the four, but the four's coder: a
+  refusal as its turn ends gives one later delivery and no alert; a message taken gives one receipt; one with no clear
+  answer is never sent again and its late echo is still the relay's; a refusal followed by a restart of the relay, by a
+  pause or by the person's own turn goes once, afterwards; and the relay still ends cleanly. Against Codex's server these
+  tests use a stand-in. On v4.4.8's code they fail; the one for a message taken fails there only on the recorded reason.
+- **The refusal replies.** Codex 0.180.0's source queues no input for any of the four. The installed program, with an
+  empty home and no model call, was asked to steer an idle thread and answered `no active turn to steer` with code
+  -32600.
+- **A Codex lead's texts.** A Claude lead's brief is byte for byte that of v4.4.7, a Codex lead's differs in the one
+  sentence and has the same number of words, and every other member's texts are unchanged. The new paragraph is in a Codex
+  lead's frozen first file and in no other file.
+- **The gate** — `tests/run.py --changed --wide` ran once, 20 suites (the memory and palette suites are not reached),
+  12 units at once (3.5 GB and 4 threads claimed, 2.1 GB at its peak): 97 scripts, 2,150 tests passed, none failed and 4
+  were skipped, in 281 seconds. Two of the skips need the network and would fail a `--require-all` run; the other two are
+  a menu row that shows only with a feature switched off, and OpenCode itself, which the test home does not hold.
+- **After the gate** only the records changed (these counts); `repo`, `standards` and `views` ran again.
+- **Static checks** — `tools/ci/checks.py` (map, manifests, boundaries, lint), the colour and clock checks passed. The
+  publication scan, history included, passed apart from the three documented findings on old merge `3b113f3`.
+- **Not checked** — the real race, a turn ending as the message arrives, which was not reproduced; three of the four
+  refusal replies in the installed program, which rest on its source; whether the new words change where a Codex lead puts
+  its notes; how a Codex of another version words a refusal (unknown words count as unknown). No live relay and no small
+  Haiku trial was run. A message Codex takes whose turn then ends before the model reads it still counts as received, as
+  before.
+
 ## Whose job, which file, and small work for every role — 2027-01-01, "Official release v4.4.8"
 
 - **Jobs and memory stops.** The new naming tests and the PC shutdown's list, in the pair, the three and the four, fail

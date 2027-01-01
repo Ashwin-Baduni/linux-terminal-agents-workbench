@@ -213,8 +213,10 @@ class Route4(Inbox, Deliveries, Timers, Status, Record, Banners, RelayView):
         """The reference files where the briefs name them, for the rules that run: only missing files are written (a
         file that differs may be the owner's). Returns what is still missing, or ''."""
         problem = ''
+        # Its lead's own variant only into the relay's own copy, never into the folder every relay shares.
+        lead = selection.top_agent(self.config, self.topo) if self.config.get('reference') else ''
         try:
-            for name, text in reference.files(self.topo).items():
+            for name, text in reference.files(self.topo, lead).items():
                 path = self.reference / name
                 if not path.exists():
                     path.parent.mkdir(parents=True, exist_ok=True)

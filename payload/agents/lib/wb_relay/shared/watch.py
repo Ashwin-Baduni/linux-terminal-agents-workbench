@@ -21,6 +21,22 @@ THREAD_ID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 # The lines of a Codex session file that tell how its turns go; any other line is skipped unread.
 SESSION_MARKS = (b'"task_started"', b'"item_completed"', b'"task_complete"', b'"turn_aborted"')
 SESSION_ITEM = {'type': 'item'}  # A step of a turn the relay only counts, as a sign of life.
+# The error replies that prove Codex did not take a steer: its core declines with each before it queues the input. The
+# code alone proves nothing (one failure after queueing answers with it too), so the words must match whole; any other
+# error is unknown (decision: a-refused-urgent-message-is-sent-again).
+STEER_REFUSED = -32600
+STEER_REFUSALS = (('no-active-turn', re.compile(r'no active turn to steer')),
+                  ('turn-changed', re.compile(r'expected active turn id `[^`]*` but found `[^`]*`')),
+                  ('review-turn', re.compile(r'cannot steer a review turn')),
+                  ('compact-turn', re.compile(r'cannot steer a compact turn')))
+
+
+def refusal(error):
+    """The short reason a steer's error reply proves the text was not taken, or '' when it proves nothing."""
+    if not isinstance(error, dict) or error.get('code') != STEER_REFUSED:
+        return ''
+    said = str(error.get('message') or '')
+    return next((why for why, pattern in STEER_REFUSALS if pattern.fullmatch(said)), '')
 
 
 def turn_text(turn, kind):
@@ -281,11 +297,13 @@ class CodexWatch:
         write_event(self.relay.dir, self.role, {'hook_event_name': name, **fields})
 
     def steer(self, text):
-        """Add a message to the running turn (Codex reads it at its next step); False when there is none."""
+        """Add a message to the running turn (Codex reads it at its next step). Returns (outcome, reason): 'taken';
+        'refused' when it is proven that Codex does not have the text, because nothing was sent or its own reply says
+        so; else 'unknown', which may have arrived."""
         if not (self.api and self.thread and self.active):
-            return False
+            return 'refused', 'not-sent'
         # Kept before it is sent: Codex lists a steer it took as an input of that turn, and an answer lost in a timeout
-        # may follow one it took. A refusal takes it back.
+        # may follow one it took. Only a refusal takes it back.
         sent = self.steered.setdefault(self.active, [])
         sent.append(text)
         try:
@@ -296,13 +314,18 @@ class CodexWatch:
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
                 result = self.api.receive()
-                if result.get('id') == identifier:
-                    if 'error' in result:
-                        sent.remove(text)
-                    return 'error' not in result
+                if result.get('id') != identifier or 'method' in result:
+                    continue  # a notice, or a request of the server's own that happens to carry the number
+                if 'error' in result:
+                    why = refusal(result['error'])
+                    if not why:
+                        return 'unknown', 'other-error'
+                    sent.remove(text)
+                    return 'refused', why
+                return ('taken', '') if 'result' in result else ('unknown', 'blank-reply')
         except (OSError, ValueError, AttributeError):
-            pass
-        return False
+            return 'unknown', 'lost-connection'
+        return 'unknown', 'no-reply'
 
     def find(self):
         """The conversation whose turns include this side's setup message."""

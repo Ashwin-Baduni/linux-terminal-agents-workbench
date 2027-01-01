@@ -242,9 +242,13 @@ def revision_11():
     shapes = (('pair', 'For a pair'), ('three', 'For three agents'), ('four', 'For four agents'))
     return ['\n### Revision 11: relays started from v4.4.7\n\n',
             'An orchestrator whose configured agent is Codex gets its own duty line in its brief, in place of the one the '
-            'other agents get, and one more line under the reminder after a compaction. The examples below are from a '
-            'pair whose orchestrator is a Codex; nothing else differs by agent.\n\n',
+            'other agents get, and one more line under the reminder after a compaction. From v4.4.9 its brief also says in '
+            'words of its own what the relay forwards, and the first file its relay keeps for it has its own words on notes; '
+            'a relay with an OpenCode member keeps the shared files, without them. The examples below are from a pair whose '
+            'orchestrator is a Codex; nothing else differs by agent.\n\n',
             *[folded(f'{what}: a Codex orchestrator\'s duty line', teaching.CODEX_TOP[shape]) for shape, what in shapes],
+            folded('From v4.4.9: what a Codex orchestrator\'s brief says the relay forwards', teaching.FORWARDS),
+            folded('From v4.4.9: the paragraph in a Codex orchestrator\'s first file', teaching.CODEX_NOTED),
             folded('A final result, with the reminder after a compaction under it', final),
             folded('Back from an error: what reached the stopped turn, and who has no open work', back),
             folded('An ending left undecided, asked about once more after five quiet minutes', asked)]

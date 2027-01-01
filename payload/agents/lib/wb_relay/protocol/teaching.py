@@ -55,7 +55,7 @@ SECTIONS = {'three': (None, TESTING, None), 'four': (None, TESTING, BESIDE, None
 
 # Under rules revision 11 a top whose configured agent is exactly codex gets one of these as its duty line instead, by
 # shape: Codex leads built beside their team (decision: relay-sizes-and-purpose). Every other agent keeps the lines
-# above, and the reference files have no variant per agent.
+# above. Its first reference file has CODEX_NOTED where the others have NOTED.
 CODEX_TOP = {
     'pair': ('You plan and judge. Give the coder the build, tests and follow-up fixes under PAIR-REQUEST coder. Tell the '
              'human immediately if instructions conflict or block their goal. Delegate the most useful work still allowed. '
@@ -87,6 +87,22 @@ CHECKED = {'pair': 'Ask the coder for missing evidence or a correction, then jud
            'four': 'Leave routine checks and fixes with the auditor. Ask the researcher about an independent question that '
                    'could change the plan.'}
 NOTED = 'Put important warnings and decisions in a final PAIR-NOTE so the human can find them in Notes later.'
+# A Codex lead writes most of its notes in progress messages, which the relay does not read: it hears so in its brief and,
+# in the place of NOTED, here (decision: a-codex-lead-is-told-where-notes-are-read).
+FORWARDS = ('It forwards only addressed parts of your final reply. Put important warnings and decisions there under '
+            'PAIR-NOTE. Never call another agent yourself.')
+CODEX_NOTED = ('Use plain progress updates. The human may miss a direct alert. Save important warnings and decisions once '
+               'under `PAIR-NOTE` in your next final reply, even if you sent an alert. Leave sensitive details out.')
+
+
+def noted_for(text, agent):
+    """A top's first reference file for the agent it is configured to run: a Codex's says where a note is read, in the
+    place of NOTED. A file of the owner's own that has no such line gets it at the end."""
+    if agent != 'codex' or CODEX_NOTED in text:
+        return text
+    if NOTED in text:
+        return text.replace(NOTED, CODEX_NOTED, 1)
+    return text.rstrip('\n') + f'\n\n{CODEX_NOTED}\n'
 
 # What each size of relay is for, in every role's first reference file and the shape's README; a shape not listed (the
 # test tree) says nothing. No model names and no prices (decision: relay-sizes-and-purpose).
