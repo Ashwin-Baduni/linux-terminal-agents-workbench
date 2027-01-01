@@ -9,6 +9,7 @@ import re
 import shlex
 import subprocess
 import tempfile
+import time
 from urllib.parse import unquote_to_bytes
 
 from .system import home_path, option, run, SELF, spawn, STATE, tmux
@@ -16,6 +17,9 @@ from .panes import new_pane, pane, panes
 from .dialogs import BACK, choose, dialog, info, pick_folder
 from .storage import remember
 from .transcripts import output_text
+from . import named
+from .named import find_named, is_a_name
+from .session_files import codex_session, open_session_file
 
 
 def open_file(path, line=None, column=None):
@@ -29,6 +33,12 @@ def open_file(path, line=None, column=None):
 
 
 def parse_reference(word, folder):
+    value, line, column = bare_reference(word)
+    return Path(folder, os.path.expanduser(value)).resolve(), line, column
+
+
+def bare_reference(word):
+    """(name, line, column) of a word as shown: quotes, brackets and the sentence's punctuation left out."""
     value = word.strip()
     line = column = None
     previous = None
@@ -41,7 +51,7 @@ def parse_reference(word, folder):
             column = int(match[2]) if match[2] else None
             value = value[:match.start()]
         value = value.rstrip(':')
-    return Path(folder, os.path.expanduser(value)).resolve(), line, column
+    return value, line, column
 
 
 def clicked_reference(word, text_line, x, folder):
@@ -78,8 +88,10 @@ def clicked_reference(word, text_line, x, folder):
 
 # Characters a pane draws beside text: box edges, Claude's reply mark, quote bars. They are not part of a path.
 GUTTER = set('│┃┆┊▏▎▍╎║⎿') | {chr(c) for c in range(0x2500, 0x2580)}
-JOIN_LINES = 3   # lines joined above and below the clicked one, at most
+JOIN_LINES = 12  # lines joined above and below the clicked one, at most (150 characters in 20 columns take eight)
 EDGE_SLACK = 2   # a wrapped line may stop this many columns short of the edge (an agent's own right margin)
+# What ends a name clicked without its folder: a space, or one of the Workspace's word separators.
+NAME_END = ' \t\'"`()[]{}<>,;|'
 
 
 def _content(raw):
@@ -104,22 +116,78 @@ def _reaches_edge(raw, width):
     return last >= width - EDGE_SLACK
 
 
-def _stretches(text, click, folder):
-    """Existing references in text whose stretch covers the column click: (length, (path, line, column))."""
+def _runs_on(raw, following, width):
+    """Whether a pane line may go on in the next: it reaches the edge, or the next line's first word would not have
+    fitted in the space left (an agent breaks a long path after a "/" or "-", often well before the edge). The whole
+    word, not the piece up to such a mark: programs differ in the marks they break after, and a piece they would not
+    have made looks as if it fitted. A wrong join finds nothing, since only what exists is opened."""
+    start, text, _ = _content(raw)
+    after = _content(following)[1]
+    if not text or not after:
+        return False
+    if _reaches_edge(raw, width):
+        return True
+    stripped = raw.rstrip()
+    edge = len(stripped) - 1 if stripped[-1] in GUTTER else width
+    return len(after.split()[0]) + EDGE_SLACK >= edge - (start + len(text))
+
+
+def _joined(lines, row, width):
+    """(first, last): the rows that read as one with lines[row], JOIN_LINES each way at most."""
+    first = last = row
+    while first > max(0, row - JOIN_LINES) and _runs_on(lines[first - 1], lines[first], width):
+        first -= 1
+    while last < min(len(lines) - 1, row + JOIN_LINES) and _runs_on(lines[last], lines[last + 1], width):
+        last += 1
+    return first, last
+
+
+def _glued(upper, lower, upper_raw, width):
+    """Whether two rows read with nothing between: the upper one ends inside a path, or was cut at the edge. Anywhere
+    else the break stands for a space."""
+    return upper[-1] in '/-_' or _reaches_edge(upper_raw, width) or (lower[0] in '/._' and '/' in upper.split()[-1])
+
+
+def _read_rows(lines, first, last, width, glue=None):
+    """(text, offsets, bodies) of lines[first..last] read as one: indents and gutters left out, glue between the rows,
+    or (None) what each break itself reads as."""
+    bodies = [_content(line)[1] for line in lines[first:last + 1]]
+    text, offsets = '', []
+    for k, body in enumerate(bodies):
+        if k:
+            text += glue if glue is not None else '' if _glued(bodies[k - 1], body, lines[first + k - 1], width) else ' '
+        offsets.append(len(text))
+        text += body
+    return text, offsets, bodies
+
+
+def _stretches(text, click, folder, breaks=()):
+    """Existing references in text whose stretch covers the column click: (length, (path, line, column)). breaks: the
+    places where a row of the pane began or ended, where a path may start or end whatever stands beside it."""
     if not 0 <= click < len(text):
         return []
     word_start = click
     while word_start > 0 and not text[word_start - 1].isspace():
         word_start -= 1
     bound = ' \t\'"`(<[{'
-    starts = sorted({word_start} | {i for i in range(0, click + 1)
-                                     if text[i] in '/~.' and (i == 0 or text[i - 1] in bound)})
-    ends = [j for j in range(click + 1, len(text) + 1) if j == len(text) or text[j] in ' \t\'"`)>]}']
+    starts = sorted({word_start} | {i for i in breaks if i <= click} | {i for i in range(0, click + 1)
+                                                                       if text[i] in '/~.' and (i == 0 or text[i - 1] in bound)})
+    ends = sorted({j for j in breaks if j > click} | {j for j in range(click + 1, len(text) + 1)
+                                                      if j == len(text) or text[j] in ' \t\'"`)>]}'})
     found = []
     for i in starts:
+        asked = -1
         for j in ends:
-            if j - i > 4096:
+            cut = text.rfind('/', i, j)
+            # No longer stretch can exist past a folder that does not, or with a name longer than a file may have: a
+            # screen full of text is then asked about far less.
+            if j - i > 4096 or j - max(cut, i) > 280:
                 break
+            if cut > i and cut != asked:
+                asked = cut
+                parent = text[i:cut].lstrip(' \t\'"`([<{')
+                if parent and '..' not in parent and not os.path.isdir(os.path.join(folder, os.path.expanduser(parent))):
+                    break
             path, line, column = parse_reference(text[i:j], folder)
             if text[i:j].strip() and path.exists():
                 found.append((j - i, (path, line, column)))
@@ -215,17 +283,14 @@ def _address_target(lines, row, x, first, last):
 def clicked_target(word, lines, row, x, width, folder):
     """The file a right-click points at, from the pane's lines around the clicked one (lines[row] is it, x its column):
     the clicked word alone, any stretch of the clicked line that covers the click (a path with spaces), or the same in
-    the clicked line joined with up to JOIN_LINES lines above and below, across lines that reach the pane's right edge
-    (an agent wraps a long path itself; tmux gives only the clicked line). Indents and gutters are left out. The longest
+    the clicked line joined with up to JOIN_LINES lines above and below, across lines that run on (an agent wraps a
+    long path itself; tmux gives only the clicked line). Indents and gutters are left out. The longest
     reference that exists wins, so a wrapped path beats a folder that is only its beginning and a bare name that also
     exists in the pane's folder. The exception: a click inside a local file:// address gives the file it names or
     nothing (decision: wrapped-path-open, the v4.0.7 update). (path, line, column), or None when nothing there exists."""
     first = last = row
     if 0 <= row < len(lines):
-        while first > max(0, row - JOIN_LINES) and _reaches_edge(lines[first - 1], width):
-            first -= 1
-        while last < min(len(lines) - 1, row + JOIN_LINES) and _reaches_edge(lines[last], width):
-            last += 1
+        first, last = _joined(lines, row, width)
         address = _address_target(lines, row, x, first, last)
         if address:
             return address[0]
@@ -237,26 +302,96 @@ def clicked_target(word, lines, row, x, width, folder):
     if 0 <= row < len(lines):
         found += _stretches(lines[row], x, folder)
         if first != last:
-            parts = [_content(line) for line in lines[first:last + 1]]
-            start, text, _ = parts[row - first]
-            at = min(max(x - start, 0), max(len(text) - 1, 0))
-            for glue in ('', ' '):  # a path broken at the edge, or wrapped at a space inside it
-                before = sum(len(t) + len(glue) for _, t, _ in parts[:row - first])
-                found += _stretches(glue.join(t for _, t, _ in parts), before + at, folder)
+            start, body, _ = _content(lines[row])
+            at = min(max(x - start, 0), max(len(body) - 1, 0))
+            for glue in ('', ' ', None):  # a path broken at the edge, wrapped at spaces inside it, or both
+                text, offsets, bodies = _read_rows(lines, first, last, width, glue)
+                breaks = {edge for offset, part in zip(offsets, bodies) for edge in (offset, offset + len(part))}
+                found += _stretches(text, offsets[row - first] + at, folder, breaks)
     return max(found, key=lambda f: f[0])[1] if found else None
 
 
+def _names_at(lines, row, x, width):
+    """(readings, wrapped) of the word at column x of lines[row], read across the rows it is broken over; ([], False)
+    when no word is there. readings: the whole word first; where it was joined only because a row was full, also the
+    part the click is on (a word that ended exactly at the edge). wrapped: longer than what the clicked row shows."""
+    first, last = _joined(lines, row, width)
+    text, offsets, bodies = _read_rows(lines, first, last, width)
+    start, body, _ = _content(lines[row])
+    if not start <= x < start + len(body):
+        return [], False
+    at = offsets[row - first] + x - start
+    if text[at] in NAME_END:
+        return [], False
+    left, right = at, at
+    while left > 0 and text[left - 1] not in NAME_END:
+        left -= 1
+    while right < len(text) and text[right] not in NAME_END:
+        right += 1
+    readings = [text[left:right]]
+    for offset, above in zip(offsets[1:], bodies):
+        if left < offset < right and above[-1] not in '/-_':
+            upper, lower = text[left:offset], text[offset:right]
+            if at < offset and is_a_name(bare_reference(upper)[0]):
+                readings.append(upper)
+            elif at >= offset and '/' not in upper:
+                readings.append(lower)
+    wrapped = left < offsets[row - first] or right > offsets[row - first] + len(body)
+    return [bare_reference(reading) for reading in readings], wrapped
+
+
+def clicked_targets(word, lines, row, x, width, folder, conversation):
+    """(choices, looked up): the files a right-click offers, each (path, line, column). What clicked_target finds on the
+    screen; where it finds nothing, or only a piece of a longer name broken over rows, a name without its folder is
+    looked for in the git top folder and in conversation() (named.find_named), and may answer with several files,
+    newest mention first. A click inside a file:// address is never looked for: it names exactly one file."""
+    found = clicked_target(word, lines, row, x, width, folder)
+    on_screen = [found] if found else []
+    if not 0 <= row < len(lines) or _address_target(lines, row, x, *_joined(lines, row, width)):
+        return on_screen, False
+    readings, wrapped = _names_at(lines, row, x, width)
+    readings = [(name[2:] if name.startswith('./') else name, line, column) for name, line, column in readings]
+    if found and (not wrapped or any(str(found[0]).endswith('/' + name) for name, _, _ in readings)):
+        return on_screen, False
+    deadline = time.monotonic() + named.SECONDS      # one limit for the whole step
+    for name, line, column in readings:
+        paths = find_named(name, folder, conversation, deadline) if is_a_name(name) else []
+        if paths:
+            return [(path, line, column) for path in paths], True
+    return on_screen, False
+
+
+def pane_conversation(target):
+    """The conversation file of the agent in a pane, or None: Claude's transcript from its hook, Codex's session file
+    by its thread, or the one its process has open."""
+    fields = ('@workspace_agent', '@workspace_transcript', '@workspace_thread', 'pane_pid')
+    result = tmux('display-message', '-p', '-t', target, '\x1f'.join('#{' + f + '}' for f in fields), check=False)
+    values = result.stdout.rstrip('\n').split('\x1f') if result.returncode == 0 else []
+    if len(values) != len(fields):
+        return None
+    agent, transcript, thread, pid = values
+    if transcript and agent != 'codex':
+        return transcript
+    return codex_session(thread) or (open_session_file(pid) if agent == 'codex' and pid.isdigit() else None)
+
+
 def read_click(target):
-    """The right-click's target in a pane, worked out once when the menu opens (decision: wrapped-path-open): the
-    clicked word, row and column the binding kept, and the pane's lines around that row as they are now (a pane
-    scrolled back is read where it shows). Stored on the pane as @clicked_target (JSON [path, line, column], or '-'),
-    so the Open row and bin/open-path name and open the same file even when the screen has moved on."""
+    """The one file a right-click's target is, (path, line, column); None for none, and for several (read_target)."""
+    choices = read_target(target)[0]
+    return choices[0] if len(choices) == 1 else None
+
+
+def read_target(target):
+    """(choices, looked up) for the right-click's target in a pane, worked out once when the menu opens (decision:
+    wrapped-path-open): the clicked word, row and column the binding kept, and the pane's lines around that row as they
+    are now (a pane scrolled back is read where it shows). Stored on the pane as @clicked_target, so the Open row and
+    bin/open-path name and open the same files even when the screen has moved on."""
     fields = ('@clicked', '@clicked_line', '@clicked_x', '@clicked_y', 'pane_width', 'scroll_position', 'history_size',
               'pane_current_path', '@clicked_target')
     result = tmux('display-message', '-p', '-t', target, '\x1f'.join('#{' + f + '}' for f in fields), check=False)
     values = dict(zip(fields, result.stdout.rstrip('\n').split('\x1f'))) if result.returncode == 0 else {}
     if values.get('@clicked_target'):
-        return stored_target(values['@clicked_target'])
+        return stored_choices(values['@clicked_target'])
     word, folder = (values.get('@clicked') or '').strip(), values.get('pane_current_path') or ''
     x = int(values['@clicked_x']) if (values.get('@clicked_x') or '').isdigit() else 0
     try:
@@ -268,9 +403,17 @@ def read_click(target):
         lines, row = captured.stdout.split('\n'), shown - first
     except (KeyError, ValueError):
         lines, row, width = [values.get('@clicked_line') or ''], 0, 0
-    found = clicked_target(word, lines, row, x, width, folder) if folder else None
-    option(target, '@clicked_target', json.dumps([str(found[0]), found[1], found[2]]) if found else '-')
-    return found
+    choices, looked = (clicked_targets(word, lines, row, x, width, folder, lambda: pane_conversation(target))
+                       if folder else ([], False))
+    rows = [[str(path), line, column] for path, line, column in choices]
+    if not rows:
+        stored = '-'
+    elif len(rows) > 1:
+        stored = json.dumps({'several': rows})
+    else:
+        stored = json.dumps(rows[0] + (['found'] if looked else []))
+    option(target, '@clicked_target', stored)
+    return choices, looked
 
 
 def forget_click(target):
@@ -282,12 +425,36 @@ def forget_click(target):
 
 
 def stored_target(value):
-    """The target read_click stored: (Path, line, column), or None for '-' or anything unreadable."""
+    """The one target read_target stored: (Path, line, column), or None for none, several or anything unreadable."""
+    choices = stored_choices(value)[0]
+    return choices[0] if len(choices) == 1 else None
+
+
+def stored_choices(value):
+    """(choices, looked up) as read_target stored them: '-', [path, line, column] (the form every release reads), that
+    with "found" for a name looked up, or {"several": [...]}. ([], False) for anything unreadable."""
     try:
-        path, line, column = json.loads(value)
-        return Path(path), line, column
-    except (TypeError, ValueError):
-        return None
+        data = json.loads(value)
+        several = isinstance(data, dict)
+        rows = data['several'] if several else [data[:3]]
+        looked = several or data[3:] == ['found']
+        return [(Path(path), line, column) for path, line, column in rows], looked
+    except (TypeError, ValueError, KeyError):
+        return [], False
+
+
+def open_choice(target):
+    """Several files answer to the clicked name: one list of their full paths, the newest mention first, never a
+    silent choice. True when its Back was pressed."""
+    choices = [choice for choice in read_target(target)[0] if choice[0].exists()]
+    if not choices:
+        raise ValueError('Those files are gone.')
+    picked = choose(f'Open {choices[0][0].name}', [(str(i), str(path)) for i, (path, _, _) in enumerate(choices)],
+                    ('File',), back=True)
+    if picked is BACK:
+        return True
+    if picked is not None:
+        open_file(*choices[int(picked)])
 
 
 # The most a search shows; one more is asked for, so that a cut list is only called cut when there is more.

@@ -219,6 +219,12 @@ class ResultLinks(unittest.TestCase):
         self.assertIn(self.EXAMPLE, line)
         self.assertIn('in your reply', line)
         self.assertTrue(line.endswith('[rule](rules/showing-results.md)'), line)
+        self.assertIn('Every file named to the person: its full absolute path at first mention', line)
+
+    def test_the_note_asks_for_the_full_path_of_every_file_named(self):
+        note = (TEMPLATES / 'rules/showing-results.md').read_text()
+        self.assertIn('for every file you name to them', note)
+        self.assertIn('in a reply, a note or a summary', note)
 
     def test_the_note_holds_its_example_and_the_plain_path_where_nothing_renders(self):
         note = (TEMPLATES / 'rules/showing-results.md').read_text()

@@ -150,8 +150,10 @@ def job_line(job):
     """A job for the human: its description or command, PID, start and agent."""
     what = ' '.join(str(job.get('what') or job.get('cmd') or 'a job').split())[:90]
     started = str(job.get('started') or '')[11:16]
+    # The pane agent-budget read at launch, e.g. "Workspace 1 · Agent 3 (coder)"; else the name the agent typed.
+    who = ' '.join(str(job.get('label') or job.get('agent') or '').split())[:90]
     return f"\"{what}\" (PID {job['pid']}" + (f", started {started}" if started else '') + (
-        f" by {job['agent']}" if job.get('agent') else '') + ')'
+        f" by {who}" if who else '') + ')'
 
 
 def running_chains(exclude=None):

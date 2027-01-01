@@ -49,3 +49,24 @@ Agents now write a result's path as a Markdown link (decision: result-paths-as-l
 - **A known limit:** a bare address that ends within two columns of the pane's edge, with text on the next row, is joined with that text and gives no Open row. A link's `)` ends its address, so a link is not affected.
 
 Checked by `FileAddress` in `tests/workspace/test_open_path.py`, beside the unchanged `WrappedPath` and `NewClick`.
+
+## The v4.4.8 update: narrow panes, and names without their folder (2027-01-01)
+
+With ten agents the panes are 20 to 52 columns wide, and agents break a long path after a `/` or `-`, well before the edge. One 75-character path so wrapped opened from no column at 26 or 35 columns. And most files agents named in their last replies were relative paths or bare names that do not exist under the pane's folder, which is the project's top.
+
+**Joining rows.** A row goes on in the next when it reaches the edge, or when the next row's first word would not have fitted in the space left. Up to 12 rows each way (3 before), never across an empty row. Each break is read three ways: nothing between, a space between, and as the break itself suggests (nothing after `/`, `-`, `_` or a full row, else a space); a path may also start or end at any break.
+- The whole first word is measured, not the piece up to a break mark, as first planned: programs differ in the marks they break after, and a piece a program would not have made looks as if it fitted (a wrapper breaking only after `/` and `-` lost the end of `…/report.final-v2.md`).
+- So ordinary prose rows join too. That only proposes a reading: what is opened must exist, and the longest wins.
+- A screen full of text is bounded: no stretch is tried past a folder that does not exist or with a name longer than a file may have.
+
+**A name without its folder.** Only when nothing was found on the screen, and the word has a `/` inside or an extension: the git top folder of the pane's folder; then full paths in the pane's own conversation that end in `/` and the name; then the folders it names (a full path's folder, a command's working folder). The first step that gives something ends the search.
+- The conversation is Claude's transcript, or Codex's session file by its thread. Its newest 128 MB are searched backwards for `/` and the name, and only what stands around a hit is read; for the folders it names, its newest 4 MB are read line by line. A folder in quotes or after `cd` is read whole, spaces included.
+- The first version read 4 MB for both. On two working relays, whose conversations were 72 MB to 3.9 GB, it found 97 of 126 names from their replies; names used an hour before lay far behind. With the search and the quoted folders it found 119, none of the 97 lost, and of 35 files whose SHA-256 a reply stated, the first one offered had it in 34 (the other was edited after the reply).
+- The whole step has 0.3 seconds. Out of time, it gives what it found only if the newest 4 MB were all searched, and else nothing: less than that is no answer. Nothing walks a folder tree.
+- One file: Open names it with its folder. Several: Open says how many and leads to one list of full paths, newest mention first, whose Back is the first menu.
+- A piece of a name broken over rows is not the name: where the screen's only find is such a piece (a `README.md` at the top of the project under `payload/agents/lib/README.md`), the conversation is asked for the whole name first, and the piece stays only if it gives nothing. This goes one step past "only when nothing was found".
+- Rejected: searching the project or the other drives for the name (slow, and a guess among many).
+
+**Stored form.** `[path, line, column]` as before, with `"found"` added for a looked-up name, or `{"several": [...]}`. The older form is still read, and a binding loaded before this release still works.
+
+Checked by `NarrowPanes`, `NamesWithoutFolders` and `RealPanes` in `tests/workspace/test_open_path.py`, and the live menu tests in `tests/workspace/test_menu_live.py`.

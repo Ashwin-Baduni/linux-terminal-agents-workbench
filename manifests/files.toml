@@ -246,7 +246,7 @@ source = "payload/workspace/lib/wb_workspace"
 target = ".local/share/workbench/lib/wb_workspace"
 include = ["__init__.py", "actions.py", "api.py", "appserver.py", "cli.py", "dialogs.py", "files.py", "hooks.py", "layout.py",
            "monitor.py",
-           "panes.py", "processes.py", "restore.py", "session_files.py", "storage.py", "system.py", "transcripts.py"]
+           "named.py", "panes.py", "processes.py", "restore.py", "session_files.py", "storage.py", "system.py", "transcripts.py"]
 library = true
 
 # The right-click menu's package; menu.py beside the Workspace loads it from the same library.

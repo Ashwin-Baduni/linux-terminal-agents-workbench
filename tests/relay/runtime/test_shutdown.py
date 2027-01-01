@@ -128,6 +128,21 @@ class OtherRelays(unittest.TestCase):
                     folder.rmdir()
 
 
+class JobNames(unittest.TestCase):
+    def test_the_list_of_what_keeps_the_pc_on_names_a_job_by_its_pane(self):
+        """The label agent-budget read at launch, where the claim has one; else the typed name (decision:
+        jobs-name-their-agent). For the pair, the three and the four alike: it is one line for the human."""
+        for shape, role in (('pair', 'coder'), ('three', 'researcher'), ('four', 'auditor')):
+            with self.subTest(shape):
+                team = h.Team(self, shape)
+                claim = {'pid': 7, 'what': 'train', 'started': '2027-01-01 15:04:00', 'agent': 'codex'}
+                label = f'Workspace 1 · Agent 3 ({role})'
+                team.relay.working_jobs = lambda: [dict(claim, label=label)]
+                self.assertIn(f'the job "train" (PID 7, started 15:04 by {label})', team.relay.other_activity())
+                team.relay.working_jobs = lambda: [claim]
+                self.assertIn('the job "train" (PID 7, started 15:04 by codex)', team.relay.other_activity())
+
+
 class SaveBeforePowerOff(unittest.TestCase):
     CASES = {
         'failed': lambda: Done(stderr='Unit workspace-save.service not found.', returncode=5),

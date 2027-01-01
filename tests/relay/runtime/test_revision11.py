@@ -2,9 +2,11 @@
 """Revision 11's texts for the orchestrator (decision: rules-revision-11), in the pair, the three and the four: only one
 whose configured agent is exactly codex gets its own duty line and, after a compaction, one more line under its
 reminder. Every other text is the same whatever agents fill the relay, but for their names in the list of members."""
+import hashlib
 import itertools
 import re
 import unittest
+from unittest import mock
 
 import runtime_harness as h
 
@@ -23,6 +25,14 @@ KEPT = {'pair': 'You own the job: you plan it, give work to the coder, check wha
                 'complete, end with PAIR-DONE.'}
 AGENTS = ('claude', 'codex', 'opencode', 'gemini')
 AGAIN = 'Delegate substantial follow-ups. Flag conflicts and blocked goals to the human immediately.'
+
+
+# The leads' briefs as v4.4.7 rendered them (sha256, first 16 characters), with the status command fixed. A Codex lead
+# of four is at the sandboxed limit, so v4.4.8's words for a lead went into its reference file; a deliberate change of a
+# lead's brief records new ones.
+V447 = {'pair': {'claude': 'c3b04420960867f1', 'codex': 'aca0d5e60e7a36f5'},
+        'three': {'claude': '1f09f13762f76127', 'codex': '47f78bd9d1d24b40'},
+        'four': {'claude': 'b10b0e9647d45724', 'codex': 'd13b6dc4a9d7fcc7'}}
 
 
 def latest(team, role):
@@ -52,6 +62,14 @@ class Lead:
         for role in team.roles:
             self.take(team, role)
             team.reply(role, 'READY')
+
+    def test_the_leads_brief_is_byte_for_byte_that_of_v4_4_7(self):
+        roles = h.ROLES[self.SHAPE]
+        for agent, recorded in V447[self.SHAPE].items():
+            agents = {**dict.fromkeys(roles, 'claude'), roles[0]: agent}
+            with self.subTest(agent), mock.patch.object(selection, 'STATUS_COMMAND', 'agent-pair status'):
+                text = selection.v4_brief(self.config(agents), roles[0])
+                self.assertEqual(hashlib.sha256(text.encode()).hexdigest()[:16], recorded)
 
     def test_only_a_codex_leads_duty_line_differs_whatever_fills_the_relay(self):
         roles = h.ROLES[self.SHAPE]

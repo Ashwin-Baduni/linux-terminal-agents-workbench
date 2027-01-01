@@ -5,11 +5,13 @@ opens exactly what the Open row named. A pane whose menu stored none is read now
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path.home() / '.local/share/workspace'))
-from workspace import open_file, read_click, tmux
+from workspace import open_choice, open_file, read_target, tmux
 if __name__ == '__main__':
     target = sys.argv[1]
-    found = read_click(target)
-    if found and found[0].exists():
-        open_file(*found)
+    choices = read_target(target)[0]
+    if len(choices) > 1:
+        open_choice(target)
+    elif choices and choices[0][0].exists():
+        open_file(*choices[0])
     else:
-        tmux('display-message', '-t', target, 'Not found: ' + (str(found[0]) if found else 'nothing to open here'))
+        tmux('display-message', '-t', target, 'Not found: ' + (str(choices[0][0]) if choices else 'nothing to open here'))

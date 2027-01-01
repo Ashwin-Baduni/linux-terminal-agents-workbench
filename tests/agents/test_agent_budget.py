@@ -46,7 +46,8 @@ SLICE.write_text("[Slice]\n")
 GOOD_PSI = "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
 PSI.write_text(GOOD_PSI)
 APPS.write_text("")
-ENV = dict(os.environ, AGENT_BUDGET_HOME=str(WORK), AGENT_BUDGET_NVSMI=str(FAKE), AGENT_BUDGET_PSI=str(PSI),
+# No notice of a test reaches a screen, and no lookup reaches the pane the suite was started from (S6).
+ENV = dict(os.environ, AGENT_BUDGET_NOTIFY="true", TMUX="", TMUX_PANE="", AGENT_BUDGET_HOME=str(WORK), AGENT_BUDGET_NVSMI=str(FAKE), AGENT_BUDGET_PSI=str(PSI),
            AGENT_BUDGET_IGNORE=str(WORK / "no-ignore"), FAKE_APPS=str(APPS), FAKE_COUNT=str(COUNT),
            AGENT_BUDGET_MEMINFO=str(MEMINFO), AGENT_BUDGET_SYSTEMD_RUN=str(BLOCKED), AGENT_BUDGET_SLICE_FILE=str(SLICE),
            AGENT_BUDGET_CGROUP_ROOT=str(WORK / "cgroup"), AGENT_BUDGET_SYSTEMCTL="false",

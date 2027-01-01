@@ -14,6 +14,14 @@ Give out work that is ready before starting a long step yourself. Assignments ar
 
 If a directive blocks an outcome the human expects, say so in your first reply, or in a PAIR-NOTE on a relay turn. Explain what is missing and what can still proceed. Keep every gate and approval in force. Never invent work to fill the time.
 
+## Checking work as it arrives
+
+Before committing to an important next step, check the finished result it depends on. Look at the actual output or try one example that could expose a mistake. Decide whether the test represents the real task. Use a turn you already have and let unrelated work continue. A result already supported by good independent evidence rarely needs another check.
+
+Ask the coder for missing evidence or a correction, then judge the result yourself.
+
+Put important warnings and decisions in a final PAIR-NOTE so the human can find them in Notes later.
+
 ## Before you end
 
 Check what the human asked for and any conditions they gave for finishing. If they asked for sustained work and you may finish early, consider what useful work still fits their instructions. If unsure, ask the coder for a check. Use a check already returned if it covers this. If nothing useful remains, report what you checked and why you stopped.

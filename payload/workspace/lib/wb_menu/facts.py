@@ -196,19 +196,25 @@ def neighbours(me, others):
 
 
 def open_label(ws, me):
-    """The Open row's file: the target worked out once when the menu opened (ws.read_click, stored on the pane), so
-    the row names exactly what bin/open-path opens, a path the pane wrapped onto two lines included."""
-    if not (me.get('@clicked') or '').strip():
+    """The Open row's file: the target worked out once when the menu opened (ws.read_target, stored on the pane), so
+    the row names exactly what bin/open-path opens, a path the pane wrapped onto several lines included. With its folder
+    where the screen did not show one (a bare name, or a name looked up); how many, where several files answer."""
+    clicked = (me.get('@clicked') or '').strip()
+    if not clicked:
         return ''
     try:
-        found = ws.read_click(me['pane_id'])
+        choices, looked = ws.read_target(me['pane_id'])
     except (OSError, ValueError):
         return ''
-    if not found or not found[0].exists():
+    choices = [choice for choice in choices if choice[0].exists()]
+    if not choices:
         return ''
-    path = found[0]
+    path = choices[0][0]
     name = path.name or str(path)
-    return name if len(name) <= 30 else name[:14] + '…' + name[-15:]
+    if len(choices) == 1 and (looked or '/' not in clicked) and path.parent.name:
+        name = path.parent.name + '/' + name
+    name = name if len(name) <= 30 else name[:14] + '…' + name[-15:]
+    return name if len(choices) == 1 else f'{name} · {len(choices)} files'
 
 
 def model_lists():

@@ -102,6 +102,15 @@ case "$1" in
 esac
 '''
 
+# notify-send: one JSON line of its words per call; FAKE_NOTIFY=fail makes it fail after logging (S6: no test
+# shows a real notice).
+FAKE_NOTIFY = r'''#!/usr/bin/env python3
+import json, os, sys
+with open(os.path.join(os.environ['FAKE_WORK'], 'notify.log'), 'a') as log:
+    log.write(json.dumps(sys.argv[1:]) + '\n')
+sys.exit(1 if os.environ.get('FAKE_NOTIFY') == 'fail' else 0)
+'''
+
 MEMINFO = 'MemTotal: {total} kB\nMemFree: {avail} kB\nMemAvailable: {avail} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n'
 CALM_PSI = 'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n'
 # Signal dispositions of a job: SigIgn from its own /proc entry.
@@ -123,7 +132,8 @@ class Pool(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.work, True)
         fakes = self.work / 'fakes'
         fakes.mkdir()
-        for name, body in (('systemd-run', FAKE_SYSTEMD_RUN), ('systemctl', FAKE_SYSTEMCTL), ('nvidia-smi', FAKE_NVSMI)):
+        for name, body in (('systemd-run', FAKE_SYSTEMD_RUN), ('systemctl', FAKE_SYSTEMCTL), ('nvidia-smi', FAKE_NVSMI),
+                           ('notify-send', FAKE_NOTIFY)):
             (fakes / name).write_text(body)
             (fakes / name).chmod(0o755)
         self.slice_file = self.work / 'units' / SLICE
@@ -145,7 +155,8 @@ class Pool(unittest.TestCase):
                         AGENT_BUDGET_SYSTEMCTL=str(fakes / 'systemctl'), AGENT_BUDGET_SLICE_FILE=str(self.slice_file),
                         AGENT_BUDGET_CGROUP_ROOT=str(self.work / 'cgroup'), AGENT_BUDGET_IGNORE=str(self.work / 'no-ignore'),
                         AGENT_BUDGET_PACE='0.2,1,0.5,0.25,0.4,1', AGENT_BUDGET_PLACE_SECONDS='10',
-                        AGENT_BUDGET_CONFIG=str(self.work / 'config'),
+                        AGENT_BUDGET_CONFIG=str(self.work / 'config'), AGENT_BUDGET_NOTIFY=str(fakes / 'notify-send'),
+                        TMUX='', TMUX_PANE='',      # never the pane the suite itself was started from
                         FAKE_LOG=str(self.log), FAKE_WORK=str(self.work))
         self.procs = []
         self.addCleanup(self.stop_all)

@@ -86,9 +86,10 @@ class TheTree(unittest.TestCase):
             'orchestrator': "You own the job and its plan. Seek the researcher's independent view before settling an "
                             'open choice. Give the coder the whole plan and checks together under PAIR-HANDOFF. Check the '
                             'result against the task. When complete, end with PAIR-DONE.',
-            'researcher': 'Give the orchestrator your independent view. Answer the question, check assumptions against '
-                          'evidence and explain your recommendation and any uncertainty. Anything the coder needs goes '
-                          'through the orchestrator.',
+            'researcher': 'Give the orchestrator your independent view. When a quick, safe test within your task would '
+                          'settle a claim, run it and report the method and result. Propose long or consequential tests '
+                          'first. Explain your recommendation and any uncertainty. Anything the coder needs goes through '
+                          'the orchestrator.',
             'coder': 'Divide the plan into steps yourself. Build, test and fix the work. Return the checked result with '
                      'PAIR-RESULT #42, including changes, checks and gaps. Progress leaves the plan open. Save routine '
                      'updates for the result. Flag risks, blockers and decisions early. Answer a request with PAIR-REPLY '

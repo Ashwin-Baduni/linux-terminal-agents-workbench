@@ -9,12 +9,16 @@ its own wall can be ended for memory, and never another job for its growth. In m
 jobs run without walls, as in v4.1.5. Earlier good runs of the same job raise what is booked for the next one.
 
   agent-budget                      show what is used and what is left (exit 0 OK, 1 CAUTION, 2 STOP)
-  agent-budget run --agent claude --ram 10 --vram 8 --threads 6 --what "embed" -- python job.py
+  agent-budget run --agent claude --ram 10 --vram 8 --threads 6 --what "embed the photos" -- python job.py
   agent-budget check --ram 10 --vram 8 --threads 6 [-- python job.py]   would this fit? (starts nothing)
   agent-budget claim --pid N ...    claim for a program that is already running (Ollama, ...)
   agent-budget release PID          remove the claim of that PID
   agent-budget prune                remove claims whose job is gone
   agent-budget forget [--kind NAME | -- command]   forget what earlier runs of a job took
+  agent-budget stops                the last jobs stopped for memory, newest first
+
+--what names the job in a few words the owner would recognise. Who started it is added by the tool: from a Workspace
+pane the job shows as "Workspace 1 · Agent 3 (coder)" instead of the --agent name.
 
 The limits live in LIMITS below. They suit a desktop with about 32 GB of RAM and a 24 GB GPU: set them for yours.
 """
@@ -163,6 +167,13 @@ NVSMI = os.environ.get("AGENT_BUDGET_NVSMI", "nvidia-smi")
 SYSTEMD_RUN = os.environ.get("AGENT_BUDGET_SYSTEMD_RUN", "systemd-run")
 SYSTEMCTL = os.environ.get("AGENT_BUDGET_SYSTEMCTL", "systemctl")
 EXTRA_IGNORE = Path(os.environ.get("AGENT_BUDGET_IGNORE", str(CONFIG / "ignore")))
+# Who started a job, and the memory stops (decision: jobs-name-their-agent).
+TMUX_BIN = os.environ.get("AGENT_BUDGET_TMUX", "tmux")
+LABEL_SECONDS = float(os.environ.get("AGENT_BUDGET_LABEL_SECONDS", "2"))
+NOTIFY = os.environ.get("AGENT_BUDGET_NOTIFY", "notify-send")
+NOTIFY_SECONDS = 5
+STOPS = HOME / "agent-budget-stops.json"   # the last memory stops, apart from the run records (mode 0600)
+STOPS_KEEP, STOPS_RECENT_SECONDS, STOPS_IN_STATUS = 32, 86400, 3
 # The pool: a user slice installed as a plain file, never enabled, started or restarted by the installer; a job's
 # scope pulls it in. No dash in its name: systemd reads a dash as a slice inside another.
 SLICE = os.environ.get("AGENT_BUDGET_SLICE", "agentjobs.slice")
@@ -455,7 +466,7 @@ def remove_claim_file(p):
             pass
 
 
-def write_claim(agent, pid, ram, vram, threads, what, cmd, cwd):
+def write_claim(agent, pid, ram, vram, threads, what, cmd, cwd, label=""):
     st = read_stat(pid)
     c = {"agent": agent, "pid": pid, "start": st["start"] if st else None, "cwd": cwd,
          "started": time.strftime("%Y-%m-%d %H:%M:%S"), "ram_gb": ram, "vram_gb": vram,
@@ -463,9 +474,114 @@ def write_claim(agent, pid, ram, vram, threads, what, cmd, cwd):
          # The tmux pane (and server) the job was started from: an agent pair counts only its own panes' jobs, so two
          # pairs in one folder are never asked about each other's jobs (2026-12-09).
          "pane": os.environ.get("TMUX_PANE", ""), "tmux": os.environ.get("TMUX", "").split(",")[0]}
+    if label:
+        c["label"] = label           # who started it, as the Workspace names that pane; "agent" stays as typed
     path = CLAIMS / f"{re.sub(r'[^A-Za-z0-9_.-]', '_', agent)}-{pid}.claim"
     atomic_write(path, json.dumps(c) + "\n")
     return path
+
+
+# ---------------------------------------------------------------- who started a job (decision: jobs-name-their-agent)
+
+def plain(text, limit):
+    """One line of at most limit characters, without control or invisible characters."""
+    text = " ".join("".join(c if c.isprintable() else " " for c in str(text or "")).split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def pane_label():
+    """(label, place) for the tmux pane this is run from: "Workspace 1 · Agent 3 (coder)" and the same without the
+    role. ('', '') when that cannot be told: no tmux, no answer in time, another server's pane number, or a pane
+    without a name. Asked once, of the socket in TMUX, so a job keeps this even when the pane is renamed or closed."""
+    server = os.environ.get("TMUX", "").split(",")
+    pane = os.environ.get("TMUX_PANE", "")
+    if len(server) < 2 or not server[0] or not re.fullmatch(r"%\d+", pane):
+        return "", ""
+    mark = f"|{secrets.token_hex(4)}|"       # a name may hold any character: the fields are split on a fresh mark
+    wanted = mark.join(("#{pid}", "#{pane_id}", "#{@workspace_label}", "#{@name}", "#{@pair_role}"))
+    try:
+        # -u: in a C locale tmux would print every character above ASCII as "_"
+        done = subprocess.run([TMUX_BIN, "-u", "-S", server[0], "display-message", "-p", "-t", pane, wanted],
+                              capture_output=True, stdin=subprocess.DEVNULL, timeout=LABEL_SECONDS)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "", ""
+    parts = done.stdout.decode("utf-8", "replace").rstrip("\n").split(mark)
+    if done.returncode or len(parts) != 5 or parts[0] != server[1] or parts[1] != pane:
+        return "", ""
+    workspace, name, role = plain(parts[2], 32), plain(parts[3], 32), plain(parts[4], 20)
+    if not name:
+        return "", ""
+    place = f"{workspace} · {name}" if workspace else name
+    return (f"{place} ({role})" if role else place), place
+
+
+# ---------------------------------------------------------------- jobs stopped for memory
+
+def load_stops():
+    """(stops, problem): the kept memory stops, oldest first; problem "damaged" or why it cannot be read."""
+    try:
+        data = json.loads(STOPS.read_text())
+    except FileNotFoundError:
+        return [], None
+    except OSError as error:
+        return None, f"cannot be read ({error.strerror})"
+    except (ValueError, RecursionError):
+        return None, "damaged"
+    number = (int, float, type(None))
+    if not isinstance(data, list) or not all(
+            isinstance(s, dict) and isinstance(s.get("t"), (int, float)) and 0 <= s["t"] < 1e11
+            and all(isinstance(s.get(k), number) for k in ("claim_gb", "wall", "peak")) for s in data):
+        return None, "damaged"
+    return data, None
+
+
+def record_stop(entry):
+    """Keeps one memory stop, the last STOPS_KEEP in all; a damaged file is set aside. Never raises: a line to print
+    when it could not be kept."""
+    try:
+        with Lock():
+            stops, problem = load_stops()
+            if problem == "damaged":
+                os.replace(STOPS, STOPS.with_name(f"{STOPS.stem}.damaged-{int(time.time())}.json"))
+                stops = []
+            elif problem:
+                return f"the history of memory stops {problem}; this one was not kept"
+            atomic_write(STOPS, json.dumps((stops + [entry])[-STOPS_KEEP:]), 0o600)
+    except (OSError, ValueError, TypeError) as error:
+        return f"the history of memory stops could not be written ({type(error).__name__})"
+    return None
+
+
+def notify_stop(stop):
+    """One desktop notice for a job stopped for memory, saying who, which job, what it used and its limit. A missing or
+    failing notify-send changes nothing. GNOME's own notice comes as well: nothing switches it off for one unit."""
+    what = stop["what"]
+    if stop["level"] == 1 and stop["peak"] and stop["wall"]:
+        body = (f'"{what}" used {gb_text(stop["peak"])} GB and its limit was {gb_text(stop["wall"])} GB. '
+                "Other jobs were not touched.")
+    elif stop["level"] == 1:
+        body = f'"{what}" passed its memory limit. Other jobs were not touched.'
+    else:
+        body = f'The system stopped "{what}" for memory.'
+    body = body.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")   # the notice reads markup
+    try:
+        subprocess.run([NOTIFY, "-a", "Agent jobs", "-u", "normal", "--", f"{stop['label']}: job stopped for memory", body],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=NOTIFY_SECONDS)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+
+
+def stop_line(stop):
+    """One kept memory stop, for a person."""
+    figures = f"claim {stop.get('claim_gb') or 0:g} GB"
+    if stop.get("wall"):
+        figures += f", wall {gb_text(stop['wall'])} GB"
+    if stop.get("peak"):
+        figures += f", peak {gb_text(stop['peak'])} GB"
+    why = "hit its own memory wall" if stop.get("level") == 1 else "ended by the system for memory, limit not known"
+    return (f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(stop['t']))}  {plain(stop.get('label'), 90)}  "
+            f"\"{plain(stop.get('what'), 80)}\"  {figures}: {why} (run {plain(stop.get('run'), 12)})")
 
 
 # ---------------------------------------------------------------- the pool's control groups
@@ -755,6 +871,62 @@ INTERPRETERS = re.compile(r"^(python[0-9.]*|pypy[0-9.]*|node|bash|sh|dash|zsh|pe
 VALUE_OPTIONS = {"-W", "-X", "-Q", "--check-hash-based-pycs"}   # interpreter options that take the next word
 
 
+def unwrapped(cmd, folder):
+    """(command, working folder, PATH or None) behind plain env, taskset -c and nice wrappers, so each job is learned
+    by its own program; None when a wrapper has anything less clear."""
+    path = None
+    while cmd:
+        wrapper, i = os.path.basename(cmd[0]), 1
+        if wrapper == "env":
+            options = True                       # env reads options until "--" or its first NAME=value
+            while i < len(cmd):
+                word, chdir = cmd[i], None
+                if options and word == "--":
+                    options = False
+                elif options and word in ("-i", "-", "--ignore-environment"):
+                    pass
+                elif options and word in ("-u", "--unset"):
+                    i += 1
+                elif options and re.match(r"(-u.|--unset=)", word):
+                    pass
+                elif options and word in ("-C", "--chdir") and i + 1 < len(cmd):
+                    i += 1
+                    chdir = cmd[i]
+                elif options and (found := re.match(r"(?:-C|--chdir=)(.+)", word)):
+                    chdir = found.group(1)
+                elif options and word.startswith("-"):
+                    return None
+                elif "=" in word:
+                    options = False
+                    if word.startswith("PATH="):
+                        path = word[5:]
+                else:
+                    break
+                if chdir is not None:
+                    folder = os.path.realpath(os.path.join(folder, chdir))
+                i += 1
+        elif wrapper == "taskset":
+            if len(cmd) > 2 and cmd[1] in ("-c", "--cpu-list"):
+                i = 3
+            elif len(cmd) > 1 and cmd[1].startswith("--cpu-list="):
+                i = 2
+            else:
+                return None
+        elif wrapper == "nice":
+            if len(cmd) > 2 and cmd[1] in ("-n", "--adjustment"):
+                i = 3
+            elif len(cmd) > 1 and re.fullmatch(r"(-n-?\d+|--adjustment=-?\d+|-\d+)", cmd[1]):
+                i = 2
+            elif len(cmd) > 1 and cmd[1].startswith("-") and cmd[1] != "--":
+                return None
+        else:
+            break
+        cmd = cmd[i:]
+        if wrapper != "env" and cmd[:1] == ["--"]:
+            cmd = cmd[1:]
+    return cmd, folder, path
+
+
 def job_kind(cmd, cwd, name=None):
     """(key, why_not): what makes two runs "the same job": the resolved program, its script or module and the working
     folder, or the name the caller gives with --kind. Only a hash is kept. A launch that cannot be told apart from
@@ -768,7 +940,14 @@ def job_kind(cmd, cwd, name=None):
         return key(["named", name, folder]), None
     if not cmd:
         return None, "no command was given"
-    program = os.path.realpath(shutil.which(cmd[0]) or os.path.join(folder, cmd[0]))
+    found = unwrapped(cmd, folder)
+    if found is None:
+        return None, "its wrapper's options cannot be seen through; name it with --kind"
+    cmd, folder, path = found
+    if not cmd:
+        return None, "no command was given"
+    local = os.path.join(folder, cmd[0])
+    program = os.path.realpath(local if os.sep in cmd[0] else shutil.which(cmd[0], path=path) or local)
     if not INTERPRETERS.match(os.path.basename(program)):
         return key([program, folder]), None
     options, i = [], 1
@@ -936,6 +1115,7 @@ def compute(sample=True, gpu=False, mode=None):
         claim = next((c for c in claims if c["pid"] == pid), {})
         cl_vram, cl_thr = record.get("vram_gb", 0) * GIB, record.get("threads", 0)
         jobs.append({"kind": "claim", "pid": pid, "agent": claim.get("agent", record.get("agent", "?")),
+                     "label": claim.get("label") or record.get("label"),
                      "what": claim.get("what", ""), "record": record, "nested": False,
                      "live": (ram, vram, cpu), "claimed": (record.get("effective_gb", 0) * GIB, cl_vram, cl_thr),
                      "swap": swap, "start": record.get("start"), "tree": tree,
@@ -949,6 +1129,7 @@ def compute(sample=True, gpu=False, mode=None):
         ram, swap, cpu, vram = live(tree)
         reserve, ceiling = booked(record, record.get("requested_gb", 0))
         jobs.append({"kind": "orphan", "pid": record["pid"], "agent": record.get("agent", "?"), "what": "",
+                     "label": record.get("label"),
                      "record": record, "nested": False, "live": (ram, vram, cpu),
                      "claimed": (record.get("effective_gb", 0) * GIB, 0, 0), "swap": swap, "tree": tree,
                      "ram": max(ram, reserve), "vram": vram, "threads": cpu, "room": max(0, ceiling - ram),
@@ -974,6 +1155,7 @@ def compute(sample=True, gpu=False, mode=None):
         ram, swap, cpu, vram = live(tree)
         cl_ram, cl_vram, cl_thr = c.get("ram_gb", 0) * GIB, c.get("vram_gb", 0) * GIB, c.get("threads", 0)
         jobs.append({"kind": "claim", "pid": c["pid"], "agent": c.get("agent", "?"), "what": c.get("what", ""),
+                     "label": c.get("label"),
                      "record": None, "live": (ram, vram, cpu), "claimed": (cl_ram, cl_vram, cl_thr), "swap": swap,
                      "nested": nested, "start": c.get("start"), "tree": tree,
                      "ram": max(ram, cl_ram), "vram": max(vram, cl_vram), "threads": max(cpu, cl_thr),
@@ -1359,10 +1541,13 @@ def print_status(st, jobs_n=None):
     print()
     if st["jobs"]:
         print("Jobs counted:")
+        named = {id(j): plain(j.get("label") or j["agent"], 90) if j["kind"] in ("claim", "orphan") else "no claim"
+                 for j in st["jobs"]}
+        width = min(max(9, *map(len, named.values())), 44)
         for j in st["jobs"]:
             lr, lv, lc = j["live"]
             tag = {"claim": "claim", "orphan": "left ", "scope": "scope"}.get(j["kind"], "live ")
-            who = j["agent"] if j["kind"] in ("claim", "orphan") else "no claim"
+            who = named[id(j)]
             plan = where = ""
             record = j.get("record")
             if record:
@@ -1376,13 +1561,19 @@ def print_status(st, jobs_n=None):
                 plan = f"   claimed RAM {j['claimed'][0] / GIB:.1f} VRAM {j['claimed'][1] / GIB:.1f} threads {j['claimed'][2]}"
             if j["kind"] in ("claim", "orphan", "scope"):
                 where = f"   ({placement_of(j, runs)})"
-            print(f"  [{tag}] pid {j['pid']:<7} {who:<9} {j['what'][:44]:<44} using RAM {lr / GIB:.1f} VRAM {lv / GIB:.1f} "
+            print(f"  [{tag}] pid {j['pid']:<7} {who:<{width}} {j['what'][:44]:<44} using RAM {lr / GIB:.1f} VRAM {lv / GIB:.1f} "
                   f"threads {lc:.1f} swap {j['swap'] / GIB:.1f}{plan}{where}")
     else:
         print("Jobs counted: none")
     print("  (not counted: desktop, browsers, the agent CLIs themselves, anything under ~/.config/agent-budget/ignore)")
     if st["stale"]:
         print("Stale claims (job gone, ignored; `agent-budget prune` removes them): " + ", ".join(p.name for p in st["stale"]))
+    stops, _ = load_stops()
+    recent = [s for s in stops or [] if time.time() - s["t"] < STOPS_RECENT_SECONDS]
+    if recent:
+        print("Stopped for memory in the last 24 hours (`agent-budget stops` shows what is kept):")
+        for stop in reversed(recent[-STOPS_IN_STATUS:]):
+            print("  " + stop_line(stop))
     print()
     if st["stop"] or st["block"]:
         print("One job may take: nothing now (see STOP and CAUTION below).")
@@ -1679,7 +1870,7 @@ class Run:
             proc.kill()                          # only ever the verifier, never authorised: it cannot be the job
             proc.wait()
 
-    def place(self, cmd, env, unit, wall=None):
+    def place(self, cmd, env, unit, wall=None, where=""):
         """Start the verifier in a scope of its own in the pool and decide once. wall: (memory bytes, swap bytes) to
         set and read back before the go (enforce), or None (measure). Returns (state, detail): ('pool', info) the job
         runs in its scope; ('before', why) known not to have run, with the first child reaped and nothing cancelled;
@@ -1692,7 +1883,7 @@ class Run:
         if wall:
             limits = ["-p", f"MemoryMax={wall[0] // MIB}M", "-p", f"MemorySwapMax={wall[1] // MIB}M", "-p", "OOMPolicy=kill"]
         argv = [SYSTEMD_RUN, "--user", "--scope", "--quiet", "--expand-environment=no", f"--slice={SLICE}",
-                f"--unit={unit}", "--description=agent-budget job", *limits, "--",
+                f"--unit={unit}", "--description=agent-budget job" + (f" · {where}" if where else ""), *limits, "--",
                 sys.executable, "-I", os.path.abspath(__file__), "_enter", str(go_read), str(report_write), "--", *cmd]
         try:
             proc = subprocess.Popen(argv, env=env, pass_fds=(go_read, report_write))
@@ -1905,6 +2096,7 @@ def cmd_run(a):
     unit = f"agentjob-{run_id}.scope"           # named before anything is booked
     me = read_stat(os.getpid())
     published = {}
+    label, where = pane_label()     # once, here: before the admission lock, and frozen for this job
 
     def publish(st, mode, booking):
         if run.cancelled is not None:
@@ -1914,10 +2106,12 @@ def cmd_run(a):
                   "wall": wall_mib(booking) * MIB if mode == "enforce" else None,
                   "swap": swap_mib(booking) * MIB if mode == "enforce" else None,
                   "vram_gb": a.vram, "threads": a.threads, "created": time.time()}
+        if label:
+            record["label"] = label
         publish_reservation(record)
         published["record"] = record
         published["claim"] = write_claim(a.agent, os.getpid(), a.ram, a.vram, a.threads,
-                                         a.what or os.path.basename(cmd[0]), " ".join(cmd), os.getcwd())
+                                         a.what or os.path.basename(cmd[0]), " ".join(cmd), os.getcwd(), label)
 
     try:
         st, why, gpu, booking, words = admission(a, kind, publish)
@@ -1938,7 +2132,7 @@ def cmd_run(a):
         return 128 + (run.cancelled or signal.SIGTERM)
     keep = False
     try:
-        keep, rc = run_claimed(a, cmd, run, gpu or st["sys"]["gpu"], published, unit, run_id, kind, why_not)
+        keep, rc = run_claimed(a, cmd, run, gpu or st["sys"]["gpu"], published, unit, run_id, kind, why_not, where)
         return rc
     finally:
         remove_claim_file(published["claim"])
@@ -1947,10 +2141,11 @@ def cmd_run(a):
             drop_reservation(unit)
 
 
-def run_claimed(a, cmd, run, gpu, published, unit, run_id, kind, why_not):
+def run_claimed(a, cmd, run, gpu, published, unit, run_id, kind, why_not, where):
     """(keep the reservation, exit code)."""
     record = published["record"]
     mode, booking = record["mode"], record["effective_gb"]
+    label = record.get("label", "")
     env = dict(os.environ)
     t = str(a.threads)
     for k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "RAYON_NUM_THREADS"):
@@ -1963,10 +2158,10 @@ def run_claimed(a, cmd, run, gpu, published, unit, run_id, kind, why_not):
     wall = (record["wall"], record["swap"]) if mode == "enforce" else None
     wall_words = (f"; its memory wall is {gb_text(wall[0])} GB (the claim and its buffer), swap {wall[1] // MIB} MiB"
                   if wall else "; no wall (measure mode)")
-    print(f"agent-budget: claimed RAM {a.ram:g} GB, VRAM {a.vram:g} GB, {a.threads} threads (claim {published['claim'].name})"
+    print(f"agent-budget: {label + ' ' if label else ''}claimed RAM {a.ram:g} GB, VRAM {a.vram:g} GB, {a.threads} threads (claim {published['claim'].name})"
           f"{wall_words}. Keep the job inside these numbers (env AGENT_BUDGET_RAM_GB / _VRAM_GB / _VRAM_FRACTION / _THREADS).",
           file=sys.stderr)
-    state, detail = run.place(cmd, env, unit, wall)
+    state, detail = run.place(cmd, env, unit, wall, where)
     if state == "cancelled":
         print(f"agent-budget: job NOT started: cancelled by {signal.Signals(detail).name} while it was being placed",
               file=sys.stderr)
@@ -2047,6 +2242,13 @@ def run_claimed(a, cmd, run, gpu, published, unit, run_id, kind, why_not):
                     "oom_events": {"scope": scope_oom, "pool": pool_oom}, "final": final or None,
                     "evidence_failed": evidence.failed})
     evidence.close()
+    stop_words = None
+    if level in (1, 2):          # never from an exit code: only the unit's own out-of-memory result gets here
+        stop = {"t": time.time(), "run": run_id, "label": label or plain(a.agent, 40),
+                "what": plain(a.what or os.path.basename(cmd[0]), 80), "claim_gb": a.ram, "wall": record["wall"],
+                "peak": peak, "level": level}
+        stop_words = record_stop(stop)
+        notify_stop(stop)
     # Learning (decision: a-wall-per-job): a good covered run with real samples teaches; a run ended for memory leaves
     # a warning for the next unchanged attempt and raises nothing.
     learning_words = None
@@ -2059,12 +2261,13 @@ def run_claimed(a, cmd, run, gpu, published, unit, run_id, kind, why_not):
         print(f"agent-budget: {len(workers)} worker process(es) still run in {unit} after the job's leader ended; they "
               "keep the job's whole booking until they end, and are outside shutdown protection", file=sys.stderr)
     wall_text = f", wall {gb_text(record['wall'])} GB" if record["wall"] else ""
-    print(f"agent-budget: run {run_id}: claimed {a.ram:g} GB (booked {booking:g}{wall_text}), sampled peak {pss}, "
+    print(f"agent-budget: run {run_id}{', ' + label if label else ''}: claimed {a.ram:g} GB (booked {booking:g}{wall_text}), sampled peak {pss}, "
           f"scope peak {'no reading' if peak is None else gb_text(peak) + ' GB'}, RAM excluding file cache {learn_words}; "
           f"ended: {how}" + ("" if evidence.failed is None else f" (its evidence could not be kept: {evidence.failed})"),
           file=sys.stderr)
-    if learning_words:
-        print("agent-budget: " + learning_words, file=sys.stderr)
+    for words in (stop_words, learning_words):
+        if words:
+            print("agent-budget: " + words, file=sys.stderr)
     if why_not and placement == "pool":
         print(f"agent-budget: (sizes not learned for this job: {why_not})", file=sys.stderr)
     return bool(workers), (rc if rc >= 0 else 128 - rc)
@@ -2079,12 +2282,14 @@ def cmd_claim(a):
     if not st:
         print(f"agent-budget claim: pid {a.pid} is not running (or is not yours)", file=sys.stderr)
         return 1
+    label, _ = pane_label()
     with Lock():
         if managed_pid(a.pid):
             print(f"agent-budget claim: pid {a.pid} is a job started with `agent-budget run`; its booking stays as it is",
                   file=sys.stderr)
             return 1
-        p = write_claim(a.agent, a.pid, a.ram, a.vram, a.threads, a.what or job_name(a.pid, st["comm"]), " ".join(argv_of(a.pid)), os.getcwd())
+        p = write_claim(a.agent, a.pid, a.ram, a.vram, a.threads, a.what or job_name(a.pid, st["comm"]),
+                        " ".join(argv_of(a.pid)), os.getcwd(), label)
     print(f"agent-budget: claim written ({p.name}). Remove it with: agent-budget release {a.pid}")
     return 0
 
@@ -2126,6 +2331,20 @@ def cmd_forget(a):
         if found is not None:
             save_history(data)
     print("agent-budget: " + ("forgot what earlier runs of this job took" if found else "nothing was kept for this job"))
+    return 0
+
+
+def cmd_stops(a):
+    stops, problem = load_stops()
+    if problem:
+        print(f"agent-budget stops: the history of memory stops is {problem}" if problem == "damaged"
+              else f"agent-budget stops: the history of memory stops {problem}", file=sys.stderr)
+        return 1
+    if not stops:
+        print(f"agent-budget: no job has been stopped for memory (the last {STOPS_KEEP} are kept)")
+        return 0
+    for stop in reversed(stops):
+        print(stop_line(stop))
     return 0
 
 
@@ -2178,7 +2397,7 @@ def main():
         p.add_argument("--ram", type=amount, required=need, default=0.0, help="GB of RAM the job needs")
         p.add_argument("--vram", type=amount, default=0.0, help="GB of VRAM the job needs (0 = no GPU)")
         p.add_argument("--threads", type=count, required=need, default=1, help="CPU threads the job will use")
-        p.add_argument("--what", default="", help="a few words about the job")
+        p.add_argument("--what", default="", help="a few words the owner would recognise; who started it is added")
 
     def kinds(p):
         p.add_argument("--kind", help="a name for this kind of job, so its sizes are learned (needed for sh -c, python -c)")
@@ -2210,6 +2429,8 @@ def main():
     kinds(p)
     p.add_argument("cmd", nargs=argparse.REMAINDER)
     p.set_defaults(fn=cmd_forget)
+    p = sub.add_parser("stops", help="the last jobs stopped for memory")
+    p.set_defaults(fn=cmd_stops)
     p = sub.add_parser("mode", help="show the mode; the operator sets it between jobs")
     p.add_argument("set", nargs="?", choices=("enforce", "measure"))
     p.set_defaults(fn=cmd_mode)

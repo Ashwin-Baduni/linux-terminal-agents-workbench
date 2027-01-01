@@ -81,7 +81,8 @@ class StandIn:
         def record(*args, **kwargs):
             self.calls.append([name, *[shlex.join(map(str, a)) if isinstance(a, (list, tuple)) else str(a)
                                        for a in args]])
-            return {'new_agent_pane': '%99', 'run': subprocess.CompletedProcess(args, 1, '', '')}.get(name)
+            return {'new_agent_pane': '%99', 'run': subprocess.CompletedProcess(args, 1, '', ''),
+                    'read_target': ([], False)}.get(name)      # no file under the pointer of a recorded step
         return record
 
 

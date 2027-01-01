@@ -12,7 +12,7 @@ Every agent starts every heavy job through `agent-budget run`, and never works a
 **How to apply, heavy jobs:**
 - Heavy means training, embedding, loading a model, a big script: anything that needs more than about 1 GB of RAM, the GPU, or more than two CPU threads for more than a minute. A quick inline check on a big array counts too.
 - Measure first: run a small sample and note its real peak RAM and GPU memory (loading often peaks above the steady state). Ask for that, not for everything that is left.
-- Start it as `agent-budget run --agent <you> --ram <GB> --vram <GB> --threads <N> --what "<a few words>" -- <command>`. `agent-budget check ...` asks without starting anything; `agent-budget claim --pid <N> ...` claims a program that already runs.
+- Start it as `agent-budget run --agent <you> --ram <GB> --vram <GB> --threads <N> --what "<a few words>" -- <command>`. `agent-budget check ...` asks without starting anything; `agent-budget claim --pid <N> ...` claims a program that already runs. `--what` names the job in a few words the person would recognise; `agent-budget` adds which agent started it.
 - Keep the job inside its claim: use the thread and memory variables `agent-budget` sets for it (batch size, chunking, worker counts).
 - Refused: shrink the job, wait for another one to end, or tell the person. Never start it another way, even when you were told to run it.
 - This machine's limits are the ones its `agent-budget` holds: run `agent-budget` to see them and what is left. Never carry numbers over from another machine.

@@ -274,10 +274,11 @@ class TextsForV403(unittest.TestCase):
         """The pair's two lines stay byte for byte, a named exception to S2; the four's orchestrator, researcher and
         auditor say what each owes the others in its size of relay (decision: relay-sizes-and-purpose). The auditor
         splits for size or dependency and is never told to check after every step (relay-texts-v4-0-3)."""
-        duty = ("You hold the orchestrator's plan. Group work into as few requests as the coder can handle reliably. "
-                'Split for size or dependencies. Resolve routine fixes together. Save routine updates for the result. '
-                'Flag risks, blockers and decisions early. Check the finished work against the plan and return it with '
-                'PAIR-RESULT.')
+        duty = ("You hold the orchestrator's plan. Send the coder the main build first, in as few requests as it can "
+                'handle reliably. Split for size or dependencies. Build an independent part only while the coder is busy '
+                "and review is not delayed. Check the coder's work. Have the coder or orchestrator check any deliverable you build. "
+                'Resolve routine fixes together. Save routine updates for the result. Flag risks, blockers and decisions '
+                'early. Return the checked result with PAIR-RESULT.')
         others = {('pair', 'orchestrator'): 'You own the job: you plan it, give work to the coder, check what comes back, '
                   'and end the relay with PAIR-DONE when the whole job is done and checked.',
                   ('pair', 'coder'): 'You do the work the orchestrator gives you and report what you did and how you '
@@ -285,9 +286,10 @@ class TextsForV403(unittest.TestCase):
                   ('four', 'orchestrator'): "You own the job and its plan. Seek the researcher's independent view before "
                   'settling an open choice. Give the auditor the whole plan and checks together under PAIR-HANDOFF. Check '
                   'the result against the task. When complete, end with PAIR-DONE.',
-                  ('four', 'researcher'): 'Give the orchestrator your independent view. Answer the question, check '
-                  'assumptions against evidence and explain your recommendation and any uncertainty. Anything the coder '
-                  'needs goes through the orchestrator.',
+                  ('four', 'researcher'): 'Give the orchestrator your independent view. When a quick, safe test within your '
+                  'task would settle a claim, run it and report the method and result. Propose long or consequential tests '
+                  'first. Explain your recommendation and any uncertainty. Anything the coder needs goes through the '
+                  'orchestrator.',
                   ('four', 'coder'): 'You do the work the auditor gives you and report what you did and how you checked '
                   'it.',
                   ('four', 'auditor'): duty}
@@ -321,6 +323,41 @@ class TextsForV403(unittest.TestCase):
                              shaped[shape], ask[shape]):
                     self.assertEqual(said in text, role == topo.top, said)
                 self.assertNotIn('Before you end', brief(shape, role)[1])
+
+    def test_small_work_beside_the_main_job_is_said_where_each_role_keeps_it(self):
+        """Release v4.4.8: the researcher may run a quick test, the four's auditor may build an independent part, the top
+        checks what arrives and keeps warnings in Notes. The coder and a lead's brief hear none of it (decision:
+        relay-sizes-and-purpose)."""
+        checked = {'pair': 'Ask the coder for missing evidence or a correction, then judge the result yourself.',
+                   'three': 'Ask the researcher for an independent check when a remaining doubt could change the plan and '
+                            'the researcher is available.',
+                   'four': 'Leave routine checks and fixes with the auditor. Ask the researcher about an independent '
+                           'question that could change the plan.'}
+        may = {('three', 'researcher'): ('## Testing a claim', 'Choose the smallest fair test that could change your answer.',
+                                         'If a larger test is needed, tell the orchestrator what it would decide'),
+               ('four', 'researcher'): ('## Testing a claim', 'Use a separate sample or copy.'),
+               ('four', 'auditor'): ('## Working alongside the coder', 'The coder owns the main build. Your first duty is '
+                                     'to check it.', 'Your request leaves when your turn ends.',
+                                     'When the coder is free, give it the next ready part before you build one yourself.',
+                                     'Preserve any independent checks the plan requires.')}
+        headings = ('## Testing a claim', '## Working alongside the coder', '## Checking work as it arrives')
+        for shape, role in every_role():
+            if shape not in checked:
+                continue
+            topo = h.topology.get(shape)
+            text = h.controls.files(topo)[f'{role}/1-who-you-are.md']
+            expect = may.get((shape, role), ())
+            if role == topo.top:
+                expect = ('## Checking work as it arrives', 'check the finished result it depends on', checked[shape],
+                          'Put important warnings and decisions in a final PAIR-NOTE')
+                self.assertLess(text.index('## Giving out work'), text.index('## Checking work'))
+                self.assertLess(text.index('## Checking work'), text.index('## Before you end'))
+            with self.subTest(shape=shape, role=role):
+                for said in expect:
+                    self.assertEqual(text.count(said), 1, said)
+                for heading in headings:
+                    self.assertEqual(heading in text, heading in expect, heading)
+                self.assertNotIn('##', brief(shape, role)[1])
 
     def test_every_roles_first_file_says_what_the_relay_does_itself(self):
         for shape, role in every_role():

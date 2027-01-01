@@ -23,6 +23,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from menu_harness import Client  # noqa: E402
+from test_open_path import agent_wrap, claude_line  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import support  # noqa: E402
 
@@ -374,6 +375,89 @@ print(match)
             self.assertGreater(len(opened), calls, f'row {y}: nothing was opened\n{self.client.text()}')
             self.assertEqual(Path(opened[-1][-1]).resolve(), deck.resolve(), f'row {y}')
         self.assertEqual(rows[1], rows[0] + 1, rows)      # two distinct rows of the pane, one under the other
+
+    def narrow_pane(self, rows, width):
+        """A pane of width columns beside a wide one that shows rows; xdg-open records its call and opens nothing."""
+        (self.bin / 'xdg-open').write_text((self.bin / 'agent-chain').read_text())
+        (self.bin / 'xdg-open').chmod(0o755)
+        screen, ready = self.tmp / 'screen.txt', self.tmp / 'width-set'
+        screen.write_text('\n'.join(rows) + '\n')
+        shown = shlex.quote(f'while [ ! -e {shlex.quote(str(ready))} ]; do sleep 0.1; done; '
+                            f'cat {shlex.quote(str(screen))}; exec sleep 100000')
+        subprocess.run(['tmux', '-L', self.socket, '-f', str(self.conf), 'new-session', '-d', '-s', 'w', '-x', '160',
+                        '-y', '48', '-c', str(self.tmp), 'bash --norc -c "exec sleep 100000"'], env=self.env, check=True,
+                       stdin=subprocess.DEVNULL, capture_output=True)
+        self.tmux('split-window', '-h', '-l', str(width), '-t', 'w', '-c', str(self.tmp), 'bash --norc -c ' + shown)
+        self.panes = [self.tmux('display-message', '-p', '-t', 'w', '#{pane_id}')]
+        self.client = Client(self.socket, 'w', env=self.env)
+        time.sleep(1.0)
+        self.tmux('resize-pane', '-t', self.panes[0], '-x', str(width))
+        ready.write_text('')
+        last = rows[-1].strip()
+        self.assertTrue(self.client.wait_for(last, 5), self.client.text())
+
+    def open_row(self, shown, label):
+        """A right-click on the text shown, until the first list offers label."""
+        x, y = self.client.find(shown)
+        self.client.right_click(x + 1, y)
+        ctx = f"{self.tmux('list-clients', '-F', '#{client_name}').split()[0]},{x + 1},{y}"
+        if not self.client.wait_for(label, 8):
+            self.fail(f'no {label!r} row\n' + self.diagnose(self.panes[0], ctx))
+
+    def opened_by(self, label, before):
+        self.client.click_label(label)
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline and len(self.calls_of('xdg-open')) <= before:
+            time.sleep(0.1)
+        opened = self.calls_of('xdg-open')
+        self.assertGreater(len(opened), before, f'nothing was opened\n{self.client.text()}')
+        return Path(opened[-1][-1]).resolve()
+
+    def test_open_reads_a_path_over_five_rows_of_a_narrow_pane(self):
+        report = self.tmp / 'docs' / 'field-notes' / 'north-site' / 'drone-captures' / 'calibration-report.final.md'
+        report.parent.mkdir(parents=True)
+        report.write_text('x\n')
+        rows, _ = agent_wrap('Saved as ' + str(report.relative_to(self.tmp)) + ' for you.', 22)
+        self.assertEqual(rows.index('  report.final.md for'), 4, rows)          # the path is on five rows
+        self.narrow_pane(rows, 22)
+        self.open_row('drone-', 'Open calibr')
+        self.assertEqual(self.opened_by('Open calibr', 0), report.resolve())
+
+    def test_open_finds_a_bare_name_in_the_conversation_and_lists_several(self):
+        deeper = self.tmp / 'drive' / 'deeper' / 'notes-final.md'
+        older, newer = self.tmp / 'a' / 'results.csv', self.tmp / 'b' / 'results.csv'
+        for path in (deeper, older, newer):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('x\n')
+        talk = self.tmp / 'talk.jsonl'
+        talk.write_text(''.join(claude_line(f'Wrote {path}.') + '\n' for path in (deeper, older, newer)))
+        self.narrow_pane(['see notes-final.md', 'and results.csv', 'done'], 40)
+        for name, value in (('@workspace_agent', 'claude'), ('@workspace_transcript', str(talk))):
+            self.tmux('set-option', '-p', '-t', self.panes[0], name, value)
+        self.open_row('notes-final.md', 'Open deeper/notes-final.md')
+        self.assertEqual(self.opened_by('Open deeper/notes-final.md', 0), deeper.resolve())
+        label = 'Open results.csv · 2 files'
+        self.open_row('results.csv', label)
+        self.script('Back')
+        self.client.click_label(label)
+        listed = self.wait_lists(1)[-1]
+        self.assertEqual([a for a in listed if not a.startswith('--')][1::2], [str(newer.resolve()), str(older.resolve())])
+        self.assertIn('--title=Open results.csv', listed)
+        self.see('Close pane')                      # its Back: the first list again, nothing opened
+        self.see(label)
+        self.assertEqual(len(self.calls_of('xdg-open')), 1)
+        # The pick, through the action the row runs: a first list reopened after a box takes no click under this
+        # client, for Split's box as for this one, so the row is not clicked a second time here.
+        self.script(str(older.resolve()))
+        client = self.tmux('list-clients', '-F', '#{client_name}').split()[0]
+        control = CONTROL or str(HOME / '.local/bin/workspace-control')
+        done = subprocess.run([control, 'menu-do', self.panes[0], f'{client},1,1', 'open'], capture_output=True, text=True,
+                              env=self.env, stdin=subprocess.DEVNULL, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline and len(self.calls_of('xdg-open')) < 2:
+            time.sleep(0.1)
+        self.assertEqual(Path(self.calls_of('xdg-open')[-1][-1]).resolve(), older.resolve())
 
     def test_pc_power_ticks_the_setting_and_switches_it(self):
         self.start(agents=1)

@@ -17,15 +17,41 @@ from .topology import ASKED
 TOP = ("You own the job and its plan. Seek the researcher's independent view before settling an open choice. Give the "
        '{holder} the whole plan and checks together under PAIR-HANDOFF. Check the result against the task. When '
        'complete, end with PAIR-DONE.')
-RESEARCH = ('Give the orchestrator your independent view. Answer the question, check assumptions against evidence and '
-            'explain your recommendation and any uncertainty. Anything the coder needs goes through the orchestrator.')
+RESEARCH = ('Give the orchestrator your independent view. When a quick, safe test within your task would settle a claim, '
+            'run it and report the method and result. Propose long or consequential tests first. Explain your recommendation '
+            'and any uncertainty. Anything the coder needs goes through the orchestrator.')
+# The plan holder that may also build: small work beside its main job, with the limits in the same line.
+HOLDER = ("You hold the orchestrator's plan. Send the coder the main build first, in as few requests as it can handle "
+          'reliably. Split for size or dependencies. Build an independent part only while the coder is busy and review is '
+          "not delayed. Check the coder's work. Have the coder or orchestrator check any deliverable you build. Resolve "
+          'routine fixes together. Save routine updates for the result. Flag risks, blockers and decisions early. Return '
+          'the checked result with PAIR-RESULT.')
 DUTIES = {'three': (TOP, RESEARCH,
                     # the coder: it holds the plan with nobody under it (decision: relay-of-three)
                     'Divide the plan into steps yourself. Build, test and fix the work. Return the checked result with '
                     'PAIR-RESULT #42, including changes, checks and gaps. Progress leaves the plan open. Save routine '
                     'updates for the result. Flag risks, blockers and decisions early. Answer a request with PAIR-REPLY '
                     '#41.'),
-          'four': (TOP, RESEARCH, None, None)}
+          'four': (TOP, RESEARCH, HOLDER, None)}
+
+# What a role may do beside its main job, as a section of its own first file: (heading, paragraphs), by shape in the
+# shape's role order like DUTIES; None adds nothing (decision: relay-sizes-and-purpose).
+TESTING = ('Testing a claim', (
+    'Choose the smallest fair test that could change your answer. Use a separate sample or copy. Say what you tested, '
+    'what happened and what the test cannot establish. Respect the task\'s limits and every approval. If the existing '
+    'evidence settles the question, use it. If a larger test is needed, tell the orchestrator what it would decide and '
+    'what it would cost.',))
+BESIDE = ('Working alongside the coder', (
+    'The coder owns the main build. Your first duty is to check it. Good work to keep includes independent tests, a '
+    'separate tool or a part with agreed inputs and outputs. There is no fixed share: when the parts depend on each other '
+    'or need the same files, give the coder all of it. When the coder is free, give it the next ready part before you '
+    'build one yourself.',
+    'Your request leaves when your turn ends. Send ready work promptly. Use later turns for your part, or start a ready '
+    'background job without delaying the coder. A reply waits while you work, so keep your turns short when the coder may '
+    'need a decision.',
+    'Agree who writes each file and output. Ask the coder to check your deliverable alongside related work, or name it '
+    'for the orchestrator\'s final check. Preserve any independent checks the plan requires.'))
+SECTIONS = {'three': (None, TESTING, None), 'four': (None, TESTING, BESIDE, None)}
 
 # Under rules revision 11 a top whose configured agent is exactly codex gets one of these as its duty line instead, by
 # shape: Codex leads built beside their team (decision: relay-sizes-and-purpose). Every other agent keeps the lines
@@ -48,6 +74,19 @@ GIVING = {'pair': 'Give the coder substantial changes and their tests in a reque
           'three': 'Ask the researcher about open choices. Give the coder the whole build and its checks in a plan.',
           'four': 'Ask the researcher about open choices. Give the auditor the whole plan and its checks. The auditor works '
                   'through the build and fixes with the coder.'}
+
+# The top's section on finished work, in its first reference file and never its brief, whose words are at the limit: the
+# shared paragraph, one line by shape, and where a warning is kept.
+CHECKING = ('Before committing to an important next step, check the finished result it depends on. Look at the actual '
+            'output or try one example that could expose a mistake. Decide whether the test represents the real task. Use a '
+            'turn you already have and let unrelated work continue. A result already supported by good independent evidence '
+            'rarely needs another check.')
+CHECKED = {'pair': 'Ask the coder for missing evidence or a correction, then judge the result yourself.',
+           'three': 'Ask the researcher for an independent check when a remaining doubt could change the plan and the '
+                    'researcher is available.',
+           'four': 'Leave routine checks and fixes with the auditor. Ask the researcher about an independent question that '
+                   'could change the plan.'}
+NOTED = 'Put important warnings and decisions in a final PAIR-NOTE so the human can find them in Notes later.'
 
 # What each size of relay is for, in every role's first reference file and the shape's README; a shape not listed (the
 # test tree) says nothing. No model names and no prices (decision: relay-sizes-and-purpose).
@@ -73,6 +112,16 @@ def purpose(topo, role=None):
     if role and role == topo.plan_holder:
         text += ' ' + COSTS + (' ' + OWED if topo.children(role) else '')
     return text
+
+
+def beside(topo, role):
+    """The lines of this role's section on what it may do beside its main job, or none."""
+    given = SECTIONS.get(topo.name, ())
+    found = given[topo.order.index(role)] if given else None
+    if not found:
+        return []
+    heading, paragraphs = found
+    return [f'## {heading}', '', *(line for paragraph in paragraphs for line in (paragraph, ''))]
 
 
 def duty(topo, role, agent=''):

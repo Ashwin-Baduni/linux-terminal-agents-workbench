@@ -94,3 +94,29 @@ The four small Haiku trials ran on the final wording, sealed beside two working 
 ## How to check
 
 `tests/run.py protocol projection`; the trials in `docs/verification.md`.
+
+## v4.4.8: small work beside the main job (2027-01-01)
+
+The owner wants more speed for a small loss of efficiency. Texts only: no word, timer, route or saved state changes, so no new rules revision, and a running relay keeps the texts of its release. Most of the work stays with the coder and the auditor.
+
+| Role | May do beside its main job | Where it is said |
+|---|---|---|
+| Researcher (three, four) | Run a quick, safe test when that would settle a claim, and report the method and result; propose long or consequential tests first | Duty line; "Testing a claim" in its first file |
+| Auditor (four) | Send the coder the main build first; build an independent part only while the coder is busy and review is not delayed, and give a free coder the next ready part first; someone else checks what the auditor builds | Duty line; "Working alongside the coder" |
+| Orchestrator (every size) | Check the finished result the next important step depends on, in a turn it already has; keep warnings in a final `PAIR-NOTE` | "Checking work as it arrives" in its first file only |
+
+The coder changes in no shape, and no lead's brief changes: a Codex lead of four is at 554 of 554 words, so what is new for a lead went into its reference file.
+
+**Why these.** Over 33 relays: the auditor already wrote its own tests and tools while the coder worked (15 of 21 plans), and in the newest four it was busy for 93% of the coder's time, with 24 of 108 coder replies waiting behind its work, the longest 267 seconds, so the permission comes with its limits. The researcher ran an experiment for 7 of 93 short answers and no case showed a missing quick test costing a round, so the gain is likely small, and the cost too. The real faults that got through had been checked on a stand-in and not on the real thing.
+
+**Only while the coder is busy.** In a finished four measured the same day the coder had no open work and no turn for 134 of 259 minutes, while the auditor made more code-writing calls than the coder (about 151 against 128). The first wording, "only if it saves time without delaying review", would have encouraged that.
+
+**Left out:** routine checks by the researcher (it was free 13% and 0% of the time in two relays of that day), extra turns of the orchestrator for routine results, a fixed share of the build for the auditor, and any new mechanism.
+
+**To measure on the next real relays,** each apart:
+- auditor: independent parts finished while the coder worked, who checked them, and how long coder replies waited;
+- coder: how long it had no work while the auditor or the orchestrator was building;
+- researcher: tests that changed an answer;
+- orchestrator: checks that changed a decision, and its turns and compactions per plan.
+
+A text that only produces extra work goes out again.

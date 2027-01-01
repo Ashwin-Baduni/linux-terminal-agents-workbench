@@ -7,7 +7,7 @@ reach, the one rule for writing a reply, one worked request and reply, how to st
 private, and the path of the file with every word. The files hold the full vocabulary with legal and illegal
 examples. Pure: rendering returns text; writing files is the runtime's."""
 from . import notes, questions, registry, unattended
-from .teaching import GIVING, duty, purpose, two_parts, worked  # noqa: F401 (the briefs and the reference files use them)
+from .teaching import CHECKED, CHECKING, GIVING, NOTED, beside, duty, purpose, two_parts, worked  # noqa: F401
 from .types import MINUTE
 
 FILES = ('1-who-you-are.md', '2-your-words.md', '3-examples.md', '4-when-the-relay-writes-to-you.md')
@@ -155,7 +155,7 @@ def who_you_are(topo, role):
     lines = [f'# {role.capitalize()}: who you are in the relay', '', f'{STAMP}, a relay of {topo.count_word} agents: '
              + ', '.join(topo.order) + '.', '', duty(topo, role), '',
              *(['## What this relay is for', '', why, ''] if why else []),
-             *(top_sections(topo) if role == topo.top else []),
+             *(top_sections(topo) if role == topo.top else beside(topo, role)),
              'You can reach: ' + ', '.join(f'the {p}' for p in topo.partners(role)) + '. Anyone else is reached through them.',
              '', '## Who helps when something is stuck', '',
              f'When an item you hold does not move, the relay asks you twice, then: {chain}. It tells them the item, the '
@@ -174,8 +174,8 @@ def who_you_are(topo, role):
 
 
 def top_sections(topo):
-    """Two sections of the top's own first file, for every agent (decision: rules-revision-11): how it gives work out,
-    and what to do before it ends. It asks the member that gives a view of its own, in the pair the only one."""
+    """The sections of the top's own first file, for every agent (decision: rules-revision-11): how it gives work out,
+    how it checks what arrives, and what to do before it ends. It asks the member that gives a view of its own, in the pair the only one."""
     children = topo.children(topo.top)
     asked = next((c for c in children if c != topo.plan_holder), children[0])
     check = 'an independent check' if topo.plan_holder else 'a check'
@@ -184,8 +184,10 @@ def top_sections(topo):
     blocked = ('If a directive blocks an outcome the human expects, say so in your first reply, or in a PAIR-NOTE on a relay '
                'turn. Explain what is missing and what can still proceed. Keep every gate and approval in force. Never invent '
                'work to fill the time.')
+    arrives = ['## Checking work as it arrives', '', CHECKING, '', CHECKED[topo.name], '', NOTED, ''] \
+        if topo.name in CHECKED else []
     return ['## Giving out work', '', ' '.join(t for t in (giving, GIVING.get(topo.name)) if t), '', blocked, '',
-            '## Before you end', '',
+            *arrives, '## Before you end', '',
             'Check what the human asked for and any conditions they gave for finishing. If they asked for sustained work and '
             'you may finish early, consider what useful work still fits their instructions. If unsure, ask the '
             f'{asked} for {check}. Use a check already returned if it covers this. If nothing useful remains, report what '

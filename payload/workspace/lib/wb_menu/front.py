@@ -200,7 +200,11 @@ def do(ws, pane_id, ctx, path, walk=None):
         if ws.action(pane, head, **({'back': True} if walk else {})) is True:
             return True   # the action's own box went back
     elif head == 'open':
-        ws.spawn([HOME / '.local/bin/open-path', pane])
+        if len(ws.read_target(pane)[0]) > 1:    # a list first, whose Back is the first menu again
+            if ws.open_choice(pane) is True:
+                return show(ws, pane_id, ctx, '.')
+        else:
+            ws.spawn([HOME / '.local/bin/open-path', pane])
     elif head == 'start':
         agent, model, effort = rest.split('/')
         command = [ws.SELF, 'run-agent', agent, 'new']

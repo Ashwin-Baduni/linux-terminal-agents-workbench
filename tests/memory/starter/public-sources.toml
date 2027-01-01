@@ -23,7 +23,7 @@ sha256 = "1eebd0846962d3f6cd07097d2c3fb95cd275b3210e9d8a21aaa3fd6bba642966"
 [[source]]
 path = "templates/memory/MEMORY.md"
 origin = "written"
-sha256 = "635181a90fb8324f5a05cb7740447d3a6d8d419ec9c3eb067e538a408403db7b"
+sha256 = "5b4d336e2594b877e4e9eed4870217637d5cd5056ad3066a86880f0d448dbbc4"
 
 [[source]]
 path = "templates/memory/README.md"
@@ -38,7 +38,7 @@ sha256 = "aacb7b1f33de26c99e1170102d2ec68dbdc6293cd14543406565a86e6927c9e9"
 [[source]]
 path = "templates/memory/managed-block.md"
 origin = "written"
-sha256 = "59a1046eb55389805e597a28c7dc738dda58b6745903c5e16822df7d02441633"
+sha256 = "2c8a66fcaafc91052a951cc1d8d1ad3e38efae309a25a3dca5141c6551ca6503"
 
 [[source]]
 path = "templates/memory/projects/README.md"
@@ -268,7 +268,7 @@ sha256 = "5ea05afff05ea9514774b06a3c17ab140eb5c910b8f75fd899e7a26435e1fa59"
 [[source]]
 path = "templates/memory/rules/heavy-and-long-jobs.md"
 origin = "written"
-sha256 = "8ae0132ed7f36b6ebf079fadf0be85f05a4cd97c7987e16d16c784a8d7bdd684"
+sha256 = "8bbb33a3b7df222d8b4ee32310ec0c15e4ebdb9909dd3728cef7339c26fe5537"
 
 [[source]]
 path = "templates/memory/rules/keep-earlier-work.md"
@@ -323,7 +323,7 @@ sha256 = "fb0a2a1e1be623d148b160545f45840b5bb904cea4f18fea976c7b0a17322c51"
 [[source]]
 path = "templates/memory/rules/showing-results.md"
 origin = "written"
-sha256 = "38340a99d7598fec80c947ac1f6b4c1dd36c0bd40650ef01283ee11ff279bf32"
+sha256 = "4777865f5a6ec2e7f9e8c4d5686ea6905cea93738b69eb561ce6653745d96d89"
 
 [[source]]
 path = "templates/memory/rules/times-from-the-clock.md"

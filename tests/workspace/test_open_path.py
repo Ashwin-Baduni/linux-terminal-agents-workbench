@@ -7,9 +7,14 @@ Run:  tests/run.py workspace          (under a second for this file; or run it d
 import json
 import os
 from pathlib import Path
+import re
+import shlex
 import shutil
 import tempfile
+import time
 import unittest
+from unittest import mock
+import uuid
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -163,9 +168,9 @@ class WrappedPath(unittest.TestCase):
 
     def test_a_pane_scrolled_back_is_read_where_it_shows(self):
         files = sys.modules['wb_workspace.files']
-        lines = ['  earlier output'] * 3 + self.wrapped(self.rel) + ['  later'] * 3
+        lines = ['  earlier output'] * 12 + self.wrapped(self.rel) + ['  later'] * 3
         asked, stored = [], {}
-        values = {'@clicked': lines[4].strip(), '@clicked_line': lines[4], '@clicked_x': '5', '@clicked_y': '5',
+        values = {'@clicked': lines[13].strip(), '@clicked_line': lines[13], '@clicked_x': '5', '@clicked_y': '5',
                   'pane_width': str(self.WIDTH), 'scroll_position': '10', 'history_size': '200',
                   'pane_current_path': str(self.tmp), '@clicked_target': ''}
 
@@ -182,7 +187,7 @@ class WrappedPath(unittest.TestCase):
         files.tmux, files.option = tmux, lambda target, name, value: stored.update({name: value})
         self.addCleanup(lambda: (setattr(files, 'tmux', saved[0]), setattr(files, 'option', saved[1])))
         found = files.read_click('%1')
-        self.assertEqual(asked[0][-4:], ('-S', '-8', '-E', '-2'))   # row 5 of the screen, 10 lines back
+        self.assertEqual(asked[0][-4:], ('-S', '-17', '-E', '7'))   # row 5 of the screen, 10 lines back, 12 each way
         self.assertEqual(found[0], self.deck)
         self.assertEqual(stored['@clicked_target'].count(str(self.deck)), 1)
         values['@clicked_target'] = stored['@clicked_target']        # the action reads what the menu stored
@@ -460,6 +465,399 @@ class FileAddress(unittest.TestCase):
         asked.clear()
         self.assertEqual(files.read_click('%1')[0], self.report)
         self.assertEqual(asked, [])
+
+
+def agent_wrap(text, width, first='• ', indent='  ', breaks='/-'):
+    """(rows, at) as an agent wraps text in a pane of width columns: a word moves down whole; a long path breaks after
+    one of breaks where its next piece does not fit, and a piece longer than a row is cut at the edge. breaks='' cuts in
+    mid-word only. at: {index in text: (row, column)}."""
+    pattern = r' |[^ {0}]*[{0}]|[^ {0}]+'.format(re.escape(breaks)) if breaks else r' |[^ ]+'
+    rows, row, at, used, index = [], first, {}, False, 0
+    for piece in re.findall(pattern, text):
+        if used and len(row) + len(piece) > width:
+            rows.append(row.rstrip())
+            row, used = indent, False
+        if piece == ' ':
+            if used:
+                row += ' '
+            index += 1
+            continue
+        for character in piece:
+            if len(row) >= width:
+                rows.append(row)
+                row = indent
+            at[index] = (len(rows), len(row))
+            row, used, index = row + character, True, index + 1
+    rows.append(row.rstrip())
+    return rows, at
+
+
+# 75 characters, with every kind of place a path is broken after.
+LONG = 'docs/field-notes/north_site/drone-captures/calibration-report.final-v2.md'
+
+
+class NarrowPanes(unittest.TestCase):
+    """A long path an agent broke after "/" or "-", well before the edge, over many rows (decision: wrapped-path-open,
+    the v4.4.8 update)."""
+
+    def setUp(self):
+        self.w = load()
+        self.tmp = Path(tempfile.mkdtemp(prefix='narrow-panes-'))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def make(self, name):
+        path = self.tmp / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('x\n')
+        return path
+
+    def at(self, rows, row, x, width):
+        found = self.w.clicked_target(mouse_word(rows[row], x), rows, row, x, width, str(self.tmp))
+        return found and found[0]
+
+    def test_every_column_of_a_wrapped_path_at_every_width(self):
+        self.assertEqual(len(LONG), 73)
+        long = self.make(LONG)
+        text = 'Saved as ' + LONG + ' for you.'
+        styles = {'after / and -, Codex\'s bullet': dict(), 'after / and -, Claude\'s gutter': dict(first='  ⎿  ', indent='     '),
+                  'after / only': dict(breaks='/'), 'in mid-word': dict(breaks='')}
+        for style, how in styles.items():
+            for width in range(20, 121):
+                rows, at = agent_wrap(text, width, **how)
+                rows = ['  An earlier line.', ''] + rows + ['', '  Anything else?']
+                missed = []
+                for index in range(9, 9 + len(LONG)):
+                    row, x = at[index]
+                    if self.at(rows, row + 2, x, width) != long:
+                        missed.append((row, x))
+                with self.subTest(style=style, width=width):
+                    self.assertEqual(missed, [], '\n'.join(rows))
+
+    def test_neighbouring_rows_keep_their_own_files(self):
+        one, two = self.make('list/alpha-notes.md'), self.make('list/beta.md')
+        changes, readme = self.make('CHANGES.md'), self.make('README.md')
+        for width in range(24, 121, 4):
+            rows = []
+            for path in (one, two):
+                rows += agent_wrap(str(path.relative_to(self.tmp)), width, first='- ')[0]
+            for row in range(len(rows)):
+                x = len(rows[row].rstrip()) - 2
+                expect = one if row < next(i for i, r in enumerate(rows[1:], 1) if r.startswith('- ')) else two
+                with self.subTest('a list', width=width, row=row):
+                    self.assertEqual(self.at(rows, row, x, width), expect, rows)
+        paragraph = ['  The full list of what changed is in', '  CHANGES.md.', '  README.md has the rest.']
+        self.assertEqual(self.at(paragraph, 1, 4, 40), changes)
+        self.assertEqual(self.at(paragraph, 2, 4, 40), readme)
+        bare = ['  alpha-report-final.md', '  beta.md']
+        (self.tmp / 'alpha-report-final.md').write_text('x')
+        (self.tmp / 'beta.md').write_text('x')
+        for row, name in enumerate(('alpha-report-final.md', 'beta.md')):
+            self.assertEqual(self.at(bare, row, 4, 26), self.tmp / name)
+        deep = self.make('a-folder-name/another-folder/README.md')    # and a broken path among them is still one
+        rows = ['  a-folder-name/', '  another-folder/', '  README.md']
+        self.assertEqual([self.at(rows, row, 3, 26) for row in range(3)], [deep] * 3)
+
+    def test_a_full_screen_is_asked_about_within_a_bound(self):
+        target = self.make('/'.join(['far', 'w' * 60, 'v' * 60, 'u' * 60, 'end.md']))
+        words = ('see /usr/share and ./x or docs/y then a/b/c, ~/none (also) /nope/at/all and more words here ' * 30)
+        rows, _ = agent_wrap(words, 80)
+        screen = rows[:12] + agent_wrap(str(target), 80, first='  ')[0] + rows[12:24]
+        self.assertGreaterEqual(len(screen), 28)
+        row = next(i for i, line in enumerate(screen) if 'end.md' in line)
+        asked = []
+        real_exists, real_isdir = Path.exists, os.path.isdir
+        with mock.patch.object(Path, 'exists', lambda p, **kw: asked.append(p) or real_exists(p, **kw)), \
+                mock.patch.object(os.path, 'isdir', lambda p: asked.append(p) or real_isdir(p)):
+            found = self.at(screen, row, screen[row].index('end.md'), 80)
+        self.assertEqual(found, target)
+        self.assertLess(len(asked), 6000)
+
+
+def claude_line(text, cwd='/'):
+    return json.dumps({'type': 'assistant', 'cwd': cwd, 'message': {'content': [{'type': 'text', 'text': text}]}})
+
+
+def codex_call(workdir, command):
+    arguments = json.dumps({'cmd': command, 'workdir': workdir})
+    return json.dumps({'type': 'response_item', 'payload': {'type': 'function_call', 'arguments': arguments}})
+
+
+class NamesWithoutFolders(unittest.TestCase):
+    """A name an agent gave without its folder: the git top folder, then the pane's own conversation (decision:
+    wrapped-path-open, the v4.4.8 update). A stand-in tmux; the conversation files are real."""
+
+    def setUp(self):
+        self.w = load()
+        self.files = sys.modules['wb_workspace.files']
+        self.named = sys.modules['wb_workspace.named']
+        self.tmp = Path(tempfile.mkdtemp(prefix='named-')).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.project = self.tmp / 'project'
+        self.project.mkdir()
+        self.talk = self.tmp / 'conversation.jsonl'
+        self.pane = {'pane_width': '80', 'scroll_position': '0', 'history_size': '0', '@clicked_y': '0',
+                     'pane_current_path': str(self.project), '@workspace_agent': 'claude',
+                     '@workspace_transcript': str(self.talk), '@workspace_thread': '', 'pane_pid': '1'}
+        self.rows = ['']
+
+        class Done:
+            def __init__(self, stdout):
+                self.stdout, self.returncode = stdout, 0
+
+        def tmux(*args, check=True, **kwargs):
+            if args[0] == 'display-message' and '-p' in args:
+                return Done('\x1f'.join(self.pane.get(f[2:-1], '') for f in args[-1].split('\x1f')) + '\n')
+            return Done('\n'.join(self.rows))
+        saved = self.files.tmux, self.files.option
+        self.files.tmux = tmux
+        self.files.option = lambda target, name, value: self.pane.update({name: value})
+        self.addCleanup(lambda: (setattr(self.files, 'tmux', saved[0]), setattr(self.files, 'option', saved[1])))
+
+    def make(self, name):
+        path = self.tmp / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('x\n')
+        return path
+
+    def said(self, *lines):
+        self.talk.write_text(''.join(line + '\n' for line in lines))
+
+    def click(self, row, word):
+        """A new right-click on word in the pane that shows row; (the files offered, looked up)."""
+        self.rows = [row] if isinstance(row, str) else row
+        at = next(i for i, line in enumerate(self.rows) if word in line)
+        self.pane.pop('@clicked_target', None)
+        x = self.rows[at].index(word) + 1
+        self.pane.update({'@clicked': mouse_word(self.rows[at], x), '@clicked_x': str(x), '@clicked_y': str(at),
+                          '@clicked_line': self.rows[at]})
+        choices, looked = self.files.read_target('%1')
+        return [path for path, _, _ in choices], looked
+
+    def test_a_full_path_said_earlier_is_found_by_its_end(self):
+        notes = self.make('other drive/deep/notes.md')
+        self.make('other/deep/old-notes.md')
+        self.make('other/deep/notes.md.bak')
+        self.said(claude_line(f'I wrote [{notes}](file://{str(notes).replace(" ", "%20")}) and {notes}:12.'),
+                  claude_line(f'Also {self.tmp}/other/deep/old-notes.md and {self.tmp}/other/deep/notes.md.bak.'))
+        for name in ('notes.md', 'deep/notes.md'):
+            with self.subTest(name):
+                self.assertEqual(self.click(f'  The plan is in {name}, as said.', name), ([notes], True))
+        self.assertEqual(self.pane['@clicked_target'], json.dumps([str(notes), None, None, 'found']))
+        self.assertEqual(self.click('  See notes.md:7 now', 'notes.md'), ([notes], True))
+        self.assertEqual(self.files.read_click('%1'), (notes, 7, None))
+
+    def test_a_folder_named_in_the_conversation_holds_the_relative_name(self):
+        claude = self.make('drive/site/src/app.py')
+        self.said(claude_line(f'Working in {self.tmp}/drive/site now.'))
+        self.assertEqual(self.click('  changed src/app.py', 'src/app.py'), ([claude], True))
+        codex = self.make('drive/build dir/out/result.json')
+        self.said(codex_call(f'{self.tmp}/drive/build dir', 'make'))
+        self.assertEqual(self.click('  wrote out/result.json', 'out/result.json'), ([codex], True))
+        self.said(claude_line(f'Read {claude.parent}/other.txt.'))
+        self.assertEqual(self.click('  and app.py', 'app.py'), ([claude], True))
+
+    def test_the_git_top_folder_comes_first(self):
+        (self.project / '.git').mkdir()
+        inner = self.project / 'sub'
+        inner.mkdir()
+        top = self.make('project/README.md')
+        elsewhere = self.make('elsewhere/README.md')
+        self.said(claude_line(f'See {elsewhere}.'))
+        self.pane['pane_current_path'] = str(inner)
+        self.assertEqual(self.click('  in README.md', 'README.md'), ([top], True))
+
+    def test_the_panes_own_folder_still_wins_and_the_row_shows_the_folder(self):
+        here = self.make('project/report.md')
+        self.said(claude_line(f'See {self.make("elsewhere/report.md")}.'))
+        self.assertEqual(self.click('  in report.md', 'report.md'), ([here], False))
+        self.assertEqual(self.label(), 'project/report.md')
+        self.assertEqual(self.click(f'  in {here}', 'report.md'), ([here], False))
+        self.assertEqual(self.label(), 'report.md')                              # its folder was on the screen
+
+    def label(self):
+        from wb_menu.facts import open_label
+
+        class Ws:
+            read_target = staticmethod(self.files.read_target)
+        return open_label(Ws, {'@clicked': self.pane['@clicked'], 'pane_id': '%1'})
+
+    def test_several_files_are_a_list_newest_first_never_a_guess(self):
+        old, new = self.make('a/results.csv'), self.make('b/results.csv')
+        self.said(claude_line(f'First {old}.'), claude_line(f'Then {new}.'))
+        self.assertEqual(self.click('  open results.csv', 'results.csv'), ([new, old], True))
+        self.assertIsNone(self.files.read_click('%1'))
+        self.assertEqual(json.loads(self.pane['@clicked_target']),
+                         {'several': [[str(new), None, None], [str(old), None, None]]})
+        self.assertEqual(self.label(), 'results.csv · 2 files')
+        shown, opened, answers = [], [], [self.files.BACK, '1', None]
+
+        def choose(title, rows, columns, back=False):
+            shown.append((title, [row[1] for row in rows], back))
+            return answers.pop(0)
+        with mock.patch.object(self.files, 'choose', choose), \
+                mock.patch.object(self.files, 'open_file', lambda *a: opened.append(a)):
+            self.assertTrue(self.files.open_choice('%1'))                       # Back
+            self.assertEqual(opened, [])
+            self.assertIsNone(self.files.open_choice('%1'))
+            self.assertEqual(opened, [(old, None, None)])
+            self.files.open_choice('%1')                                        # closed: nothing opened
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(shown[0], ('Open results.csv', [str(new), str(old)], True))
+
+    def test_a_name_that_exists_nowhere_gives_no_open(self):
+        real = self.make('a/real.md')
+        self.said(claude_line(f'See {real} and {self.tmp}/gone/lost.md.'))
+        for row, word in (('  see lost.md', 'lost.md'), ('  version 4.4.8 of it', '4.4.8'), ('  a plain word', 'plain'),
+                          ('  see /nowhere/real.md', '/nowhere/real.md'), ('  see file:///nowhere/real.md', 'real.md'),
+                          ('  see https://example.invalid/real.md', 'real.md')):
+            with self.subTest(row):
+                self.assertEqual(self.click(row, word), ([], False))
+                self.assertEqual(self.pane['@clicked_target'], '-')
+                self.assertEqual(self.label(), '')
+        self.assertEqual(self.click('  see real.md', 'real.md'), ([real], True))
+
+    def test_a_broken_name_is_never_answered_by_its_last_piece(self):
+        root = self.make('project/README.md')
+        deep = self.make('drive/payload/agents/lib/README.md')
+        self.said(claude_line(f'I changed {deep}.'))
+        self.pane['pane_width'] = '26'
+        rows = ['  Read payload/agents/', '  lib/README.md now']
+        for word in ('payload', 'README.md'):
+            with self.subTest(word):
+                self.assertEqual(self.click(rows, word), ([deep], True))
+        self.said(claude_line('nothing of it'))
+        self.assertEqual(self.click(rows, 'README.md'), ([], False) if not (self.project / 'lib').exists() else None)
+        self.assertEqual(self.click(['  README.md'], 'README.md'), ([root], False))
+
+    def test_the_old_binding_and_an_old_stored_value_still_work(self):
+        notes = self.make('deep/notes.md')
+        self.said(claude_line(f'See {notes}.'))
+        for name in ('@clicked_y', 'pane_width'):
+            self.pane.pop(name, None)
+        self.pane.update({'@clicked': 'notes.md', '@clicked_x': '7', '@clicked_line': '  see notes.md'})
+        self.assertEqual(self.files.read_click('%1'), (notes, None, None))
+        self.pane['@clicked_target'] = json.dumps([str(notes), 3, None])          # stored by the release before
+        self.assertEqual(self.files.read_click('%1'), (notes, 3, None))
+        for value in ('-', 'nonsense', '{"several": 5}', '[1]', '{}'):
+            with self.subTest(value):
+                self.assertEqual(self.files.stored_choices(value), ([], False))
+
+    def test_a_slow_huge_missing_or_broken_conversation_never_holds_the_menu(self):
+        notes = self.make('deep/notes.md')
+        mention = claude_line(f'See {notes}.')
+        filler = claude_line('word /usr/share/none ' * 40) + '\n'
+        with open(self.talk, 'w') as file:                  # 50 MB, the mention at its end, the last line cut off
+            file.write(filler * (50 * 1024 * 1024 // len(filler)) + mention + '\n' + mention[:40])
+
+        def timed(expect):
+            began = time.monotonic()
+            self.assertEqual(self.click('  see notes.md', 'notes.md')[0], expect)
+            self.assertLess(time.monotonic() - began, 1.5)
+        timed([notes])
+        timed_absent = time.monotonic()
+        self.assertEqual(self.click('  see no-such-name.md', 'no-such-name.md'), ([], False))
+        self.assertLess(time.monotonic() - timed_absent, 1.5)
+        with open(self.talk, 'w') as file:                  # named only before the part that is searched
+            file.write(mention + '\n' + filler * (8 * 1024 * 1024 // len(filler)))
+        with mock.patch.object(self.named, 'SEARCH_BYTES', 4 * 1024 * 1024):
+            timed([])
+        self.talk.unlink()
+        timed([])
+        os.mkfifo(self.talk)
+        timed([])
+        self.talk.unlink()
+        self.said(mention)
+        with mock.patch.object(self.named, 'SECONDS', -1.0):    # out of time: nothing, never a part of the answer
+            timed([])
+        timed([notes])
+
+    def test_a_name_said_hours_of_work_ago_is_still_found(self):
+        notes, other = self.make('drive/deep/notes.md'), self.make('drive/other/notes.md')
+        filler = claude_line('word /usr/share/none ' * 40) + '\n'
+        with open(self.talk, 'w') as file:              # 40 MB of later work after the one mention
+            file.write(claude_line(f'Wrote\n{notes}') + '\n' + filler * (40 * 1024 * 1024 // len(filler)))
+        began = time.monotonic()
+        self.assertEqual(self.click('  see notes.md', 'notes.md'), ([notes], True))
+        self.assertLess(time.monotonic() - began, 1.5)
+        with open(self.talk, 'a') as file:              # a newer one comes first, across the blocks searched
+            file.write(codex_call('/nowhere', f'cat "{other}"') + '\n')
+        self.assertEqual(self.click('  see notes.md', 'notes.md'), ([other, notes], True))
+        with mock.patch.object(self.named, 'BLOCK_BYTES', 128), mock.patch.object(self.named, 'SECONDS', 30.0):
+            self.said(claude_line(f'{notes} then {other} then ' + 'x' * 300))      # hits across tiny blocks
+            self.assertEqual(self.click('  see notes.md', 'notes.md'), ([other, notes], True))
+
+    def test_a_folder_with_a_space_is_read_whole_from_quotes_and_from_cd(self):
+        report = self.make('drive/some data set/project/report.py')
+        folder = str(report.parent)
+        for how, command in (('cd, quoted', f'cd "{folder}"; cat report.py'), ('cd, one quote', f"cd '{folder}' && ls"),
+                             ('cd, escaped', 'cd ' + folder.replace(' ', '\\ ') + '; ls'),
+                             ('quoted alone', f'python -c x "{folder}/other.txt"')):
+            with self.subTest(how):
+                self.said(codex_call('/nowhere', command))
+                self.assertEqual(self.click('  changed report.py', 'report.py'), ([report], True))
+        self.said(claude_line(f'The data set is in `{folder}` now.'))
+        self.assertEqual(self.click('  changed report.py', 'report.py'), ([report], True))
+
+    def test_only_existence_is_asked_and_no_tree_is_walked(self):
+        notes = self.make('deep/er/notes.md')
+        self.said(claude_line(f'Working in {self.tmp}.'))
+        walked = []
+        with mock.patch.object(os, 'scandir', lambda *a: walked.append(a)), \
+                mock.patch.object(os, 'listdir', lambda *a: walked.append(a)):
+            self.assertEqual(self.click('  see notes.md', 'notes.md'), ([], False))
+            self.assertEqual(self.click('  see er/notes.md', 'er/notes.md'), ([], False))
+        self.assertEqual(walked, [])
+        self.assertEqual(self.click('  see deep/er/notes.md', 'deep/er/notes.md'), ([notes], True))
+
+
+class RealPanes(unittest.TestCase):
+    """A Claude and a Codex pane of a real tmux server on the suite's own socket, in a relay and outside one."""
+
+    def setUp(self):
+        self.w = load()
+        self.files = sys.modules['wb_workspace.files']
+        self.sessions = sys.modules['wb_workspace.session_files']
+        self.tmp = Path(tempfile.mkdtemp(prefix='real-panes-')).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        support.check_socket(self.w.system.SOCKET)
+        self.addCleanup(self.w.tmux, 'kill-server', check=False)
+
+    def test_each_agents_conversation_names_the_file(self):
+        project = self.tmp / 'project'
+        project.mkdir()
+        deep = self.tmp / 'drive' / 'field-notes' / 'north-site' / 'calibration-report.final.md'
+        deep.parent.mkdir(parents=True)
+        deep.write_text('x\n')
+        thread = str(uuid.uuid4())
+        sessions = self.tmp / 'sessions' / '2027' / '01' / '01'
+        sessions.mkdir(parents=True)
+        (sessions / f'rollout-2027-01-01T00-00-00-{thread}.jsonl').write_text(codex_call(str(deep.parent.parent), 'ls') + '\n')
+        transcript = self.tmp / 'claude.jsonl'
+        transcript.write_text(claude_line(f'Wrote {deep}.') + '\n')
+        rows, _ = agent_wrap('Saved the report as north-site/calibration-report.final.md for you.', 22)
+        self.assertGreaterEqual(len(rows), 4)
+        screen = self.tmp / 'screen.txt'
+        screen.write_text('\n'.join(rows) + '\n')
+        show = 'cat ' + shlex.quote(str(screen)) + '; exec sleep 100'
+        self.w.tmux('new-session', '-d', '-s', 'p', '-x', '22', '-y', '40', '-c', str(project), show)
+        pane = self.w.tmux('display-message', '-p', '-t', 'p', '#{pane_id}').stdout.strip()
+        deadline = time.monotonic() + 8
+        while 'for' not in self.w.tmux('capture-pane', '-p', '-t', pane).stdout and time.monotonic() < deadline:
+            time.sleep(0.05)
+        row = next(i for i, line in enumerate(rows) if '.final' in line)
+        column = rows[row].index('.final')
+        agents = {'claude': {'@workspace_transcript': str(transcript), '@workspace_thread': ''},
+                  'codex': {'@workspace_transcript': '', '@workspace_thread': thread}}
+        with mock.patch.object(self.sessions, 'CODEX_SESSIONS', self.tmp / 'sessions'):
+            for agent, options in agents.items():
+                for relay in ('', str(self.tmp / 'relay')):
+                    with self.subTest(agent=agent, relay=bool(relay)):
+                        for name, value in {**options, '@workspace_agent': agent, '@pair_dir': relay,
+                                            '@clicked': mouse_word(rows[row], column), '@clicked_x': str(column),
+                                            '@clicked_y': str(row), '@clicked_line': rows[row]}.items():
+                            self.w.tmux('set-option', '-p', '-t', pane, name, value)
+                        self.w.tmux('set-option', '-pu', '-t', pane, '@clicked_target')
+                        self.assertEqual(self.files.read_click(pane), (deep, None, None), rows)
 
 
 if __name__ == '__main__':

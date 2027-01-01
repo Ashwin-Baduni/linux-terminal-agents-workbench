@@ -1,5 +1,60 @@
 # Verification record
 
+## Whose job, which file, and small work for every role — 2027-01-01, "Official release v4.4.8"
+
+- **Jobs and memory stops.** The new naming tests and the PC shutdown's list, in the pair, the three and the four, fail
+  on v4.4.7 and pass. Names are read from a real tmux server on a private socket, for every role of all three. No test
+  showed a notice or caused a memory stop: `notify-send` and systemd were stand-ins.
+- **Right-click Open.** The click, live-menu and rule-text tests added for it fail on v4.4.7. A 73-character path opens
+  from every column at every width from 20 to 120, in four wrapping styles of a stand-in wrapper.
+- **Names without their folder, on real conversations** — two working relays, read only: 97 of 126 names from their
+  replies were found at first, and 119 after the newest 128 MB were searched for the name and quoted folders were read
+  whole. None of the 97 was lost. Of 35 files whose SHA-256 a reply stated, the first one offered had it in 34; the
+  other was edited five minutes after that reply. The slowest lookup took 0.26 seconds.
+- **Old and new click code on the open panes** — 13 panes, 20 to 156 columns, three runs of 84 to 92 path-like words: a
+  file was offered for 21 to 27 by the old code and 22 to 37 by the new; none lost its file.
+- **Texts.** All 192 briefs rendered: only the researcher's (three and four) and the four's auditor differ from v4.4.7,
+  inside the duty sentence; every lead's and coder's is byte for byte the same. Longest, plain and sandboxed, against
+  limits of 394 and 554 words: researcher 370 and 534 in the three, 375 and 539 in the four; auditor 384 and 553.
+- **The gate** — `tests/run.py --changed --wide` ran once, every suite, with three workers (2 GiB and 1 thread claimed,
+  1.9 GiB at its peak): 103 scripts, 2,389 tests passed, none failed and 4 were skipped, in 869 seconds. Two of the
+  skips need the network and would fail a `--require-all` run.
+- **After the gate** the auditor's permission was narrowed (to while the coder is busy). The gate did not run again: the
+  suites that change reaches did — protocol, relay-runtime, conformance, legacy-split, projection, selection, memory,
+  views, repo and standards, 64 scripts, 1,318 tests passed, none failed or skipped — and `repo` once more after these
+  records.
+- **Small Haiku trials, sealed**, one run a size on the final text, after the free pre-flight passed for all three:
+  - the pair passed;
+  - the three failed one check, the fingerprint of the real state: the working Workspace saved its own records during
+    the run. Every check of the relay passed. Not run again, since the run itself did not break;
+  - the four failed: its auditor answered the arithmetic plan itself and said the coder was not needed, so the request
+    to the coder and the coder's answer never existed. Every other check passed, fingerprints included. v4.4.7's first
+    four run failed the same way and passed on the next; this one was not run again, and one run cannot show whether the
+    new wording makes it likelier.
+- **The auditor's first reply to a plan**, v4.4.7's text against the new one — 40 small Haiku replies at low effort,
+  sealed, headless and without tools, a fresh conversation each: the whole brief (with the new text, the new reference
+  section too), then the plan as the relay delivers it. The rule for classing replies was written before any was made.
+
+  | Plan | Text | Request to the coder | Answers it itself | Held by the relay | Main build in the request | Keeps a part |
+  |---|---|---|---|---|---|---|
+  | The trial's arithmetic plan | v4.4.7 | 0 of 10 | 10 | 0 | - | - |
+  | The trial's arithmetic plan | new | 0 of 10 | 10 | 0 | - | - |
+  | A build of four parts, two dependent | v4.4.7 | 10 of 10 | 0 | 0 | 10 | 0 |
+  | A build of four parts, two dependent | new | 9 of 10 | 0 | 1 | 9 | 0 |
+
+  The new text is no worse by the threshold set (3 of 10 on either plan), so it stays. The arithmetic plan asks the
+  auditor to check the numbers and return them, and both texts did that every time, so the four's failed trial does not
+  come from the new wording. The one held reply held a request for the whole build and was stopped by a missing
+  separator. All four parts went in the first reply 9 times with the old text and 7 times with the new, which otherwise
+  promised the two independent parts to the coder later.
+- **A first reply is not a whole relay.** It shows nothing of later turns, where an auditor may build while its coder is
+  busy, and these auditors had no tools, which makes doing the work themselves less likely than in a real relay. What to
+  measure on real relays is in decision relay-sizes-and-purpose.
+- The publication scan, history included, passed apart from the three documented findings on old merge `3b113f3`.
+- **Not seen live** — a real notice; a real memory stop; how Codex and Claude wrap a long path of their own; whether the
+  new texts change what the agents do. A first list reopened by a box's Back took no click under the test's tmux client
+  (W40, not checked on a real terminal).
+
 ## A lead that is never left silent — 2027-01-01, "Official release v4.4.7"
 
 - **The faults**, each reproduced by a test that fails on the release before: a late Codex message read as the
