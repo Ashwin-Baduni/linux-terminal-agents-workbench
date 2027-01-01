@@ -144,16 +144,16 @@ def render(st, batch):
     return '\n\n'.join(notes.bracket(st, m) + '\n\n' + m.body for m in batch)
 
 
-def dispatch(st, topo, role, now, big, folder, behind=None):
+def dispatch(st, topo, role, now, big, folder, behind=None, agent=''):
     """One delivery at a time, none after the end or while typing is paused for a lost brief."""
     if st.life == 'stopped' or in_flight(st, role) or role in st.brief_paused:
         return None
-    from .finish import stale_reminders   # here: finish reaches this module
-    stale_reminders(st, topo)
+    from . import account, quiet   # here: both reach this module
+    quiet.stale_reminders(st, topo)
     batch = select(st, role, now)
     if not batch:
         return None
-    text = render(st, batch)
+    text = render(st, account.told(st, topo, batch))
     prefaces, holds = tuple(st.prefaces.get(role, ())), None
     if batch[0].kind == 'checkpoint':
         # Bare: its bracket and body only. Prefaces, a resume remark, a compaction reminder, the count of waiting mail
@@ -175,7 +175,7 @@ def dispatch(st, topo, role, now, big, folder, behind=None):
         if role in st.remind:
             had, ahead = receipt.split(st, requests.held(st, role), batch)
             holds = tuple(i.number for i in had)
-            words = (receipt.reminder(topo, role, had, ahead, folder, small=not big) if receipt.applies(st)
+            words = (receipt.reminder(topo, role, had, ahead, folder, small=not big, agent=agent) if receipt.applies(st)
                      else notes.reminder(topo, role, holds, folder, small=not big))
             text += f'\n\n[relay → {role}] ' + words
     bare = batch[0].kind in ('brief', 'checkpoint')

@@ -86,7 +86,7 @@ class Recorded(unittest.TestCase):
                 notes = (team.directory / 'notes.md').read_text()
                 for text in ('Which input?', 'Check the date.', 'Complete.'):
                     self.assertEqual(notes.count(text), 1)
-                self.assertEqual(team.state.rules, 10)
+                self.assertEqual(team.state.rules, 11)
 
     def test_the_conversation_uses_the_heading_that_was_typed(self):
         for shape in SHAPES:

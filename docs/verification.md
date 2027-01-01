@@ -1,5 +1,40 @@
 # Verification record
 
+## A lead that is never left silent — 2027-01-01, "Official release v4.4.7"
+
+- **The faults**, each reproduced by a test that fails on the release before: a late Codex message read as the
+  person's (`LateFirstInput`), an undecided ending never asked about again (`UnansweredEnding`), a lead back from an
+  error told only to carry on (`LeadComesBack`). The new texts are pinned for the pair, the three and the four
+  (`PairLead`, `ThreeLead`, `FourLead` in `test_revision11.py`).
+- **A real silence, replayed offline** — on a copy of a real relay's saved state: silent under revision 10; under
+  revision 11 one fresh confirmation five quiet minutes after the lead's note, and a bare `PAIR-DONE` ends it as
+  partial with the saved summary, with the shutdown on or off. The account after an error is shown by tests only.
+- **Before and after** — the six new or changed test scripts all fail on v4.4.6. The relay suites then passed 1,138
+  tests in 58 scripts.
+- **The gate** — `tests/run.py --changed --wide` ran once: 102 scripts, 2,350 tests passed, none failed and 4 were
+  skipped. `repo` ran again after these records.
+- **Small Haiku trials, sealed** — on the final code the pair and the three passed first time. The four failed one run
+  and passed the next: in the failed run its auditor answered the arithmetic plan itself, so the request to the coder
+  and the coder's answer never existed. What the auditor and the coder were sent matched a passing run of the release
+  before, apart from the plan the small orchestrator wrote; the orchestrator did see the new line under a final result,
+  so that line is not ruled out. On an earlier wording of the Codex duty line the pair passed, the three failed only
+  the check of the real state (a working Workspace changed its own record), and the four failed that and the same
+  missing request.
+- **Codex as orchestrator, old duty line against new** — one run a side of a relay of three: the smallest Codex at low
+  effort, two small Haiku members. The relay's own runtime ran offline and each delivery was answered by a sealed
+  headless model, without tmux or hooks. Before the first live turn a stand-in showed the sealed namespace and the
+  only tools offered, `exec` and `wait`, which could not run with code mode's host switched off. On both sides the
+  orchestrator wrote a request for the researcher and a plan for the coder in progress messages of its turn; only a
+  turn's final message is read, so nothing went out. With the old line it then wrote the function itself, reported the
+  live count as blocked, reached a count of two and ended. With the new line it ended its turn on a bare `PAIR-WAIT`. An
+  offline replay shows the relay waking such an orchestrator after thirty minutes, under revision 10 as under 11.
+  Undecided: the same loss on both sides. The pair and the four were not run.
+- **The same loss in real relays** — the saved sessions of 13 Codex-led relays, about 450 orchestrator turns: no request
+  or plan was lost in a progress message. Notes for the person were, in about one turn in five (R250, open). In three
+  of those relays the same search found notes from final messages in the relay's records, and none from progress.
+- **Not seen live** — the late message, which is shown offline only; a Codex member in a tmux relay on revision 11.
+- The publication scan passed apart from the three documented findings on old merge `3b113f3`.
+
 ## A long task starts a relay — 2026-12-31, "Official release v4.4.6"
 
 - **The fault** — Linux ran a command with one argument of 131,071 bytes and refused 131,072 with "Argument list too

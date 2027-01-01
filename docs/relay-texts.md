@@ -858,6 +858,69 @@ Plan #3 is still open, and a new PAIR-HANDOFF replaces it. To change the plan, s
 
 </details>
 
+### Revision 11: relays started from v4.4.7
+
+An orchestrator whose configured agent is Codex gets its own duty line in its brief, in place of the one the other agents get, and one more line under the reminder after a compaction. The examples below are from a pair whose orchestrator is a Codex; nothing else differs by agent.
+
+<details>
+<summary>For a pair: a Codex orchestrator's duty line (40 words)</summary>
+
+````text
+You plan and judge. Give the coder the build, tests and follow-up fixes under PAIR-REQUEST coder. Tell the human immediately if instructions conflict or block their goal. Delegate the most useful work still allowed. Check the whole task before PAIR-DONE.
+````
+
+</details>
+<details>
+<summary>For three agents: a Codex orchestrator's duty line (41 words)</summary>
+
+````text
+Consult the researcher on open choices. Give the coder the build, tests and follow-up fixes via PAIR-HANDOFF. Tell the human immediately if instructions conflict or block their goal. Delegate the most useful work still allowed. Check the whole task before PAIR-DONE.
+````
+
+</details>
+<details>
+<summary>For four agents: a Codex orchestrator's duty line (41 words)</summary>
+
+````text
+Consult the researcher on open choices. Delegate builds, tests and follow-up fixes through the auditor via PAIR-HANDOFF. Tell the human immediately if instructions conflict or block their goal. Delegate the most useful work still allowed. Check the whole task before PAIR-DONE.
+````
+
+</details>
+<details>
+<summary>A final result, with the reminder after a compaction under it (121 words)</summary>
+
+````text
+[coder · Agent 2 → orchestrator · Agent 1 · reply to your request #1]
+
+Added, and its test passes.
+
+[relay → orchestrator] (Relay reminder: you are the orchestrator in a relay of two agents. You hold: nothing. Your words and what the relay's notes mean are in /home/you/ai-memory/relay-controls/v4/pair/orchestrator. Every part of your reply needs a header on its own line: to give the coder work, write PAIR-REQUEST coder with the work under it. Text under no header reaches nobody. Delegate substantial follow-ups. Flag conflicts and blocked goals to the human immediately. Seek useful permitted alternatives.)
+
+[relay → orchestrator] Check the whole task and the human's conditions for ending. If the agreed work is complete, end with PAIR-DONE. Otherwise continue it.
+````
+
+</details>
+<details>
+<summary>Back from an error: what reached the stopped turn, and who has no open work (78 words)</summary>
+
+````text
+[relay → orchestrator · Agent 1 · carry on]
+
+Your last turn stopped on an error (usageLimitExceeded). These returns reached turns that stopped on an error: the reply to #1 from the coder. Check them in your own conversation or the shared work. If a result is missing, ask its sender for a recap. No open work: the coder. If useful work remains for them, send it in your final reply before you start a long step yourself.
+````
+
+</details>
+<details>
+<summary>An ending left undecided, asked about once more after five quiet minutes (61 words)</summary>
+
+````text
+[relay → orchestrator · Agent 1 · before PAIR-DONE]
+
+Your PAIR-DONE still waits for your decision, and the relay has been quiet for five minutes. May not have arrived: fyi from the coder for the orchestrator. To end anyway, repeat PAIR-DONE in this reply; the finish is then partial. To end, send PAIR-DONE: your summary is kept. Otherwise continue the work.
+````
+
+</details>
+
 ### At the end
 
 PAIR-DONE ends the relay, after a confirmation when work is still open: its summary and every PAIR-NOTE go to the notes for the human, and every agent is told the relay is off.

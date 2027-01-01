@@ -100,6 +100,7 @@ class Route4(Inbox, Deliveries, Timers, Status, Record, Banners, RelayView):
                         'restored': 0.0, 'held': '', 'noted': 0}
             self.attempts = {}
         self.attempts = {int(key): value for key, value in self.attempts.items()}
+        self.v4.lead_agent = str(((self.config.get('roles') or {}).get(self.v4.topo.top) or {}).get('agent') or '')
         self.v4.clock = clock
         self.last_state = self.encoded()
         self.dirty = set()

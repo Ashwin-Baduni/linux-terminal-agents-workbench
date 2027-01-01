@@ -262,6 +262,181 @@ class Clocks(unittest.TestCase):
             self.assertEqual(team.state.incidents[number].acted, team.now, shape)
 
 
+class LeadComesBack(unittest.TestCase):
+    """The lead back from an error hears which returns reached its stopped turns and who has no open work, worked out
+    when it is typed (decision: rules-revision-11). Members keep their own text."""
+
+    SHAPES = ('pair', 'three', 'four')
+    LIMIT = 'usageLimitExceeded'
+    STOPPED = f'Your last turn stopped on an error ({LIMIT}).'
+    CARRY = ' Carry on where you left off.'
+
+    def two_pieces(self, shape, **kwargs):
+        """The top has given out two pieces of work, in three and four the second as a plan."""
+        team = h.Team(shape, task='', **kwargs)
+        top, first = team.topo.top, team.topo.children(team.topo.top)[0]
+        second = team.topo.plan_holder or first
+        team.got(top)
+        team.say(top, 'PAIR-NOTHING')
+        team.relay.human_typed(top, 'Give out two things.', team.now)
+        hand = 'PAIR-HANDOFF\nPlan: triple it.' if team.topo.plan_holder else f'PAIR-REQUEST {second}\nTriple it.'
+        team.say(top, f'PAIR-REQUEST {first}\nCount the rows.\n---\n{hand}', origin='you')
+        return team, top, first, second
+
+    def answer(self, team, role, number):
+        team.got(role)
+        word = 'RESULT' if team.state.items[number].kind == 'plan' else 'REPLY'
+        team.say(role, f'PAIR-{word} #{number}\nDone.')
+
+    def stop(self, team, role, retry=True, error=LIMIT):
+        started = team.running.pop(role)
+        team.relay.turn_failed(role, team.now, error, delivery=started.id, retry_at=team.now + 300 if retry else None)
+
+    def words(self, team, numbers):
+        found = []
+        for n in numbers:
+            item = team.state.items[n]
+            what = 'result of plan' if item.kind == 'plan' else 'reply to'
+            found.append(f'the {what} #{n} from the {item.holder}')
+        return (f' These returns reached turns that stopped on an error: {", ".join(found)}. Check them in your own '
+                'conversation or the shared work. If a result is missing, ask its sender for a recap.')
+
+    def free(self, team, *roles):
+        return (f' No open work: {", ".join(f"the {r}" for r in roles)}. If useful work remains for them, send it in your '
+                'final reply before you start a long step yourself.')
+
+    def came_back(self, team, top, first, second):
+        """Both returns reach turns of the top that stop on a limit."""
+        self.answer(team, first, 1)
+        team.got(top)
+        self.stop(team, top)
+        self.answer(team, second, 2)
+        team.got(top)
+        self.stop(team, top)
+
+    def test_repeated_limits_name_every_return_that_reached_a_stopped_turn(self):
+        for shape in self.SHAPES:
+            with self.subTest(shape):
+                team, top, first, second = self.two_pieces(shape)
+                self.came_back(team, top, first, second)
+                team.later(6, busy={})
+                text = team.got(top)
+                self.assertIn(self.STOPPED + self.words(team, (1, 2)) + self.free(team, *team.topo.partners(top)), text)
+                self.assertIn(' · carry on]', text)
+                self.stop(team, top)                               # the retry's own turn stops too
+                team.later(6, busy={})
+                self.assertIn(self.words(team, (1, 2)), team.got(top))
+
+    def test_a_member_still_at_work_is_named_with_its_item_and_not_as_free(self):
+        for shape in self.SHAPES:
+            with self.subTest(shape):
+                team, top, first, second = self.two_pieces(shape)
+                self.answer(team, first, 1)
+                team.got(top)
+                self.stop(team, top)
+                team.later(6, busy={second: True})
+                text = team.got(top)
+                self.assertIn(self.words(team, (1,)) + f' Still open: #2 with the {second}.', text)
+                free = [r for r in team.topo.partners(top) if r != second]
+                if free:
+                    self.assertIn(self.free(team, *free), text)
+                else:
+                    self.assertNotIn('No open work', text)
+
+    def test_after_a_good_turn_the_earlier_returns_are_not_named_again(self):
+        for shape in self.SHAPES:
+            with self.subTest(shape):
+                team, top, first, second = self.two_pieces(shape)
+                self.came_back(team, top, first, second)
+                team.later(6, busy={})
+                team.got(top)
+                team.say(top, 'PAIR-NOTE\nRead them.')
+                team.relay.turn_failed(top, team.now, self.LIMIT, retry_at=team.now + 300)   # a turn of its own
+                team.later(6, busy={})
+                text = team.got(top)
+                self.assertNotIn('These returns', text)
+                self.assertIn(self.STOPPED + self.CARRY + self.free(team, *team.topo.partners(top)), text)
+
+    def test_try_again_resume_and_the_humans_turn_say_the_same(self):
+        for shape in self.SHAPES:
+            for way in ('try again', 'resume', 'human'):
+                with self.subTest(shape, way=way):
+                    team, top, first, second = self.two_pieces(shape)
+                    self.answer(team, first, 1)
+                    self.answer(team, second, 2)
+                    team.got(top)                                  # both answers in one delivery
+                    self.stop(team, top, retry=False)
+                    if way == 'human':
+                        team.relay.human_typed(top, 'Go on.', team.now)
+                        team.say(top, 'Looking.', origin='you')
+                    else:
+                        if way == 'resume':
+                            team.relay.pause('lunch', team.now, {})
+                            team.relay.resume(team.now)
+                        else:
+                            team.relay.retry(team.now)
+                    text = team.got(top)
+                    self.assertIn('These returns reached turns that stopped on an error:', text)
+                    self.assertIn(self.free(team, *team.topo.partners(top)), text)
+
+    def test_a_retry_the_humans_turn_used_up_sends_nothing(self):
+        for shape in self.SHAPES:
+            with self.subTest(shape):
+                team, top, first, _ = self.two_pieces(shape)
+                self.answer(team, first, 1)
+                team.got(top)
+                self.stop(team, top)
+                team.relay.human_typed(top, 'Go on.', team.now)
+                team.say(top, 'Looking.', origin='you')
+                team.later(30, busy={r: True for r in team.topo.order if r != top})
+                self.assertFalse([m for m in queued(team, top) if m.kind == 'retry'])
+                self.assertNotIn('returns', state_io.dump(team.state))
+
+    def test_a_lead_that_holds_the_task_hears_it_under_its_note(self):
+        for shape in self.SHAPES:
+            with self.subTest(shape):
+                team = h.Team(shape)
+                top = team.topo.top
+                team.got(top)
+                self.stop(team, top, retry=False)
+                team.relay.retry(team.now)
+                text = team.got(top)
+                self.assertIn('The task #1 is still yours', text)
+                self.assertIn(self.free(team, *team.topo.partners(top)), text)
+
+    def test_the_record_survives_a_reopen(self):
+        for shape in self.SHAPES:
+            with self.subTest(shape):
+                team, top, first, second = self.two_pieces(shape)
+                self.came_back(team, top, first, second)
+                again = reopened(team.relay)
+                self.assertEqual(state_io.dump(again.state), state_io.dump(team.state))
+                again.tick(team.now + 360, {})
+                self.assertIn(self.words(team, (1, 2)), again.next_delivery(top, team.now + 360).text)
+
+    def test_members_and_a_relay_of_revision_10_keep_their_text(self):
+        plain = self.STOPPED + self.CARRY
+        for shape in self.SHAPES:
+            with self.subTest(shape):
+                team, top, first, _ = self.two_pieces(shape)
+                team.got(first)
+                self.stop(team, first)
+                team.later(6, busy={})
+                text = team.got(first)
+                self.assertIn(plain, text)
+                self.assertNotIn('No open work', text)
+                team, top, first, _ = self.two_pieces(shape, rules=10)
+                self.answer(team, first, 1)
+                team.got(top)
+                self.stop(team, top)
+                team.later(6, busy={})
+                text = team.got(top)
+                self.assertIn(plain, text)
+                self.assertNotIn('These returns', text)
+                self.assertNotIn('No open work', text)
+                self.assertNotIn('returns', state_io.dump(team.state))
+
+
 class Saved(unittest.TestCase):
     def test_no_failure_no_field_and_a_failure_survives_a_reopen(self):
         for shape, lead, leaf in EDGES:

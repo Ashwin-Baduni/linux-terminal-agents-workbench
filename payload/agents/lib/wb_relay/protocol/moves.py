@@ -18,9 +18,12 @@ BRIEF_REPEATS = 1  # a brief that started no turn is queued once more; missed ag
 
 
 class Moves:
+    lead_agent = ''   # the top's configured agent, set by the runtime from the relay's config; never saved
+
     # --- typing a delivery ---------------------------------------------------------------------------------------------
     def next_delivery(self, role, now, big=False, behind=None):
-        return mail.dispatch(self.state, self.topo, role, now, big, self.folder, behind)
+        agent = self.lead_agent if self.state.rules >= 11 else ''
+        return mail.dispatch(self.state, self.topo, role, now, big, self.folder, behind, agent)
 
     def delivery_started(self, delivery, now):
         mail.started(self.state, self.state.deliveries[delivery], now)

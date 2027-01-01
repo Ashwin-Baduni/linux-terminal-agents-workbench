@@ -82,7 +82,8 @@ Q_ANSWER = ('About your question {question}: yes, do as it suggests. '
 OPEN_END_TASK = 'Ask the coder to double 21, and tell me the result.'
 # The hint under the last answer and the idle reminder, as version 4 writes them (protocol/notes.py FINISH_HINT and
 # REMINDER; tests/qualification/test_check.py pins them).
-V4_HINT = 'Check the result. If the whole job is finished, end the relay with PAIR-DONE. Otherwise continue the work.'
+V4_HINT = ("Check the whole task and the human's conditions for ending. If the agreed work is complete, end with PAIR-DONE. "
+           'Otherwise continue it.')
 V4_REMINDER_MARK = 'the PC waits for this relay'
 # The note goes to the human only, so the task says the orchestrator will not see it: asked to check everything, a
 # small model asked again and again for a note the relay rightly never showed it. One request with both asks and one

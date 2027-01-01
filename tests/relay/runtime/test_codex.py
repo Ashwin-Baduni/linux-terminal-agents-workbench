@@ -14,6 +14,7 @@ import unittest
 import runtime_harness as h
 
 h.stage_or_rerun()
+from wb_relay import selection  # noqa: E402
 
 THREAD = 'thread-0003'   # a made-up conversation id on the stand-in server
 SHAPES = ('pair', 'four')
@@ -55,6 +56,22 @@ class Api:
         return found
 
 
+def stand_ins(test, team):
+    """Codex's shared app server and its queue for this team: (the server, the messages queued so far)."""
+    api, queued = Api(team.clock), []
+    team.pair.codex_server = lambda: api
+    team.pair.WORKSPACE = type('Workspace', (), {'open_session_files': staticmethod(lambda pid: set())})
+    test.addCleanup(setattr, team.pair, 'WORKSPACE', None)
+    team.pair.binary = lambda name: '/fake/' + name
+
+    def run(args, **kwargs):
+        if args[1:2] == ['queue']:
+            queued.append(args[args.index('--message') + 1])
+        return type('Done', (), {'returncode': 0, 'stdout': 'Queued', 'stderr': ''})()
+    team.pair.run = run
+    return api, queued
+
+
 class CodexMember(unittest.TestCase):
     def setUp(self):
         self.pair = h.load()
@@ -62,18 +79,7 @@ class CodexMember(unittest.TestCase):
     def team(self, shape):
         worker = WORKER[shape]
         team = h.Team(self, shape, agents={worker: 'codex'}, pair=self.pair)
-        api = self.api = Api(team.clock)
-        self.queued = []
-        team.pair.codex_server = lambda: api
-        team.pair.WORKSPACE = type('Workspace', (), {'open_session_files': staticmethod(lambda pid: set())})
-        self.addCleanup(setattr, team.pair, 'WORKSPACE', None)
-        team.pair.binary = lambda name: '/fake/' + name
-
-        def run(args, **kwargs):
-            if args[1:2] == ['queue']:
-                self.queued.append(args[args.index('--message') + 1])
-            return type('Done', (), {'returncode': 0, 'stdout': 'Queued', 'stderr': ''})()
-        team.pair.run = run
+        self.api, self.queued = stand_ins(self, team)
         return team, worker
 
     def joined(self, shape):
@@ -197,6 +203,157 @@ class CodexMember(unittest.TestCase):
                 urgent = [a for a in team.attempts(worker) if a['kind'] == 'urgent']
                 self.assertEqual(urgent[-1]['state'], 'answered')
                 self.assertFalse(any('MARK-NOW' in t for t in self.queued + team.typed(worker)))
+
+
+class LateFirstInput(unittest.TestCase):
+    """Codex's shared server can list a turn before its message. After 15 seconds the relay hears of an empty turn, and
+    the message then comes as an input added to it. Exactly the delivery the relay waits on, as that turn's first input,
+    it started the turn; in any doubt it is the human's (decision: rules-revision-11)."""
+
+    # Every shape: its lead and the members a request or a plan can reach from it.
+    MEMBERS = (('pair', 'orchestrator'), ('pair', 'coder'), ('three', 'orchestrator'), ('three', 'researcher'),
+               ('three', 'coder'), ('four', 'orchestrator'), ('four', 'researcher'), ('four', 'auditor'))
+
+    def setUp(self):
+        self.pair = h.load()
+
+    def waiting(self, shape, codex, **kwargs):
+        """Every member ready and a delivery to the Codex member in Codex's queue, in no turn yet."""
+        team = h.Team(self, shape, agents={codex: 'codex'}, pair=self.pair,
+                      **{'rules': selection.V4_RULES, **kwargs})
+        self.api, self.queued = stand_ins(self, team)
+        team.step()
+        for role in team.roles:
+            if role != codex:
+                team.take(role)
+                team.reply(role, 'READY')
+        setup = self.api.turn('t1', team.last(codex))
+        team.later(2, steps=2)
+        setup.update(status='completed', items=setup['items'] + [agent('READY')])
+        team.later(2, steps=2)
+        team.step()
+        if codex != 'orchestrator':
+            team.take('orchestrator')
+            word = 'PAIR-HANDOFF' if codex == team.route.v4.topo.plan_holder else f'PAIR-REQUEST {codex}'
+            team.reply('orchestrator', f'{word}\nCount the rows.')
+            team.step()
+        number = next(i.number for i in team.state.items.values() if i.holder == codex and i.state == 'open')
+        return team, number, self.queued[-1]
+
+    def empty_turn(self, team):
+        """A turn that still lists no message when the relay hears of it."""
+        turn = {'id': 'late', 'startedAt': len(self.api.turns) + 1, 'status': 'inProgress', 'items': []}
+        self.api.turns.append(turn)
+        team.later(2, steps=2)
+        team.later(16, steps=2)
+        return turn
+
+    def arrive(self, team, turn, *items):
+        turn['items'] = turn['items'] + list(items)
+        team.later(2, steps=2)
+
+    def finish(self, team, turn, reply):
+        turn.update(status='completed', items=turn['items'] + [agent(reply)])
+        team.later(2, steps=2)
+
+    def origin(self, team, codex):
+        return team.route.rec['turns'][codex]['origin']
+
+    def state(self, team, codex):
+        return team.attempts(codex)[-1]['state']
+
+    def test_the_late_message_started_the_turn_and_its_wait_is_taken(self):
+        compaction = {'type': 'contextCompaction', 'id': 'c1'}
+        for shape, codex in self.MEMBERS:
+            for when in ('none', 'before', 'with it', 'after'):
+                with self.subTest(shape, codex=codex, compaction=when):
+                    team, number, text = self.waiting(shape, codex)
+                    turn = self.empty_turn(team)
+                    if when == 'before':
+                        self.arrive(team, turn, compaction)
+                    self.arrive(team, turn, *[compaction] * (when == 'with it'), user(text))
+                    if when == 'after':
+                        self.arrive(team, turn, compaction)
+                    self.assertEqual((self.state(team, codex), self.origin(team, codex)), ('started', 'relay'))
+                    added = [e for e in self.events(team) if e['hook_event_name'] == 'UserPromptAdded']
+                    self.assertEqual([(e['input'], e['attachments']) for e in added], [(0, 0)])
+                    self.finish(team, turn, f'PAIR-WAIT #{number} 30m')
+                    self.assertEqual(self.state(team, codex), 'answered')
+                    self.assertIn((codex, number), team.state.timers)
+
+    events = CodexMember.events
+
+    def test_a_second_input_is_the_humans_and_interrupts_the_turn_the_first_started(self):
+        for shape, codex in self.MEMBERS:
+            with self.subTest(shape, codex=codex):
+                team, _, text = self.waiting(shape, codex)
+                turn = self.empty_turn(team)
+                self.arrive(team, turn, user(text))
+                self.assertEqual(self.state(team, codex), 'started')
+                self.arrive(team, turn, user('And check the dates.'))
+                self.assertEqual((self.state(team, codex), self.origin(team, codex)), ('interrupted', 'you'))
+
+    def test_after_a_restart_of_the_watcher_the_late_message_is_still_received(self):
+        for shape, codex in self.MEMBERS:
+            with self.subTest(shape, codex=codex):
+                team, number, text = self.waiting(shape, codex)
+                turn = self.empty_turn(team)
+                team.close()
+                team.open()
+                turn['items'] = [user(text)]
+                team.later(2, steps=3)
+                self.assertEqual((self.state(team, codex), self.origin(team, codex)), ('started', 'relay'))
+                self.finish(team, turn, f'PAIR-WAIT #{number} 30m')
+                self.assertIn((codex, number), team.state.timers)
+
+    def test_after_a_restart_other_words_are_the_humans(self):
+        for shape, codex in self.MEMBERS:
+            with self.subTest(shape, codex=codex):
+                team, _, _ = self.waiting(shape, codex)
+                turn = self.empty_turn(team)
+                team.close()
+                team.open()
+                turn['items'] = [user('Stop and look at the dates.')]
+                team.later(2, steps=3)
+                self.assertEqual((self.state(team, codex), self.origin(team, codex)), ('uncertain', 'you'))
+
+    def test_in_any_doubt_the_input_is_the_humans(self):
+        """Each of these also holds on the code before: a guard, not a proof of the change."""
+        image = {'type': 'image', 'url': 'file:///picture.png'}
+        for shape, codex in self.MEMBERS:
+            for doubt in ('an image beside the text', 'one space more', 'not the first input', 'no attachment count'):
+                with self.subTest(shape, codex=codex, doubt=doubt):
+                    team, _, text = self.waiting(shape, codex)
+                    turn = self.empty_turn(team)
+                    if doubt == 'an image beside the text':
+                        self.arrive(team, turn, {'type': 'userMessage', 'content': [{'type': 'text', 'text': text}, image]})
+                    elif doubt == 'one space more':
+                        self.arrive(team, turn, user(text + ' '))
+                    else:
+                        fields = {'input': 1, 'attachments': 0} if doubt == 'not the first input' else {'input': 0}
+                        team.hook(codex, 'UserPromptAdded', session_id=THREAD, turn_id='late', prompt=text, **fields)
+                        team.step()
+                    self.assertEqual((self.state(team, codex), self.origin(team, codex)), ('uncertain', 'you'))
+
+    def test_an_input_of_another_turn_changes_nothing_and_none_at_all_is_no_receipt(self):
+        """A guard: both hold on the code before."""
+        for shape, codex in self.MEMBERS:
+            with self.subTest(shape, codex=codex):
+                team, _, text = self.waiting(shape, codex)
+                turn = self.empty_turn(team)
+                team.hook(codex, 'UserPromptAdded', session_id=THREAD, turn_id='other', prompt=text, input=0, attachments=0)
+                team.step()
+                self.assertEqual((self.state(team, codex), self.origin(team, codex)), ('typed', 'unknown'))
+                self.finish(team, turn, 'Looked around.')
+                self.assertEqual(self.state(team, codex), 'uncertain')
+
+    def test_a_relay_of_revision_10_reads_it_as_before(self):
+        for shape, codex in self.MEMBERS:
+            with self.subTest(shape, codex=codex):
+                team, _, text = self.waiting(shape, codex, rules=10)
+                turn = self.empty_turn(team)
+                self.arrive(team, turn, user(text))
+                self.assertEqual((self.state(team, codex), self.origin(team, codex)), ('uncertain', 'you'))
 
 
 if __name__ == '__main__':

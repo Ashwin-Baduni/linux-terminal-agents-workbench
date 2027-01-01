@@ -8,7 +8,8 @@ from another turn settles nothing.
 What the human types is always accepted and starts their own turn, even while a relay turn runs (a Codex input added to
 a running turn too): the protocol interrupts a delivery whose turn had started (it is raised again by number after the
 human's turn) and leaves one typed but never started uncertain; only the parts the agent addresses on purpose, and
-the top's PAIR-DONE, leave a human turn. The conversation a crash restart resumes is updated only from an event that
+the top's PAIR-DONE, leave a human turn. The one added input that is no addition is the first message of a Codex turn
+reported before it listed any (first_input; decision: rules-revision-11). The conversation a crash restart resumes is updated only from an event that
 was applied, never from a stale one, nor from the delayed SessionEnd of an older conversation."""
 from __future__ import annotations
 
@@ -96,6 +97,8 @@ class Inbox:
         attachments = event.get('attachments') or 0
         rec = self.rec
         open_, unread = rec['turns'].get(role), None
+        if self.first_again(role, event, open_):
+            return self.added(role, event, f'{key}:first-input')
         if self.second_submit(role, event, open_, text):
             return self.added_by_you(role, event, f'{key}:second:{turns.digest(text)}')
         if open_ and not turns.repeats_open(open_, event) and self.classify(role, text, attachments)[0] == 'you':
@@ -135,6 +138,7 @@ class Inbox:
             took.append(True)
             seq = rec['seq'][role] = rec['seq'].get(role, 0) + 1
             rec['turns'][role] = self.opened(role, event, origin, delivery, seq, now)
+            self.await_first(role, event)
             if origin == 'relay':
                 self.relay.typing_clear(role)   # a held paste the person sent: its turn is the receipt
                 self.v4.delivery_started(delivery, now)
@@ -186,18 +190,57 @@ class Inbox:
             conversation(self.dir, 'You → ' + role.title() + ' · added', text)
             self.say('You added to the ' + role + "'s turn.")
 
+    def await_first(self, role, event):
+        """A turn reported before it listed any input, from revision 11: it keeps the delivery in flight to the member
+        now, which only its first input may turn out to be (first_input)."""
+        attempt = self.in_flight_attempt(role)
+        if event.get('empty') and self.v4.state.rules >= 11 and attempt and attempt['state'] in ('typed', 'held'):
+            self.rec['turns'][role]['awaits'] = attempt['delivery']
+
+    def first_again(self, role, event, open_):
+        """Whether a prompt is that first input, reported as the turn's start by a watcher started again (it has seen
+        nothing of the turn). Its identity is the empty start's, so it is recognised before the journal drops it."""
+        return bool(open_ and 'awaits' in open_ and (event.get('prompt') or event.get('attachments'))
+                    and turns.agree(open_, event) and turns.decisive(open_, event))
+
+    def first_input(self, role, event, open_, awaited):
+        """The delivery this first input is, else None. Every condition, or it is the human's: the same delivery still
+        outstanding; the session and the turn named on both sides and equal; the input's index 0 and no part but text,
+        both given (a watcher started again reports the turn's start, which is its first input); the text exactly the
+        one typed (never turns.carries, which allows other spacing and a wrapper)."""
+        attempt = self.in_flight_attempt(role)
+        index = 0 if event.get('hook_event_name') == 'UserPromptSubmit' else event.get('input')
+        same = all(open_.get(name) and str(event.get(field) or '') == open_[name]
+                   for name, field in (('session', 'session_id'), ('turn_id', 'turn_id')))
+        if attempt and attempt['delivery'] == awaited and attempt['state'] in ('typed', 'held') and same \
+                and index == 0 and event.get('attachments') == 0 and event.get('prompt') == attempt['text']:
+            return awaited
+        return None
+
     def added(self, role, event, key):
-        """The human added to a running Codex turn (Codex takes it into that turn): the turn is theirs now, so the
-        delivery that started it is interrupted, never settled by it."""
-        now, text = time.time(), event.get('prompt') or ''
+        """An input added to a running Codex turn (Codex takes it into that turn). The first input of a turn reported
+        empty, when it is the delivery in flight, is that turn's start. Any other is the human's: the turn is theirs
+        now, so the delivery that started it is interrupted, never settled by it."""
+        now, text, took = time.time(), event.get('prompt') or '', []
 
         def change():
             open_ = self.rec['turns'].get(role)
             if not open_ or not turns.agree(open_, event) or open_['origin'] == 'you':
                 return []
+            if 'awaits' in open_:
+                delivery = self.first_input(role, event, open_, open_.pop('awaits'))   # used up, a mismatch too
+                if delivery is not None:
+                    took.append(True)
+                    open_.update(origin='relay', delivery=delivery, digest=turns.digest(text), prompt=text)
+                    self.relay.typing_clear(role)
+                    self.v4.delivery_started(delivery, now)
+                    self.touch(delivery, session=open_['session'], turn=open_['turn'], prompt=text)
+                    return []
             open_.update(origin='you', delivery=None)
             return self.v4.human_typed(role, text, now, self.busy())
-        self.apply(key, 'added', role, event, change)
+        _, applied = self.apply(key, 'added', role, event, change)
+        if applied and took:
+            self.side[role] = 'working'
 
     # --- whose end is it -----------------------------------------------------------------------------------------------
     def stale(self, event):

@@ -14,8 +14,10 @@ What a recovery queues, decided when it is made, from the state then:
   the delivery was about no item                 the generic "Your last turn stopped on an error (...)" note
   the item closed, or a withdrawal or checkpoint nothing; the record is cleared
 The same rule serves the end of the human's own turn with the member (recovery.human_done): every interruption it
-covers is marked together, a note already waiting is reused, and an automatic retry of the same failure is cancelled."""
-from . import mail, notes, questions, receipt, recovery, requests
+covers is marked together, a note already waiting is reused, and an automatic retry of the same failure is cancelled.
+
+From revision 11 the top's note also says what its stopped turns had and who is free (account.py)."""
+from . import account, mail, notes, questions, receipt, recovery, requests
 from .types import EXPECTS_REPLY, Effect, Incident
 
 NOTHING = ('cancel', 'checkpoint')   # a delivery of only these kinds leaves nothing to recover
@@ -134,12 +136,12 @@ def recover(st, topo, role, now, why='', not_before=None, scan=True):
                         f"an error: {failure['error']}"))
     retry = st.timers.pop((role, 'retry'), None)
     for delivery, item, cause in lost:
+        error = not cause or cause.startswith('an error')   # a turn that stopped on one keeps no other reason
         if delivery is not None:
             st.told.add(('reconcile', delivery))
         if item is None:
             if failure is not None and delivery == failed and not _queued(st, role, 'retry', None):
-                body = f"Your last turn stopped on an error ({failure['error']}). Carry on where you left off."
-                mail.queue(st, role, 'relay', 'retry', body, now)
+                account.retry(st, topo, role, failure['error'], now)
                 out.append(Effect('retry', role, 'its last turn, about no item'))
                 queued = True
             continue
@@ -149,12 +151,16 @@ def recover(st, topo, role, now, why='', not_before=None, scan=True):
         if item.holder == role:
             if not _queued(st, role, 'reconcile', item.number):
                 cause = cause or why or (f'an error: {retry.reason}' if retry else 'an error')
-                mail.queue(st, role, 'relay', 'reconcile', notes.reconcile(item, cause), now, about=item.number,
-                           not_before=not_before)
+                note = mail.queue(st, role, 'relay', 'reconcile', notes.reconcile(item, cause), now, about=item.number,
+                                  not_before=not_before)
+                if error:
+                    account.mark(st, topo, note)
             out.append(Effect('reconcile', role, f'asked about {notes.label(item)}', item=item.number))
         elif _lead_of(topo, role, item):
             if not _queued(st, role, 'escalation', item.number):
-                _escalation(st, role, item, now)
+                note = _escalation(st, role, item, now)
+                if error:
+                    account.mark(st, topo, note)
             out.append(Effect('lead told', role, f'the {item.holder} still holds #{item.number}', item=item.number))
         else:
             continue

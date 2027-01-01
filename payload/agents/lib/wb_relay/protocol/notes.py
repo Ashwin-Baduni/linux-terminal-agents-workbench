@@ -188,43 +188,43 @@ def cancelled(item, issuer):
     return f'Stop work on #{item}: the {issuer} withdrew it.'
 
 
-GROUPS = (('item', 'Still open'), ('mail', 'Not read yet'), ('draft', 'Held, never sent'), ('timer', 'Under way'),
-          ('withdrawal', 'Under way'), ('turn', 'Under way'), ('question', 'Unanswered'))
+GROUPS = (('item', 'Still open'), ('mail', 'Not read yet'), ('lost', 'May not have arrived'), ('draft', 'Held, never sent'),
+          ('timer', 'Under way'), ('withdrawal', 'Under way'), ('turn', 'Under way'), ('question', 'Unanswered'))
 
 
-def listed(found):
-    """finish.blockers' {key: words} as sentences, a group per kind, in a fixed order: ids and roles only."""
+def listed(found, lost=()):
+    """finish.blockers' {key: words} as sentences, a group per kind, in a fixed order: ids and roles only. lost: the
+    keys of mail that may not have arrived, listed apart from mail still to be read."""
     out = []
     for heading in dict.fromkeys(h for _, h in GROUPS):
-        words = [w for key, w in found.items() if dict(GROUPS).get(key.split(':')[0]) == heading]
+        words = [w for key, w in found.items() if dict(GROUPS).get('lost' if key in lost else key.split(':')[0]) == heading]
         if words:
             out.append(f'{heading}: ' + ', '.join(words) + '.')
     return ' '.join(out)
 
 
-def confirm_done(found, applied=()):
+def confirm_done(found, applied=(), lost=()):
     """found: {key: words} of what is open (finish.blockers); applied: what of the reply was done. Ids and roles only,
     never an agent's words (decisions: v4-default, relay-finish-v4-0-6)."""
     drafts = ' A held draft is its author\'s to resend, or to give up with PAIR-DRAFT <id> drop.' if any(
         k.startswith('draft:') for k in found) else ''
-    return (done_parts(applied) + listed(found) + drafts + ' Resolve the items above first. To end anyway, repeat '
+    return (done_parts(applied) + listed(found, lost) + drafts + ' Resolve the items above first. To end anyway, repeat '
             'PAIR-DONE in this reply. Anything still outstanding makes the finish partial. Your summary is kept: a bare '
             'PAIR-DONE uses it.')
 
 
-def finish_waits(hard, others, applied=()):
+def finish_waits(hard, others, applied=(), lost=()):
     """The ending waits for what no confirmation gives up (mail from the human, a blocking question)."""
-    also = (' Also: ' + listed(others)) if others else ''
-    return (done_parts(applied) + f'Your PAIR-DONE waits for this, which no confirmation gives up: {listed(hard)}{also} '
-            'When it clears you get one note to decide; nothing more comes meanwhile. Your summary is kept.')
+    return (done_parts(applied) + f'Your PAIR-DONE waits for this, which no confirmation gives up: {listed(hard, lost)}'
+            f'{" Also: " + listed(others, lost) if others else ""} When it clears you get one note to decide; nothing '
+            'more comes meanwhile. Your summary is kept.')
 
 
-def finish_return(found):
-    """One return to a pending ending, once what blocked it cleared."""
-    rest = (listed(found) + ' To end anyway, repeat PAIR-DONE in this reply; the finish is then partial. ') if found \
+def finish_return(found, lost=(), opening='What your PAIR-DONE waited for has cleared. '):
+    """One return to a pending ending, once what blocked it cleared; with another opening, the one fresh confirmation."""
+    rest = (listed(found, lost) + ' To end anyway, repeat PAIR-DONE in this reply; the finish is then partial. ') if found \
         else 'Nothing stands in the way of ending now. '
-    return ('What your PAIR-DONE waited for has cleared. ' + rest + 'To end, send PAIR-DONE: your summary is kept. '
-            'Otherwise continue the work.')
+    return opening + rest + 'To end, send PAIR-DONE: your summary is kept. Otherwise continue the work.'
 
 
 def done_parts(applied):
@@ -232,8 +232,8 @@ def done_parts(applied):
 
 
 # The relay line under an answer to the top when nothing else stops a clean end (decision: relay-finish-v4-0-6).
-FINISH_HINT = 'Check the result. If the whole job is finished, end the relay with PAIR-DONE. Otherwise continue the work.'
-# The idle reminder under the PC shutdown (finish.remind): three ways on, and none of them silence.
+FINISH_HINT = ("Check the whole task and the human's conditions for ending. If the agreed work is complete, end with PAIR-DONE. "
+               'Otherwise continue it.')
 REMINDER = ('The work you gave out has all closed, and the PC is set to shut down once relays finish: this relay keeps '
             'it on. If the whole job is finished, end the relay with PAIR-DONE. If work remains, continue it. If you '
             'need the human, ask with PAIR-STUCK.')

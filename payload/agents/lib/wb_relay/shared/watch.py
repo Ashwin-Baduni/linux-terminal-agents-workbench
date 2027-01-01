@@ -115,8 +115,10 @@ class CodexWatch:
                 # that also holds the human's words.
                 given = self.inputs(turn)
                 text, others = given[0] if given else ('', 0)
-                # attachments: parts that are not text (an image), which the relay never types: no receipt then.
-                self.event('UserPromptSubmit', turn['id'], prompt=text, **({'attachments': others} if others else {}))
+                # attachments: parts that are not text (an image), which the relay never types: no receipt then. empty:
+                # no input is listed yet; the first may still come, added to this turn (decision: rules-revision-11).
+                self.event('UserPromptSubmit', turn['id'], prompt=text,
+                           **({'attachments': others} if given else {'empty': True}))
                 for index, (text, others) in enumerate(given[1:], 1):
                     self.added(turn, text, index, others)
                 self.said[turn['id']] = len(self.user_messages(turn))
@@ -257,7 +259,7 @@ class CodexWatch:
         if text.strip() and not RELAYED.search(text[:400]):
             conversation(self.relay.dir, f'You → {self.role.title()} (added to its running turn)', text)
             self.relay.say(f'You added a message to the {self.role}\'s running turn.')
-        self.event('UserPromptAdded', turn['id'], prompt=text, input=index)
+        self.event('UserPromptAdded', turn['id'], prompt=text, input=index, attachments=others)
 
     def echo(self, turn, text):
         """Whether an input is a text the relay's own steer added to this turn (PAIR-NOW), used up once seen: by its

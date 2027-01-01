@@ -32,9 +32,17 @@ Practice corrects the picture in two places. A research job is a loop, so the li
 
 **What stays.** Every word, rule, route and shape, and the rules revision. The pair's two duty lines stay byte for byte, a named exception to S2: the two real pairs showed a clean exchange, and the pair has no plan words. The pair still gets the shared changes: the worker's rule, the relay line, the word help, the examples and its purpose part. The limits stay: 394 words for a brief and 554 with a sandboxed member. The largest briefs are 383 and 552, both for the four's orchestrator.
 
+## One exception, 2027-01-01
+
+[rules-revision-11](rules-revision-11.md) gives an orchestrator whose configured agent is exactly `codex` its own duty
+line, and one line under its reminder after a compaction. The reason: across 30 version 4 relays, with members busy,
+Codex orchestrators made 598 identifiable code-writing calls and Claude orchestrators 18. Nothing else differs by
+agent: not the reference files, not another role, not another agent. It goes when comparable Codex-led relays show no
+gain, or when a later Codex model no longer differs. "No text per model" holds for everything else.
+
 ## Rejected
 
-- A text per model; quotas; forced silence; leaving the texts as they were.
+- A text per model (but for the one exception above); quotas; forced silence; leaving the texts as they were.
 - A paragraph on purpose in every brief; model names or prices in anything an agent reads.
 - "Requests stay the default" for the three (relay-of-three): a plan is the normal way work reaches its coder.
 - "Split only where a later step depends on an earlier one" for the auditor; a check after every step (rejected in v4.0.3, and still).

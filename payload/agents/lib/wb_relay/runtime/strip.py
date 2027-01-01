@@ -30,6 +30,9 @@ def line(effect):
     if what == 'ending asked':
         return f'The {role} asked to end the relay', 'quiet', 'what is still open went back to it: ' + detail[:180], '', \
             False, None
+    if what == 'ending asked again':
+        return f'The {role} is asked once more about ending the relay', 'quiet', 'it asked to end and the relay is quiet', \
+            '', False, None
     if what == 'ending waits':
         return f"The {role}'s ending waits", 'quiet', 'for ' + detail[:200], '', False, None
     if what == 'reminded':

@@ -15,7 +15,7 @@ from .session_files import write_session_files
 V4 = 4
 # The revision of version 4's rules a relay started now follows, saved in its config before setup as v4_rules (a
 # config with none ran revision 1; decision: relay-finish-v4-0-6).
-V4_RULES = 10   # decision: rules-revision-10
+V4_RULES = 11   # decision: rules-revision-11
 V4_SHAPES = ('pair', 'three', 'four')
 CHOICES = ('4',)                    # what --protocol takes; kept so that a command which names it still runs
 CONTROLS_ROOT_ENV = 'AGENT_PAIR_CONTROLS_ROOT'
@@ -77,7 +77,9 @@ def v4_brief(config, role):
     sandboxed = frozenset(r for r in topo.order if str(roles[r]['agent']).split(':')[0] == 'opencode')
     # A relay's own frozen copy, when it has one (freeze); else the folder its start pinned (relays-keep-their-release)
     folder = config.get('reference') or config['controls']
-    return controls.brief(topo, role, members, config['folder'], STATUS_COMMAND, folder, agents, sandboxed)
+    # The top's configured agent, fixed at the relay's start; a relay under older rules keeps its texts
+    top_agent = str(roles[topo.top]['agent']) if (config.get('v4_rules') or 1) >= 11 else ''
+    return controls.brief(topo, role, members, config['folder'], STATUS_COMMAND, folder, agents, sandboxed, top_agent)
 
 
 def v4_launch_brief(config, role):

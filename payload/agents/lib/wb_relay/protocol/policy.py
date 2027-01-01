@@ -5,8 +5,8 @@ moves on deliveries and members (typing, failures, interruptions, urgent mail, c
 which Relay mixes in; the turns, the human's controls and time are here."""
 import re
 
-from . import (answers, comeback, effects, finish, grammar, mail, notes, questions, receipt, recovery, requests, state_io,
-               topology, unattended, waits)
+from . import (account, answers, comeback, effects, finish, grammar, mail, notes, questions, quiet, receipt, recovery, requests,
+               state_io, topology, unattended, waits)
 from .moves import Moves
 from .types import KNOWN_PROTOCOLS, KNOWN_RULES, PROTOCOL, RULES, Effect, ProtocolError, State
 
@@ -106,6 +106,7 @@ class Relay(Moves):
     def _agent_turn(self, role, text, now, origin, found):
         """The rest of turn_ended for a turn the agent's own work or a relay delivery (found, answered now) started."""
         st = self.state
+        account.ended(st, self.topo, role)
         kinds = tuple(receipt.kind(st, m) for m in mail.messages(st, found)) if found else ()
         if 'brief' in kinds:
             if st.life == 'setup':
@@ -190,8 +191,7 @@ class Relay(Moves):
                 st.told.add(('question open', question.id))  # answers are explicit (decision: explicit-answers-v4)
                 out.append(Effect('question open', role, f'question #{question.id} stays open: what you type to the '
                                   f'{role} answers nothing', tone='problem'))
-        reason = grammar.pause_reason(text)
-        if reason is not None and st.life == 'running':
+        if (reason := grammar.pause_reason(text)) is not None and st.life == 'running':
             return out + self.pause(reason or f"paused from the {role}'s pane", now, busy or {})
         return out  # the turn it starts is private; its end says so
 
@@ -271,8 +271,8 @@ class Relay(Moves):
             return []
         busy = busy or {}
         shutdown_on = st.shutdown is not None if shutdown_on is None else shutdown_on
-        out = (unattended.expire(st, self.topo, now) + finish.check(st, self.topo, now) + recovery.timers_due(st, now, busy)
-               + recovery.ladder(st, self.topo, now, busy, shutdown_on) + finish.remind(st, self.topo, now, busy))
+        out = (unattended.expire(st, self.topo, now) + finish.check(st, self.topo, now) + recovery.timers_due(st, self.topo, now, busy)
+               + recovery.ladder(st, self.topo, now, busy, shutdown_on) + quiet.remind(st, self.topo, now, busy))
         questions.checkpoint(st, now)
         return out + questions.expire(st, now)   # after the ladder: a relay it stopped keeps the question open
 

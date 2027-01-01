@@ -790,6 +790,20 @@ class FinishV406(unittest.TestCase):
             team.say(top, 'PAIR-DONE\nThe table has 40 rows.')
             self.assertEqual((team.state.drafts['D1'].state, team.state.life), ('open', 'running'), shape)
 
+    def test_the_final_hint_names_the_whole_task_and_an_older_relay_keeps_its_own(self):
+        """decision: rules-revision-11."""
+        for shape in ('pair', 'three', 'four'):
+            for rules, said in ((10, 'Check the result. If the whole job is finished, end the relay with PAIR-DONE. '
+                                     'Otherwise continue the work.'),
+                                (11, "Check the whole task and the human's conditions for ending. If the agreed work is "
+                                     'complete, end with PAIR-DONE. Otherwise continue it.')):
+                with self.subTest(shape, rules=rules):
+                    team, top, child = self.started(shape, rules)
+                    team.say(top, f'PAIR-REQUEST {child}\nCount. MARK-R')
+                    team.got(child)
+                    team.say(child, 'Counted: 40.')
+                    self.assertEqual(team.got(top).split(f'[relay → {top}] ')[-1], said)
+
     def test_the_hint_under_the_last_answer_and_only_when_nothing_else_stops_a_clean_end(self):
         for shape in BOTH:
             for big in (True, False):
@@ -857,8 +871,8 @@ class FinishV406(unittest.TestCase):
         data = state_io.dump(h.Team('pair', rules=2).state)
         # A revision that does not match its format, or one this program does not run (revision 4 is known since
         # v4.2.2, saved in format 4; revision 5 since v4.2.4, in format 5; revision 6 since v4.3.1, in format 6; revision 7
-        # since v4.3.4, in format 7; revision 8 in format 8, 9 in format 9 and 10 in format 10).
-        for change in ({'rules': 1}, {'rules': 3}, {'rules': 4}, {'rules': 5}, {'rules': 11, 'format': 11}, {'format': 1}):
+        # since v4.3.4, in format 7; revision 8 in format 8, 9 in format 9, 10 in format 10 and 11 in format 11).
+        for change in ({'rules': 1}, {'rules': 3}, {'rules': 4}, {'rules': 5}, {'rules': 12, 'format': 12}, {'format': 1}):
             with self.assertRaises(ProtocolError, msg=change):
                 state_io.load({**data, **change})
 
@@ -937,6 +951,206 @@ class IdleReminder(unittest.TestCase):
             self.assertEqual(again.state.reminded, team.state.reminded, shape)
             self.assertEqual([o for t in range(1, 60) for o in again.tick(team.now + t * 60, {}) if o.what == 'reminded'],
                              [], shape)
+
+
+class UnansweredEnding(unittest.TestCase):
+    """The top asked to end, was asked to confirm and answered without deciding: after five quiet minutes it is asked
+    once more, with the PC shutdown on or off; and mail between agents that may not have arrived no longer silences the
+    idle reminder (decision: rules-revision-11)."""
+
+    SHAPES = ('pair', 'three', 'four')
+
+    def blank(self, shape, **kwargs):
+        team = h.Team(shape, task='', **kwargs)
+        top = team.topo.top
+        team.got(top)                                   # the activation
+        team.say(top, 'PAIR-NOTHING')
+        return team, top, team.topo.children(top)[0]
+
+    def lose(self, team, role):
+        """What is next in line for role is typed and starts no turn."""
+        delivery = team.relay.next_delivery(role, team.now)
+        team.relay.delivery_not_started(delivery.id, team.now)
+
+    def closed_work(self, team, top, child, lost=True):
+        """The top gave out one request and has its answer; lost: a report on it never reached the top."""
+        team.relay.human_typed(top, 'Ask for the count.', team.now)
+        team.say(top, f'PAIR-REQUEST {child}\nCount the rows.', origin='you')
+        team.got(child)
+        team.say(child, f'PAIR-FYI {top} #1\nPartway.')
+        if lost:
+            self.lose(team, top)
+        else:
+            team.got(top)
+            team.say(top, 'PAIR-NOTHING')
+        team.say(child, 'PAIR-REPLY #1\nSix.')
+        team.got(top)
+
+    def unanswered(self, shape, on=False, **kwargs):
+        """An ending asked for, confirmed once and answered with a note only."""
+        team, top, child = self.blank(shape, **kwargs)
+        if on:
+            team.relay.shutdown_switch(True, team.now, team.now)
+        self.closed_work(team, top, child)
+        team.say(top, 'PAIR-DONE\nResult ready. MARK-SUM')
+        team.got(top)                                   # its confirmation
+        team.say(top, 'PAIR-NOTE\nChecked it.')
+        self.assertEqual(team.state.life, 'running', shape)
+        return team, top, child
+
+    def asked(self, outcomes):
+        return [o for o in outcomes if o.what == 'ending asked again']
+
+    def test_one_fresh_confirmation_after_five_quiet_minutes_and_a_bare_done_ends_it(self):
+        for shape in self.SHAPES:
+            for on in (False, True):
+                with self.subTest(shape, on=on):
+                    team, top, _ = self.unanswered(shape, on)
+                    self.assertEqual(self.asked(minutes(team, 5)), [])     # the quiet starts at the first tick
+                    self.assertEqual(len(self.asked(minutes(team, 1))), 1)
+                    text = team.got(top)
+                    self.assertIn('before PAIR-DONE', text)
+                    self.assertIn('May not have arrived: fyi on #1', text)
+                    self.assertNotIn('Not read yet', text)
+                    team.say(top, 'PAIR-DONE')
+                    self.assertEqual((team.state.life, team.state.end_reason), ('stopped', 'partial'))
+                    self.assertIn('Result ready. MARK-SUM', [t for _, _, k, t in team.state.notes if k == 'summary'])
+
+    def test_once_only_also_across_a_reload(self):
+        from wb_relay.protocol import state_io
+        for shape in self.SHAPES:
+            with self.subTest(shape):
+                team, top, _ = self.unanswered(shape)
+                self.assertEqual(len(self.asked(minutes(team, 7))), 1)
+                team.got(top)
+                team.say(top, 'PAIR-NOTE\nStill looking.')
+                self.assertEqual(self.asked(minutes(team, 480)), [])
+                again = h.Relay.restore(json.loads(json.dumps(state_io.dump(team.state))), f'{h.FOLDER}/v4/{shape}')
+                self.assertEqual(self.asked([o for t in range(1, 60) for o in again.tick(team.now + t * 60, {})]), [])
+                self.assertEqual(again.state.life, 'running')
+
+    def test_new_work_a_pause_and_a_busy_member_hold_it_back(self):
+        for shape in self.SHAPES:
+            with self.subTest(shape):
+                team, top, child = self.unanswered(shape)
+                minutes(team, 4)
+                self.assertEqual(self.asked(minutes(team, 30, busy={child: True})), [])
+                team.relay.pause('lunch', team.now, {})
+                self.assertEqual(self.asked(minutes(team, 30)), [])
+                team.relay.resume(team.now)
+                self.assertEqual(len(self.asked(minutes(team, 7))), 1)
+                team, top, child = self.unanswered(shape)
+                team.relay.human_typed(top, 'One more count.', team.now)
+                team.say(top, f'PAIR-REQUEST {child}\nCount the columns.', origin='you')   # newer work
+                self.assertIsNone(team.state.finish)
+                team.got(child)
+                team.say(child, 'PAIR-REPLY #2\nNine.')
+                team.got(top)
+                team.say(top, 'PAIR-NOTHING')
+                self.assertEqual(self.asked(minutes(team, 60)), [])
+
+    def test_mail_from_the_human_holds_it_also_when_it_may_not_have_arrived(self):
+        for shape in self.SHAPES:
+            with self.subTest(shape):
+                team, top, _ = self.unanswered(shape)
+                team.relay.answer('Use the second file.', team.now)
+                self.assertEqual(self.asked(minutes(team, 30)), [])
+                self.lose(team, top)
+                self.assertEqual(self.asked(minutes(team, 30)), [])
+
+    def test_one_queued_and_no_longer_due_is_dropped_and_comes_when_it_is_quiet_again(self):
+        for shape in self.SHAPES:
+            with self.subTest(shape):
+                team, top, child = self.unanswered(shape)
+                self.assertEqual(len(self.asked(minutes(team, 7))), 1)
+                team.say(child, f'PAIR-FYI {top}\nOne more thing.')        # mail arrives before it is typed
+                text = team.got(top)
+                self.assertIn('One more thing.', text)
+                self.assertNotIn('before PAIR-DONE', text)
+                team.say(top, 'PAIR-NOTHING')
+                self.assertEqual(len(self.asked(minutes(team, 7))), 1)
+                self.assertIn('before PAIR-DONE', team.got(top))
+
+    def test_the_blockers_are_worked_out_again(self):
+        for shape in self.SHAPES:
+            with self.subTest(shape):
+                team, top, child = self.unanswered(shape)
+                team.say(child, f'PAIR-FYI {top} #1\nA late correction.')   # a second report that gets lost
+                self.lose(team, top)
+                self.assertEqual(len(self.asked(minutes(team, 7))), 1)
+                text = team.got(top)
+                self.assertEqual(text.count('fyi on #1'), 2)
+                team.say(top, 'PAIR-DONE')
+                self.assertEqual(team.state.end_reason, 'partial')
+
+    def test_with_nothing_left_it_says_so_and_a_bare_done_ends_clean(self):
+        for shape in self.SHAPES:
+            with self.subTest(shape):
+                team, top, child = self.blank(shape)
+                self.closed_work(team, top, child, lost=False)
+                team.say(child, 'PAIR-NOTHING\nleft over')                  # a held draft, the only thing in the way
+                team.say(top, 'PAIR-DONE\nResult ready.')
+                self.assertIsNotNone(team.state.finish)
+                team.got(top)
+                team.say(top, 'PAIR-NOTHING')
+                team.got(child)
+                team.say(child, 'PAIR-DRAFT D1 drop')
+                self.assertEqual(len(self.asked(minutes(team, 7))), 1)
+                self.assertIn('Nothing stands in the way of ending now.', team.got(top))
+                team.say(top, 'PAIR-DONE')
+                self.assertEqual((team.state.end_reason, team.state.life), ('done', 'stopped'))
+
+    def test_a_confirmation_whose_turn_stopped_on_an_error_is_asked_again(self):
+        for shape in self.SHAPES:
+            with self.subTest(shape):
+                team, top, child = self.blank(shape)
+                self.closed_work(team, top, child)
+                team.say(top, 'PAIR-DONE\nResult ready.')
+                team.got(top)
+                delivery = team.running.pop(top)
+                team.relay.turn_failed(top, team.now, 'usageLimitExceeded', delivery=delivery.id, retry_at=team.now + 60)
+                self.assertEqual(self.asked(minutes(team, 2)), [])
+                team.got(top)                                              # the retry
+                team.say(top, 'PAIR-NOTHING')
+                self.assertEqual(len(self.asked(minutes(team, 7))), 1)
+
+    def test_the_reminder_still_comes_past_mail_that_may_not_have_arrived(self):
+        for shape in self.SHAPES:
+            with self.subTest(shape, case='between agents'):
+                team, top, child = self.blank(shape)
+                team.relay.shutdown_switch(True, team.now, team.now)
+                self.closed_work(team, top, child)
+                team.say(top, 'PAIR-NOTHING')
+                self.assertEqual(len([o for o in minutes(team, 7) if o.what == 'reminded']), 1)
+                text = team.got(top)
+                self.assertIn(h.notes.REMINDER, text)
+                self.assertIn('May not have arrived: fyi on #1', text)
+            with self.subTest(shape, case='a lost brief, then a good one'):
+                team, top, child = self.blank(shape)
+                team.relay.shutdown_switch(True, team.now, team.now)
+                team.relay.compacted(top, team.now, mid_turn=False)
+                self.lose(team, top)
+                team.relay.brief_again(top, team.now)
+                team.got(top)
+                team.say(top, 'READY')
+                self.closed_work(team, top, child, lost=False)
+                team.say(top, 'PAIR-NOTHING')
+                self.assertEqual(len([o for o in minutes(team, 7) if o.what == 'reminded']), 1)
+            with self.subTest(shape, case='from the human'):
+                team, top, child = self.blank(shape)
+                team.relay.shutdown_switch(True, team.now, team.now)
+                self.closed_work(team, top, child, lost=False)
+                team.say(top, 'PAIR-NOTHING')
+                team.relay.answer('Use the second file.', team.now)
+                self.lose(team, top)
+                self.assertEqual([o for o in minutes(team, 60) if o.what == 'reminded'], [])
+
+    def test_a_relay_of_revision_10_stays_silent(self):
+        for shape in self.SHAPES:
+            with self.subTest(shape):
+                team, top, _ = self.unanswered(shape, on=True, rules=10)
+                self.assertEqual([o for o in minutes(team, 480) if o.what in ('ending asked again', 'reminded')], [])
+                self.assertEqual(team.state.life, 'running')
 
 
 class SavedBeforeV406(unittest.TestCase):

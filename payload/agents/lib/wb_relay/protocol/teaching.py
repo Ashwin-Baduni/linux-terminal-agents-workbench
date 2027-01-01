@@ -27,6 +27,28 @@ DUTIES = {'three': (TOP, RESEARCH,
                     '#41.'),
           'four': (TOP, RESEARCH, None, None)}
 
+# Under rules revision 11 a top whose configured agent is exactly codex gets one of these as its duty line instead, by
+# shape: Codex leads built beside their team (decision: relay-sizes-and-purpose). Every other agent keeps the lines
+# above, and the reference files have no variant per agent.
+CODEX_TOP = {
+    'pair': ('You plan and judge. Give the coder the build, tests and follow-up fixes under PAIR-REQUEST coder. Tell the '
+             'human immediately if instructions conflict or block their goal. Delegate the most useful work still allowed. '
+             'Check the whole task before PAIR-DONE.'),
+    'three': ('Consult the researcher on open choices. Give the coder the build, tests and follow-up fixes via PAIR-HANDOFF. '
+              'Tell the human immediately if instructions conflict or block their goal. Delegate the most useful work still '
+              'allowed. Check the whole task before PAIR-DONE.'),
+    'four': ('Consult the researcher on open choices. Delegate builds, tests and follow-up fixes through the auditor via '
+             'PAIR-HANDOFF. Tell the human immediately if instructions conflict or block their goal. Delegate the most useful '
+             'work still allowed. Check the whole task before PAIR-DONE.')}
+# What such a top also hears under its reminder after a compaction, which names no duty (receipt.reminder).
+CODEX_AGAIN = ('Delegate substantial follow-ups. Flag conflicts and blocked goals to the human immediately. Seek useful '
+               'permitted alternatives.')
+# The line of "Giving out work" that differs by shape, in the top's first reference file (decision: rules-revision-11).
+GIVING = {'pair': 'Give the coder substantial changes and their tests in a request.',
+          'three': 'Ask the researcher about open choices. Give the coder the whole build and its checks in a plan.',
+          'four': 'Ask the researcher about open choices. Give the auditor the whole plan and its checks. The auditor works '
+                  'through the build and fixes with the coder.'}
+
 # What each size of relay is for, in every role's first reference file and the shape's README; a shape not listed (the
 # test tree) says nothing. No model names and no prices (decision: relay-sizes-and-purpose).
 JUDGES = 'The orchestrator plans and judges'
@@ -53,7 +75,10 @@ def purpose(topo, role=None):
     return text
 
 
-def duty(topo, role):
+def duty(topo, role, agent=''):
+    """agent: the one the relay's top is configured to run, '' where that makes no difference (a reference file)."""
+    if agent == 'codex' and role == topo.top and topo.name in CODEX_TOP:
+        return CODEX_TOP[topo.name]
     children, lead = topo.children(role), topo.lead(role)
     given = DUTIES.get(topo.name, ())
     if given and given[topo.order.index(role)]:

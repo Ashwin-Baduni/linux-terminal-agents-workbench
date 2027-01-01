@@ -21,7 +21,9 @@ KNOWN_PROTOCOLS = (4,)
 # delivered, and a closing PAIR-NOTHING is dropped (decision: rules-revision-9). One engine runs them all (finish.py,
 # answers.py, questions.py, recovery.py, receipt.py, mail.py).
 # Revision 10 reads local clocks, refreshes headings and saves explicit notes (decision: rules-revision-10).
-RULES, KNOWN_RULES = 10, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+# Revision 11 takes a Codex turn's late first input as its start, asks once more about an ending left undecided and tells
+# the top what its failed turns had (decision: rules-revision-11).
+RULES, KNOWN_RULES = 11, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
 MINUTE = 60.0
 
 # Message kinds. A reply-expecting kind binds the turn its delivery starts to its work item.
@@ -132,6 +134,9 @@ class Message:
     not_before: float = None  # a remark that rides on the next delivery; alone only from this time on
     pause: int = None   # a checkpoint request: the pause it belongs to (None: an older relay's, a pause that is over)
     question: int = None  # a timeout notice: the question it is about, checked again when it is typed (questions.py)
+    # Revision 11, a note that brings the top back from an error (saved only when set): the returns its failed turns had
+    # when the note was queued; who is free is worked out when it is typed (comeback.account).
+    returns: tuple = None
 
 
 @dataclass
@@ -252,10 +257,13 @@ class State:
     shutdown: float = None  # while the PC is set to shut down: when that period began (unattended.py); None while off
     rules: int = 1          # the revision of version 4's rules this relay follows (RULES); 1 when its data names none
     finish: dict = None     # an ending the top asked for that has not happened yet (finish.py)
-    reminded: int = 0       # the top's newest work item the idle reminder already answered (finish.remind)
+    reminded: int = 0       # the top's newest work item the idle reminder already answered (quiet.remind)
     quiet: float = None     # since when a relay eligible for that reminder has been quiet (not saved past a restart)
     failures: dict = field(default_factory=dict)  # role -> its failure record (comeback.py); left out while empty
     resumes: dict = field(default_factory=dict)   # role -> the pause whose resume remark it is owed (comeback.remark)
+    # Revision 11: the replies and results (message ids) that reached turns of the top that stopped on an error, until
+    # one of its turns ends (comeback.stopped_with); left out while empty.
+    returns: list = field(default_factory=list)
 
     def next(self, counter):
         self.counters[counter] += 1

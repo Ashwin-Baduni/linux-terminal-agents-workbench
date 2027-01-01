@@ -6,7 +6,7 @@ message that gave it started a turn, or its restatement after a Clear did. A par
 while the work has certainly not been typed: once it was, the holder may have read it although no turn was seen, and
 nobody else knows the number. Work that may be lost is not typed again (recovery.uncertain tells the lead); a check-in,
 a number on the strip or in a reminder, and a turn that only touches the item are no receipt."""
-from . import notes
+from . import notes, teaching
 from .types import EXPECTS_REPLY, Fault
 
 REVISION = 6
@@ -100,9 +100,10 @@ def closing(item):
     return {'plan': f'PAIR-RESULT #{item.number}', 'task': 'PAIR-DONE'}.get(item.kind, f'PAIR-REPLY #{item.number}')
 
 
-def reminder(topo, role, held, ahead, folder, small):
+def reminder(topo, role, held, ahead, folder, small, agent=''):
     """The reminder of revision 6 (decision: rules-revision-6): the member's own numbers, each with the word that closes
-    it, apart from what is still on its way; no example number."""
+    it, apart from what is still on its way; no example number. agent: the top's configured one; a Codex top also
+    hears to keep handing work out, whatever the model's size (rules-revision-11)."""
     items = ', '.join(f'#{i.number}' for i in held) or 'nothing'
     way = f' Not yet with you: {", ".join(f"#{i.number}" for i in ahead)}.' if ahead else ''
     text = (f'(Relay reminder: you are the {role} in a relay of {topo.count_word} agents. You hold: {items}.{way} Your '
@@ -116,6 +117,8 @@ def reminder(topo, role, held, ahead, folder, small):
         if role in topo.leaves:
             text += (' Plain text can answer the request that started your turn, even above PAIR-NOTHING. News the '
                      f'{lead} needs before your result: PAIR-FYI {lead} #{first}.')
+    if agent == 'codex' and role == topo.top:
+        text += ' ' + teaching.CODEX_AGAIN
     return text + ')'
 
 

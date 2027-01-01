@@ -7,7 +7,7 @@ reach, the one rule for writing a reply, one worked request and reply, how to st
 private, and the path of the file with every word. The files hold the full vocabulary with legal and illegal
 examples. Pure: rendering returns text; writing files is the runtime's."""
 from . import notes, questions, registry, unattended
-from .teaching import duty, purpose, two_parts, worked  # noqa: F401 (the briefs and the reference files use them)
+from .teaching import GIVING, duty, purpose, two_parts, worked  # noqa: F401 (the briefs and the reference files use them)
 from .types import MINUTE
 
 FILES = ('1-who-you-are.md', '2-your-words.md', '3-examples.md', '4-when-the-relay-writes-to-you.md')
@@ -109,11 +109,12 @@ def choices(topo, role):
     return fill(CHOICES_FILE + (CHOICES_TOP if role == topo.top else CHOICES_WORKER), topo, role)
 
 
-def brief(topo, role, members, folder, status_command, controls, agents=None, sandboxed=frozenset()):
+def brief(topo, role, members, folder, status_command, controls, agents=None, sandboxed=frozenset(), top_agent=''):
     """The text typed to a member when it joins. members: {role: pane name}; agents: {role: 'Claude'} or None;
     controls: the shape's reference folder, as the relay pinned it at start (<root>/v4/<shape>, the folder files()
     renders); the role's own files are in <controls>/<role>/. sandboxed: the roles whose agent runs in a sandbox
-    (OpenCode); for them and the roles linked to them the brief adds sandbox_note(), and with none it adds nothing."""
+    (OpenCode); for them and the roles linked to them the brief adds sandbox_note(), and with none it adds nothing.
+    top_agent: the top's configured agent; codex alone changes a text, that role's duty line."""
     team = '\n'.join(f'  - {members[r]}' + (f' ({agents[r]})' if agents else '') + f': {r}' + (' ← you' if r == role else '')
                      for r in topo.order)
     partners = topo.partners(role)
@@ -122,7 +123,7 @@ def brief(topo, role, members, folder, status_command, controls, agents=None, sa
     note = sandbox_note(topo, role, members, folder, sandboxed)
     return (f'A relay connects {topo.count_word} agents working on one job in {folder}. It copies the parts of your final '
             f'reply to the agents they are addressed to, so you never call another agent yourself.\n{team}\n\n'
-            f'You are the {role.upper()}. {duty(topo, role)} You can reach the {reach}.\n\n'
+            f'You are the {role.upper()}. {duty(topo, role, top_agent)} You can reach the {reach}.\n\n'
             f'{how(topo, role)}\n{worked(topo, role)}\n{two_parts(topo, role)}\n'
             f'Nothing to send: PAIR-NOTHING alone, no text under it. Your words: {words}.\n\n'
             # U1 and U2 (decision: relay-texts-v4-0-4): what a delivery holds, as the relay types it; one reachable
@@ -154,6 +155,7 @@ def who_you_are(topo, role):
     lines = [f'# {role.capitalize()}: who you are in the relay', '', f'{STAMP}, a relay of {topo.count_word} agents: '
              + ', '.join(topo.order) + '.', '', duty(topo, role), '',
              *(['## What this relay is for', '', why, ''] if why else []),
+             *(top_sections(topo) if role == topo.top else []),
              'You can reach: ' + ', '.join(f'the {p}' for p in topo.partners(role)) + '. Anyone else is reached through them.',
              '', '## Who helps when something is stuck', '',
              f'When an item you hold does not move, the relay asks you twice, then: {chain}. It tells them the item, the '
@@ -169,6 +171,25 @@ def who_you_are(topo, role):
              'pane has such a command refused while its relay runs; for every other agent the rule holds all the same. '
              'Agents are started by the human or the relay, in panes the human can see, so you start none.']
     return '\n'.join(lines) + '\n'
+
+
+def top_sections(topo):
+    """Two sections of the top's own first file, for every agent (decision: rules-revision-11): how it gives work out,
+    and what to do before it ends. It asks the member that gives a view of its own, in the pair the only one."""
+    children = topo.children(topo.top)
+    asked = next((c for c in children if c != topo.plan_holder), children[0])
+    check = 'an independent check' if topo.plan_holder else 'a check'
+    giving = ('Give out work that is ready before starting a long step yourself. Assignments are queued when your final reply '
+              'ends. Keep the decisions, integration and independent checks the task needs from you.')
+    blocked = ('If a directive blocks an outcome the human expects, say so in your first reply, or in a PAIR-NOTE on a relay '
+               'turn. Explain what is missing and what can still proceed. Keep every gate and approval in force. Never invent '
+               'work to fill the time.')
+    return ['## Giving out work', '', ' '.join(t for t in (giving, GIVING.get(topo.name)) if t), '', blocked, '',
+            '## Before you end', '',
+            'Check what the human asked for and any conditions they gave for finishing. If they asked for sustained work and '
+            'you may finish early, consider what useful work still fits their instructions. If unsure, ask the '
+            f'{asked} for {check}. Use a check already returned if it covers this. If nothing useful remains, report what '
+            'you checked and why you stopped.', '']
 
 
 def your_words(topo, role):

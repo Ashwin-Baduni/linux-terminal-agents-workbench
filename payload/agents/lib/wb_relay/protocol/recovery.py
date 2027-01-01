@@ -20,7 +20,7 @@ on that item and that reached it. The loop notice states facts only."""
 import difflib
 import re
 
-from . import answers, mail, notes, receipt, requests, unattended
+from . import account, answers, mail, notes, receipt, requests, unattended
 from .topology import HUMAN
 from .types import MINUTE, WORK_KINDS, Draft, Effect, Incident, Timer
 
@@ -130,6 +130,8 @@ def interrupted(st, topo, role, delivery, now, error, retry_at):
         delivery.state = 'interrupted'
         for message in mail.messages(st, delivery):
             message.state = 'interrupted'
+        if role == topo.top and st.rules >= 11:
+            account.stopped_with(st, delivery)
     on = f' on {notes.label(item)}' if item else ''
     number = item.number if item else None
     if retry_at is None or st.life == 'setup':
@@ -177,11 +179,13 @@ def human_done(st, topo, role, now):
     the holder (comeback.recover, the rule Resume shares). Alone, the note waits a quiet minute (the human may still be
     there)."""
     from .comeback import recover   # here: comeback reaches this module
-    return recover(st, topo, role, now, not_before=now + QUIET)[0]
+    out = recover(st, topo, role, now, not_before=now + QUIET)[0]
+    account.ended(st, topo, role)   # after the note is marked: it keeps what it names
+    return out
 
 
 # --- time ---------------------------------------------------------------------------------------------------------------------
-def timers_due(st, now, busy):
+def timers_due(st, topo, now, busy):
     out = []
     for key, timer in sorted(st.timers.items(), key=lambda kv: kv[1].due):
         if timer.due > now or busy.get(timer.role):
@@ -189,8 +193,7 @@ def timers_due(st, now, busy):
         del st.timers[key]
         item = st.items.get(timer.item) if timer.item else None
         if timer.kind == 'retry':
-            body = f'Your last turn stopped on an error ({timer.reason}). Carry on where you left off.'
-            mail.queue(st, timer.role, 'relay', 'retry', body, now, about=timer.item or None)
+            account.retry(st, topo, timer.role, timer.reason, now, about=timer.item or None)
         else:
             reason = timer.reason or 'your job'
             end = '' if reason.rstrip().endswith(('.', '?', '!')) else '.'   # one full stop, never two

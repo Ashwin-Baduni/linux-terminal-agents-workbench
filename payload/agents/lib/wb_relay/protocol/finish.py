@@ -12,15 +12,9 @@ first summary is carried through a confirmation. Revision 2 (every relay started
   - a confirmation that counts only on the turn its own delivery started, for the blockers it listed.
 Nothing here ends a relay on its own: an ending always answers the top's PAIR-DONE.
 
-The idle reminder (revision 2, the PC shutdown on, a relay started without a task): once all the work the top gave out
-has closed and the relay has been quiet five minutes, counted from the later of that and the switch going on, the top
-gets one note offering to finish, to go on, or to ask the human with PAIR-STUCK, never to stay silent. Once per group of
-the top's work, saved; quiet starts again after anything happens; at typing time a reminder no longer due is dropped.
-The stalled-work ladder, the unanswered question's rules and every shutdown gate stay as they are."""
+What a top that has gone quiet hears, this ending asked about once more included, is quiet.py."""
 from . import mail, notes, registry
-from .types import MINUTE, Effect, Fault, stranded
-
-REMIND_QUIET = 5 * MINUTE
+from .types import Effect, Fault, stranded
 
 COMPANIONS = ('DRAFT', 'ACCEPT', 'CANCEL', 'NOTE')   # what may come beside PAIR-DONE under revision 2
 
@@ -96,6 +90,8 @@ def judge(st, topo, turn, effect, applied):
         return end(st, turn, summary, 'done')
     hard = fixed(st, found)
     saved = st.finish or {}
+    asked = st.messages.get(saved.get('again'))   # the one fresh confirmation, once it was typed, is not given twice
+    again = {'again': asked.id} if asked and asked.state not in ('queued', 'dropped') else {}
     if st.rules < 2:
         authority = turn.confirm == 'done'
     else:   # only the turn the current confirmation's own delivery started, for what it listed
@@ -107,14 +103,16 @@ def judge(st, topo, turn, effect, applied):
     if hard:
         if saved.get('waiting') == hard:
             return [Effect('ending waits', turn.role, ', '.join(found[k] for k in hard))]   # told once while blocked
-        st.finish = {'summary': summary, 'waiting': hard, 'blockers': sorted(found), 'message': None, 'returned': False}
-        mail.queue(st, turn.role, 'relay', 'notice', notes.finish_waits({k: found[k] for k in hard},
-                                                                         {k: w for k, w in found.items() if k not in hard},
-                                                                         applied), turn.now, what='before PAIR-DONE')
+        st.finish = {'summary': summary, 'waiting': hard, 'blockers': sorted(found), 'message': None, 'returned': False,
+                     **again}
+        others = {k: w for k, w in found.items() if k not in hard}
+        mail.queue(st, turn.role, 'relay', 'notice', notes.finish_waits({k: found[k] for k in hard}, others, applied,
+                                                                        lost(st, found)), turn.now, what='before PAIR-DONE')
         return [Effect('ending waits', turn.role, ', '.join(found[k] for k in hard))]
-    message = mail.queue(st, turn.role, 'relay', 'confirm-done', notes.confirm_done(found, applied),
+    message = mail.queue(st, turn.role, 'relay', 'confirm-done', notes.confirm_done(found, applied, lost(st, found)),
                          turn.now, what='before PAIR-DONE')
-    st.finish = {'summary': summary, 'waiting': [], 'blockers': sorted(found), 'message': message.id, 'returned': False}
+    st.finish = {'summary': summary, 'waiting': [], 'blockers': sorted(found), 'message': message.id, 'returned': False,
+                 **again}
     return [Effect('ending asked', turn.role, ', '.join(found.values()))]
 
 
@@ -153,19 +151,23 @@ def check(st, topo, now):
     found = blockers(st, topo, top)
     hard = fixed(st, found)
     if hard:
-        lost = [k for k in hard if k.startswith('mail:') and st.messages[int(k[5:])].state == 'uncertain']
+        gone = [k for k in hard if k.startswith('mail:') and st.messages[int(k[5:])].state == 'uncertain']
         out = []
-        for key in lost:
+        for key in gone:
             if ('finish uncertain', key) not in st.told:
                 st.told.add(('finish uncertain', key))
                 out.append(Effect('alert', top, f'the {top}\'s PAIR-DONE waits for {found[key]}, which may not have '
                                                 'arrived and is not typed again; End the relay yourself if it is done',
                                   tone='problem'))
         return out
-    message = mail.queue(st, top, 'relay', 'confirm-done', notes.finish_return(found), now,
+    message = mail.queue(st, top, 'relay', 'confirm-done', notes.finish_return(found, lost(st, found)), now,
                          what='before PAIR-DONE')
     st.finish = {**saved, 'waiting': [], 'blockers': sorted(found), 'message': message.id, 'returned': True}
     return [Effect('ending can go on', top, ', '.join(found.values()))]
+
+
+# The hint a relay started before revision 11 keeps (notes.FINISH_HINT is the newer one).
+HINT_BEFORE_11 = 'Check the result. If the whole job is finished, end the relay with PAIR-DONE. Otherwise continue the work.'
 
 
 def hint(st, topo, role, batch):
@@ -180,50 +182,14 @@ def hint(st, topo, role, batch):
     own = [key[6:] for key in found if key.startswith('draft:') and st.drafts[key[6:]].role == role]
     if len(own) != len(found):
         return ''
-    text = notes.FINISH_HINT
+    text = notes.FINISH_HINT if st.rules >= 11 else HINT_BEFORE_11
     if own:
         text += ' ' + notes.drop_and_end(own)
     return text
 
 
-def due_group(st, topo, again=False):
-    """The newest item of the top's finished work when the idle reminder may come for it, else None. again: for a
-    reminder already queued (at typing time), which its own group no longer allows."""
-    if st.rules < 2 or st.life != 'running' or st.shutdown is None or st.finish or st.pause or st.brief_paused:
-        return None
-    if any(i.kind == 'task' for i in st.items.values()):
-        return None   # a relay started with a task: the ladder covers its top
-    mine = [i.number for i in st.items.values() if i.issuer == topo.top]
-    if not mine or (max(mine) <= st.reminded and not again):
-        return None
-    if any(i.state == 'open' for i in st.items.values()) or st.timers \
-            or any(d.state == 'open' for d in st.drafts.values()) \
-            or any(q.state == 'open' or q.notice for q in st.questions.values()) \
-            or any(d.state in ('attempted', 'started') for d in st.deliveries.values()) \
-            or any(m.state in ('queued', 'typed', 'held', 'uncertain') and m.kind != 'reminder' for m in st.messages.values()):
-        return None
-    return max(mine)
-
-
-def remind(st, topo, now, busy):
-    """The idle reminder, once quiet has lasted REMIND_QUIET (see the module notes)."""
-    group = due_group(st, topo)
-    if group is None or any(busy.values()):
-        st.quiet = None
-        return []
-    if st.quiet is None:
-        st.quiet = now
-        return []
-    if now - max(st.quiet, st.shutdown) < REMIND_QUIET:
-        return []
-    st.reminded, st.quiet = group, None
-    mail.queue(st, topo.top, 'relay', 'reminder', notes.REMINDER, now, what='the PC waits for this relay')
-    return [Effect('reminded', topo.top, 'the work it gave out is done, and the PC waits for this relay')]
-
-
-def stale_reminders(st, topo):
-    """At typing time: a reminder whose moment passed (the switch off, new work, anything waiting) is dropped."""
-    if due_group(st, topo, again=True) is None:
-        for m in st.messages.values():
-            if m.kind == 'reminder' and m.state == 'queued':
-                m.state = 'dropped'
+def lost(st, found):
+    """The blockers that are mail which may not have arrived, listed as that from revision 11."""
+    if st.rules < 11:
+        return frozenset()
+    return frozenset(k for k in found if k.startswith('mail:') and st.messages[int(k[5:])].state == 'uncertain')

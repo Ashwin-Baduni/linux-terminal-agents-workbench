@@ -151,6 +151,7 @@ def v4_section(runs, human):
             folded('The notes for the human (notes.md of this run): the plain reply settled the draft, and the relay '
                    'ended done', correction['files'].get('notes.md', ''))]
     out += revision_7()
+    out += revision_11()
     out += ['\n### At the end\n\n',
             'PAIR-DONE ends the relay, after a confirmation when work is still open: its summary and every PAIR-NOTE go '
             'to the notes for the human, and every agent is told the relay is off.\n\n',
@@ -196,6 +197,57 @@ def revision_7():
             folded('An answer, with how long the orchestrator\'s own message has waited', hinted),
             folded('A header without its receiver, held', held),
             folded('A second plan, to confirm', notes.confirm_handoff(3, 7))]
+
+
+def revision_11():
+    """Revision 11's own texts, from a pair started without a task and run through the pure protocol with a clock of its own,
+    and the lines only a Codex orchestrator gets."""
+    from wb_relay.protocol import Relay, teaching
+    relay, running = Relay('pair', folder='/home/you/ai-memory/relay-controls/v4/pair'), {}
+    relay.lead_agent = 'codex'
+
+    def got(role, now):
+        relay.tick(now, {})
+        delivery = relay.next_delivery(role, now)
+        relay.delivery_started(delivery.id, now)
+        running[role] = delivery.id
+        return delivery.text
+
+    def say(role, text, now):
+        delivery = running.pop(role, None)
+        relay.turn_ended(role, text, now, origin='relay' if delivery else 'auto', delivery=delivery)
+
+    relay.setup({role: f'brief for the {role}' for role in ('orchestrator', 'coder')}, '', 0.0)
+    for role in ('orchestrator', 'coder'):
+        got(role, 0.0)
+        say(role, 'READY', 0.0)
+    got('orchestrator', 0.0)
+    say('orchestrator', 'PAIR-REQUEST coder\nAdd the loader.', 1.0)
+    got('coder', 2.0)
+    say('coder', 'PAIR-REPLY #1\nAdded, and its test passes.', 3.0)
+    relay.compacted('orchestrator', 4.0, mid_turn=True)
+    final = got('orchestrator', 5.0)
+    relay.turn_failed('orchestrator', 6.0, 'usageLimitExceeded', delivery=running.pop('orchestrator'), retry_at=300.0)
+    back = got('orchestrator', 400.0)
+    say('orchestrator', 'PAIR-FYI coder\nKeep the file names.', 401.0)
+    got('coder', 402.0)
+    say('coder', 'PAIR-FYI orchestrator\nThe sample has 40 rows.', 403.0)
+    relay.delivery_not_started(relay.next_delivery('orchestrator', 404.0).id, 405.0)
+    say('orchestrator', 'PAIR-DONE\nThe loader is built and checked.', 500.0)
+    got('orchestrator', 501.0)
+    say('orchestrator', 'PAIR-NOTE\nOne message may not have arrived.', 502.0)
+    for now in (503.0, 900.0):
+        relay.tick(now, {})
+    asked = got('orchestrator', 901.0)
+    shapes = (('pair', 'For a pair'), ('three', 'For three agents'), ('four', 'For four agents'))
+    return ['\n### Revision 11: relays started from v4.4.7\n\n',
+            'An orchestrator whose configured agent is Codex gets its own duty line in its brief, in place of the one the '
+            'other agents get, and one more line under the reminder after a compaction. The examples below are from a '
+            'pair whose orchestrator is a Codex; nothing else differs by agent.\n\n',
+            *[folded(f'{what}: a Codex orchestrator\'s duty line', teaching.CODEX_TOP[shape]) for shape, what in shapes],
+            folded('A final result, with the reminder after a compaction under it', final),
+            folded('Back from an error: what reached the stopped turn, and who has no open work', back),
+            folded('An ending left undecided, asked about once more after five quiet minutes', asked)]
 
 
 def page(runs, human):

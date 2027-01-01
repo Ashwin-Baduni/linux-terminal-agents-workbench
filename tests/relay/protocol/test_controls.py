@@ -303,6 +303,25 @@ class TextsForV403(unittest.TestCase):
                 self.assertNotIn('after every step', h.controls.files(topo)[f'{role}/1-who-you-are.md'])
                 self.assertNotIn('splitting only where', text)
 
+    def test_the_tops_first_file_says_how_to_give_work_out_and_what_to_do_before_it_ends(self):
+        """Each shape's top, in its own reference file, whatever its agent: one line of its shape, and whom to ask before
+        ending early (decision: rules-revision-11). Neither section is in a brief, which has a word limit."""
+        shaped = {'pair': 'Give the coder substantial changes and their tests in a request.',
+                  'three': 'Ask the researcher about open choices. Give the coder the whole build and its checks in a plan.',
+                  'four': 'Ask the researcher about open choices. Give the auditor the whole plan and its checks.'}
+        ask = {'pair': 'ask the coder for a check.', 'three': 'ask the researcher for an independent check.',
+               'four': 'ask the researcher for an independent check.'}
+        for shape, role in every_role():
+            if shape not in ask:
+                continue
+            topo = h.topology.get(shape)
+            text = h.controls.files(topo)[f'{role}/1-who-you-are.md']
+            with self.subTest(shape=shape, role=role):
+                for said in ('## Giving out work', 'Never invent work to fill the time.', '## Before you end',
+                             shaped[shape], ask[shape]):
+                    self.assertEqual(said in text, role == topo.top, said)
+                self.assertNotIn('Before you end', brief(shape, role)[1])
+
     def test_every_roles_first_file_says_what_the_relay_does_itself(self):
         for shape, role in every_role():
             text = h.controls.files(h.topology.get(shape))[f'{role}/1-who-you-are.md']

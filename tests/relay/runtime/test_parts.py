@@ -154,6 +154,20 @@ class CodexJoin(unittest.TestCase):
         with mock.patch.object(pair.time, 'monotonic', return_value=time.monotonic() + 16):
             poll()
         self.assertEqual(len(prompts()), count + 1)
+        # The start is marked empty, and the late message comes as the turn's first added input, with the number of its
+        # parts that are not text, so the relay can tell its own late message from another (decision: rules-revision-11).
+        def events():
+            return [json.loads(p.read_text()) for p in sorted((directory / 'events').glob('*.json'))]
+
+        start = [e for e in events() if e.get('turn_id') == 'bare'][-1]
+        self.assertEqual((start['prompt'], start.get('empty'), start.get('attachments')), ('', True, None))
+        turns['mine'][-1]['items'] = [user('Here it is.')]
+        poll()
+        late = [e for e in events() if e.get('turn_id') == 'bare'][-1]
+        self.assertEqual((late['hook_event_name'], late['prompt'], late['input'], late['attachments']),
+                         ('UserPromptAdded', 'Here it is.', 0, 0))
+        self.assertEqual([e.get('empty') for e in events() if e.get('turn_id') == 'h'
+                          and e['hook_event_name'] == 'UserPromptSubmit'], [None])   # a start with its message
 
 
 class CodexOnItsOwn(unittest.TestCase):
