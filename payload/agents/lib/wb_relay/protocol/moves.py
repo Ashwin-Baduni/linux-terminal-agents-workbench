@@ -9,9 +9,10 @@ by the runtime itself.
   withdrawn       a typed delivery the transport proves never reached the agent: its messages wait again
   next_urgent, urgent_taken   urgent mail (PAIR-NOW) typed into a running relay turn
   cleared, compacted, brief_again   a member's conversation cleared or compacted, or its brief perhaps lost
+  _checkpoint     a reply to the request for a checkpoint that a pause sends (policy.turn_ended calls it)
 
 Each method needs self.state, self.topo and self.folder (set by Relay)."""
-from . import mail, notes, receipt, recovery, requests
+from . import mail, notes, outage, receipt, recovery, requests
 from .types import Effect
 
 BRIEF_REPEATS = 1  # a brief that started no turn is queued once more; missed again, typing to the member pauses
@@ -31,12 +32,16 @@ class Moves:
     def delivery_not_started(self, delivery, now):
         return recovery.uncertain(self.state, self.topo, self.state.deliveries[delivery], now)
 
-    def turn_failed(self, role, now, error, delivery=None, retry_at=None):
+    def turn_failed(self, role, now, error, delivery=None, retry_at=None, until=None):
+        """until: when the usage limit that stopped it ends, where the vendor said."""
         st = self.state
         found = st.deliveries.get(delivery)
         found = found if found and found.to == role and found.state == 'started' else None
         lost = self._unread_urgent(found, now)
-        return lost + recovery.interrupted(st, self.topo, role, found, now, error, retry_at)
+        if not outage.applies(st, until):
+            return lost + recovery.interrupted(st, self.topo, role, found, now, error, retry_at)
+        recovery.interrupted(st, self.topo, role, found, now, error, None)   # its record; the words are outage's
+        return lost + outage.begin(st, role, now, until, self.when)
 
     def combined(self, delivery_id):
         """The person's message and this typed delivery were submitted together in one prompt: an observation, not a
@@ -89,6 +94,17 @@ class Moves:
         if found and mail.taken(self.state, found):
             return [Effect('urgent read', found.to, 'read during its turn')]
         return []
+
+    def _checkpoint(self, role, text, now, found):
+        """A reply to a checkpoint request: it counts toward its own pause only while that pause lasts. One for a pause
+        that is over (resumed, or replaced by a later pause; an older relay's request names none) is kept as a note."""
+        st = self.state
+        st.notes.append((now, role, 'checkpoint', text))
+        pauses = {m.pause for m in mail.messages(st, found) if m.kind == 'checkpoint'}
+        if st.life == 'paused' and st.pause and st.pause.get('number') is not None and st.pause['number'] in pauses:
+            st.pause['in'].append(role)
+            return [Effect('checkpoint', role, text)]
+        return [Effect('late checkpoint', role, text)]
 
     # --- a member's conversation --------------------------------------------------------------------------------------
     def cleared(self, role, now):

@@ -23,7 +23,9 @@ KNOWN_PROTOCOLS = (4,)
 # Revision 10 reads local clocks, refreshes headings and saves explicit notes (decision: rules-revision-10).
 # Revision 11 takes a Codex turn's late first input as its start, asks once more about an ending left undecided and tells
 # the top what its failed turns had (decision: rules-revision-11).
-RULES, KNOWN_RULES = 11, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
+# Revision 12 waits out a usage limit whose end is known, and pauses the relay when nothing else can move (decision:
+# a-limit-with-a-known-end).
+RULES, KNOWN_RULES = 12, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
 MINUTE = 60.0
 
 # Message kinds. A reply-expecting kind binds the turn its delivery starts to its work item.
@@ -264,6 +266,8 @@ class State:
     # Revision 11: the replies and results (message ids) that reached turns of the top that stopped on an error, until
     # one of its turns ends (comeback.stopped_with); left out while empty.
     returns: list = field(default_factory=list)
+    # Revision 12: role -> when its used-up usage ends (outage.py); left out while empty.
+    out: dict = field(default_factory=dict)
 
     def next(self, counter):
         self.counters[counter] += 1

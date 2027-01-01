@@ -80,6 +80,13 @@ def line(effect):
                 (f'Agent relay — work is stuck below the {role}', detail))
     if what == 'loop':
         return f'The {role} is told about a loop', '', '', detail[:300], False, None
+    if what == 'out':
+        text = f'The {role} is out of usage until {detail}'
+        return text, 'problem', 'its work stays open', '', False, (f'Agent relay — {text[0].lower() + text[1:]}',
+                                                                   'Nothing is typed to it before then.')
+    if what == 'paused out':
+        return ('Paused: nothing can move without usage', 'paused', detail + ' · Resume when it is back or was bought',
+                '', False, ('Agent relay — paused, out of usage', detail + '. The open work is kept.'))
     if what == 'paused':
         return 'Paused', 'paused', detail, '', False, None
     if what == 'resumed':   # green: running again (decision: relay-comes-back-v4-0-9)

@@ -11,6 +11,7 @@ from pathlib import Path
 import time
 
 from .. import release
+from ..shared import limit_time
 from ..shared.grammar import clock, question_preview
 from ..shared.settings import LEAD
 from ..protocol import grammar, ledger, mail, notes as protocol_notes, questions as asked_rules, topology
@@ -59,6 +60,7 @@ class Status:
         shown.update(relay_id=self.relay_id(), capabilities=[CAPABILITY],   # additive (decision: the-question-banner)
                      writer=writer(os.getpid()))
         shown['mail_waiting'] = self.mail_waiting()
+        shown['out'] = dict(st.out)   # additive: members whose usage is used up, and until when
         shown['typing'] = self.typing_shown(status)
         if shown['mode'] == 'running' and any(q['blocking'] for q in questions):
             shown['mode'], shown['reason'] = 'waiting', 'needs you'
@@ -91,7 +93,9 @@ class Status:
             if not (count['queued'] or count['attempted']):
                 continue
             turn = self.rec['turns'].get(role)
-            if count['paused'] and count['paused'] == count['queued'] and not count['attempted']:
+            if role in st.out:
+                why = f'out of usage until {self.v4.when(st.out[role], now)}'
+            elif count['paused'] and count['paused'] == count['queued'] and not count['attempted']:
                 why = 'paused until Resume'
             elif turn:
                 why = 'your turn in progress' if turn.get('origin') == 'you' else 'turn in progress'
@@ -139,16 +143,23 @@ class Status:
             lines.append(('Waiting for you: the ' if question.get('blocking') else 'Open question from the ')
                          + str(question.get('by')) + f" (#{question.get('id')}): "
                          + question_preview(question.get('text') or ''))
+        out = status.get('out') or {}
         pause = status.get('paused')
-        if pause:
+        if pause and pause.get('outage'):
+            lines.append(f"Paused: {pause.get('reason')}. Resume when usage is back or was bought; the work is kept.")
+        elif out:
+            lines += [f'The {role} is out of usage until {limit_time.when(until, time.time())}; Try again if it is back sooner.'
+                      for role, until in out.items()]
+        if pause and not pause.get('outage'):
             missing = [role for role in pause.get('asked', []) if role not in pause.get('in', [])]
             lines.append(f"Paused by the human ({pause.get('reason')})" + (
                 '; checkpoints still to come from the ' + ', '.join(missing) + '.' if missing
                 else '; every checkpoint is in. Resume to carry on.'))
         for role, reason in (status.get('waiting_for') or {}).items():
             lines.append(f'Waiting for the {role}: {reason}.')
-        if status.get('retry'):
-            lines.append('A turn stopped on an error waiting cannot cure: Try again for the ' + ', '.join(status['retry'])
+        broken = [role for role in status.get('retry') or [] if role not in out]
+        if broken:
+            lines.append('A turn stopped on an error waiting cannot cure: Try again for the ' + ', '.join(broken)
                          + ' once its cause is fixed.')
         if status.get('drafts'):
             count = status['drafts']

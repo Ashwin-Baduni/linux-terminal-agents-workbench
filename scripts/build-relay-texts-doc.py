@@ -250,6 +250,7 @@ def revision_11():
             folded('From v4.4.9: what a Codex orchestrator\'s brief says the relay forwards', teaching.FORWARDS),
             folded('From v4.4.9: the paragraph in a Codex orchestrator\'s first file', teaching.CODEX_NOTED),
             folded('A final result, with the reminder after a compaction under it', final),
+            folded('From v4.5.0: the line under that reminder in the three and the four', teaching.CODEX_AGAIN['three']),
             folded('Back from an error: what reached the stopped turn, and who has no open work', back),
             folded('An ending left undecided, asked about once more after five quiet minutes', asked)]
 

@@ -117,8 +117,8 @@ def reminder(topo, role, held, ahead, folder, small, agent=''):
         if role in topo.leaves:
             text += (' Plain text can answer the request that started your turn, even above PAIR-NOTHING. News the '
                      f'{lead} needs before your result: PAIR-FYI {lead} #{first}.')
-    if agent == 'codex' and role == topo.top:
-        text += ' ' + teaching.CODEX_AGAIN
+    if agent == 'codex' and role == topo.top and topo.name in teaching.CODEX_AGAIN:
+        text += ' ' + teaching.CODEX_AGAIN[topo.name]
     return text + ')'
 
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from .. import system
 from ..shared.grammar import failure_kind, retry_wait, transcript_origin
+from ..shared.limit_time import ends
 from ..system import Late, clean, conversation
 from ..protocol.types import Effect
 from . import protocol_api as api, turns
@@ -441,9 +442,11 @@ class Inbox:
             if open_['origin'] in ('you', 'unknown') and not self.owes(role, 'retry'):
                 return out   # the human's own turn: they are there to see it
             count = rec['failures'][role] = rec['failures'].get(role, 0) + 1
-            wait = retry_wait(failure_kind(error), count)
+            kind = failure_kind(error)
+            wait, said_by = retry_wait(kind, count), f"{details}\n{event.get('last_assistant_message') or ''}"
             return out + self.v4.turn_failed(role, now, error, delivery=open_['delivery'],
-                                             retry_at=None if wait is None else now + wait)
+                                             retry_at=None if wait is None else now + wait,
+                                             until=ends(said_by, now) if kind == 'rate_limit' else None)
         _, applied = self.apply(key, 'failed', role, event, change)
         if applied and took:
             self.accepted(role, event)

@@ -903,16 +903,24 @@ Use plain progress updates. The human may miss a direct alert. Save important wa
 
 </details>
 <details>
-<summary>A final result, with the reminder after a compaction under it (121 words)</summary>
+<summary>A final result, with the reminder after a compaction under it (149 words)</summary>
 
 ````text
 [coder · Agent 2 → orchestrator · Agent 1 · reply to your request #1]
 
 Added, and its test passes.
 
-[relay → orchestrator] (Relay reminder: you are the orchestrator in a relay of two agents. You hold: nothing. Your words and what the relay's notes mean are in /home/you/ai-memory/relay-controls/v4/pair/orchestrator. Every part of your reply needs a header on its own line: to give the coder work, write PAIR-REQUEST coder with the work under it. Text under no header reaches nobody. Delegate substantial follow-ups. Flag conflicts and blocked goals to the human immediately. Seek useful permitted alternatives.)
+[relay → orchestrator] (Relay reminder: you are the orchestrator in a relay of two agents. You hold: nothing. Your words and what the relay's notes mean are in /home/you/ai-memory/relay-controls/v4/pair/orchestrator. Every part of your reply needs a header on its own line: to give the coder work, write PAIR-REQUEST coder with the work under it. Text under no header reaches nobody. Delegate substantial follow-ups. When a part finishes, give the coder the next ready step if that saves time. Flag conflicts and blocked goals to the human immediately. Seek useful permitted alternatives. Save important warnings and decisions once under PAIR-NOTE in your next final reply.)
 
 [relay → orchestrator] Check the whole task and the human's conditions for ending. If the agreed work is complete, end with PAIR-DONE. Otherwise continue it.
+````
+
+</details>
+<details>
+<summary>From v4.5.0: the line under that reminder in the three and the four (45 words)</summary>
+
+````text
+Delegate substantial follow-ups. When a part finishes, give a free teammate the next ready step if that saves time. Flag conflicts and blocked goals to the human immediately. Seek useful permitted alternatives. Save important warnings and decisions once under PAIR-NOTE in your next final reply.
 ````
 
 </details>

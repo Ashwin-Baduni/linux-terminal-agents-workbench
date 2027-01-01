@@ -496,6 +496,12 @@ class Relay(TypedBox):
         return self.strategy.step(events, done)  # Only the strategy's timers run, and it calls the shared parts.
 
     # shutting down when the pair is done
+    def countdown_while_paused(self):
+        """A relay paused because usage is used up does not keep the PC on: with the shutdown chosen the countdown
+        starts from here, as from a relay that stopped (decision: a-limit-with-a-known-end)."""
+        if self.status['mode'] == 'paused' and self.policy.outage_pause() and shutdown_plan()['on']:
+            self.power_off()
+
     def power_off(self):
         """The shutdown is on (for every pair) and this pair is done or parked: the PC goes off once every pair is done
         and nothing else works (no agent mid-turn, no agent-budget job still working), after one 15-minute warning for
@@ -517,16 +523,20 @@ class Relay(TypedBox):
     def count_down_and_power_off(self):
         import fcntl
         done = self.status['reason'] == 'done'
+        # Beside a paused relay the countdown gives way to any click or hook event, which the relay's own loop applies.
+        paused = self.status['mode'] == 'paused'
         leader, notice, blockers, checked, tried, due = None, None, None, -1e9, -1e9, None
-        self.say('The PC shuts down once every pair is done', 'shutdown', detail='this pair is done; the others are checked')
+        self.say('The PC shuts down once every pair is done', 'shutdown',
+                 detail=('this relay is paused, out of usage' if paused else 'this pair is done') + '; the others are checked')
 
         def warn(when):
             try:
                 return subprocess.Popen(['notify-send', '-a', 'Agent relay', '-i', 'system-shutdown', '-u', 'critical', '-w',
                                          '-A', 'cancel=Keep the PC on',
-                                         f'Agent pair {"finished" if done else "stopped: it needs you"} — shutting down at '
+                                         f'Agent pair {"paused, out of usage" if paused else "finished" if done else "stopped: it needs you"} — shutting down at '
                                          f'{clock(when)}',
-                                         ('Every pair is done.' if done else "Every pair is done or needs you; what this one "
+                                         ('Every pair is done.' if done else 'The others are done; this one is paused until '
+                                          'usage is back.' if paused else "Every pair is done or needs you; what this one "
                                           "needs is in the orchestrator's last message.")
                                          + ' Choose Keep the PC on to cancel, for every pair.'],
                                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -541,8 +551,14 @@ class Relay(TypedBox):
                     cancel = 'cancel' in (notice.stdout.read() or '')
                     notice = None  # Closed without the button: the countdown goes on.
                 folder = self.dir / 'control'
+                if paused and not cancel and any((self.dir / 'events').glob('*.json')):
+                    set_shutdown_due(None)
+                    return
                 for path in sorted(folder.glob('*.json')) if folder.is_dir() else []:
                     command = (read_json(path, {}) or {}).get('command')
+                    if paused and not cancel and command not in ('shutdown-cancel', 'shutdown-off'):
+                        set_shutdown_due(None)
+                        return
                     path.unlink(missing_ok=True)
                     cancel = cancel or command in ('shutdown-cancel', 'shutdown-off')
                 if cancel:
@@ -571,6 +587,8 @@ class Relay(TypedBox):
                     continue
                 if time.monotonic() - checked >= 15 or (due and time.time() >= due):
                     checked = time.monotonic()
+                    if paused:
+                        self.save()   # a paused relay is still there: its status stays fresh while it waits
                     found = self.other_activity()
                     # The line is written again when the relays, chains or jobs waited for change, or when only working
                     # agents are left: beside them an agent's turn starting or ending says nothing new.
@@ -796,6 +814,7 @@ class Relay(TypedBox):
         while self.status['mode'] != 'stopped':
             try:
                 self.step(events, done)
+                self.countdown_while_paused()
             except Exception as exc:  # A long unattended run must not die silently on one bad turn.
                 self.say(f'Relay error, carrying on: {type(exc).__name__}: {exc}', 'problem')
                 time.sleep(2)

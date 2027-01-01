@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 
 from .. import shutdown as pc_shutdown, system
-from ..shared.grammar import error_name, minutes
+from ..shared.grammar import error_name, minutes, tool_running
 from ..shared.settings import ENDED_SECONDS, STUCK_SECONDS
 from ..system import Late
 from ..protocol import mail
@@ -87,7 +87,20 @@ class Timers:
         if now < self.next_tick or self.status['mode'] == 'stopped' or self.rec['held']:
             return
         self.next_tick = now + TICK_EVERY
-        self.apply(f'tick:{uuid.uuid4().hex}', 'tick', None, {}, lambda: self.v4.tick(now, self.busy()), always=False)
+        jobs = bool(self.v4.state.out) and self.own_jobs()
+        self.apply(f'tick:{uuid.uuid4().hex}', 'tick', None, {}, lambda: self.v4.tick(now, self.busy(), jobs=jobs),
+                   always=False)
+
+    def own_jobs(self):
+        """Whether a job started through agent-budget from a member's pane is still working: such work moves."""
+        mine = set(self.relay.panes.values())
+        return any(job.get('pane') in mine for job in self.relay.working_jobs())
+
+    def outage_pause(self):
+        """Whether the relay stands paused for used-up usage, so that the PC need not stay on for it. Not after a
+        reopen: the person is there."""
+        st = self.v4.state
+        return st.life == 'paused' and bool((st.pause or {}).get('outage')) and not self.rec['held']
 
     # --- deliveries that started no turn --------------------------------------------------------------------------------
     def not_started_now(self, attempt, now):
@@ -196,7 +209,11 @@ class Timers:
                 continue
             self.frozen.pop(role, None)
             since = self.idle_since.setdefault(role, now)
-            if now - since >= ENDED_SECONDS and self.relay.quiet_for(role) >= ENDED_SECONDS:
+            quiet = self.relay.quiet_for(role)
+            if now - since >= ENDED_SECONDS and quiet >= ENDED_SECONDS:
+                transcript = self.rec['turns'][role].get('transcript')
+                if transcript and quiet < STUCK_SECONDS and tool_running(transcript):
+                    continue   # Claude is inside a long tool call: the turn has not ended
                 self.idle_since.pop(role, None)
                 error = screen_error(pane) if (self.config['roles'].get(role) or {}).get('agent') == 'codex' else ''
                 if error:

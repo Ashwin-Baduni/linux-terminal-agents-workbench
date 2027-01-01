@@ -206,7 +206,7 @@ def timers_due(st, topo, now, busy):
 
 def covered(st, topo, item, busy):
     holder = item.holder
-    return bool(busy.get(holder) or mail.in_flight(st, holder) or (holder, item.number) in st.timers
+    return bool(holder in st.out or busy.get(holder) or mail.in_flight(st, holder) or (holder, item.number) in st.timers
                 or (holder, 'retry') in st.timers
                 or ((holder, 0) in st.timers and len(requests.held(st, holder)) == 1 and not receipt.unreceived(st, item))
                 or requests.issued(st, holder, parent=item.number)

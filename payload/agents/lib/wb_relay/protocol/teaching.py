@@ -66,9 +66,13 @@ CODEX_TOP = {
     'four': ('Consult the researcher on open choices. Delegate builds, tests and follow-up fixes through the auditor via '
              'PAIR-HANDOFF. Tell the human immediately if instructions conflict or block their goal. Delegate the most useful '
              'work still allowed. Check the whole task before PAIR-DONE.')}
-# What such a top also hears under its reminder after a compaction, which names no duty (receipt.reminder).
-CODEX_AGAIN = ('Delegate substantial follow-ups. Flag conflicts and blocked goals to the human immediately. Seek useful '
-               'permitted alternatives.')
+# What such a top also hears under its reminder after a compaction, which names no duty and did not say where notes are
+# read (receipt.reminder; decision: a-codex-lead-is-told-where-notes-are-read). The pair has one teammate and names it.
+_AGAIN = ('Delegate substantial follow-ups. When a part finishes, give {} the next ready step if that saves time. Flag '
+          'conflicts and blocked goals to the human immediately. Seek useful permitted alternatives. Save important warnings '
+          'and decisions once under PAIR-NOTE in your next final reply.')
+CODEX_AGAIN = {'pair': _AGAIN.format('the coder'), 'three': _AGAIN.format('a free teammate'),
+               'four': _AGAIN.format('a free teammate')}
 # The line of "Giving out work" that differs by shape, in the top's first reference file (decision: rules-revision-11).
 GIVING = {'pair': 'Give the coder substantial changes and their tests in a request.',
           'three': 'Ask the researcher about open choices. Give the coder the whole build and its checks in a plan.',

@@ -360,6 +360,24 @@ reason = "A usage-limit message as the vendor prints it."
 context = ["3:05 AM"]
 
 [[clock]]
+path = "payload/agents/lib/wb_relay/shared/limit_time.py"
+kind = "input"
+reason = "The docstring quotes the vendors' usage-limit words that are read; the relay shows 24-hour times."
+context = ['"try again at Jan 8th, 2027 6:55 AM"', '"resets 10:50am (Europe/London)"']
+
+[[clock]]
+path = "tests/relay/protocol/test_outage.py"
+kind = "fixture"
+reason = "Usage-limit messages as the vendors print them, and wrong ones that must stay unread."
+context = ["6:55 AM", "12:05 ", "10:50am", "6am", "6:30pm", "6:00 AM", "13pm", "3pm", "4:20am", "3am"]
+
+[[clock]]
+path = "tests/relay/runtime/test_outage.py"
+kind = "fixture"
+reason = "Usage-limit messages as the vendors print them."
+context = ["6:55 AM", "6am"]
+
+[[clock]]
 path = "tests/workspace/test_palette.py"
 kind = "fixture"
 reason = "Asserts that the 12-hour setting and the 12-hour directives are absent."

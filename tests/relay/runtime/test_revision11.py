@@ -16,7 +16,7 @@ import runtime_harness as h
 
 h.stage_or_rerun()
 from wb_relay import release, selection  # noqa: E402
-from wb_relay.protocol import controls, teaching, topology  # noqa: E402
+from wb_relay.protocol import controls, receipt, teaching, topology  # noqa: E402
 
 # The orchestrator's duty line of v4.4.6, which every agent but Codex keeps byte for byte.
 KEPT = {'pair': 'You own the job: you plan it, give work to the coder, check what comes back, and end the relay with PAIR-DONE '
@@ -31,7 +31,11 @@ AGENTS = ('claude', 'codex', 'opencode', 'gemini')
 # The brief's sentence on what the relay forwards, which every agent but a Codex lead keeps byte for byte.
 COPIES = ('It copies the parts of your final reply to the agents they are addressed to, so you never call another agent '
           'yourself.')
-AGAIN = 'Delegate substantial follow-ups. Flag conflicts and blocked goals to the human immediately.'
+# What a Codex lead reads under its reminder after a compaction; the pair names its one teammate.
+AGAIN = {shape: ('Delegate substantial follow-ups. When a part finishes, give ' + who + ' the next ready step if that saves '
+                 'time. Flag conflicts and blocked goals to the human immediately. Seek useful permitted alternatives. Save '
+                 'important warnings and decisions once under PAIR-NOTE in your next final reply.')
+         for shape, who in (('pair', 'the coder'), ('three', 'a free teammate'), ('four', 'a free teammate'))}
 
 
 # The leads' briefs as v4.4.7 rendered them (sha256, first 16 characters), with the status command fixed. A Codex lead
@@ -155,14 +159,51 @@ class Lead:
         return team, top, text
 
     def test_the_reminder_after_a_compaction_says_it_to_a_codex_lead_only(self):
+        """decision: a-codex-lead-is-told-where-notes-are-read"""
         for lead in ('codex', 'claude'):
             with self.subTest(lead):
                 _, _, text = self.reminded(lead, selection.V4_RULES)
-                self.assertEqual(AGAIN in text, lead == 'codex')
+                if lead == 'codex':
+                    self.assertIn(' ' + AGAIN[self.SHAPE] + ')', text)   # whole, and last in the reminder
+                else:
+                    self.assertNotIn('Delegate substantial follow-ups', text)
+
+    def test_the_other_members_reminders_do_not_have_it_even_when_every_agent_is_codex(self):
+        roles = h.ROLES[self.SHAPE]
+        team = h.Team(self, self.SHAPE, agents=dict.fromkeys(roles, 'codex'), rules=selection.V4_RULES)
+        team.pair.codex_server = self.refuse
+        self.ready(team)
+        topo, top = team.route.v4.topo, roles[0]
+        self.take(team, top)
+        for child in topo.children(top):   # delivered: compacted inside a turn, then the next message to it
+            with self.subTest(delivered=child):
+                team.reply(top, f'PAIR-REQUEST {child}\nCount the rows.')
+                team.later(6)
+                self.take(team, child)
+                team.hook(child, 'SessionStart', source='compact')
+                team.step()
+                team.reply(child, 'Counted: 40.')
+                team.later(6)
+                self.take(team, top)
+                team.reply(top, f'PAIR-REQUEST {child}\nCount them again.')
+                team.later(6)
+                text = latest(team, child)
+                self.assertIn(f'(Relay reminder: you are the {child}', text)
+                self.assertNotIn('Delegate substantial follow-ups', text)
+                self.take(team, child)
+                team.reply(child, 'Counted: 40 again.')
+                team.later(6)
+                self.take(team, top)
+        for role in topo.order:   # the text itself: nothing but a Codex lead's reminder changes with the agent
+            with self.subTest(role):
+                plain = receipt.reminder(topo, role, [], [], '/c', small=True)
+                added = f' {AGAIN[self.SHAPE]})' if role == top else ')'
+                self.assertEqual(receipt.reminder(topo, role, [], [], '/c', small=True, agent='codex'), plain[:-1] + added)
+                self.assertEqual(receipt.reminder(topo, role, [], [], '/c', small=True, agent='claude'), plain)
 
     def test_a_saved_relay_of_revision_10_keeps_its_texts(self):
         team, top, text = self.reminded('codex', 10)
-        self.assertNotIn(AGAIN, text)
+        self.assertNotIn('Delegate substantial follow-ups', text)
         self.assertIn(KEPT[self.SHAPE], team.state.briefs[top])
         self.assertIn(KEPT[self.SHAPE], team.route.launch_brief(team.relay.config, top))
         self.assertNotIn(teaching.CODEX_TOP[self.SHAPE], team.state.briefs[top])

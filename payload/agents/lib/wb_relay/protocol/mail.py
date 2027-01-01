@@ -45,7 +45,7 @@ def stop(st, reason, now, text='', role=None):
         st.notes.append((now, 'relay', 'left open', left))
     for failed, failure in sorted(st.failures.items()):   # never recovered (comeback.py): the human hears of it
         st.notes.append((now, failed, 'left open', notes.failed_left(failed, failure)))
-    st.failures.clear()
+    st.failures, st.out = {}, {}
     if reason == 'stuck':
         for q in sorted(st.questions.values(), key=lambda q: q.id):
             if q.blocking and q.state in ('open', 'expired'):
@@ -146,7 +146,7 @@ def render(st, batch):
 
 def dispatch(st, topo, role, now, big, folder, behind=None, agent=''):
     """One delivery at a time, none after the end or while typing is paused for a lost brief."""
-    if st.life == 'stopped' or in_flight(st, role) or role in st.brief_paused:
+    if st.life == 'stopped' or in_flight(st, role) or role in st.brief_paused or role in st.out:
         return None
     from . import account, quiet   # here: both reach this module
     quiet.stale_reminders(st, topo)

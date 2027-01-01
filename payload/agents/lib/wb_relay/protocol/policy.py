@@ -5,8 +5,8 @@ moves on deliveries and members (typing, failures, interruptions, urgent mail, c
 which Relay mixes in; the turns, the human's controls and time are here."""
 import re
 
-from . import (account, answers, comeback, effects, finish, grammar, mail, notes, questions, quiet, receipt, recovery, requests,
-               state_io, topology, unattended, waits)
+from . import (account, answers, comeback, effects, finish, grammar, mail, notes, outage, questions, quiet, receipt,
+               recovery, requests, state_io, topology, unattended, waits)
 from .moves import Moves
 from .types import KNOWN_PROTOCOLS, KNOWN_RULES, PROTOCOL, RULES, Effect, ProtocolError, State
 
@@ -26,6 +26,7 @@ HUMAN_TURN_EFFECTS = requests.HUMAN_EFFECTS  # what may leave a turn the human s
 
 class Relay(Moves):
     clock = staticmethod(waits.utc)   # the runtime supplies its local clock on start and reload
+    when = staticmethod(lambda until, now: waits.utc(until))   # and how it says a time that may be days away
     def __init__(self, shape='four', members=None, protocol=PROTOCOL, folder='', rules=RULES):
         """shape: a topology name; members: {role: pane name}; folder: where the role's reference files are (named in
         reminders); rules: the revision of version 4's rules (a new relay: the newest). An unknown protocol or revision,
@@ -92,6 +93,8 @@ class Relay(Moves):
         the human started settles no delivery, whatever id comes with it. settle: False for a turn the runtime counts
         as the human's without having seen it start (unseen, or of unknown origin): it settles no question."""
         st, text = self.state, text or ''
+        if origin != 'you' and role in st.out and st.life == 'running':   # a turn of it ran: its usage is back
+            return outage.back(st, self.topo, role, now) + self.turn_ended(role, text, now, origin, delivery, settle)
         if origin == 'you':
             return recovery.taken_over(st, self.topo, role, now, HUMAN_WROTE) + self._human_turn(role, text, now, settle)
         found = st.deliveries.get(delivery)
@@ -150,17 +153,6 @@ class Relay(Moves):
             unattended.end_notice(st, role)
         return outcomes
 
-    def _checkpoint(self, role, text, now, found):
-        """A reply to a checkpoint request: it counts toward its own pause only while that pause lasts. One for a pause
-        that is over (resumed, or replaced by a later pause; an older relay's request names none) is kept as a note."""
-        st = self.state
-        st.notes.append((now, role, 'checkpoint', text))
-        pauses = {m.pause for m in mail.messages(st, found) if m.kind == 'checkpoint'}
-        if st.life == 'paused' and st.pause and st.pause.get('number') is not None and st.pause['number'] in pauses:
-            st.pause['in'].append(role)
-            return [Effect('checkpoint', role, text)]
-        return [Effect('late checkpoint', role, text)]
-
     def _human_turn(self, role, text, now, settle=True):
         """A turn the human started stays with them: only parts the agent addressed on purpose leave it, the top's
         PAIR-DONE ends the relay, and (revision 4) the agent may settle its own question. What is refused is said on
@@ -204,7 +196,8 @@ class Relay(Moves):
         st = self.state
         out = questions.expire(st, now)
         questions.stop_clocks(st, now)
-        asked = [r for r in self.topo.order if busy.get(r) or mail.in_flight(st, r) or any(t.role == r for t in st.timers.values())]
+        asked = [r for r in self.topo.order if r not in st.out
+                 and (busy.get(r) or mail.in_flight(st, r) or any(t.role == r for t in st.timers.values()))]
         number = st.next('pause')
         for role in asked:
             mail.queue(st, role, 'relay', 'checkpoint', notes.checkpoint(reason), now, what='pause', pause=number)
@@ -236,7 +229,7 @@ class Relay(Moves):
         its setup text once more. Only the incidents of what it recovered start their clocks again; no other hold
         lifts. Nothing to do: no effect."""
         st = self.state
-        if st.life not in ('running', 'setup') or not (st.failures or comeback.lost_briefs(st, self.topo)):
+        if st.life not in ('running', 'setup') or not (st.failures or st.out or comeback.lost_briefs(st, self.topo)):
             return []
         queued, waits, items = comeback.recover_all(self, now, mid)
         comeback.clocks(st, now, items)
@@ -264,15 +257,18 @@ class Relay(Moves):
         this period began (unattended.py)."""
         return unattended.switch(self.state, on, since, now)
 
-    def tick(self, now, busy=None, shutdown_on=None):
-        """Time passed. shutdown_on: the switch as last given to shutdown_switch unless the caller says otherwise."""
+    def tick(self, now, busy=None, shutdown_on=None, jobs=False):
+        """Time passed. shutdown_on: the switch as last given to shutdown_switch unless the caller says otherwise. jobs:
+        a member's own measured job still works (outage.check)."""
         st = self.state
         if st.life != 'running':
             return []
         busy = busy or {}
         shutdown_on = st.shutdown is not None if shutdown_on is None else shutdown_on
-        out = (unattended.expire(st, self.topo, now) + finish.check(st, self.topo, now) + recovery.timers_due(st, self.topo, now, busy)
-               + recovery.ladder(st, self.topo, now, busy, shutdown_on) + quiet.remind(st, self.topo, now, busy))
+        out = (outage.due(st, self.topo, now, busy) + unattended.expire(st, self.topo, now)
+               + finish.check(st, self.topo, now) + recovery.timers_due(st, self.topo, now, busy))
+        out += outage.check(self, now, busy, jobs)   # before the ladder: it does not climb to a member that is out
+        out += recovery.ladder(st, self.topo, now, busy, shutdown_on) + quiet.remind(st, self.topo, now, busy)
         questions.checkpoint(st, now)
         return out + questions.expire(st, now)   # after the ladder: a relay it stopped keeps the question open
 

@@ -151,6 +151,7 @@ SUITES = {
                       'relay/runtime/test_waiting_mail.py', 'relay/runtime/test_guard.py', 'relay/runtime/test_frames.py',
                       'relay/runtime/test_typing.py', 'relay/runtime/test_revision4.py', 'relay/runtime/test_unanswered.py',
                       'relay/runtime/test_revision10.py', 'relay/runtime/test_revision11.py',
+                      'relay/runtime/test_outage.py',
                       'relay/runtime/test_banner_helper.py', 'relay/runtime/test_banner.py', 'relay/runtime/test_box.py',
                       'relay/runtime/test_shared.py', 'relay/runtime/test_parts.py'],
     # The pure version 4 protocol (wb_relay.protocol): its rules, words, grammar, controls, topologies and saved state.
@@ -159,7 +160,8 @@ SUITES = {
                  'relay/protocol/test_state_io.py', 'relay/protocol/test_comeback.py', 'relay/protocol/test_three.py',
                  'relay/protocol/test_paused.py', 'relay/protocol/test_revisions.py',
                  'relay/protocol/test_revision5.py', 'relay/protocol/test_revision6.py', 'relay/protocol/test_revision7.py',
-                 'relay/protocol/test_revision9.py', 'relay/protocol/test_revision10.py'],
+                 'relay/protocol/test_revision9.py', 'relay/protocol/test_revision10.py',
+                 'relay/protocol/test_outage.py'],
     # agent-pair as a thin launcher over its wb_relay package: the same help, output, files, briefs and names
     # (differential traces), its entry points, and what it does with a relay from before version 4.
     'legacy-split': ['relay/legacy_split/test_traces.py', 'relay/legacy_split/test_entry_points.py',

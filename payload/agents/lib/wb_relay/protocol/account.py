@@ -73,7 +73,7 @@ def account(st, topo, body, named):
     if held:
         said.append(still_open(held))
     free = [r for r in topo.partners(topo.top)
-            if not (requests.held(st, r) or mail.in_flight(st, r) or r in st.brief_paused
+            if not (requests.held(st, r) or mail.in_flight(st, r) or r in st.brief_paused or r in st.out
                     or any(t.role == r for t in st.timers.values()))]
     if free:
         said.append(no_open_work(free))

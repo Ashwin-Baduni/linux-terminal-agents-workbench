@@ -1,5 +1,35 @@
 # Verification record
 
+## A usage limit that lasts days, and a long command read as idle — 2027-01-02, "Official release v4.5.0"
+
+- **Usage limits.** In the pair, the three and the four, for the top and the members under it: a limit that ends in 5
+  hours is waited out and one that ends in 6 pauses the relay once nothing else can move; nothing is typed to the member
+  before the end; another member's turn, wait, job or open question is finished first; Resume, Try again and a turn of
+  the member take it back at once. The end is read from both vendors' words, across a new year and in a named time zone,
+  and words that name no time are retried as before.
+- **The PC.** A paused relay with the shutdown chosen starts the 15-minute countdown against stand-ins for the save and
+  the power-off; a click or an event stops it and is left for the relay; **Keep the PC on** cancels it; the person's own
+  pause and a reopened relay start none.
+- **A long command.** A Claude turn whose transcript ends in a tool call with no result stays open and nothing is typed
+  into it, for up to thirty minutes of silence. Replayed on the transcript of the turn where this was seen, the check
+  says "still running" at each of the three moments the relay typed, and "ended" after the turn.
+- **After a compaction.** A Codex orchestrator's reminder says again whom to give the next step and to save warnings
+  and decisions under `PAIR-NOTE` in its next final reply, in the pair, the three and the four; no other member's
+  reminder changes. Six of these tests fail on v4.4.9.
+- **The gate** — `tests/run.py --changed --wide` on the final code, all 22 suites, 12 units at once (5 GB and 8 threads
+  claimed, 1.9 GB at its peak): 105 scripts, 2,438 tests passed, none failed and 4 were skipped, in 299 seconds. Two of
+  the skips need the network and would fail a `--require-all` run; the other two are a menu row that shows only with a
+  feature switched off, and OpenCode itself, which the test home does not hold. A first run of it failed 2 tests (a
+  protocol module under its size limit, and a stale trace). A second was stopped for a fault found on reading: a cancel
+  of the countdown that arrived together with something else was lost. Its test fails without the fix.
+- **After the gate** only the records changed (these counts); `repo` and `views` ran again.
+- **Static checks** — `tools/ci/checks.py` (map, manifests, boundaries, lint), the colour and clock checks passed. The
+  publication scan, history included, passed apart from the three documented findings on old merge `3b113f3`.
+- **Not checked** — no real limit was reached on the new code, no PC was powered off, no live relay and no small Haiku
+  trial was run. The limit words are the ones both programs wrote earlier; Claude Code's weekly wording is assumed from
+  the same form and was not seen. The screen that read as idle during the long command was not seen. A Claude background
+  task that is not a job of `agent-budget` does not delay the pause.
+
 ## A refused urgent message, and where a Codex lead's notes are read — 2027-01-01, "Official release v4.4.9"
 
 - **Urgent messages.** For a watched Codex in every role of the pair, the three and the four, but the four's coder: a

@@ -11,6 +11,7 @@ from pathlib import Path
 import uuid
 
 from .. import release, selection, system
+from ..shared import limit_time
 from ..shared.grammar import clock
 from ..shared.pair_text import FOUR_FAREWELL
 from ..shared.view import RelayView
@@ -101,7 +102,7 @@ class Route4(Inbox, Deliveries, Timers, Status, Record, Banners, RelayView):
             self.attempts = {}
         self.attempts = {int(key): value for key, value in self.attempts.items()}
         self.v4.lead_agent = str(((self.config.get('roles') or {}).get(self.v4.topo.top) or {}).get('agent') or '')
-        self.v4.clock = clock
+        self.v4.clock, self.v4.when = clock, limit_time.when
         self.last_state = self.encoded()
         self.dirty = set()
 
@@ -182,7 +183,7 @@ class Route4(Inbox, Deliveries, Timers, Status, Record, Banners, RelayView):
                     self.note(role, [text])
             self.rec['noted'] = len(st.notes)
         elif st.life == 'paused' and status['mode'] == 'running':
-            status.update(mode='paused', reason='by you')
+            status.update(mode='paused', reason='out of usage' if (st.pause or {}).get('outage') else 'by you')
 
     # --- what the runtime asks of a policy ----------------------------------------------------------------------------
     def begun(self):

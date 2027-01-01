@@ -49,7 +49,7 @@ def waiting(st, topo):
     if st.life == 'stopped':
         return []
     lost = lost_briefs(st, topo)
-    return [r for r in topo.order if r in lost or (r in st.failures and _live(st, r, st.failures[r]))]
+    return [r for r in topo.order if r in lost or r in st.out or (r in st.failures and _live(st, r, st.failures[r]))]
 
 
 def lost_briefs(st, topo):
@@ -79,6 +79,7 @@ def recover_all(relay, now, mid=()):
     mid: members in the human's own turn now; theirs waits for its end. Returns (queued for, waiting for, items)."""
     st, queued, waits, items = relay.state, [], [], []
     lost = lost_briefs(st, relay.topo)
+    st.out.clear()   # usage may be back, or was bought: everybody is typed to again (outage.py)
     for role in relay.topo.order:
         if role in mid and role in st.failures:
             waits.append(role)
@@ -125,6 +126,7 @@ def recover(st, topo, role, now, why='', not_before=None, scan=True):
     delivery to it not yet raised (the end of the human's own turn). Returns (effects, whether its brief is owed
     again, the items recovered, whether a message was queued)."""
     out, items, done, brief, queued = [], [], set(), False, False
+    st.out.pop(role, None)
     failure = st.failures.pop(role, None)
     failed = failure.get('delivery') if failure else None
     lost = [(d.id, mail.bound(st, d), d.why) for d in sorted(st.deliveries.values(), key=lambda d: d.id)

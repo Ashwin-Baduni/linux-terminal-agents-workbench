@@ -241,10 +241,10 @@ class ReadyJoinsOnlyItsOwnTurn(unittest.TestCase):
 class SavedRevisions(unittest.TestCase):
     def test_a_new_relay_saves_format_11_a_revision_3_one_format_3_and_an_old_reader_refuses_them(self):
         for shape in REAL:
-            for rules in (3, 4, 5, 6, 7, 8, 9, 10, None):   # None: a new relay (decision: rules-revision-11)
+            for rules in (3, 4, 5, 6, 7, 8, 9, 10, 11, None):   # None: a new relay (decision: a-limit-with-a-known-end)
                 saved = state_io.dump(h.Team(shape, rules=rules).state)
-                self.assertEqual(saved.get('rules'), rules or 11, shape)
-                self.assertEqual(saved['format'], rules or 11, shape)
+                self.assertEqual(saved.get('rules'), rules or 12, shape)
+                self.assertEqual(saved['format'], rules or 12, shape)
             older = dict(saved, format=99)
             with self.assertRaisesRegex(ProtocolError, 'format 99 is not known'):
                 state_io.load(older)

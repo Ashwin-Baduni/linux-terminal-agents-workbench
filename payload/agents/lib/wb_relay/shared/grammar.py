@@ -63,6 +63,39 @@ def transcript_origin(path, prompt_id):
     return None
 
 
+def tool_running(path):
+    """Whether Claude's transcript ends inside a tool call: one with no result yet. A long call reports nothing until it
+    ends, and its screen does not always read as busy."""
+    try:
+        with open(path, 'rb') as file:
+            file.seek(0, 2)
+            file.seek(max(0, file.tell() - 1024 * 1024))
+            lines = file.read().splitlines()
+    except OSError:
+        return False
+    done = set()
+    for line in reversed(lines):
+        try:
+            row = json.loads(line)
+            kind, message = row.get('type'), row.get('message') or {}
+            content = message.get('content')
+        except (ValueError, AttributeError):
+            continue
+        if kind not in ('user', 'assistant'):
+            continue
+        blocks = [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
+        if kind == 'user':
+            results = {block.get('tool_use_id') for block in blocks if block.get('type') == 'tool_result'}
+            if not results:
+                return False   # a prompt or the note of an interrupt: nothing after it is unfinished
+            done |= results
+        elif any(block.get('type') == 'tool_use' and block.get('id') not in done for block in blocks):
+            return True
+        elif message.get('stop_reason') == 'end_turn':
+            return False
+    return False
+
+
 def question_line(text):
     """The question itself, on one line: the last paragraph with a question mark (a summary often comes first),
     else the first paragraph."""
