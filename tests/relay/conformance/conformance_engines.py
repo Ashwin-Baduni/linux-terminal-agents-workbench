@@ -77,8 +77,8 @@ def relay_program():
                       AGENT_PAIR_CLAIMS=str(folder / 'claims'), AGENT_PAIR_CONTROLS=str(folder / 'relay-controls'))
     # Read and replaced where each name is defined, in agent-pair or its package (relay_loader).
     ap = relay_loader.load(home / '.local/bin/agent-pair', 'agent_pair_conformance')
-    for name in ('tmux', 'run', 'spawn', 'dialog', 'option', 'set_shutdown', 'set_shutdown_due', 'pane_info',
-                 'window_panes', 'screen_print', 'process_table', 'attach'):
+    for name in ('tmux', 'run', 'spawn', 'dialog', 'option', 'set_shutdown', 'set_shutdown_due', 'end_shutdown',
+                 'pane_info', 'window_panes', 'screen_print', 'process_table', 'attach'):
         setattr(ap, name, _refuse(name))
     ap.notify = lambda *args, **kwargs: None
     ap.print = lambda *args, **kwargs: None

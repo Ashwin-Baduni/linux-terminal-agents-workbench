@@ -58,7 +58,7 @@ ROLES ('orchestrator', 'coder')
 ROLE_COLOURS {'orchestrator': (203, 166, 247), 'researcher': (108, 243, 220), 'auditor': (245, 196, 81), 'coder': (255, 168, 145), 'you': (255, 145, 200)}
 ROLE_HEX {'orchestrator': '#cba6f7', 'researcher': '#6cf3dc', 'auditor': '#f5c451', 'coder': '#ffa891', 'you': '#ff91c8'}
 RULES 2
-Relay class Relay(TypedBox) 04e679a1382ee3b9
+Relay class Relay(TypedBox) 6c0b933781b43ff3
 RelayView class RelayView(object) c0e83edcc576079a
 SCREEN_QUESTION re.compile('Enter to confirm · Esc to cancel|enter continue · esc skip|Update available|Yes, I trust this folder|Do you trust the files', 34)
 SEP '\x1f'
@@ -140,7 +140,7 @@ pane_info def 1547dc364d57b077
 parse_spec def 73342cb5f62ec979
 place_relay def 0d156eb93f491ce0
 plain_title def f8a05d454f913f1b
-policy_for def 181d6105a9876c3e
+policy_for def 8f590014aeadb77a
 process_table def d340c9cd64c653bb
 public_data_folders def 12218a247af3fe25
 public_entries def b80a6662b1b5929f

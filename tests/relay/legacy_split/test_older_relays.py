@@ -73,7 +73,7 @@ class Relay(unittest.TestCase):
 
         def refuse(*args, **kwargs):
             raise AssertionError(f'reached the machine: {args!r:.120}')
-        for name in ('tmux', 'run', 'spawn', 'notify', 'dialog', 'set_shutdown', 'set_shutdown_due'):
+        for name in ('tmux', 'run', 'spawn', 'notify', 'dialog', 'set_shutdown', 'set_shutdown_due', 'end_shutdown'):
             setattr(self.pair, name, refuse)
 
 

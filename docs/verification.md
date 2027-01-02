@@ -1,5 +1,28 @@
 # Verification record
 
+## Safety fixes for the usage-limit pause and the countdown — 2027-01-02, "Official release v4.5.1"
+
+- **The save.** Beside a stopped relay and a paused one, each of these during the save keeps the PC on: a job, a cancel
+  by the menu, the notification or another relay, a newer choice, and for a paused relay a click or an event. A quiet
+  countdown still runs 900 seconds, saves and powers off, in the pair, the three and the four, against stand-ins.
+- **The ladder and the pause.** In all three shapes, and the four with its auditor out: no stop as stuck while a lead is
+  out, the lead gets its turn after its return, and with nobody out the ladder still ends. A running turn and an open
+  question delay the pause.
+- **Failing on v4.5.0.** Run against its code (the runtime tests asking for revision 12 there), 18 of the protocol cases
+  and 29 of the runtime cases fail, covering every row; the quiet countdown passes there too.
+- **The gate** — `tests/run.py --changed --wide` ran once, 21 suites, 12 units at once (5 GB and 8 threads claimed,
+  2.1 GB at its peak): 102 scripts, 2,315 tests passed, none failed and 4 were skipped, in 302 seconds. Two of the skips
+  need the network and would fail a `--require-all` run; the other two are a menu row that shows only with a feature
+  switched off, and OpenCode itself, which the test home does not hold.
+- **After the gate** only the records changed (these counts); the `repo`, `standards`, `views` and `installer` suites ran
+  again.
+- **Static checks** — `tools/ci/checks.py` (map, manifests, boundaries, lint), the colour and clock checks passed. The
+  publication scan, history included, passed apart from the three documented findings on old merge `3b113f3`.
+- **Not checked** — no PC was powered off and no real save was made, no real limit was reached, no live relay and no
+  small Haiku trial was run. Between the last look and the power-off a very short moment remains. A countdown beside a
+  paused relay still blocks that relay's own loop, so its strip and banner wait until something arrives. A bare clock
+  time more than fifteen minutes in the past is still read as tomorrow's, also when the event was handled late.
+
 ## A usage limit that lasts days, and a long command read as idle — 2027-01-02, "Official release v4.5.0"
 
 - **Usage limits.** In the pair, the three and the four, for the top and the members under it: a limit that ends in 5

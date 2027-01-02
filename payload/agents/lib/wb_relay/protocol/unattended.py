@@ -15,6 +15,7 @@ counts as new only when it reached its reader and differs from the last one; it 
 ALARM_WAKES counted wake-ups and ALARM_QUIET since the last new report (or since the work reached its holder), the
 item's issuer is told once in the item's life."""
 from . import mail, notes
+from .topology import HUMAN
 from .types import MINUTE, Effect
 
 QUESTION_LIMIT = 30 * MINUTE
@@ -37,6 +38,18 @@ def switch(st, on, since, now):
 def blocked(st):
     """A blocking question is open and not expired: the ladder's last rung waits."""
     return any(q.blocking and q.state == 'open' for q in st.questions.values())
+
+
+def lead_out(st, topo, item, stage):
+    """Whether a lead the ladder has asked about item, or asks at this stage, is out of usage."""
+    return any(role in st.out for role in topo.levels(item.holder)[:stage + 1] if role not in (item.holder, HUMAN))
+
+
+def rung_waits(st, topo, item, incident, target):
+    """Whether the ladder's next rung cannot be taken yet, and so is not spent: a blocking question waits for the human,
+    whom the last rung would reach, or from revision 13 a lead it should ask is out, so that the lead has its chance
+    once it is back (decision: a-limit-with-a-known-end)."""
+    return (target == HUMAN and blocked(st)) or (st.rules >= 13 and lead_out(st, topo, item, incident.stage))
 
 
 def restart(st, now):

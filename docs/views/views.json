@@ -5,8 +5,8 @@
  "seconds": {
   "relays": 0.4,
   "tmux": 16.7,
-  "dialogs": 47.9,
-  "total": 66.4
+  "dialogs": 48.5,
+  "total": 67.1
  },
  "slides": [
   {
@@ -1259,16 +1259,16 @@
    "payload/agents/lib/wb_relay/__main__.py": "5adaf8586353afae",
    "payload/agents/lib/wb_relay/banner_helper.py": "156122ad263696d6",
    "payload/agents/lib/wb_relay/cli.py": "c3bff68bfb308da4",
-   "payload/agents/lib/wb_relay/dispatch.py": "f4a351c1b5304842",
+   "payload/agents/lib/wb_relay/dispatch.py": "067b96fda4ffa05f",
    "payload/agents/lib/wb_relay/guard.py": "3a5f13bd4e0959c3",
    "payload/agents/lib/wb_relay/lifecycle.py": "ff52b5a4eca74528",
    "payload/agents/lib/wb_relay/models.py": "bc555cb7ff96f25c",
    "payload/agents/lib/wb_relay/panes.py": "315427c9fb803674",
    "payload/agents/lib/wb_relay/pickers.py": "be315cb16ff14793",
-   "payload/agents/lib/wb_relay/release.py": "2f2727eb43c91bf9",
-   "payload/agents/lib/wb_relay/selection.py": "0985374576cab87b",
+   "payload/agents/lib/wb_relay/release.py": "4578735be4438c91",
+   "payload/agents/lib/wb_relay/selection.py": "e69e98d51d88e151",
    "payload/agents/lib/wb_relay/session_files.py": "a317412d057781fd",
-   "payload/agents/lib/wb_relay/shutdown.py": "8be326ed1ff223ef",
+   "payload/agents/lib/wb_relay/shutdown.py": "ac378de59b4db341",
    "payload/agents/lib/wb_relay/system.py": "48e58b035b5ea298",
    "payload/agents/lib/wb_relay/views.py": "2c0869640c6f1d68",
    "payload/agents/lib/wb_relay/legacy/__init__.py": "9bf837c114609424",
@@ -1276,9 +1276,9 @@
    "payload/agents/lib/wb_relay/shared/__init__.py": "e61c7863a5379a61",
    "payload/agents/lib/wb_relay/shared/grammar.py": "ae01b6836d6c2791",
    "payload/agents/lib/wb_relay/shared/hooks.py": "77b52c12445448d9",
-   "payload/agents/lib/wb_relay/shared/limit_time.py": "ba45968c74d4baa8",
+   "payload/agents/lib/wb_relay/shared/limit_time.py": "153728920e2e3e4a",
    "payload/agents/lib/wb_relay/shared/pair_text.py": "58289d3c59a0ecd6",
-   "payload/agents/lib/wb_relay/shared/runtime.py": "0634a876fcb6a8dd",
+   "payload/agents/lib/wb_relay/shared/runtime.py": "4c34dcc16c1126b0",
    "payload/agents/lib/wb_relay/shared/settings.py": "d1d138f3428d32f7",
    "payload/agents/lib/wb_relay/shared/typed_box.py": "bf13af5f4b053aed",
    "payload/agents/lib/wb_relay/shared/view.py": "eea74dc848a51b52",
@@ -1296,19 +1296,19 @@
    "payload/agents/lib/wb_relay/protocol/mail.py": "dd7b604943ef3858",
    "payload/agents/lib/wb_relay/protocol/moves.py": "8b062528e4d8d687",
    "payload/agents/lib/wb_relay/protocol/notes.py": "e353a4af3260c8bb",
-   "payload/agents/lib/wb_relay/protocol/outage.py": "c909f8f7d3f5c253",
+   "payload/agents/lib/wb_relay/protocol/outage.py": "cdcb527a4dfbe510",
    "payload/agents/lib/wb_relay/protocol/policy.py": "63d1afe70d466ffc",
    "payload/agents/lib/wb_relay/protocol/questions.py": "18554e7c130e24a2",
    "payload/agents/lib/wb_relay/protocol/quiet.py": "6e08646258da6161",
    "payload/agents/lib/wb_relay/protocol/receipt.py": "1bebef7b06270a7e",
-   "payload/agents/lib/wb_relay/protocol/recovery.py": "2009bd546e407bca",
+   "payload/agents/lib/wb_relay/protocol/recovery.py": "52a18ed9b9c9a17b",
    "payload/agents/lib/wb_relay/protocol/registry.py": "3b386b83edcfcc53",
    "payload/agents/lib/wb_relay/protocol/requests.py": "449aad2cc800c76b",
-   "payload/agents/lib/wb_relay/protocol/state_io.py": "ff720e5499001d25",
+   "payload/agents/lib/wb_relay/protocol/state_io.py": "43a2e080fb3d511e",
    "payload/agents/lib/wb_relay/protocol/teaching.py": "e632ae4264a397fa",
    "payload/agents/lib/wb_relay/protocol/topology.py": "116cb28e37b914cd",
-   "payload/agents/lib/wb_relay/protocol/types.py": "059533d89d6dc5bf",
-   "payload/agents/lib/wb_relay/protocol/unattended.py": "eca66f0a93634e35",
+   "payload/agents/lib/wb_relay/protocol/types.py": "75846d0f0b5d2824",
+   "payload/agents/lib/wb_relay/protocol/unattended.py": "bf7faf346a95358a",
    "payload/agents/lib/wb_relay/protocol/waits.py": "d0419ce31d02febf",
    "payload/agents/lib/wb_relay/runtime/__init__.py": "e4c8b31400ddc54d",
    "payload/agents/lib/wb_relay/runtime/adapter.py": "ba4d25b2cbe58c13",
@@ -1321,9 +1321,9 @@
    "payload/agents/lib/wb_relay/runtime/record.py": "4e8f1e1a055f7fc5",
    "payload/agents/lib/wb_relay/runtime/status.py": "c88b6d43d5e2831f",
    "payload/agents/lib/wb_relay/runtime/strip.py": "d45b63313890dd53",
-   "payload/agents/lib/wb_relay/runtime/timers.py": "13db8e8ffd7ccc17",
+   "payload/agents/lib/wb_relay/runtime/timers.py": "4ad9b71e5f81e1b2",
    "payload/agents/lib/wb_relay/runtime/turns.py": "c30d0694ce550694",
-   "tests/relay/runtime/runtime_harness.py": "c9d55f414dcdd365"
+   "tests/relay/runtime/runtime_harness.py": "a53bfe83d4630733"
   },
   "arch": {
    "docs/views/arch/relay.architecture.json": "417e8837b6a8f4ec",
@@ -5088,6 +5088,6 @@
    ]
   }
  },
- "bytes": 862542,
- "html_sha256": "a6907ad4708d5d242ae7d076231d7d8dade3b148e2412a0072d6ec51968a63d2"
+ "bytes": 862538,
+ "html_sha256": "31c229f2217fdc1030015778b2b6d73c898dc2e9bba2ee489367a8f3a4a0ffb7"
 }

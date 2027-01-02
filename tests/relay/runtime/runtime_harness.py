@@ -36,6 +36,16 @@ def stage_or_rerun():
         os._exit(done.code if isinstance(done.code, int) else 1)
 
 
+def ending(plan):
+    """The stand-in for shutdown.end_shutdown over a switch held in the dict plan."""
+    def end(since, by='', reason=''):
+        if not plan['on'] or plan.get('since') != since:
+            return False
+        plan.update(on=False, reason=reason, due=None)
+        return True
+    return end
+
+
 def load(name='agent_pair_v4_runtime'):
     """A fresh agent-pair from the staged home, with ('pair', 4), ('three', 4) and ('four', 4) mapped to Route4 in this process (the
     shipped dispatch table gains them at integration)."""

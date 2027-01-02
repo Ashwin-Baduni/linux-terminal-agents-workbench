@@ -369,7 +369,7 @@ context = ['"try again at Jan 8th, 2027 6:55 AM"', '"resets 10:50am (Europe/Lond
 path = "tests/relay/protocol/test_outage.py"
 kind = "fixture"
 reason = "Usage-limit messages as the vendors print them, and wrong ones that must stay unread."
-context = ["6:55 AM", "12:05 ", "10:50am", "6am", "6:30pm", "6:00 AM", "13pm", "3pm", "4:20am", "3am"]
+context = ["6:55 AM", "12:05 ", "10:50am", "10am", "6am", "6pm", "6:30pm", "6:00 AM", "13pm", "3pm", "4:20am", "3am"]
 
 [[clock]]
 path = "tests/relay/runtime/test_outage.py"

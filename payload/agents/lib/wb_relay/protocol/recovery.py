@@ -238,8 +238,8 @@ def climb(st, topo, item, incident, now, shutdown_on):
     if incident.stage >= len(chain):
         return []  # the human already knows
     target = chain[incident.stage]
-    if target == HUMAN and unattended.blocked(st):
-        incident.acted = now  # a blocking question waits for the human: the stop as stuck waits with it
+    if unattended.rung_waits(st, topo, item, incident, target):
+        incident.acted = now  # the human or a lead cannot be asked yet: the stop as stuck waits with it
         return []
     incident.stage, incident.acted = incident.stage + 1, now
     if target == item.holder:  # counted as an attempt when it is typed (mail.dispatch), not here

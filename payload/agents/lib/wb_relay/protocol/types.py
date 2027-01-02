@@ -25,7 +25,9 @@ KNOWN_PROTOCOLS = (4,)
 # the top what its failed turns had (decision: rules-revision-11).
 # Revision 12 waits out a usage limit whose end is known, and pauses the relay when nothing else can move (decision:
 # a-limit-with-a-known-end).
-RULES, KNOWN_RULES = 12, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
+# Revision 13 spends no rung while a lead it should ask is out, and pauses for usage only when no turn runs and no
+# question of an available member is open (the same decision, 2027-01-02).
+RULES, KNOWN_RULES = 13, (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)
 MINUTE = 60.0
 
 # Message kinds. A reply-expecting kind binds the turn its delivery starts to its work item.

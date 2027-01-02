@@ -36,6 +36,7 @@ run = Late(system, 'run')
 running_agent = Late(panes, 'running_agent')
 screen_busy = Late(system, 'screen_busy')
 screen_print = Late(system, 'screen_print')
+end_shutdown = Late(shutdown, 'end_shutdown')
 set_shutdown = Late(shutdown, 'set_shutdown')
 set_shutdown_due = Late(shutdown, 'set_shutdown_due')
 shutdown_plan = Late(shutdown, 'shutdown_plan')
@@ -508,8 +509,8 @@ class Relay(TypedBox):
         the whole PC (the first pair to finish must not decide for the others). One finished
         relay leads the countdown; the others wait and take over if it goes. Keep the PC on, in the notification or in
         any pair's controls, switches the shutdown off for every pair. The Workspace layout is saved first; a save that
-        fails, times out or cannot start keeps the PC on. Every way out releases the leader lock and clears the
-        countdown."""
+        fails, times out or cannot start keeps the PC on, and so does anything that came while it ran
+        (save_then_power_off). Every way out releases the leader lock and clears the countdown."""
         try:
             self.count_down_and_power_off()
         finally:
@@ -525,7 +526,7 @@ class Relay(TypedBox):
         done = self.status['reason'] == 'done'
         # Beside a paused relay the countdown gives way to any click or hook event, which the relay's own loop applies.
         paused = self.status['mode'] == 'paused'
-        leader, notice, blockers, checked, tried, due = None, None, None, -1e9, -1e9, None
+        leader, notice, blockers, checked, tried, due, choice = None, None, None, -1e9, -1e9, None, None
         self.say('The PC shuts down once every pair is done', 'shutdown',
                  detail=('this relay is paused, out of usage' if paused else 'this pair is done') + '; the others are checked')
 
@@ -546,23 +547,17 @@ class Relay(TypedBox):
 
         try:
             while True:
-                cancel = False
+                clicked = False
                 if notice is not None and notice.poll() is not None:
-                    cancel = 'cancel' in (notice.stdout.read() or '')
+                    clicked = 'cancel' in (notice.stdout.read() or '')
                     notice = None  # Closed without the button: the countdown goes on.
-                folder = self.dir / 'control'
-                if paused and not cancel and any((self.dir / 'events').glob('*.json')):
-                    set_shutdown_due(None)
-                    return
-                for path in sorted(folder.glob('*.json')) if folder.is_dir() else []:
-                    command = (read_json(path, {}) or {}).get('command')
-                    if paused and not cancel and command not in ('shutdown-cancel', 'shutdown-off'):
+                if paused:   # a joined Codex writes its events only when watched, also while another relay leads
+                    for watcher in self.watchers:
+                        watcher.poll()
+                if self.countdown_clicks(paused, clicked):
+                    if leader is not None:   # a follower leaves the leader's deadline as it is
                         set_shutdown_due(None)
-                        return
-                    path.unlink(missing_ok=True)
-                    cancel = cancel or command in ('shutdown-cancel', 'shutdown-off')
-                if cancel:
-                    set_shutdown(False, by=self.config.get('id', ''), reason='kept on')
+                    return
                 plan = shutdown_plan()
                 if not plan['on']:
                     self.status['shutdown'], self.status['shutdown_due'] = False, None
@@ -579,6 +574,11 @@ class Relay(TypedBox):
                         leader = self.shutdown_leader = handle
                     except OSError:
                         handle.close()  # Another finished pair leads the countdown.
+                if due and plan.get('since') != choice:
+                    due, checked = None, -1e9   # switched off and on again: the newer choice gets its own fifteen minutes
+                    if notice is not None and notice.poll() is None:
+                        notice.terminate()
+                    notice = None
                 if leader is None:
                     if self.status.get('shutdown_due') != plan.get('due'):
                         self.status['shutdown_due'] = plan.get('due')
@@ -605,12 +605,20 @@ class Relay(TypedBox):
                         notice = None
                     elif not found and not due:
                         due = time.time() + SHUTDOWN_DELAY * TIME_SCALE
+                        choice = plan.get('since')
                         set_shutdown_due(due)
                         self.say(f'The PC shuts down at {clock(due)}', 'shutdown',
                                  detail='to keep it on: Keep the PC on in the notification, or right-click → Pairing agents → Relay controls')
                         notice = warn(due)
                     elif not found and time.time() >= due:
-                        break
+                        self.flash(on=True)
+                        if self.save_then_power_off(choice, notice, paused):
+                            return
+                        set_shutdown_due(None)   # something came up meanwhile: a fresh warning once it is quiet
+                        if notice is not None and notice.poll() is None:
+                            notice.terminate()
+                        notice, due, checked = None, None, -1e9
+                        continue
                 if self.status.get('shutdown_due') != due:
                     self.status['shutdown_due'] = due
                     self.save()
@@ -621,8 +629,30 @@ class Relay(TypedBox):
             self.flash(on=True)
             if notice is not None and notice.poll() is None:
                 notice.terminate()
-        # Off again before the PC goes, so the next pairs do not inherit it.
-        set_shutdown(False, by=self.config.get('id', ''), reason='powered off')
+
+    def countdown_clicks(self, paused, cancel):
+        """The clicks that reached this relay during its countdown. A cancel (cancel: the notification's) switches the
+        shutdown off before its file goes. Beside a stopped relay nothing else will ever read the rest, so they go too.
+        Beside a paused one they stay, in their order, for its own loop; True when that loop has something to apply, a
+        click or a hook event, and no cancel ends the countdown anyway."""
+        folder = self.dir / 'control'
+        clicks = [(path, (read_json(path, {}) or {}).get('command'))
+                  for path in (sorted(folder.glob('*.json')) if folder.is_dir() else [])]
+        kept_on = [i for i, (_, command) in enumerate(clicks) if command in ('shutdown-cancel', 'shutdown-off')]
+        cancel = cancel or bool(kept_on)
+        if cancel:
+            set_shutdown(False, by=self.config.get('id', ''), reason='kept on')
+        for i, (path, command) in enumerate(clicks):
+            # a switch-on clicked before a cancel must not be applied after it
+            if not paused or i in kept_on or (command == 'shutdown-on' and kept_on and i < kept_on[-1]):
+                path.unlink(missing_ok=True)
+        return paused and not cancel and bool(clicks or any((self.dir / 'events').glob('*.json')))
+
+    def save_then_power_off(self, choice, notice, paused):
+        """The countdown ran out. Save the Workspace layout, then look again at everything that stops a shutdown: the
+        save may take two minutes, and a cancel, a click, a turn or a job in that time counts. choice: when the shutdown
+        that was counted down was chosen. True when this countdown is over, whether the PC goes off or stays on; False
+        to go on waiting."""
         self.status['shutdown_due'] = None
         self.save()
         self.say('Saving the Workspace layout, then shutting down.', 'shutdown')
@@ -636,11 +666,33 @@ class Relay(TypedBox):
             problem = 'the save took longer than two minutes'
         except (OSError, ValueError) as exc:
             problem = f'the save could not start: {exc}'
+        if paused:
+            for watcher in self.watchers:
+                watcher.poll()
+        clicked = notice is not None and notice.poll() is not None and 'cancel' in (notice.stdout.read() or '')
+        waiting = self.countdown_clicks(paused, clicked)
+        plan = shutdown_plan()
+        if not plan['on']:
+            self.status['shutdown'] = False
+            self.save()
+            self.say('Shutdown cancelled', 'shutdown', detail='the PC stays on, for every pair')
+            return True
+        if plan.get('since') != choice:
+            return False
         if problem:
-            # The layout is what a reopen restores: without it the PC stays on (the switch is already off).
+            # The layout is what a reopen restores: without it the PC stays on, and the switch goes off.
+            end_shutdown(choice, by=self.config.get('id', ''), reason='not saved')
             self.say('The Workspace layout could not be saved, so the PC stays on', 'problem', detail=str(problem)[:200])
             notify('Agent relay — the PC stays on', 'The Workspace layout could not be saved: ' + str(problem)[:300])
-            return
+            return True
+        if waiting:
+            set_shutdown_due(None)
+            return True
+        if self.other_activity():
+            return False
+        # Off again before the PC goes, so the next pairs do not inherit it.
+        if not end_shutdown(choice, by=self.config.get('id', ''), reason='powered off'):
+            return False
         try:
             result = run(shlex.split(os.environ.get('AGENT_PAIR_POWEROFF', 'systemctl poweroff')), check=False, timeout=60)
             problem = result.returncode and ((result.stderr or result.stdout).strip() or f'exit code {result.returncode}')
@@ -649,6 +701,7 @@ class Relay(TypedBox):
         if problem:
             self.say('Could not shut down: ' + str(problem)[:200], 'problem')
             notify('Agent relay — could not shut down', str(problem)[:300])
+        return True
 
     def flash(self, on=None):
         """Ghostty draws no blinking text, so the countdown flag flashes by itself: amber, then dark, each second.

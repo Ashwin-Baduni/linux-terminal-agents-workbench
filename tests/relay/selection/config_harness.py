@@ -115,7 +115,7 @@ def wire(pair, machine):
     """Every way out to the machine through the stand-ins; anything else that would reach it is refused."""
     def refuse(*args, **kwargs):
         raise AssertionError(f'reached the machine: {args!r:.120}')
-    for name in ('run', 'spawn', 'notify', 'dialog', 'set_shutdown', 'set_shutdown_due'):
+    for name in ('run', 'spawn', 'notify', 'dialog', 'set_shutdown', 'set_shutdown_due', 'end_shutdown'):
         setattr(pair, name, refuse)
     pair.tmux, pair.pane_info, pair.option = machine.tmux, machine.pane_info, machine.option
     pair.window_panes = lambda window: list(machine.info.values())

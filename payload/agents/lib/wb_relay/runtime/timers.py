@@ -98,9 +98,10 @@ class Timers:
 
     def outage_pause(self):
         """Whether the relay stands paused for used-up usage, so that the PC need not stay on for it. Not after a
-        reopen: the person is there."""
+        reopen (the person is there), and not while a turn of a member runs."""
         st = self.v4.state
-        return st.life == 'paused' and bool((st.pause or {}).get('outage')) and not self.rec['held']
+        return (st.life == 'paused' and bool((st.pause or {}).get('outage')) and not self.rec['held']
+                and not self.rec['turns'])
 
     # --- deliveries that started no turn --------------------------------------------------------------------------------
     def not_started_now(self, attempt, now):

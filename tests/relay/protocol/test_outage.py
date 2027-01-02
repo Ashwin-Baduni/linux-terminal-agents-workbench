@@ -231,6 +231,162 @@ class LongLimit(unittest.TestCase):
                         self.assertEqual(whats(tick(team, 5)), ['paused out'])
 
 
+def unmoved(shape, lasts):
+    """A member reports progress, the top's turn with it stops on a limit, and the member then answers every check-in with
+    nothing: its request stays open while nobody above it can be asked."""
+    worker = UNDER_TOP[shape]
+    team = asked(shape, worker)
+    top = team.topo.top
+    number = team.item('MARK-R').number
+    team.say(worker, f'PAIR-FYI orchestrator #{number}\nChecking.')
+    team.got(top)
+    limit(team, top, lasts)
+    return team, worker, number
+
+
+def quiet(team, minutes, member):
+    """minutes of five-second ticks, the member answering whatever reaches it with nothing; the effects seen."""
+    seen = []
+    for _ in range(int(minutes * 12)):
+        seen += whats(tick(team, 5))
+        if team.state.life != 'running':
+            break
+        if team.got(member):
+            team.say(member, 'PAIR-NOTHING')
+    return seen
+
+
+class Ladder(unittest.TestCase):
+    def test_a_lead_out_for_a_short_limit_is_not_counted_as_told(self):
+        for shape in SHAPES:
+            with self.subTest(shape):
+                team, worker, number = unmoved(shape, 2 * HOUR)
+                seen = quiet(team, 100, worker)
+                self.assertEqual((team.state.life, seen.count('check-in'), 'lead told' in seen), ('running', 2, False))
+                self.assertFalse(team.relay.power_off_allowed())
+                # its limit ends 20 minutes on: it is typed to again, and gets its chance before the human's rung
+                seen, read = [], []
+                for _ in range(60 * 12):
+                    seen += whats(tick(team, 5))
+                    if team.state.life != 'running':
+                        break
+                    if team.got(worker):
+                        team.say(worker, 'PAIR-NOTHING')
+                    found = team.got(team.topo.top)
+                    if found:
+                        read.append(found)
+                        team.say(team.topo.top, 'PAIR-NOTHING')
+                self.assertTrue(any(f'#{number} (request from' in found for found in read), read)   # escalated to it
+                self.assertLess(seen.index('lead told'), seen.index('stopped'))   # nobody moved it: it still ends
+
+    def test_a_long_limit_with_another_reason_to_run_does_not_end_as_stuck(self):
+        for shape in SHAPES:
+            with self.subTest(shape):
+                team, worker, _ = unmoved(shape, 6 * DAY)
+                for _ in range(30):
+                    tick(team, 5 * 60, jobs=True)
+                    if team.got(worker):
+                        team.say(worker, 'PAIR-NOTHING')
+                self.assertEqual(team.state.life, 'running')
+                self.assertEqual(whats(tick(team, 5)), ['paused out'])   # the job is over: nothing else can move
+
+    def test_a_lead_told_but_never_typed_to_has_not_been_told(self):
+        for shape in SHAPES:
+            with self.subTest(shape):
+                worker = UNDER_TOP[shape]
+                team = asked(shape, worker)
+                top = team.topo.top
+                team.say(worker, 'PAIR-NOTHING')
+                seen = []
+                while 'lead told' not in seen:               # the two check-ins, then the escalation is queued
+                    seen += whats(tick(team, 5 * 60))
+                    if team.got(worker):
+                        team.say(worker, 'PAIR-NOTHING')
+                team.relay.turn_failed(top, team.now, 'usageLimitExceeded', until=team.now + 2 * HOUR)
+                for _ in range(20):
+                    tick(team, 5 * 60)
+                self.assertEqual(team.state.life, 'running')
+
+    def test_the_four_with_the_auditor_out_and_the_coder_holding_a_request(self):
+        team = h.Team('four')
+        team.got('orchestrator')
+        team.say('orchestrator', 'PAIR-HANDOFF auditor\nBuild it. MARK-A')
+        team.got('auditor')
+        team.say('auditor', 'PAIR-REQUEST coder\nChange it. MARK-C')
+        team.got('coder')
+        number = team.item('MARK-C').number
+        team.say('coder', f'PAIR-FYI auditor #{number}\nChecking.')
+        team.got('auditor')
+        limit(team, 'auditor', HOUR)
+        seen = []
+        for _ in range(55 * 12):
+            seen += whats(tick(team, 5))
+            for role in ('coder', 'orchestrator'):
+                if team.got(role):
+                    team.say(role, 'PAIR-NOTHING')
+        self.assertEqual((team.state.life, 'lead told' in seen), ('running', False))
+
+    def test_with_nobody_out_the_ladder_still_ends(self):
+        for shape in SHAPES:
+            with self.subTest(shape):
+                worker = UNDER_TOP[shape]
+                team = asked(shape, worker)
+                team.say(worker, 'PAIR-NOTHING')
+                for _ in range(12):
+                    tick(team, 5 * 60)
+                    for role in team.topo.order:
+                        if team.got(role):
+                            team.say(role, 'PAIR-NOTHING')
+                self.assertEqual((team.state.life, team.state.end_reason), ('stopped', 'stuck'))
+
+
+class Delayed(unittest.TestCase):
+    """What only delays the pause."""
+
+    def test_a_turn_of_the_member_that_was_out(self):
+        for shape in SHAPES:
+            with self.subTest(shape):
+                worker = UNDER_TOP[shape]
+                team = asked(shape, worker)
+                limit(team, worker, 7 * DAY)
+                team.relay.human_typed(worker, 'hello', team.now, {worker: True})
+                team.now += 5
+                self.assertEqual(team.relay.tick(team.now, {worker: True}), [])
+                self.assertEqual(team.state.life, 'running')
+                team.say(worker, 'Yes, it works again.', origin='you')   # usage was bought: the finished turn says so
+                self.assertEqual((team.state.out, team.state.life), ({}, 'running'))
+
+    def test_an_ordinary_question_of_an_available_member(self):
+        for shape in SHAPES:
+            with self.subTest(shape):
+                worker = UNDER_TOP[shape]
+                team = h.Team(shape)
+                team.got('orchestrator')
+                team.say('orchestrator', f'PAIR-REQUEST {worker}\nCheck. MARK-R\n---\nPAIR-ASK\nWhich output?')
+                team.got(worker)
+                limit(team, worker, 4 * DAY)
+                self.assertNotIn('paused out', whats(tick(team, 5)))
+                self.assertIn('timed out', whats(tick(team, 11 * 60)))
+                self.assertEqual(tick(team, 5), [])          # its notice waits to be typed
+                team.got('orchestrator')
+                team.say('orchestrator', 'PAIR-NOTHING')
+                self.assertEqual(whats(tick(team, 5)), ['paused out'])
+
+    def test_not_a_question_of_the_member_that_is_out(self):
+        team = asked('pair')
+        team.say('coder', 'PAIR-ASK\nWhich file?')
+        limit(team, 'coder', 4 * DAY)
+        self.assertEqual(whats(tick(team, 5)), ['paused out'])
+
+    def test_a_relay_of_revision_12_is_as_it_was(self):
+        team = h.Team('pair', rules=12)
+        team.got('orchestrator')
+        team.say('orchestrator', 'PAIR-REQUEST coder\nCheck.\n---\nPAIR-ASK\nWhich output?')
+        team.got('coder')
+        limit(team, 'coder', 4 * DAY)
+        self.assertEqual(whats(tick(team, 5)), ['paused out'])
+
+
 class BackAtOnce(unittest.TestCase):
     def test_try_again_while_others_move(self):
         for shape in SHAPES:
@@ -321,6 +477,19 @@ class Words(unittest.TestCase):
                       'the cache presets 3pm', ''):
             with self.subTest(words):
                 self.assertIsNone(ends(words, self.now))
+
+    def test_a_month_by_its_whole_name_or_usual_short_form_only(self):
+        for name in ('Jan', 'Jan.', 'January'):
+            self.assertEqual(ends(f'resets {name} 8 at 6am (UTC)', self.now), at(2027, 1, 8, 6), name)
+        self.assertEqual(ends('resets Sept 8 at 6am', at(2027, 9, 1)), at(2027, 9, 8, 6))
+        for name in ('Janus', 'Janu', 'Marchember', 'Decimal'):
+            self.assertIsNone(ends(f'resets {name} 8 at 6am', self.now), name)
+
+    def test_a_time_zone_that_is_there_and_not_understood_makes_the_time_unknown(self):
+        for zone in ('(UTC+08:00)', '(GMT+5)', '(Mars/Base)', '()', 'UTC+08:00', 'PST', '+05:30', '(local time)'):
+            self.assertIsNone(ends(f'resets 10am {zone}', self.now), zone)
+        self.assertEqual(ends('resets 6pm (Asia/Singapore)', self.now), at(2027, 1, 2, 18, zone=timezone(timedelta(hours=8))))
+        self.assertEqual(ends('resets 10am. Upgrade to go on.', self.now), at(2027, 1, 2, 10))
 
     def test_a_time_just_past_is_not_read_as_tomorrow(self):
         self.assertIsNone(ends('resets 4:20am', self.now))

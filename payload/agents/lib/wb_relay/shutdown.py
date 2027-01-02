@@ -67,6 +67,17 @@ def set_shutdown(on, by='', reason=''):
         atomic_json(STATE / 'shutdown.json', {'on': bool(on), 'since': time.time(), 'by': by, 'reason': reason, 'due': None})
 
 
+def end_shutdown(since, by='', reason=''):
+    """Switch off the shutdown chosen at `since`, and only that one: False, and nothing written, when it was switched off
+    or chosen again meanwhile."""
+    with shutdown_lock():
+        plan = shutdown_plan()
+        if not plan['on'] or plan.get('since') != since:
+            return False
+        atomic_json(STATE / 'shutdown.json', {'on': False, 'since': time.time(), 'by': by, 'reason': reason, 'due': None})
+        return True
+
+
 def set_shutdown_due(due):
     """The countdown of a shutdown that is still on (None: no countdown)."""
     with shutdown_lock():

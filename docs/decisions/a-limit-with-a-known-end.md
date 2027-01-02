@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2027-01-02
-- Applies to: `payload/agents/lib/wb_relay/protocol/outage.py`, `shared/limit_time.py`, `runtime/inbox.py`, `shared/runtime.py` (`countdown_while_paused`), the pair, the three and the four, relays started from v4.5.0 (rules revision 12)
+- Applies to: `payload/agents/lib/wb_relay/protocol/outage.py`, `shared/limit_time.py`, `runtime/inbox.py`, `shared/runtime.py` (`countdown_while_paused`), the pair, the three and the four, relays started from v4.5.0 (rules revision 12; revision 13 from v4.5.1)
 - Enforced by: `tests/relay/protocol/test_outage.py`, `tests/relay/runtime/test_outage.py`
 
 ## Decision
@@ -33,3 +33,15 @@ The line is five and a half hours because a Claude session limit runs on a five-
 ## How to check
 
 The two test files, for every shape.
+
+## 2027-01-02: what the first version missed (v4.5.1)
+
+A review of the released code found that the promise above did not hold in several places. The decision stands; these rules complete it.
+
+- **The save.** The switch was turned off before the layout was saved and nothing was looked at afterwards, so a job, a Resume, a cancel or a turn in those two minutes did not stop the power-off. The switch now stays armed until the save succeeds, and everything is looked at again.
+- **The ladder.** It spent the rung of a lead that was out, then stopped the relay as stuck. A rung now waits while a lead it should ask is out. Only that item waits; the others move on.
+- **The pause.** It came while the member that had been out was in a turn again, and while an ordinary question was still open. Both now delay it. A question of a member that is itself out does not.
+- **Clicks and watchers.** A cancel deleted whatever arrived with it, and a joined Codex was not watched during the countdown. Only the cancel is used up now, and the watchers are polled.
+- **The words.** A month was read from its first three letters, and a time zone that was not understood was read as local time. Both are now unknown.
+
+The pause and ladder rules are rules revision 13; relays started earlier keep theirs. Tests: `tests/relay/protocol/test_outage.py` and `tests/relay/runtime/test_outage.py`.

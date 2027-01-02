@@ -340,6 +340,7 @@ class KeepThePcOn(Shared):
         team.pair.shutdown_plan = lambda: dict(plan)
         team.pair.set_shutdown = lambda on, by='', reason='': plan.update(on=bool(on), reason=reason, due=None)
         team.pair.set_shutdown_due = lambda due: plan.update(due=due) if plan['on'] else None
+        team.pair.end_shutdown = h.ending(plan)
         calls = []
         team.pair.run = lambda args, **kwargs: calls.append(list(args)) or types.SimpleNamespace(
             stdout='', stderr='', returncode=0)
